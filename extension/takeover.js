@@ -92,14 +92,15 @@
     return wildcardMatch(p, target);
   }
 
-  function excludedHere() {
+  function excludedTarget(rawUrl) {
     try {
-      const here = new URL(location.href);
-      if (excludedSites.some((pattern) => siteMatches(pattern, here.hostname))) return true;
-      const href = here.href.toLowerCase();
+      // Exclusions describe the download target, not the page hosting the link.
+      const target = new URL(rawUrl, location.href);
+      if (excludedSites.some((pattern) => siteMatches(pattern, target.hostname))) return true;
+      const href = target.href.toLowerCase();
       return excludedAddresses.some((pattern) =>
         pattern.includes("*") || pattern.includes("?")
-          ? wildcardMatch(pattern, href)
+          ? wildcardMatch(pattern, href) || wildcardMatch("*" + pattern + "*", href)
           : href.includes(pattern));
     } catch (_) {
       return false;
@@ -144,7 +145,7 @@
     if (event.altKey || event.shiftKey) return false; // Alt = browser, Shift = new window
     if (!/^https?:/i.test(anchor.href)) return false;
     if (event.ctrlKey || event.metaKey) return true; // force any http(s) link
-    if (excludedHere()) return false;
+    if (excludedTarget(anchor.href)) return false;
     return anchor.hasAttribute("download") || isCapturable(anchor.href);
   }
 

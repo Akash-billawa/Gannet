@@ -1389,6 +1389,12 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   extension now try the raw pattern and `"*" + pattern + "*"`; anchored
   patterns such as `https://host/private/*` remain covered. Core test theory
   gained anchored, unanchored, and `*/private/*` cases.
+- FIX (takeover prefilter): `takeover.js` had checked exclusions against the
+  page URL with anchored wildcards, while the worker checked the download
+  target. The content-script prefilter now evaluates `anchor.href` with the
+  same fragment-wildcard rule, so an excluded target is left to the browser
+  and an allowed target on an excluded page still captures. Ctrl/Cmd and the
+  `download` attribute still force through the type filter as before.
 - FIX (guard test accounting): the earlier `fresh-in-progress nativeCalls=2`
   was a mock bug. Chrome calls `runtime.sendNativeMessage(application,
   message)`; `readm-download-guard-test.js` treated the first argument
@@ -1404,7 +1410,8 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - HOST/CONNECTOR: `ReaDM.Host` answers `{"type":"readm-config"}` by reading
   `%LOCALAPPDATA%\ReaDM\settings.json` and replying `ok`, `version`, `fileTypes`
   (null when absent, empty when explicitly disabled), `excludedSites`, and
-  `excludedAddresses`. Connector 0.5.2 caches it in `chrome.storage.local`
+  `excludedAddresses`. Connector 0.5.2 added the policy cache (0.5.3 carries
+  the takeover prefilter fix) and caches it in `chrome.storage.local`
   under `captureRules` (60 s TTL, 15 s failure retry), applies the rules in
   `onBrowserDownload` using browser filename first then URL extension then
   MIME, filters `readm-takeover` requests, and treats Ctrl/Cmd as an explicit
@@ -1416,6 +1423,12 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   worker restart reuses the persisted cache without a config fetch; empty list
   disables and round-trips as `[]`; host-down falls back to built-in defaults
   while still rejecting unknown types.
+- VERIFY (takeover VM, `readm-takeover-test.js`): 11/11 PASS. Config is
+  requested on install; allowed target intercepted; excluded target site,
+  excluded target address, unlisted type, and wildcard-excluded site left to
+  the browser; Ctrl forces a normal and an excluded target; a `download`
+  attribute forces an unknown type; an excluded page no longer blocks an
+  allowed target; empty `fileTypes` disables link takeover.
 - VERIFY (M35 E2E, `readm-m35-e2e.ps1` + `readm-host-config.js`): safe
   backup/restore of `%LOCALAPPDATA%\ReaDM` and the HKCU Run value. With no
   settings file the real host replied `fileTypes:null`, empty site/address
@@ -1437,6 +1450,6 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   installed host answered `readm-config` with `fileTypes:null` against the
   restored live settings, the live store stayed at 5 rows, and the installed
   Shell was restarted at 09:17.
-- OPEN: connector 0.5.2 must be reloaded in each open Edge/Brave profile (or
+- OPEN: connector 0.5.3 must be reloaded in each open Edge/Brave profile (or
   the browser restarted) before the M35 policy and replay guard are active
   there. Policy edits then reach a running worker within the 60 s cache TTL.
