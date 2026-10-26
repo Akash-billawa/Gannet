@@ -1,0 +1,716 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using ReaDM.Core.CommandLine;
+
+namespace ReaDM.Shell;
+
+public partial class App : Application
+{
+    private static Mutex? _instanceMutex;
+    private CaptureService? _capture;
+    private ClipboardMonitor? _clipboard;
+
+    // Scripted runs suppress interactive dialogs by default so existing smoke
+    // flows keep their original window surface. The dialog harness opts in.
+    internal static bool SmokeMode { get; private set; }
+    internal static bool DialogSmoke { get; private set; }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        // Resolve the saved appearance before the main window is constructed so
+        // the first frame already has the right palette.
+        ThemeManager.Apply(AppSettings.Load().AppearanceTheme);
+        SmokeMode = HasSmokeArgs(e.Args);
+        DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
+        var cliArgs = IdmCliArgs.Parse(e.Args);
+        if (!AcquireSingleInstance(useMessageBox: !HasSmokeArgs(e.Args) && !cliArgs.HasCli, cliArgs))
+        {
+            Shutdown();
+            return;
+        }
+        string? url = null, target = null, sequence = null, removeMode = null, dropUrl = null, dropFile = null;
+        string? queueUrls = null, queueReport = null;
+        int queueMax = 1;
+        string? schedReport = null, schedDaily = null;
+        int schedIdleSec = 0;
+        string? qschedReport = null, qschedName = null, qschedUrls = null, qschedDir = null;
+        var qschedRetrySec = 30;
+        var qschedMax = 0;
+        string? batchTemplate = null, importFile = null;
+        var batchFrom = 1;
+        var batchTo = 5;
+        var batchPad = 0;
+        string? tableReport = null, tableSort = null, tableToggleCol = null, tableOrder = null,
+            tableRedownload = null, tablePropDesc = null, tableSetWidth = null, tableAutoFit = null, tableResize = null;
+        string? trayReport = null, dropTargetReport = null, dropTargetUrl = null;
+        bool trayCloseWindow = false;
+        string? queuesReport = null, queuesName = null;
+        string? searchReport = null, searchText = null;
+        string? appearanceReport = null, appearanceFont = null, appearanceTheme = null;
+        string? settingsReport = null;
+        bool? smokeAutoStart = null, smokeClipboard = null;
+        bool? smokeShowStart = null, smokeQueueOnly = null;
+        string? smokeCaptureTypes = null, smokeExcludedSites = null, smokeExcludedAddresses = null;
+        string? captureReport = null, captureUrl = null, captureDir = null;
+        string? filterReport = null, filterUrls = null;
+        string? dupReport = null, dupPolicy = null;
+        string? addReport = null, addUrl = null, addMode = null, addQueue = null;
+        string? delReport = null, delUrl = null, delMode = null;
+        string? exportReport = null, exportPath = null, exportUrl = null;
+        string? finishReport = null, finishUrl = null, finishProof = null;
+        string? eagerReport = null, eagerUrl = null, eagerMode = null, eagerMoveDir = null;
+        var eagerHoldMs = 0;
+        string? connReport = null, connUrl = null;
+        string? dialogsReport = null, dialogsUrl = null, dialogsDir = null;
+        string? zipReport = null, zipUrl = null;
+        string? mediaReport = null, mediaVideo = null, mediaAudio = null, mediaReferrer = null, mediaBad = null;
+        string? hlsReport = null, hlsUrl = null, hlsReferrer = null, hlsDrm = null, hlsDir = null, hlsRestoreReport = null;
+        string? dashReport = null, dashUrl = null, dashReferrer = null, dashVideo = null, dashAudio = null, dashDrm = null, dashDir = null;
+        string? dashRestoreReport = null;
+        var appearanceSize = 0.0;
+        int? conns = null;
+        var resumeAll = false;
+        var useInfoDialog = false;
+        var dragOutProbe = false;
+        var registerProbe = false;
+        string? smokeAuthUser = null, smokeAuthPass = null;
+        bool? smokeSaveLogin = null;
+        string? catReport = null;
+        for (var i = 0; i < e.Args.Length; i++)
+        {
+            switch (e.Args[i])
+            {
+                case "--smoke-url" when i + 1 < e.Args.Length: url = e.Args[++i]; break;
+                case "--smoke-dir" when i + 1 < e.Args.Length: target = e.Args[++i]; break;
+                case "--smoke-conns" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var c): conns = c; i++; break;
+                case "--smoke-sequence" when i + 1 < e.Args.Length: sequence = e.Args[++i]; break;
+                case "--smoke-remove" when i + 1 < e.Args.Length: removeMode = e.Args[++i]; break;
+                case "--smoke-drop" when i + 1 < e.Args.Length: dropUrl = e.Args[++i]; break;
+                case "--smoke-drop-file" when i + 1 < e.Args.Length: dropFile = e.Args[++i]; break;
+                case "--smoke-dragout": dragOutProbe = true; break;
+                case "--smoke-queue" when i + 1 < e.Args.Length: queueUrls = e.Args[++i]; break;
+                case "--smoke-queue-report" when i + 1 < e.Args.Length: queueReport = e.Args[++i]; break;
+                case "--smoke-queue-max" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var qm): queueMax = qm; i++; break;
+                case "--smoke-schedule" when i + 1 < e.Args.Length: schedReport = e.Args[++i]; break;
+                case "--smoke-schedule-idle-sec" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var si): schedIdleSec = si; i++; break;
+                case "--smoke-schedule-daily" when i + 1 < e.Args.Length: schedDaily = e.Args[++i]; break;
+                case "--smoke-qschedule" when i + 1 < e.Args.Length: qschedReport = e.Args[++i]; break;
+                case "--smoke-qschedule-name" when i + 1 < e.Args.Length: qschedName = e.Args[++i]; break;
+                case "--smoke-qschedule-urls" when i + 1 < e.Args.Length: qschedUrls = e.Args[++i]; break;
+                case "--smoke-qschedule-dir" when i + 1 < e.Args.Length: qschedDir = e.Args[++i]; break;
+                case "--smoke-qschedule-retry-sec" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var qsr): qschedRetrySec = qsr; i++; break;
+                case "--smoke-qschedule-max" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var qsm): qschedMax = qsm; i++; break;
+                case "--smoke-batch-template" when i + 1 < e.Args.Length: batchTemplate = e.Args[++i]; break;
+                case "--smoke-batch-template-from" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var bf): batchFrom = bf; i++; break;
+                case "--smoke-batch-template-to" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var bt): batchTo = bt; i++; break;
+                case "--smoke-batch-pad" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var bp): batchPad = bp; i++; break;
+                case "--smoke-import-file" when i + 1 < e.Args.Length: importFile = e.Args[++i]; break;
+                case "--smoke-table-report" when i + 1 < e.Args.Length: tableReport = e.Args[++i]; break;
+                case "--smoke-table-sort" when i + 1 < e.Args.Length: tableSort = e.Args[++i]; break;
+                case "--smoke-table-toggle-col" when i + 1 < e.Args.Length: tableToggleCol = e.Args[++i]; break;
+                case "--smoke-table-colorder" when i + 1 < e.Args.Length: tableOrder = e.Args[++i]; break;
+                case "--smoke-redownload" when i + 1 < e.Args.Length: tableRedownload = e.Args[++i]; break;
+                case "--smoke-prop-desc" when i + 1 < e.Args.Length: tablePropDesc = e.Args[++i]; break;
+                case "--smoke-table-setwidth" when i + 1 < e.Args.Length: tableSetWidth = e.Args[++i]; break;
+                case "--smoke-table-autofit" when i + 1 < e.Args.Length: tableAutoFit = e.Args[++i]; break;
+                case "--smoke-table-resize" when i + 1 < e.Args.Length: tableResize = e.Args[++i]; break;
+                case "--smoke-tray" when i + 1 < e.Args.Length: trayReport = e.Args[++i]; break;
+                case "--smoke-tray-close": trayCloseWindow = true; break;
+                case "--smoke-drop-target" when i + 1 < e.Args.Length: dropTargetReport = e.Args[++i]; break;
+                case "--smoke-drop-target-url" when i + 1 < e.Args.Length: dropTargetUrl = e.Args[++i]; break;
+                case "--smoke-queues-report" when i + 1 < e.Args.Length: queuesReport = e.Args[++i]; break;
+                case "--smoke-queues-name" when i + 1 < e.Args.Length: queuesName = e.Args[++i]; break;
+                case "--smoke-search-report" when i + 1 < e.Args.Length: searchReport = e.Args[++i]; break;
+                case "--smoke-search-text" when i + 1 < e.Args.Length: searchText = e.Args[++i]; break;
+                case "--smoke-appearance-report" when i + 1 < e.Args.Length: appearanceReport = e.Args[++i]; break;
+                case "--smoke-appearance-font" when i + 1 < e.Args.Length: appearanceFont = e.Args[++i]; break;
+                case "--smoke-appearance-size" when i + 1 < e.Args.Length && double.TryParse(e.Args[i + 1], out var asz): appearanceSize = asz; i++; break;
+                case "--smoke-appearance-theme" when i + 1 < e.Args.Length: appearanceTheme = e.Args[++i]; break;
+                case "--smoke-settings-report" when i + 1 < e.Args.Length: settingsReport = e.Args[++i]; break;
+                case "--smoke-settings-autostart" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sas):
+                    smokeAutoStart = sas; i++; break;
+                case "--smoke-settings-clipboard" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var scb):
+                    smokeClipboard = scb; i++; break;
+                case "--smoke-settings-show-start" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sss):
+                    smokeShowStart = sss; i++; break;
+                case "--smoke-settings-queue-only" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sqo):
+                    smokeQueueOnly = sqo; i++; break;
+                case "--smoke-settings-capture-types" when i + 1 < e.Args.Length: smokeCaptureTypes = e.Args[++i]; break;
+                case "--smoke-settings-excluded-sites" when i + 1 < e.Args.Length: smokeExcludedSites = e.Args[++i]; break;
+                case "--smoke-settings-excluded-addresses" when i + 1 < e.Args.Length: smokeExcludedAddresses = e.Args[++i]; break;
+                case "--smoke-filter-report" when i + 1 < e.Args.Length: filterReport = e.Args[++i]; break;
+                case "--smoke-filter-urls" when i + 1 < e.Args.Length: filterUrls = e.Args[++i]; break;
+                case "--smoke-capture-report" when i + 1 < e.Args.Length: captureReport = e.Args[++i]; break;
+                case "--smoke-capture-url" when i + 1 < e.Args.Length: captureUrl = e.Args[++i]; break;
+                case "--smoke-capture-dir" when i + 1 < e.Args.Length: captureDir = e.Args[++i]; break;
+                case "--smoke-dup-report" when i + 1 < e.Args.Length: dupReport = e.Args[++i]; break;
+                case "--smoke-dup-policy" when i + 1 < e.Args.Length: dupPolicy = e.Args[++i]; break;
+                case "--smoke-add-report" when i + 1 < e.Args.Length: addReport = e.Args[++i]; break;
+                case "--smoke-add-url" when i + 1 < e.Args.Length: addUrl = e.Args[++i]; break;
+                case "--smoke-add-mode" when i + 1 < e.Args.Length: addMode = e.Args[++i]; break;
+                case "--smoke-add-queue" when i + 1 < e.Args.Length: addQueue = e.Args[++i]; break;
+                case "--smoke-del-report" when i + 1 < e.Args.Length: delReport = e.Args[++i]; break;
+                case "--smoke-del-url" when i + 1 < e.Args.Length: delUrl = e.Args[++i]; break;
+                case "--smoke-del-mode" when i + 1 < e.Args.Length: delMode = e.Args[++i]; break;
+                case "--smoke-export-report" when i + 1 < e.Args.Length: exportReport = e.Args[++i]; break;
+                case "--smoke-export-path" when i + 1 < e.Args.Length: exportPath = e.Args[++i]; break;
+                case "--smoke-export-url" when i + 1 < e.Args.Length: exportUrl = e.Args[++i]; break;
+                case "--smoke-finishers-report" when i + 1 < e.Args.Length: finishReport = e.Args[++i]; break;
+                case "--smoke-finishers-url" when i + 1 < e.Args.Length: finishUrl = e.Args[++i]; break;
+                case "--smoke-finishers-proof" when i + 1 < e.Args.Length: finishProof = e.Args[++i]; break;
+                case "--smoke-eager-report" when i + 1 < e.Args.Length: eagerReport = e.Args[++i]; break;
+                case "--smoke-eager-url" when i + 1 < e.Args.Length: eagerUrl = e.Args[++i]; break;
+                case "--smoke-eager-hold-ms" when i + 1 < e.Args.Length:
+                    _ = int.TryParse(e.Args[++i], out eagerHoldMs); break;
+                case "--smoke-eager-mode" when i + 1 < e.Args.Length: eagerMode = e.Args[++i]; break;
+                case "--smoke-eager-move-dir" when i + 1 < e.Args.Length: eagerMoveDir = e.Args[++i]; break;
+                case "--smoke-conn-report" when i + 1 < e.Args.Length: connReport = e.Args[++i]; break;
+                case "--smoke-conn-url" when i + 1 < e.Args.Length: connUrl = e.Args[++i]; break;
+                case "--smoke-dialogs-report" when i + 1 < e.Args.Length: dialogsReport = e.Args[++i]; break;
+                case "--smoke-dialogs-url" when i + 1 < e.Args.Length: dialogsUrl = e.Args[++i]; break;
+                case "--smoke-dialogs-dir" when i + 1 < e.Args.Length: dialogsDir = e.Args[++i]; break;
+                case "--smoke-zip-report" when i + 1 < e.Args.Length: zipReport = e.Args[++i]; break;
+                case "--smoke-zip-url" when i + 1 < e.Args.Length: zipUrl = e.Args[++i]; break;
+                case "--smoke-media-report" when i + 1 < e.Args.Length: mediaReport = e.Args[++i]; break;
+                case "--smoke-media-video" when i + 1 < e.Args.Length: mediaVideo = e.Args[++i]; break;
+                case "--smoke-media-audio" when i + 1 < e.Args.Length: mediaAudio = e.Args[++i]; break;
+                case "--smoke-media-referrer" when i + 1 < e.Args.Length: mediaReferrer = e.Args[++i]; break;
+                case "--smoke-media-bad" when i + 1 < e.Args.Length: mediaBad = e.Args[++i]; break;
+                case "--smoke-hls-report" when i + 1 < e.Args.Length: hlsReport = e.Args[++i]; break;
+                case "--smoke-hls-url" when i + 1 < e.Args.Length: hlsUrl = e.Args[++i]; break;
+                case "--smoke-hls-referrer" when i + 1 < e.Args.Length: hlsReferrer = e.Args[++i]; break;
+                case "--smoke-hls-drm" when i + 1 < e.Args.Length: hlsDrm = e.Args[++i]; break;
+                case "--smoke-hls-dir" when i + 1 < e.Args.Length: hlsDir = e.Args[++i]; break;
+                case "--smoke-hls-restore-report" when i + 1 < e.Args.Length: hlsRestoreReport = e.Args[++i]; break;
+                case "--smoke-dash-report" when i + 1 < e.Args.Length: dashReport = e.Args[++i]; break;
+                case "--smoke-dash-url" when i + 1 < e.Args.Length: dashUrl = e.Args[++i]; break;
+                case "--smoke-dash-referrer" when i + 1 < e.Args.Length: dashReferrer = e.Args[++i]; break;
+                case "--smoke-dash-video" when i + 1 < e.Args.Length: dashVideo = e.Args[++i]; break;
+                case "--smoke-dash-audio" when i + 1 < e.Args.Length: dashAudio = e.Args[++i]; break;
+                case "--smoke-dash-drm" when i + 1 < e.Args.Length: dashDrm = e.Args[++i]; break;
+                case "--smoke-dash-dir" when i + 1 < e.Args.Length: dashDir = e.Args[++i]; break;
+                case "--smoke-dash-restore-report" when i + 1 < e.Args.Length: dashRestoreReport = e.Args[++i]; break;
+                case "--smoke-register": registerProbe = true; break;
+                case "--smoke-info": useInfoDialog = true; break;
+                case "--smoke-resume": resumeAll = true; break;
+                case "--smoke-auth" when i + 1 < e.Args.Length:
+                    smokeAuthUser = e.Args[++i];
+                    if (i + 1 < e.Args.Length && !e.Args[i + 1].StartsWith("--")) smokeAuthPass = e.Args[++i];
+                    break;
+                case "--smoke-save-login": smokeSaveLogin = true; break;
+                case "--smoke-cat-report" when i + 1 < e.Args.Length: catReport = e.Args[++i]; break;
+            }
+        }
+        base.OnStartup(e);
+        if (catReport is not null)
+        {
+            // Category tree evidence: one line per category, "name|resolvedDir",
+            // after user categories register from settings.
+            var settings = AppSettings.Load();
+            CategoryTaxonomy.SetUserCategories(settings.CategoryTree);
+            try { File.WriteAllLines(catReport, CategoryTaxonomy.All.Select(c => $"{c.Name}|{c.ResolveDir(settings.DefaultDirectory)}")); } catch { }
+        }
+        if (registerProbe)
+        {
+            var regLog = new List<string>
+            {
+                "before: " + BrowserIntegration.StatusText(),
+                "register: " + BrowserIntegration.RegisterAll(),
+                "after: " + BrowserIntegration.StatusText()
+            };
+            try { File.WriteAllLines(Path.Combine(Path.GetTempPath(), "readm-reg-report.txt"), regLog); } catch { }
+            Shutdown(0);
+            return;
+        }
+        // Browser-capture intake: native messaging host writes capture requests
+        // to the ReaDM.Capture pipe; a single link opens the Add dialog, a media
+        // panel batch adds its confirmed items directly.
+        _capture = new CaptureService(Dispatcher, request =>
+        {
+            if (MainWindow is MainWindow window)
+            {
+                if (request.IsBatch) window.CaptureMedia(request.Items, request.AutoStart);
+                else window.CaptureUrl(request.Items[0]);
+            }
+            return Task.CompletedTask;
+        }, (cliUrl, cliPath, cliName, cliSilent, cliAddQ, cliStartQ, cliExitDone) =>
+        {
+            if (MainWindow is MainWindow window)
+            {
+                window.HandleCliCommand(cliUrl, cliPath, cliName, cliSilent, cliAddQ, cliStartQ, cliExitDone);
+            }
+        });
+        _capture.Start();
+        // Clipboard intake, off during smoke runs so scripted tests never
+        // fight whatever lives in the operator clipboard at that moment.
+        if (!HasSmokeArgs(e.Args) && AppSettings.Load().ClipboardMonitoring)
+        {
+            _clipboard = CreateClipboardMonitor();
+            _clipboard.Start();
+        }
+        if (url is not null)
+        {
+            // StartupUri creates MainWindow after OnStartup returns; defer until
+            // the shell is up and the refresh timer is started.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                {
+                    if (useInfoDialog)
+                    {
+                        window.AutoSmokeInfoDialog(url, target, conns, smokeAuthUser, smokeAuthPass, smokeSaveLogin);
+                    }
+                    else
+                    {
+                        window.AutoAdd(url, target, conns, ParseSequence(sequence), removeMode);
+                    }
+                }
+            }));
+        }
+        if (dragOutProbe)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeDragOutProbe();
+            }));
+        }
+        if (resumeAll)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoResumeRows();
+            }));
+        }
+        if (schedReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeSchedule(schedReport, schedIdleSec, schedDaily);
+            }));
+        }
+        if (batchTemplate is not null)
+        {
+            // Batch wizard evidence path: the dialog opens pre-filled and
+            // self-commits through the exact button click handler; the script
+            // then checks the real store rows on disk.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeBatch(batchTemplate!, batchFrom, batchTo, batchPad);
+            }));
+        }
+        if (importFile is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeImportFile(importFile!);
+            }));
+        }
+        if (tableReport is not null)
+        {
+            // Task-table evidence path: applies the sort/toggle/order/redownload/
+            // description edit walk, then writes view+store introspection lines.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeTable(tableReport!, tableSort, tableToggleCol, tableOrder, tableRedownload, tablePropDesc, tableSetWidth, tableAutoFit, tableResize);
+            }));
+        }
+        if (queueUrls is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeQueue(queueUrls, target, queueReport ?? "", queueMax);
+            }));
+        }
+        if (dropUrl is not null || dropFile is not null)
+        {
+            // Simulated drags traverse the real DropUrl pipeline (text or
+            // .url FileDrop) and the real offer path (File Info dialog).
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                {
+                    if (dropFile is not null) window.AutoSmokeDropFile(dropFile, useInfoDialog);
+                    else window.AutoSmokeDropText(dropUrl!, useInfoDialog);
+                }
+            }));
+        }
+        if (trayReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeTray(trayReport!, trayCloseWindow);
+            }));
+        }
+        if (dropTargetReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                {
+                    window.AutoSmokeDropTarget(dropTargetReport!, dropTargetUrl ?? "http://127.0.0.1:32414/download/drbasket.bin");
+                }
+            }));
+        }
+        if (queuesReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeQueues(queuesReport!, queuesName ?? "smokeQ");
+            }));
+        }
+        if (qschedReport is not null && qschedUrls is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeQueueScheduler(qschedReport!, qschedName ?? "ScheduledQ", qschedUrls!,
+                        qschedDir ?? target ?? Path.GetTempPath(), qschedRetrySec, qschedMax);
+            }));
+        }
+        if (searchReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeSearch(searchReport!, searchText ?? "bin");
+            }));
+        }
+        if (appearanceReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeAppearance(appearanceReport!, appearanceFont ?? "Segoe UI", appearanceSize, appearanceTheme ?? "dark");
+            }));
+        }
+        if (settingsReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeSettings(settingsReport!, smokeAutoStart, smokeClipboard,
+                        smokeShowStart, smokeQueueOnly, smokeCaptureTypes, smokeExcludedSites,
+                        smokeExcludedAddresses);
+            }));
+        }
+        if (filterReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeCaptureFilter(filterReport!, filterUrls ?? "");
+            }));
+        }
+        if (captureReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeCapture(captureReport!, captureUrl ?? "", captureDir,
+                        smokeQueueOnly == true);
+            }));
+        }
+        if (dupReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeDuplicate(dupReport!, dupPolicy ?? "skip");
+            }));
+        }
+        if (addReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeAddDialog(addReport!, addUrl ?? "", addMode ?? "start", addQueue);
+            }));
+        }
+        if (delReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeDeleteOpen(delReport!, delUrl ?? "", delMode ?? "none");
+            }));
+        }
+        if (exportReport is not null && exportPath is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeExport(exportReport!, exportPath!, exportUrl);
+            }));
+        }
+        if (finishReport is not null && finishUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeFinishers(finishReport!, finishUrl!,
+                        finishProof ?? Path.Combine(Path.GetTempPath(), "readm-avproof.txt"));
+            }));
+        }
+        if (eagerReport is not null && eagerUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeEager(eagerReport!, eagerUrl!, eagerHoldMs, eagerMode ?? "start", eagerMoveDir);
+            }));
+        }
+        if (connReport is not null && connUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeConnections(connReport!, connUrl!);
+            }));
+        }
+        if (dialogsReport is not null && dialogsUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeDialogs(dialogsReport!, dialogsUrl!, dialogsDir);
+            }));
+        }
+        if (zipReport is not null && zipUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeZip(zipReport!, zipUrl!);
+            }));
+        }
+        if (mediaReport is not null && mediaVideo is not null && mediaAudio is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeMedia(mediaReport!, mediaVideo!, mediaAudio!, mediaReferrer ?? "", mediaBad);
+            }));
+        }
+        if (hlsRestoreReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeHlsRestore(hlsRestoreReport!);
+            }));
+        }
+        if (hlsReport is not null && hlsUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeHls(hlsReport!, hlsUrl!, hlsReferrer ?? "", hlsDrm, hlsDir);
+            }));
+        }
+        if (dashReport is not null && dashUrl is not null && dashVideo is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeDash(dashReport!, dashUrl!, dashReferrer ?? "", dashVideo!, dashAudio, dashDrm, dashDir);
+            }));
+        }
+        if (dashRestoreReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeDashRestore(dashRestoreReport!);
+            }));
+        }
+        if (cliArgs.HasCli)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                {
+                    window.HandleCliCommand(
+                        cliArgs.DownloadUrl,
+                        cliArgs.LocalPath,
+                        cliArgs.LocalFileName,
+                        cliArgs.Silent,
+                        cliArgs.AddToQueue,
+                        cliArgs.StartQueue,
+                        cliArgs.ExitOnSuccess);
+                }
+            }));
+        }
+    }
+
+    internal bool ClipboardMonitoringActive => _clipboard?.IsRunning == true;
+
+    internal void SetClipboardMonitoring(bool enabled)
+    {
+        if (SmokeMode) return;
+        if (enabled)
+        {
+            _clipboard ??= CreateClipboardMonitor();
+            _clipboard.Start();
+        }
+        else
+        {
+            _clipboard?.Stop();
+        }
+    }
+
+    private ClipboardMonitor CreateClipboardMonitor() => new(Dispatcher, url =>
+    {
+        if (MainWindow is MainWindow window) window.CaptureClipboard(url);
+        return Task.CompletedTask;
+    });
+
+    private static bool HasSmokeArgs(string[] args)
+    {
+        foreach (var a in args)
+        {
+            if (a.StartsWith("--smoke-")) return true;
+        }
+        return false;
+    }
+
+    // One ReaDM per session: a second launch activates the existing running
+    // instance and brings it to the foreground.
+    // An abandoned mutex (previous crash) counts as acquirable.
+    private static bool AcquireSingleInstance(bool useMessageBox, IdmCliArgs? cliArgs = null)
+    {
+        var mutex = new Mutex(true, @"Local\ReaDM.SingleInstance", out var firstInstance);
+        if (firstInstance)
+        {
+            _instanceMutex = mutex;
+            return true;
+        }
+        try
+        {
+            if (mutex.WaitOne(TimeSpan.Zero))
+            {
+                _instanceMutex = mutex;
+                return true;
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // The previous owner crashed while holding it; we own it now.
+            _instanceMutex = mutex;
+            return true;
+        }
+        mutex.Dispose();
+
+        var currentId = Environment.ProcessId;
+        var otherProcs = System.Diagnostics.Process.GetProcessesByName("ReaDM.Shell")
+            .Where(p => p.Id != currentId).ToList();
+
+        if (otherProcs.Count == 0)
+        {
+            // Mutex was orphaned or no actual other ReaDM.Shell process exists
+            return true;
+        }
+
+        if (SignalRunningInstance(cliArgs))
+        {
+            return false;
+        }
+
+        // If other processes did not respond to the pipe, kill stale/zombie instances and take over
+        foreach (var proc in otherProcs)
+        {
+            try { proc.Kill(); } catch { }
+        }
+        return true;
+    }
+
+    private static bool SignalRunningInstance(IdmCliArgs? cliArgs = null)
+    {
+        var signaled = false;
+        try
+        {
+            using var client = new System.IO.Pipes.NamedPipeClientStream(".", CaptureService.PipeName, System.IO.Pipes.PipeDirection.Out);
+            client.Connect(500);
+            using var writer = new StreamWriter(client) { AutoFlush = true };
+            if (cliArgs is { HasCli: true })
+            {
+                var payload = new
+                {
+                    action = "cli",
+                    url = cliArgs.DownloadUrl,
+                    savePath = cliArgs.LocalPath,
+                    name = cliArgs.LocalFileName,
+                    silent = cliArgs.Silent,
+                    addToQueue = cliArgs.AddToQueue,
+                    startQueue = cliArgs.StartQueue,
+                    exitOnComplete = cliArgs.ExitOnSuccess
+                };
+                writer.WriteLine(System.Text.Json.JsonSerializer.Serialize(payload));
+            }
+            else
+            {
+                writer.WriteLine("{\"action\":\"show\"}");
+            }
+            signaled = true;
+        }
+        catch
+        {
+        }
+        if (cliArgs is null || !cliArgs.Silent)
+        {
+            BringExistingWindowToFront();
+        }
+        return signaled;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    private static void BringExistingWindowToFront()
+    {
+        try
+        {
+            var currentId = Environment.ProcessId;
+            foreach (var proc in System.Diagnostics.Process.GetProcessesByName("ReaDM.Shell"))
+            {
+                if (proc.Id == currentId) continue;
+                var handle = proc.MainWindowHandle;
+                if (handle != IntPtr.Zero)
+                {
+                    ShowWindow(handle, 9); // SW_RESTORE
+                    SetForegroundWindow(handle);
+                    break;
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static (string action, int delayMs)[]? ParseSequence(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        List<(string, int)> items = new();
+        foreach (var part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var at = part.IndexOf('@');
+            if (at > 0 && int.TryParse(part[(at + 1)..], out var ms))
+            {
+                items.Add((part[..at].ToLowerInvariant(), ms));
+            }
+        }
+        return items.Count > 0 ? items.ToArray() : null;
+    }
+}
+

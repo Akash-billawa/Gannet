@@ -1,0 +1,2740 @@
+// ReaDM media panel: detects playable media on the page (video/audio elements,
+// <source> children, Open Graph / Twitter stream metadata, and direct media
+// links), merges HLS/DASH manifests observed by the worker's webRequest tap
+// (MSE pages expose no URL in the DOM), renders an IDM-parity draggable floating
+// panel and dropdown menu, and hands the operator's confirmed choices to the
+// ReaDM native host. Manifest entries are sent as stream items; progressive
+// http(s) files stay direct.
+(() => {
+  "use strict";
+  if (window.__readmMediaInstalled) return;
+  window.__readmMediaInstalled = true;
+
+  const VIDEO_EXT = new Set(["mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "mpg", "mpeg", "ts", "ogv"]);
+  const AUDIO_EXT = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "wma", "mid", "midi"]);
+  const SUB_EXT = new Set(["srt", "vtt", "sub", "ass", "ttml", "dfxp", "lrc"]);
+  const DOC_EXT = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "rtf", "odt", "csv"]);
+  const ARCHIVE_EXT = new Set(["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso"]);
+  const PROGRAM_EXT = new Set(["exe", "msi", "apk", "dmg"]);
+  const SKIP_EXT = new Set(["m3u8", "mpd"]);
+  const MEDIA_META = [
+    "og:video", "og:video:url", "og:video:secure_url",
+    "og:audio", "og:audio:url", "og:audio:secure_url",
+    "twitter:player:stream"
+  ];
+
+  function extOf(url) {
+    try {
+      const path = new URL(url, location.href).pathname;
+      const base = path.slice(path.lastIndexOf("/") + 1);
+      const dot = base.lastIndexOf(".");
+      return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function kindOf(url, hint) {
+    const ext = extOf(url);
+    if (VIDEO_EXT.has(ext)) return "video";
+    if (AUDIO_EXT.has(ext)) return "music";
+    if (SUB_EXT.has(ext)) return "sub";
+    if (DOC_EXT.has(ext)) return "doc";
+    if (ARCHIVE_EXT.has(ext)) return "archive";
+    if (PROGRAM_EXT.has(ext)) return "file";
+    if (hint === "audio") return "music";
+    if (hint === "video") return "video";
+    if (hint === "sub") return "sub";
+    if (hint === "doc") return "doc";
+    return "";
+  }
+
+  function isMediaFragment(url) {
+    if (!url) return false;
+    const probe = String(url).toLowerCase();
+    if (/\.(ts|m4s|m4v-frag|mp4-frag)(?:$|[?#/&=])/i.test(probe)) return true;
+    if (/[\b_/](seg|segment|chunk|frag|sq)[-_0-9]+/i.test(probe)) return true;
+    if (probe.includes("/range/") || probe.includes("&range=") || probe.includes("?range=")) return true;
+    if (probe.includes("/vid/avc1/") || probe.includes("/vid/audio/")) return true;
+    if (/\/(init|chunk)[-_0-9]*\.(mp4|m4s)/i.test(probe)) return true;
+    return false;
+  }
+
+  function cleanTitle(raw) {
+    let t = (raw || document.title || "video").trim();
+    // Strip leading notification counters like "(140) ", "(1) ", "(99+) "
+    t = t.replace(/^\([0-9+]+\)\s*/, "").trim();
+    // Strip site branding suffixes
+    t = t.replace(/\s*[-–|•]\s*(Hotstar|Disney\+?\s*Hotstar|YouTube|Netflix|Watch Free Online|Twitter|X|Bing|Google(?:\s*Search)?|Yahoo(?:\s*Search)?|DuckDuckGo|Baidu|Reddit|Facebook|Instagram|Vimeo|Dailymotion|Twitch).*$/i, "").trim();
+    // Strip trailing " / X" e.g. "Home / X" or "Profile / X"
+    t = t.replace(/\s*[\/|\-]\s*X$/i, "").trim();
+    t = t.replace(/\s+/g, " ");
+    if (t.length > 65) {
+      t = t.slice(0, 64).trim();
+    }
+    return t || "video";
+  }
+
+  function getYouTubeVideoId() {
+    try {
+      const path = location.pathname;
+      if (path.startsWith("/shorts/")) {
+        return path.split("/shorts/")[1].split(/[?#&/]/)[0];
+      }
+      if (path.startsWith("/watch")) {
+        return new URLSearchParams(location.search).get("v") || "";
+      }
+      if (path.startsWith("/live/")) {
+        return path.split("/live/")[1].split(/[?#&/]/)[0];
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function getYouTubeTitle() {
+    try {
+      // 1. YouTube Shorts active reel title
+      const activeReel = document.querySelector("ytd-reel-video-renderer[is-active], ytd-reel-video-renderer.active, [is-active]");
+      if (activeReel) {
+        const el = activeReel.querySelector("h2.title, yt-formatted-string.title, [id='title'], h2, .ytd-reel-player-header-renderer .title, .reel-player-header-renderer .title");
+        if (el && el.innerText && el.innerText.trim()) {
+          return cleanTitle(el.innerText.trim());
+        }
+      }
+
+      // 2. Regular watch page title in DOM
+      const watchTitle = document.querySelector("ytd-watch-metadata #title h1, h1.ytd-watch-metadata, #above-the-fold #title");
+      if (watchTitle && watchTitle.innerText && watchTitle.innerText.trim()) {
+        return cleanTitle(watchTitle.innerText.trim());
+      }
+
+      // 3. Document title (cleaned)
+      if (document.title) {
+        return cleanTitle(document.title);
+      }
+    } catch (_) {}
+    return "video";
+  }
+
+  function getMediaTitle(videoEl) {
+    try {
+      const host = location.hostname.toLowerCase();
+
+      // YouTube / YouTube Shorts
+      if (host.endsWith("youtube.com") || host === "youtu.be") {
+        return getYouTubeTitle();
+      }
+
+      // Twitter / X: extract tweet text and author
+      if (host.endsWith("twitter.com") || host.endsWith("x.com")) {
+        let article = videoEl ? videoEl.closest("article") : null;
+        if (!article) {
+          const videos = Array.from(document.querySelectorAll("article video"));
+          const activeVideo = videos.find((v) => !v.paused) || videos[0];
+          if (activeVideo) article = activeVideo.closest("article");
+        }
+        if (!article) article = document.querySelector('article[data-testid="tweet"]');
+        if (article) {
+          const textEl = article.querySelector('[data-testid="tweetText"]');
+          const userEl = article.querySelector('[data-testid="User-Name"]');
+          let author = "";
+          if (userEl) {
+            const authorText = userEl.innerText.split("\n")[0].trim();
+            if (authorText) author = authorText;
+          }
+          if (textEl && textEl.innerText.trim()) {
+            const text = textEl.innerText.trim().replace(/\s+/g, " ");
+            return cleanTitle(author ? `${author} - ${text}` : text);
+          }
+          if (author) return cleanTitle(`${author} Tweet Video`);
+        }
+      }
+
+      // Reddit: extract post title
+      if (host.endsWith("reddit.com")) {
+        const post = videoEl ? (videoEl.closest("shreddit-post") || videoEl.closest('[data-testid="post-container"]')) : null;
+        if (post) {
+          const postTitle = post.getAttribute("post-title") || post.querySelector("h1, h2, [slot='title']")?.innerText;
+          if (postTitle && postTitle.trim()) return cleanTitle(postTitle.trim());
+        }
+      }
+
+      // TikTok: extract caption
+      if (host.endsWith("tiktok.com")) {
+        const desc = document.querySelector('[data-e2e="browse-video-desc"], [data-e2e="video-desc"]');
+        if (desc && desc.innerText.trim()) return cleanTitle(desc.innerText.trim());
+      }
+
+      // OpenGraph / Twitter card metadata
+      const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute("content");
+      if (ogTitle && ogTitle.trim() && !/^(x|twitter|home)$/i.test(ogTitle.trim())) {
+        return cleanTitle(ogTitle);
+      }
+      const twTitle = document.querySelector('meta[name="twitter:title"]')?.getAttribute("content");
+      if (twTitle && twTitle.trim() && !/^(x|twitter|home)$/i.test(twTitle.trim())) {
+        return cleanTitle(twTitle);
+      }
+
+      // Main h1
+      const h1 = document.querySelector("h1");
+      if (h1 && h1.innerText.trim() && h1.innerText.trim().length > 3 && h1.innerText.trim().length < 100) {
+        return cleanTitle(h1.innerText.trim());
+      }
+    } catch (_) {}
+
+    return cleanTitle(document.title);
+  }
+
+  function isPlatformPermalink() {
+    try {
+      const host = location.hostname.toLowerCase();
+      const path = location.pathname.toLowerCase();
+      if (host.endsWith("youtube.com") || host === "youtu.be") {
+        return path.startsWith("/watch") || path.startsWith("/shorts") || path.startsWith("/live");
+      }
+      if (host.includes("hotstar.com") || host.includes("netflix.com") || host.includes("twitch.tv")) {
+        return true;
+      }
+      if (host.endsWith("twitter.com") || host.endsWith("x.com")) {
+        return path.includes("/status/");
+      }
+      if (host.endsWith("reddit.com") || host === "v.redd.it") {
+        return path.includes("/comments/");
+      }
+      if (host.endsWith("tiktok.com")) {
+        return path.includes("/video/");
+      }
+      if (host.endsWith("vimeo.com")) {
+        return /\/[0-9]+/.test(path);
+      }
+      if (host.endsWith("dailymotion.com")) {
+        return path.includes("/video/");
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function isSearchEngine() {
+    try {
+      const host = location.hostname.toLowerCase();
+      const path = location.pathname.toLowerCase();
+      if (host.includes("bing.com")) return true;
+      if (host.includes("google.") && (path.startsWith("/search") || path === "/" || path.startsWith("/webhp"))) return true;
+      if (host.includes("yahoo.com") && path.includes("search")) return true;
+      if (host.includes("duckduckgo.com")) return true;
+      if (host.includes("baidu.com") && path.includes("s")) return true;
+      if (host.includes("yandex.") && path.includes("search")) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function hasActiveVideoOnSearch() {
+    const vids = Array.from(document.querySelectorAll("video"));
+    return vids.some((v) => (!v.paused && v.currentTime > 0) || (hoveredVideo && v === hoveredVideo));
+  }
+
+  function parseIsoDuration(str) {
+    if (!str) return "";
+    const match = str.match(/P(?:([0-9]+)D)?T?(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+(?:\.[0-9]+)?)S)?/i);
+    if (!match) return "";
+    const days = parseInt(match[1] || "0", 10);
+    const hours = parseInt(match[2] || "0", 10) + days * 24;
+    const mins = parseInt(match[3] || "0", 10);
+    const secs = Math.floor(parseFloat(match[4] || "0"));
+    if (hours > 0) {
+      return `${hours} hour(s) ${mins} min`;
+    }
+    if (mins > 0) {
+      return `${mins} min ${secs} sec`;
+    }
+    if (secs > 0) {
+      return `${secs} sec`;
+    }
+    return "";
+  }
+
+  function formatSecondsDuration(sec) {
+    if (!sec || isNaN(sec) || sec <= 0) return "";
+    const hours = Math.floor(sec / 3600);
+    const mins = Math.floor((sec % 3600) / 60);
+    const secs = Math.floor(sec % 60);
+    if (hours > 0) return `${hours} hour(s) ${mins} min`;
+    if (mins > 0) return `${mins} min ${secs} sec`;
+    return `${secs} sec`;
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || isNaN(bytes) || bytes <= 0) return "";
+    if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(1) + " GB";
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    if (bytes >= 1024) return Math.round(bytes / 1024) + " KB";
+    return bytes + " B";
+  }
+
+  function formatIdmLabel(index, rep, durationStr, pageTitle, sizeStr) {
+    const num = index + 1;
+    const title = cleanTitle(pageTitle);
+    const kbps = rep.bandwidth > 0 ? `${Math.floor(rep.bandwidth / 1024)} kbps` : "";
+    const q = Math.min(rep.width || rep.height, rep.height || rep.width) || rep.height || 0;
+    const isHd = q >= 720;
+    const is4k = q >= 2160;
+    let qual = "";
+    if (is4k) {
+      qual = `quality 2160p 4K`;
+    } else if (q > 0) {
+      qual = `quality ${q}p${isHd ? " HD" : ""}`;
+    }
+    const details = [durationStr, qual, kbps, sizeStr].filter(Boolean).join(", ");
+    return `${num}. ${title} MP4 file${details ? ", " + details : ""}`;
+  }
+
+  function formatDownloadFileName(rep, pageTitle) {
+    const clean = cleanTitle(pageTitle)
+      .replace(/[\\/:*?"<>|]+/g, "_")
+      .trim()
+      .slice(0, 60);
+    const q = Math.min(rep.width || rep.height, rep.height || rep.width) || rep.height || 0;
+    const isHd = q >= 720;
+    const qual = q > 0 ? `${q}p${isHd ? " HD" : ""}` : "video";
+    return `${clean} - ${qual}.mp4`;
+  }
+
+  function safeFileName(title, ext) {
+    const clean = (title || "video")
+      .replace(/[\\/:*?"<>|]+/g, "_")
+      .replace(/[\x00-\x1f\x7f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 75)
+      .trim();
+    const extension = (ext || "mp4").replace(/^\./, "").toLowerCase();
+    return `${clean}.${extension}`;
+  }
+
+  const YOUTUBE_ITAGS = {
+    // Video + Audio (Muxed Progressive)
+    "18": { quality: "360p", format: "MP4", ext: "mp4", kind: "video" },
+    "22": { quality: "720p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "37": { quality: "1080p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "38": { quality: "3072p 4K", format: "MP4", ext: "mp4", kind: "video" },
+
+    // Video Only (MP4 / H.264 / AV1)
+    "571": { quality: "4320p 8K", format: "MP4", ext: "mp4", kind: "video" },
+    "401": { quality: "2160p 4K", format: "MP4", ext: "mp4", kind: "video" },
+    "400": { quality: "1440p 2K", format: "MP4", ext: "mp4", kind: "video" },
+    "137": { quality: "1080p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "299": { quality: "1080p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "312": { quality: "1080p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "399": { quality: "1080p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "136": { quality: "720p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "298": { quality: "720p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "311": { quality: "720p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "398": { quality: "720p HD", format: "MP4", ext: "mp4", kind: "video" },
+    "135": { quality: "480p", format: "MP4", ext: "mp4", kind: "video" },
+    "397": { quality: "480p", format: "MP4", ext: "mp4", kind: "video" },
+    "134": { quality: "360p", format: "MP4", ext: "mp4", kind: "video" },
+    "396": { quality: "360p", format: "MP4", ext: "mp4", kind: "video" },
+    "133": { quality: "240p", format: "MP4", ext: "mp4", kind: "video" },
+    "395": { quality: "240p", format: "MP4", ext: "mp4", kind: "video" },
+    "160": { quality: "144p", format: "MP4", ext: "mp4", kind: "video" },
+    "394": { quality: "144p", format: "MP4", ext: "mp4", kind: "video" },
+
+    // Video Only (WebM / VP9)
+    "272": { quality: "4320p 8K", format: "WebM", ext: "webm", kind: "video" },
+    "313": { quality: "2160p 4K", format: "WebM", ext: "webm", kind: "video" },
+    "315": { quality: "2160p 4K", format: "WebM", ext: "webm", kind: "video" },
+    "271": { quality: "1440p 2K", format: "WebM", ext: "webm", kind: "video" },
+    "308": { quality: "1440p 2K", format: "WebM", ext: "webm", kind: "video" },
+    "248": { quality: "1080p HD", format: "WebM", ext: "webm", kind: "video" },
+    "303": { quality: "1080p HD", format: "WebM", ext: "webm", kind: "video" },
+    "247": { quality: "720p HD", format: "WebM", ext: "webm", kind: "video" },
+    "302": { quality: "720p HD", format: "WebM", ext: "webm", kind: "video" },
+    "244": { quality: "480p", format: "WebM", ext: "webm", kind: "video" },
+    "243": { quality: "360p", format: "WebM", ext: "webm", kind: "video" },
+    "242": { quality: "240p", format: "WebM", ext: "webm", kind: "video" },
+    "278": { quality: "144p", format: "WebM", ext: "webm", kind: "video" },
+
+    // Audio Only
+    "140": { quality: "128 kbps", format: "M4A", ext: "m4a", kind: "music" },
+    "141": { quality: "256 kbps", format: "M4A", ext: "m4a", kind: "music" },
+    "139": { quality: "48 kbps", format: "M4A", ext: "m4a", kind: "music" },
+    "251": { quality: "160 kbps", format: "Opus", ext: "webm", kind: "music" },
+    "250": { quality: "70 kbps", format: "Opus", ext: "webm", kind: "music" },
+    "249": { quality: "50 kbps", format: "Opus", ext: "webm", kind: "music" }
+  };
+
+  function getYoutubeInfo(url) {
+    try {
+      if (!url.includes("videoplayback") && !url.includes("googlevideo.com")) return null;
+      const itagMatch = url.match(/[?&/]itag[=/](\d+)/);
+      const itag = itagMatch ? itagMatch[1] : "";
+      if (itag && YOUTUBE_ITAGS[itag]) {
+        return YOUTUBE_ITAGS[itag];
+      }
+      const qMatch = url.match(/[?&/]quality_label[=/]([0-9]+p[0-9]*)/i);
+      const mimeMatch = url.match(/[?&/]mime[=/]([a-zA-Z0-9%_-]+)/i);
+      const mime = mimeMatch ? decodeURIComponent(mimeMatch[1]).toLowerCase() : "";
+      const isAudio = mime.startsWith("audio");
+      const isWebm = mime.includes("webm");
+      const ext = isAudio ? (isWebm ? "webm" : "m4a") : (isWebm ? "webm" : "mp4");
+      const quality = qMatch ? qMatch[1] : (isAudio ? "Audio" : "Video");
+      return {
+        quality,
+        format: ext.toUpperCase(),
+        ext,
+        kind: isAudio ? "music" : "video"
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getYoutubeSize(url) {
+    try {
+      const clenMatch = url.match(/[?&/]clen[=/](\d+)/);
+      if (clenMatch) {
+        const val = parseInt(clenMatch[1], 10);
+        if (val > 0) return val;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  let cachedYtData = null;
+  window.addEventListener("readm:yt-data-ready", () => {
+    try {
+      const raw = document.documentElement.getAttribute("data-readm-yt");
+      if (raw) {
+        cachedYtData = JSON.parse(raw);
+        clearStreams();
+        scan();
+        refreshStreams();
+      }
+    } catch (_) {}
+  });
+
+  function getYouTubeFormats() {
+    try {
+      const isYt = location.hostname.endsWith("youtube.com") || location.hostname === "youtu.be";
+      if (!isYt) return null;
+      const isWatch = location.pathname.startsWith("/watch") || location.pathname.startsWith("/shorts") || location.pathname.startsWith("/live") || document.querySelector("video");
+      if (!isWatch) return null;
+
+      const currentVideoId = getYouTubeVideoId();
+
+      let summary = cachedYtData;
+      if (summary && summary.videoId && currentVideoId && summary.videoId !== currentVideoId) {
+        summary = null;
+        cachedYtData = null;
+      }
+      if (!summary) {
+        try {
+          const raw = document.documentElement.getAttribute("data-readm-yt");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (!currentVideoId || !parsed.videoId || parsed.videoId === currentVideoId) {
+              summary = parsed;
+              cachedYtData = parsed;
+            }
+          }
+        } catch (_) {}
+      }
+      if (!summary) {
+        try {
+          if (typeof window !== "undefined" && window.ytInitialPlayerResponse && window.ytInitialPlayerResponse.streamingData) {
+            const pr = window.ytInitialPlayerResponse;
+            const vid = pr.videoDetails && pr.videoDetails.videoId;
+            if (!currentVideoId || vid === currentVideoId) {
+              summary = {
+                videoId: vid || currentVideoId,
+                title: (pr.videoDetails && pr.videoDetails.title) || document.title,
+                duration: parseInt((pr.videoDetails && pr.videoDetails.lengthSeconds) || "0", 10) || 0,
+                adaptive: pr.streamingData.adaptiveFormats || [],
+                formats: pr.streamingData.formats || [],
+                captions: (pr.captions && pr.captions.playerCaptionsTracklistRenderer && pr.captions.playerCaptionsTracklistRenderer.captionTracks) || []
+              };
+            }
+          }
+        } catch (_) {}
+      }
+      if (!summary) {
+        try {
+          for (const s of document.scripts) {
+            const text = s.textContent || "";
+            const idx = text.indexOf("ytInitialPlayerResponse = ");
+            if (idx >= 0) {
+              const sub = text.slice(idx + 26);
+              let depth = 0;
+              let endIdx = -1;
+              for (let i = 0; i < sub.length; i++) {
+                if (sub[i] === "{") depth++;
+                else if (sub[i] === "}") {
+                  depth--;
+                  if (depth === 0) { endIdx = i; break; }
+                }
+              }
+              if (endIdx > 0) {
+                const parsed = JSON.parse(sub.slice(0, endIdx + 1));
+                const vid = parsed && parsed.videoDetails && parsed.videoDetails.videoId;
+                if (parsed && parsed.streamingData && (!currentVideoId || vid === currentVideoId)) {
+                  summary = {
+                    videoId: vid || currentVideoId,
+                    title: (parsed.videoDetails && parsed.videoDetails.title) || document.title,
+                    duration: parseInt((parsed.videoDetails && parsed.videoDetails.lengthSeconds) || "0", 10) || 0,
+                    adaptive: parsed.streamingData.adaptiveFormats || [],
+                    formats: parsed.streamingData.formats || [],
+                    captions: (parsed.captions && parsed.captions.playerCaptionsTracklistRenderer && parsed.captions.playerCaptionsTracklistRenderer.captionTracks) || []
+                  };
+                  break;
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      const title = (summary && summary.videoId === currentVideoId && summary.title && summary.title !== "video")
+        ? cleanTitle(summary.title)
+        : getYouTubeTitle();
+
+      let duration = (summary && summary.duration) || 0;
+      if (!duration) {
+        const activeVideo = document.querySelector("ytd-reel-video-renderer[is-active] video") || document.querySelector("video");
+        if (activeVideo && activeVideo.duration > 0) {
+          duration = Math.round(activeVideo.duration);
+        }
+      }
+
+      const adaptive = (summary && summary.adaptive) || [];
+      const formats = (summary && summary.formats) || [];
+      const all = [...formats, ...adaptive];
+
+      // Audio candidate for size computation
+      let audioBytes = 0;
+      const audioCand = all.find((f) => (f.mimeType || "").startsWith("audio"));
+      if (audioCand && audioCand.contentLength) {
+        audioBytes = parseInt(audioCand.contentLength, 10) || 0;
+      }
+      if (!audioBytes && duration > 0) {
+        audioBytes = Math.round((128000 * duration) / 8);
+      }
+
+      const results = [];
+
+      // Helper to identify video formats
+      function isVideoFormat(f) {
+        if (!f) return false;
+        const mime = (f.mimeType || "").toLowerCase();
+        if (mime.startsWith("audio/")) return false;
+        return mime.startsWith("video/") || Boolean(f.qualityLabel) || (f.height > 0) || (f.width > 0);
+      }
+
+      // Helper to extract vertical resolution standard (works for 16:9, portrait Shorts, and ultrawide)
+      function getFormatRes(f) {
+        if (f.qualityLabel) {
+          const m = String(f.qualityLabel).match(/^(\d+)p/i);
+          if (m) return parseInt(m[1], 10);
+        }
+        if (f.height && f.width) {
+          return Math.min(f.height, f.width);
+        }
+        if (f.height) return f.height;
+        if (f.width) return f.width;
+        return 0;
+      }
+
+      const videoFormats = all.filter(isVideoFormat);
+
+      // Supported standard tiers from 8K down to 144p
+      const ALL_TIERS = [
+        { res: 4320, label: "4320p 8K", isHd: true, kbps: 25000 },
+        { res: 2160, label: "2160p 4K", isHd: true, kbps: 15000 },
+        { res: 1440, label: "1440p 2K", isHd: true, kbps: 6000 },
+        { res: 1080, label: "1080p HD", isHd: true, kbps: 2800 },
+        { res: 720, label: "720p HD", isHd: true, kbps: 1600 },
+        { res: 480, label: "480p", isHd: false, kbps: 800 },
+        { res: 360, label: "360p", isHd: false, kbps: 450 },
+        { res: 240, label: "240p", isHd: false, kbps: 250 },
+        { res: 144, label: "144p", isHd: false, kbps: 120 }
+      ];
+
+      let candidateTiers = [];
+
+      if (videoFormats.length > 0) {
+        // Collect exact video formats matching each tier
+        candidateTiers = ALL_TIERS.filter((tier) => {
+          return videoFormats.some((f) => {
+            const r = getFormatRes(f);
+            if (r === tier.res) return true;
+            if (f.qualityLabel && f.qualityLabel.toLowerCase().startsWith(tier.res + "p")) return true;
+            return false;
+          });
+        });
+      } else {
+        // Metadata not loaded yet: inspect active on-page video element resolution
+        const activeVideo = document.querySelector("ytd-reel-video-renderer[is-active] video") || document.querySelector("video");
+        const detectedH = activeVideo && (activeVideo.videoHeight || activeVideo.videoWidth)
+          ? Math.min(activeVideo.videoWidth || activeVideo.videoHeight, activeVideo.videoHeight || activeVideo.videoWidth)
+          : 0;
+        const maxRes = detectedH > 0 ? detectedH : 1080;
+        candidateTiers = ALL_TIERS.filter((tier) => tier.res <= maxRes && tier.res >= 360);
+      }
+
+      for (const tier of candidateTiers) {
+        const matches = videoFormats.filter((f) => {
+          const r = getFormatRes(f);
+          if (r === tier.res) return true;
+          if (f.qualityLabel && f.qualityLabel.toLowerCase().startsWith(tier.res + "p")) return true;
+          return false;
+        });
+
+        let sizeBytes = 0;
+        let ext = "mp4";
+        let formatExt = "MP4";
+
+        if (matches.length > 0) {
+          // Prefer MP4 container; fallback to WebM
+          const mp4 = matches.find((f) => (f.mimeType || "").includes("mp4")) || matches[0];
+          const isMp4 = (mp4.mimeType || "").includes("mp4");
+          ext = isMp4 ? "mp4" : "webm";
+          formatExt = isMp4 ? "MP4" : "WebM";
+          const rawVideoBytes = parseInt(mp4.contentLength || "0", 10) || 0;
+          if (rawVideoBytes > 0) {
+            sizeBytes = rawVideoBytes + (audioBytes > 0 ? audioBytes : 0);
+          } else if (mp4.bitrate && duration > 0) {
+            sizeBytes = Math.round(((mp4.bitrate + 128000) * duration) / 8);
+          }
+        } else if (duration > 0) {
+          sizeBytes = Math.round(((tier.kbps * 1000) * duration) / 8);
+        }
+
+        const qualText = tier.label;
+        const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+        results.push({
+          quality: qualText,
+          format: formatExt,
+          ext,
+          kind: "video",
+          mediaType: "both",
+          size: sizeBytes,
+          sizeStr,
+          targetQuality: String(tier.res),
+          name: `${title} - ${qualText} (${formatExt}) [Video + Audio]${sizeStr ? ", " + sizeStr : ""}`,
+          downloadFileName: safeFileName(`${title} - ${qualText}`, "mp4")
+        });
+      }
+
+      // Audio track
+      let aBytes = audioBytes;
+      if (!aBytes && duration > 0) aBytes = Math.round((128000 * duration) / 8);
+      const aSizeStr = aBytes > 0 ? formatBytes(aBytes) : "";
+      results.push({
+        quality: "128 kbps",
+        format: "M4A",
+        ext: "m4a",
+        kind: "music",
+        mediaType: "audio",
+        size: aBytes,
+        sizeStr: aSizeStr,
+        targetQuality: "audio",
+        name: `${title} - 128 kbps (M4A) [Audio only]${aSizeStr ? ", " + aSizeStr : ""}`,
+        downloadFileName: safeFileName(title, "mp3")
+      });
+
+      // Subtitle / Caption tracks
+      if (summary && Array.isArray(summary.captions)) {
+        summary.captions.forEach((cap) => {
+          if (!cap || !cap.baseUrl) return;
+          const lang = (cap.name && (cap.name.simpleText || cap.name.runs?.[0]?.text)) || cap.languageCode || "English";
+          const subUrl = cap.baseUrl.includes("fmt=") ? cap.baseUrl : `${cap.baseUrl}&fmt=vtt`;
+          results.push({
+            quality: lang,
+            format: "VTT",
+            ext: "vtt",
+            kind: "sub",
+            mediaType: "sub",
+            size: 0,
+            sizeStr: "",
+            targetQuality: "sub",
+            name: `${title} - ${lang} [Subtitle/VTT]`,
+            downloadFileName: safeFileName(`${title} - ${lang}`, "vtt"),
+            urlOverride: subUrl
+          });
+        });
+      }
+
+      return results;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function mediaKey(url, stream) {
+    try {
+      const itagMatch = url.match(/[?&/]itag[=/](\d+)/);
+      const idMatch = url.match(/[?&/]id[=/]([a-zA-Z0-9_-]+)/);
+      const itag = itagMatch ? itagMatch[1] : "";
+      const id = idMatch ? idMatch[1] : "";
+      if (itag) return `yt:${id}:${itag}`;
+
+      const u = new URL(url);
+      return `${stream || "prog"}:${u.origin}${u.pathname}`;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  function normalize(raw, hint) {
+    if (!raw) return null;
+    let url;
+    try {
+      url = new URL(raw, location.href).href;
+    } catch (_) {
+      return null;
+    }
+    if (!/^https?:/i.test(url)) return null;
+    if (url.includes("#")) url = url.slice(0, url.indexOf("#"));
+    // Disallow HTML embed or watch pages being treated as direct media files
+    if (/\/(embed|watch|v|shorts)\//i.test(url) || url.includes("/watch?")) return null;
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname.endsWith("youtube.com") || parsed.hostname === "youtu.be") {
+        if (!parsed.hostname.includes("googlevideo.com") && !parsed.pathname.includes("videoplayback")) {
+          return null;
+        }
+      }
+    } catch (_) {}
+    const ext = extOf(url);
+    if (SKIP_EXT.has(ext)) return null;
+    const kind = kindOf(url, hint);
+    if (!kind) return null;
+    if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !SUB_EXT.has(ext) && !DOC_EXT.has(ext) && !ARCHIVE_EXT.has(ext) && !PROGRAM_EXT.has(ext) && !url.includes("videoplayback") && !url.includes("cdninstagram.com") && !url.includes("fbcdn.net")) {
+      return null;
+    }
+    return { url, kind, name: cleanTitle(document.title) + (ext ? "." + ext : (kind === "music" ? ".mp3" : ".mp4")) };
+  }
+
+  function normalizeStream(raw) {
+    if (!raw || typeof raw.url !== "string") return null;
+    let url;
+    try {
+      url = new URL(raw.url, location.href).href;
+    } catch (_) {
+      return null;
+    }
+    if (!/^https?:/i.test(url)) return null;
+    if (url.includes("#")) url = url.slice(0, url.indexOf("#"));
+    const stream = raw.stream === "dash" ? "dash" : (raw.stream === "hls" ? "hls" : "");
+    const kind = raw.kind === "music" ? "music" : (raw.kind === "stream" ? "stream" : "video");
+    let name = typeof raw.name === "string" ? raw.name.replace(/\.(m3u8|mpd)$/i, "") : "";
+    if (!name) name = cleanTitle(document.title);
+    const dashVideoId = stream === "dash" && typeof raw.dashVideoId === "string" ? raw.dashVideoId : "";
+    const dashAudioId = stream === "dash" && typeof raw.dashAudioId === "string" ? raw.dashAudioId : "";
+    return {
+      url,
+      kind,
+      stream,
+      size: typeof raw.size === "number" ? raw.size : 0,
+      name: name || "video",
+      dashVideoId,
+      dashAudioId,
+      key: candidateKey(url, stream, dashVideoId, dashAudioId)
+    };
+  }
+
+  function candidateKey(url, stream, dashVideoId, dashAudioId) {
+    return stream === "dash"
+      ? `${url}\n${dashVideoId || ""}\n${dashAudioId || ""}`
+      : url;
+  }
+
+  function xmlChildren(element, name) {
+    return Array.from((element && element.children) || [])
+      .filter((child) => child.localName === name);
+  }
+
+  function xmlAttr(element, name) {
+    return element && element.getAttribute ? element.getAttribute(name) : null;
+  }
+
+  function xmlInt(element, name) {
+    const value = parseInt(xmlAttr(element, name) || "", 10);
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  function codecsKind(codecs) {
+    const text = (codecs || "").toLowerCase();
+    if (/(avc|hvc|hev|vp0?9|av01)/.test(text)) return "video";
+    if (/(mp4a|opus|ac-3|ec-3|vorbis)/.test(text)) return "audio";
+    return "";
+  }
+
+  function parseDashManifest(text) {
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(text, "application/xml");
+    } catch (_) {
+      return null;
+    }
+    if (!doc || doc.getElementsByTagName("parsererror").length) return null;
+    const mpd = doc.documentElement;
+    if (!mpd || mpd.localName !== "MPD") return null;
+    const durationRaw = xmlAttr(mpd, "mediaPresentationDuration") || "";
+    const durationStr = parseIsoDuration(durationRaw);
+    const period = xmlChildren(mpd, "Period")[0];
+    if (!period) return null;
+    const periodProtected = xmlChildren(period, "ContentProtection").length > 0;
+    const videos = [];
+    const audios = [];
+    for (const adaptation of xmlChildren(period, "AdaptationSet")) {
+      const adaptationProtected = periodProtected
+        || xmlChildren(adaptation, "ContentProtection").length > 0;
+      const contentType = (xmlAttr(adaptation, "contentType") || "").toLowerCase();
+      const mainRole = xmlChildren(adaptation, "Role").some(
+        (role) => (xmlAttr(role, "value") || "").toLowerCase() === "main"
+      );
+      const adaptationMime = (xmlAttr(adaptation, "mimeType") || "").toLowerCase();
+      const adaptationCodecs = xmlAttr(adaptation, "codecs") || "";
+      const adaptationWidth = xmlInt(adaptation, "width");
+      const adaptationHeight = xmlInt(adaptation, "height");
+      for (const representation of xmlChildren(adaptation, "Representation")) {
+        const id = xmlAttr(representation, "id");
+        if (!id) continue;
+        const mime = (xmlAttr(representation, "mimeType") || adaptationMime).toLowerCase();
+        const codecs = xmlAttr(representation, "codecs") || adaptationCodecs;
+        const kind = contentType
+          || (mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : codecsKind(codecs));
+        if (kind !== "video" && kind !== "audio") continue;
+        const item = {
+          id,
+          bandwidth: xmlInt(representation, "bandwidth"),
+          width: xmlInt(representation, "width") || adaptationWidth,
+          height: xmlInt(representation, "height") || adaptationHeight,
+          isMain: kind === "audio" && mainRole,
+          protected: adaptationProtected
+            || xmlChildren(representation, "ContentProtection").length > 0
+        };
+        if (kind === "video") videos.push(item);
+        else audios.push(item);
+      }
+    }
+    videos.sort((a, b) => a.bandwidth - b.bandwidth);
+    audios.sort((a, b) => (Number(b.isMain) - Number(a.isMain)) || (b.bandwidth - a.bandwidth));
+    return {
+      durationStr,
+      videos,
+      audios,
+      audio: audios.find((item) => !item.protected) || null
+    };
+  }
+
+  function collect() {
+    const found = new Map();
+
+    // YouTube rich formats handler: directly parse available video/audio streams with resolutions and sizes
+    if (location.hostname.endsWith("youtube.com") || location.hostname === "youtu.be") {
+      const ytFormats = getYouTubeFormats();
+      if (ytFormats && ytFormats.length) {
+        ytFormats.forEach((item, index) => {
+          const isOverride = Boolean(item.urlOverride);
+          const key = isOverride ? `yt-sub:${item.urlOverride}` : `yt:${item.targetQuality}:${item.ext}`;
+          found.set(key, {
+            url: item.urlOverride || location.href,
+            kind: item.kind,
+            mediaType: item.mediaType || (item.kind === "music" ? "audio" : "both"),
+            stream: isOverride ? "" : "youtube",
+            size: item.size,
+            name: `${index + 1}. ${item.name}`,
+            downloadFileName: item.downloadFileName,
+            dashVideoId: isOverride ? "" : item.targetQuality,
+            dashAudioId: "",
+            key,
+            autoCheck: index === 0
+          });
+        });
+        return [...found.values()];
+      }
+    }
+
+    let directIndex = 0;
+    const add = (raw, hint) => {
+      const item = normalize(raw, hint);
+      if (item && !found.has(item.url)) found.set(item.url, item);
+    };
+
+    document.querySelectorAll("video, audio").forEach((el) => {
+      if (isSearchEngine() && el.paused && el.currentTime === 0 && (!hoveredVideo || el !== hoveredVideo)) {
+        return;
+      }
+      const hint = el.tagName === "AUDIO" ? "audio" : "video";
+      const src = el.currentSrc || el.getAttribute("src");
+      if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
+        const item = normalize(src, hint);
+        if (item && !found.has(item.url)) {
+          const dur = formatSecondsDuration(el.duration);
+          const height = el.videoHeight || 0;
+          const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
+          const ext = extOf(src) || (hint === "audio" ? "mp3" : "mp4");
+          const formatExt = ext.toUpperCase();
+          const title = getMediaTitle(el);
+          const isAudio = hint === "audio";
+          const mediaType = isAudio ? "audio" : "both";
+          const typeTag = isAudio ? "[Audio only]" : "[Video + Audio]";
+          const details = [dur, qual].filter(Boolean).join(", ");
+          const name = `${title} ${formatExt} file ${typeTag}${details ? ", " + details : ""}`;
+          directIndex++;
+          found.set(item.url, {
+            ...item,
+            name,
+            mediaType,
+            downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
+            autoCheck: true
+          });
+        }
+      }
+      el.querySelectorAll("source").forEach((s) => {
+        const sSrc = s.getAttribute("src");
+        if (sSrc && !sSrc.startsWith("blob:") && !sSrc.startsWith("data:")) {
+          add(sSrc, hint);
+        }
+      });
+      el.querySelectorAll("track").forEach((tr) => {
+        const src = tr.getAttribute("src");
+        if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
+          try {
+            const trUrl = new URL(src, location.href).href;
+            const lang = tr.getAttribute("label") || tr.getAttribute("srclang") || "Subtitles";
+            const ext = extOf(trUrl) || "srt";
+            const title = getMediaTitle(el);
+            const key = `track:${trUrl}`;
+            if (!found.has(key)) {
+              found.set(key, {
+                url: trUrl,
+                kind: "sub",
+                mediaType: "sub",
+                stream: "",
+                name: `${title} - ${lang} [${ext.toUpperCase()} Subtitle]`,
+                downloadFileName: safeFileName(`${title} - ${lang}`, ext),
+                size: 0,
+                key,
+                autoCheck: false
+              });
+            }
+          } catch (_) {}
+        }
+      });
+    });
+
+    document.querySelectorAll('meta[property], meta[name]').forEach((meta) => {
+      const key = (meta.getAttribute("property") || meta.getAttribute("name") || "").toLowerCase();
+      if (!MEDIA_META.includes(key)) return;
+      const hint = key.includes("audio") ? "audio" : "video";
+      const content = meta.getAttribute("content");
+      if (content && !content.startsWith("blob:") && !content.startsWith("data:")) {
+        add(content, hint);
+      }
+    });
+
+    document.querySelectorAll("a[href]").forEach((a) => {
+      if (isSearchEngine()) return; // Never harvest external web search result links as download candidates
+      const href = a.getAttribute("href");
+      if (!href || href.startsWith("javascript:") || href.startsWith("#")) return;
+      const ext = extOf(href);
+      const isDownload = a.hasAttribute("download");
+      const isMedia = VIDEO_EXT.has(ext) || AUDIO_EXT.has(ext);
+      const isSub = SUB_EXT.has(ext);
+      const isDoc = DOC_EXT.has(ext);
+      const isArchive = ARCHIVE_EXT.has(ext);
+      const isProgram = PROGRAM_EXT.has(ext);
+
+      if (isMedia || isSub || isDoc || isArchive || isProgram || (isDownload && ext)) {
+        try {
+          const absUrl = new URL(href, location.href).href;
+          if (absUrl.startsWith("http://") || absUrl.startsWith("https://")) {
+            const kind = isSub ? "sub" : isDoc ? "doc" : isArchive ? "archive" : isProgram ? "file" : isMedia ? kindOf(absUrl, "") : "file";
+            const mediaType = isSub ? "sub" : isDoc ? "doc" : isArchive ? "archive" : isProgram ? "file" : isMedia ? (kind === "music" ? "audio" : "both") : "file";
+            const rawText = (a.innerText || a.getAttribute("download") || a.getAttribute("title") || "").trim();
+            const urlFileName = decodeURIComponent(absUrl.split("/").pop()?.split(/[?#]/)[0] || "file");
+            const cleanBase = cleanTitle(rawText || urlFileName.replace(/\.[a-z0-9]+$/i, "")) || "file";
+            const tag = isSub ? (ext === "srt" ? "[Subtitle/SRT]" : "[Subtitle]") : isDoc ? "[Document]" : isArchive ? "[Archive]" : isProgram ? "[Program]" : isMedia ? (kind === "music" ? "[Audio only]" : "[Video + Audio]") : "[File]";
+            const key = `link:${absUrl}`;
+            if (!found.has(key) && !found.has(absUrl)) {
+              found.set(key, {
+                url: absUrl,
+                kind,
+                mediaType,
+                stream: "",
+                name: `${cleanBase} ${ext ? ext.toUpperCase() : "FILE"} ${tag}`,
+                downloadFileName: safeFileName(cleanBase, ext || "bin"),
+                size: 0,
+                key,
+                autoCheck: false
+              });
+            }
+          }
+        } catch (_) {}
+      }
+    });
+
+    // Check known media platforms ONLY IF on an actual video permalink AND no direct streams were found yet
+    if (isPlatformPermalink() && document.querySelector("video") && found.size === 0) {
+      const pKey = `platform:${location.href}`;
+      if (!found.has(pKey)) {
+        const title = getMediaTitle(document.querySelector("video"));
+        found.set(pKey, {
+          url: location.href,
+          stream: "ytdl",
+          kind: "video",
+          mediaType: "both",
+          size: 0,
+          name: `${title} - Best Quality (MP4) [Video + Audio]`,
+          downloadFileName: safeFileName(title, "mp4"),
+          dashVideoId: "best",
+          key: pKey,
+          autoCheck: true
+        });
+      }
+    }
+
+    const knownHlsSubUrls = new Set();
+    for (const [_, variants] of hlsManifests.entries()) {
+      if (Array.isArray(variants)) {
+        for (const v of variants) {
+          if (v.url) {
+            knownHlsSubUrls.add(v.url);
+            try { knownHlsSubUrls.add(new URL(v.url).pathname); } catch (_) {}
+          }
+          if (v.audioUrl) {
+            knownHlsSubUrls.add(v.audioUrl);
+            try { knownHlsSubUrls.add(new URL(v.audioUrl).pathname); } catch (_) {}
+          }
+        }
+      }
+    }
+
+    for (const raw of networkItems) {
+      if (isSearchEngine() && !hasActiveVideoOnSearch()) {
+        continue;
+      }
+      const base = normalizeStream(raw);
+      if (!base) continue;
+      if (isMediaFragment(base.url)) continue;
+      if (knownHlsSubUrls.has(base.url)) continue;
+      try {
+        if (knownHlsSubUrls.has(new URL(base.url).pathname)) continue;
+      } catch (_) {}
+      if (base.stream === "dash") {
+        const manifest = dashManifests.get(base.url);
+        if (!manifest) {
+          // Waiting for background probe to parse manifest
+          continue;
+        }
+        const videoEl = document.querySelector("video");
+        const title = getMediaTitle(videoEl);
+        const videos = manifest.videos.filter((rep) => !rep.protected);
+        if (videos.length) {
+          const audioId = manifest.audio ? manifest.audio.id : "";
+          const dur = manifest.durationStr || (videoEl && videoEl.duration > 0 ? formatSecondsDuration(videoEl.duration) : "");
+          videos.forEach((rep, index) => {
+            const key = candidateKey(base.url, "dash", rep.id, audioId);
+            if (found.has(key)) return;
+            const rawDur = videoEl && videoEl.duration > 0 ? videoEl.duration : 0;
+            const sizeBytes = (rawDur > 0 && rep.bandwidth > 0) ? Math.round((rep.bandwidth * rawDur) / 8) : 0;
+            const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+            const hasAudio = Boolean(audioId);
+            const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
+            const label = `${formatIdmLabel(index, rep, dur, title, sizeStr)} ${typeTag}`;
+            const downloadFileName = formatDownloadFileName(rep, title);
+            found.set(key, {
+              ...base,
+              key,
+              name: label,
+              downloadFileName,
+              mediaType: hasAudio ? "both" : "video",
+              size: sizeBytes,
+              dashVideoId: rep.id,
+              dashAudioId: audioId,
+              autoCheck: index === videos.length - 1
+            });
+          });
+          continue;
+        } else if (manifest.videos.length > 0) {
+          // All video tracks are DRM protected (e.g. Disney+ Widevine)
+          const key = `drm:${base.url}`;
+          if (!found.has(key)) {
+            found.set(key, {
+              ...base,
+              key,
+              name: `🔒 ${title} (Protected DRM Stream)`,
+              isDrmProtected: true,
+              autoCheck: false
+            });
+          }
+          continue;
+        }
+      }
+
+      if (base.stream === "hls") {
+        const variants = hlsManifests.get(base.url);
+        if (variants && variants.length) {
+          const videoEl = document.querySelector("video");
+          const dur = (videoEl && videoEl.duration > 0) ? videoEl.duration : (variants[0].duration || 0);
+          const durStr = dur > 0 ? formatSecondsDuration(dur) : "";
+          const title = getMediaTitle(videoEl);
+
+          variants.forEach((v, index) => {
+            if (v.isSubtitle) {
+              const key = `hls-sub:${v.url}`;
+              if (found.has(key)) return;
+              const subLabel = v.subName || "Subtitles";
+              const subExt = extOf(v.url) || "vtt";
+              const name = `${title} - ${subLabel} [${subExt.toUpperCase()} Subtitle]`;
+              const downloadFileName = safeFileName(`${title} - ${subLabel}`, subExt);
+              found.set(key, {
+                ...base,
+                url: v.url,
+                key,
+                kind: "sub",
+                mediaType: "sub",
+                name,
+                downloadFileName,
+                size: 0,
+                stream: "hls",
+                dashAudioId: "",
+                isDrmProtected: false,
+                autoCheck: false
+              });
+              return;
+            }
+
+            if (v.isAudioOnly) {
+              const key = `hls-audio:${v.url}`;
+              if (found.has(key)) return;
+              const kbps = v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "128 kbps";
+              const sizeBytes = (dur > 0 && v.bandwidth > 0) ? Math.round((v.bandwidth * dur) / 8) : 0;
+              const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+              const details = [durStr, kbps, sizeStr].filter(Boolean).join(", ");
+              const name = `${title} - Audio [Audio only]${details ? ", " + details : ""}`;
+              const downloadFileName = safeFileName(`${title} - Audio`, "m4a");
+              found.set(key, {
+                ...base,
+                url: v.url,
+                key,
+                kind: "music",
+                mediaType: "audio",
+                name,
+                downloadFileName,
+                size: sizeBytes,
+                stream: "hls",
+                dashAudioId: "",
+                isDrmProtected: false,
+                autoCheck: false
+              });
+              return;
+            }
+
+            const q = v.qualityP || v.height || 0;
+            const isHd = q >= 720;
+            const is4k = q >= 2160;
+            const qual = is4k ? "2160p 4K" : q > 0 ? `${q}p${isHd ? " HD" : ""}` : (v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "");
+            const kbps = v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "";
+            const sizeBytes = (dur > 0 && v.bandwidth > 0) ? Math.round((v.bandwidth * dur) / 8) : 0;
+            const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+            const key = `hls:${v.url}`;
+            if (found.has(key)) return;
+
+            const hasAudio = Boolean(v.audioUrl || (v.codecs && v.codecs.includes("mp4a")));
+            const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
+            const details = [durStr, qual ? `quality ${qual}` : "", kbps, sizeStr].filter(Boolean).join(", ");
+            const name = `${title} MP4 file ${typeTag}${details ? ", " + details : ""}`;
+            const downloadFileName = safeFileName(`${title} - ${qual || "video"}${hasAudio ? "" : " (no audio)"}`, "mp4");
+
+            found.set(key, {
+              ...base,
+              url: v.url,
+              key,
+              name,
+              downloadFileName,
+              size: sizeBytes,
+              stream: "hls",
+              kind: "video",
+              mediaType: hasAudio ? "both" : "video",
+              dashAudioId: v.audioUrl || "",
+              isDrmProtected: Boolean(v.protected),
+              autoCheck: index === 0
+            });
+          });
+          continue;
+        }
+      }
+
+      if (isMediaFragment(base.url)) continue;
+      if (knownHlsSubUrls.has(base.url)) continue;
+      try {
+        if (knownHlsSubUrls.has(new URL(base.url).pathname)) continue;
+      } catch (_) {}
+
+      const ytInfo = getYoutubeInfo(base.url);
+      const mKey = mediaKey(base.url, base.stream);
+      if (found.has(mKey)) continue;
+
+      const num = found.size + 1;
+      const title = getMediaTitle(document.querySelector("video"));
+      let name = "";
+      let downloadFileName = "";
+
+      const sizeVal = (base.size && base.size > 0) ? base.size : getYoutubeSize(base.url);
+      base.size = sizeVal;
+
+      let mediaType = "video";
+      let typeTag = "[Video]";
+      if (ytInfo) {
+        if (ytInfo.kind === "music") {
+          mediaType = "audio";
+          typeTag = "[Audio only]";
+        } else if (["18", "22", "37", "38"].includes(ytInfo.itag || "")) {
+          mediaType = "both";
+          typeTag = "[Video + Audio]";
+        } else {
+          mediaType = "video";
+          typeTag = "[Video (no audio)]";
+        }
+        const sizeStr = sizeVal > 0 ? formatBytes(sizeVal) : "";
+        name = `${num}. ${title} - ${ytInfo.quality} (${ytInfo.format}) ${typeTag}${sizeStr ? ", " + sizeStr : ""}`;
+        downloadFileName = safeFileName(`${title} - ${ytInfo.quality}${mediaType === "video" ? " (no audio)" : ""}`, ytInfo.ext);
+
+        found.set(mKey, {
+          ...base,
+          key: mKey,
+          name,
+          downloadFileName,
+          mediaType,
+          autoCheck: true
+        });
+      } else {
+        const isSub = base.kind === "sub" || SUB_EXT.has(extOf(base.url));
+        const isDoc = base.kind === "doc" || DOC_EXT.has(extOf(base.url));
+        const isArchive = base.kind === "archive" || ARCHIVE_EXT.has(extOf(base.url));
+        const isProgram = base.kind === "file" || PROGRAM_EXT.has(extOf(base.url));
+        const isAudio = base.kind === "music" || base.kind === "audio" || AUDIO_EXT.has(extOf(base.url));
+
+        if (isSub) {
+          mediaType = "sub";
+          const subExt = extOf(base.url) || "srt";
+          typeTag = subExt === "srt" ? "[Subtitle/SRT]" : "[Subtitle]";
+        } else if (isDoc) {
+          mediaType = "doc";
+          typeTag = "[Document]";
+        } else if (isArchive) {
+          mediaType = "archive";
+          typeTag = "[Archive]";
+        } else if (isProgram) {
+          mediaType = "file";
+          typeTag = "[Program]";
+        } else if (isAudio) {
+          mediaType = "audio";
+          typeTag = "[Audio only]";
+        } else {
+          mediaType = "both";
+          typeTag = "[Video + Audio]";
+        }
+
+        const ext = extOf(base.url) || (isSub ? "srt" : isDoc ? "pdf" : isArchive ? "zip" : isProgram ? "exe" : isAudio ? "mp3" : "mp4");
+        const formatExt = ext.toUpperCase();
+        const sizeStr = sizeVal > 0 ? formatBytes(sizeVal) : "";
+        const itemTitle = (isDoc || isArchive || isProgram || isSub)
+          ? (decodeURIComponent(base.url.split("/").pop()?.split(/[?#]/)[0] || "").replace(/\.[a-z0-9]+$/i, "") || title)
+          : title;
+        name = `${num}. ${itemTitle} ${formatExt} file ${typeTag}${sizeStr ? ", " + sizeStr : ""}`;
+        downloadFileName = safeFileName(itemTitle, ext);
+
+        found.set(mKey, {
+          ...base,
+          key: mKey,
+          name,
+          downloadFileName,
+          mediaType,
+          autoCheck: !isSub && !isDoc && !isArchive && !isProgram
+        });
+      }
+    }
+
+    // Direct video element check (if not yet found from network)
+    if (!found.size) {
+      const allVideos = Array.from(document.querySelectorAll("video")).filter((v) => {
+        if (isSearchEngine() && v.paused && v.currentTime === 0 && (!hoveredVideo || v !== hoveredVideo)) return false;
+        const r = v.getBoundingClientRect();
+        return (r.width >= 160 && r.height >= 90) || !v.paused || v.duration > 0;
+      });
+      if (allVideos.length) {
+        const v = allVideos.find((el) => !el.paused) || allVideos[0];
+        const directSrc = (v.currentSrc && /^https?:/i.test(v.currentSrc)) ? v.currentSrc
+          : (v.src && /^https?:/i.test(v.src)) ? v.src
+          : null;
+        if (directSrc) {
+          const title = getMediaTitle(v);
+          const ext = extOf(directSrc) || "mp4";
+          const dur = formatSecondsDuration(v.duration);
+          const height = v.videoHeight || 720;
+          const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
+          const details = [dur, qual].filter(Boolean).join(", ");
+          const name = `1. ${title} ${ext.toUpperCase()} file [Video + Audio]${details ? ", " + details : ""}`;
+          found.set(directSrc, {
+            url: directSrc,
+            kind: "video",
+            mediaType: "both",
+            stream: "",
+            name,
+            downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
+            key: directSrc,
+            autoCheck: true
+          });
+        }
+      }
+    }
+
+    const result = [...found.values()].sort((a, b) => {
+      // DRM streams go to bottom
+      if (Boolean(a.isDrmProtected) !== Boolean(b.isDrmProtected)) return a.isDrmProtected ? 1 : -1;
+
+      // Group ordering: Videos (0) > Audio (1) > Subtitles (2) > Other Files (3)
+      const rank = (it) => {
+        if (it.mediaType === "both" || (it.kind === "video" && it.mediaType !== "audio")) return 0;
+        if (it.mediaType === "audio" || it.kind === "music" || it.kind === "audio") return 1;
+        if (it.mediaType === "sub" || it.kind === "sub") return 2;
+        return 3;
+      };
+      const rankA = rank(a);
+      const rankB = rank(b);
+      if (rankA !== rankB) return rankA - rankB;
+
+      // Sort by size descending if available
+      const aSize = a.size || 0;
+      const bSize = b.size || 0;
+      if (aSize !== bSize) return bSize - aSize;
+      return 0;
+    });
+
+    result.forEach((item, idx) => {
+      const cleanLabel = item.name.replace(/^[0-9]+\.\s*/, "");
+      item.name = `${idx + 1}. ${cleanLabel}`;
+    });
+    return result;
+  }
+
+  const host = document.createElement("div");
+  host.setAttribute("data-readm-panel", "1");
+  host.style.cssText = "all: initial; display: block; position: fixed; right: 16px; top: 16px; z-index: 2147483647;";
+  const shadow = host.attachShadow({ mode: "open" });
+
+  let expanded = false;
+  let dismissed = false;
+  let helpDialogVisible = false;
+  let toastMessage = "";
+  let toastTimer = null;
+  let lastUrl = location.href;
+  let lastVideoId = "";
+  let candidates = [];
+  let networkItems = [];
+  let networkSignature = "";
+  const knownKeys = new Set();
+  const dashManifests = new Map();
+  const dashPending = new Set();
+  const dashRetry = new Map();
+  const hlsManifests = new Map();
+  const hlsPending = new Set();
+  const hlsRetry = new Map();
+
+
+  // Dragging state
+  let isDragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragStartLeft = 0;
+  let dragStartTop = 0;
+  let hasDragged = false;
+  let customPosition = null;
+  let hoveredVideo = null;
+  let hoverHideTimer = null;
+
+  const CSS = `
+    :host {
+      all: initial;
+      display: block;
+      position: fixed;
+      z-index: 2147483647;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    * { box-sizing: border-box; }
+
+    .idm-bar {
+      display: inline-flex;
+      align-items: stretch;
+      background: linear-gradient(to bottom, #fbfcfd 0%, #edf1f5 45%, #d8e2ec 52%, #cad7e6 100%);
+      border: 1px solid #7a98b5;
+      border-radius: 3px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      height: 22px;
+      padding: 0;
+      user-select: none;
+      position: relative;
+      cursor: grab;
+    }
+    .idm-bar.dragging {
+      cursor: grabbing;
+      opacity: 0.92;
+    }
+
+    .idm-main-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: transparent;
+      border: none;
+      padding: 1px 7px 1px 6px;
+      cursor: pointer;
+      font: inherit;
+    }
+    .idm-main-btn:hover {
+      background: linear-gradient(to bottom, #ffffff 0%, #f4f7fa 45%, #e2ecf7 52%, #d2e0f0 100%);
+    }
+    .idm-main-btn:active {
+      background: linear-gradient(to bottom, #cad7e6 0%, #d8e2ec 50%, #edf1f5 100%);
+    }
+
+    .idm-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      pointer-events: none;
+    }
+    .idm-icon svg {
+      filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+    }
+
+    .idm-text {
+      color: #d82b00;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: -0.1px;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .idm-sep {
+      width: 1px;
+      background: #9fb3c8;
+      box-shadow: 1px 0 0 rgba(255, 255, 255, 0.6);
+      flex: none;
+      pointer-events: none;
+    }
+
+    .idm-help-btn, .idm-close-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: none;
+      padding: 0 5px;
+      cursor: pointer;
+      font: inherit;
+    }
+    .idm-help-btn {
+      color: #2b579a;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .idm-close-btn {
+      color: #374151;
+      font-weight: 700;
+      font-size: 10px;
+    }
+    .idm-help-btn:hover, .idm-close-btn:hover {
+      background: rgba(255, 255, 255, 0.5);
+    }
+    .idm-help-btn:active, .idm-close-btn:active {
+      background: rgba(0, 0, 0, 0.1);
+    }
+
+    .idm-menu {
+      position: absolute;
+      top: 24px;
+      right: 0;
+      background: #1e1e1e;
+      border: 1px solid #333333;
+      border-radius: 4px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      padding: 4px 0;
+      min-width: 420px;
+      max-width: min(780px, 92vw);
+      max-height: min(420px, 68vh);
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: #555555 #1e1e1e;
+      z-index: 2147483647;
+      display: flex;
+      flex-direction: column;
+      cursor: default;
+    }
+    .idm-menu::-webkit-scrollbar {
+      width: 7px;
+    }
+    .idm-menu::-webkit-scrollbar-track {
+      background: #1e1e1e;
+      border-radius: 4px;
+    }
+    .idm-menu::-webkit-scrollbar-thumb {
+      background: #555555;
+      border-radius: 4px;
+    }
+    .idm-menu::-webkit-scrollbar-thumb:hover {
+      background: #777777;
+    }
+
+    .idm-menu-item {
+      display: flex;
+      align-items: center;
+      padding: 6px 14px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: #ffffff;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      user-select: none;
+    }
+    .idm-menu-item:hover {
+      background: #333333;
+    }
+    .idm-type-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      margin-right: 8px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .idm-badge-both {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+    .idm-badge-no-audio {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+    .idm-badge-audio {
+      background: rgba(139, 92, 246, 0.2);
+      color: #a78bfa;
+      border: 1px solid rgba(139, 92, 246, 0.4);
+    }
+    .idm-badge-sub {
+      background: rgba(6, 182, 212, 0.2);
+      color: #22d3ee;
+      border: 1px solid rgba(6, 182, 212, 0.4);
+    }
+    .idm-badge-doc {
+      background: rgba(59, 130, 246, 0.2);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+    .idm-badge-archive {
+      background: rgba(148, 163, 184, 0.2);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+    }
+    .idm-badge-file {
+      background: rgba(100, 116, 139, 0.2);
+      color: #94a3b8;
+      border: 1px solid rgba(100, 116, 139, 0.4);
+    }
+    .idm-item-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-grow: 1;
+    }
+    .idm-download-all {
+      font-weight: 500;
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+    .idm-menu-divider {
+      height: 1px;
+      background: #333333;
+      margin: 3px 0;
+    }
+
+    .idm-toast {
+      position: absolute;
+      top: 26px;
+      right: 0;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #60a5fa;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      animation: idmFade 2.5s forwards;
+    }
+    @keyframes idmFade {
+      0% { opacity: 0; transform: translateY(-4px); }
+      15% { opacity: 1; transform: translateY(0); }
+      80% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    /* Modal Backdrop */
+    .idm-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2147483647;
+      cursor: default;
+    }
+
+    /* Modal Dialog Window (IDM Parity) */
+    .idm-dialog {
+      width: 401px;
+      background: #ffffff;
+      border: 1px solid #707070;
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      animation: idmDialogFadeIn 0.12s ease-out;
+    }
+
+    @keyframes idmDialogFadeIn {
+      from { opacity: 0; transform: scale(0.97); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    /* Dialog Titlebar */
+    .idm-dialog-titlebar {
+      height: 30px;
+      background: #cfaf6e;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 0 0 10px;
+      user-select: none;
+      border-bottom: 1px solid #b89855;
+    }
+
+    .idm-dialog-title {
+      font-size: 12px;
+      font-weight: 500;
+      color: #1a1a1a;
+      letter-spacing: 0.1px;
+    }
+
+    .idm-dialog-close {
+      width: 34px;
+      height: 30px;
+      background: transparent;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: #3a3528;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+      transition: background 0.1s, color 0.1s;
+    }
+    .idm-dialog-close:hover {
+      background: #e81123;
+      color: #ffffff;
+    }
+
+    /* Dialog Body */
+    .idm-dialog-body {
+      background: #ffffff;
+      padding: 18px 20px 20px 18px;
+      display: flex;
+      align-items: flex-start;
+      gap: 15px;
+    }
+
+    .idm-info-circle {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #0f8cdb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-family: "Segoe UI", Georgia, serif;
+      font-weight: 700;
+      font-size: 21px;
+      font-style: italic;
+      flex-shrink: 0;
+      user-select: none;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    }
+
+    .idm-dialog-text {
+      font-size: 12px;
+      line-height: 1.4;
+      color: #000000;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    }
+
+    .idm-dialog-p {
+      margin: 0 0 12px 0;
+    }
+    .idm-dialog-p:last-child {
+      margin: 0;
+    }
+
+    /* Dialog Footer */
+    .idm-dialog-footer {
+      height: 44px;
+      background: #f0f0f0;
+      border-top: 1px solid #e2e2e2;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 16px;
+    }
+
+    .idm-dialog-ok-btn {
+      width: 74px;
+      height: 23px;
+      background: #fdfdfd;
+      border: 1px solid #0078d7;
+      border-radius: 3px;
+      font-family: inherit;
+      font-size: 11.5px;
+      color: #000000;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+    }
+    .idm-dialog-ok-btn:hover {
+      background: #e5f1fb;
+      border-color: #0078d7;
+    }
+    .idm-dialog-ok-btn:active {
+      background: #cce4f7;
+    }
+    .idm-dialog-ok-btn:focus-visible {
+      box-shadow: 0 0 0 1px #0078d7;
+    }
+  `;
+
+  function showToast(msg) {
+    toastMessage = msg;
+    if (toastTimer) clearTimeout(toastTimer);
+    render();
+    toastTimer = setTimeout(() => {
+      toastMessage = "";
+      render();
+    }, 2400);
+  }
+
+  let contextInvalidated = false;
+
+  function isContextInvalidated(err) {
+    if (contextInvalidated) return true;
+    try {
+      if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) {
+        contextInvalidated = true;
+        return true;
+      }
+    } catch (_) {
+      contextInvalidated = true;
+      return true;
+    }
+    const msg = (err && (err.message || String(err))) || "";
+    if (msg.toLowerCase().includes("context invalidated") || msg.toLowerCase().includes("context is invalidated")) {
+      contextInvalidated = true;
+      return true;
+    }
+    return false;
+  }
+
+  function sendItems(items) {
+    if (!items || !items.length) return;
+    if (isContextInvalidated()) {
+      showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
+      return;
+    }
+    const payload = {
+      type: "readm-media",
+      items: items.map((item) => ({
+        url: item.url,
+        name: item.downloadFileName || item.name,
+        kind: item.kind,
+        mediaType: item.mediaType || "",
+        stream: item.stream || "",
+        dashVideoId: item.dashVideoId || "",
+        dashAudioId: item.dashAudioId || item.audioUrl || ""
+      }))
+    };
+    try {
+      chrome.runtime.sendMessage(payload, (resp) => {
+        const lastErr = chrome.runtime.lastError;
+        if (lastErr) {
+          if (isContextInvalidated(lastErr)) {
+            showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
+            return;
+          }
+          showToast("ReaDM: " + (lastErr.message || "Native host not reachable"));
+          return;
+        }
+        if (resp && resp.ok) {
+          showToast(`Started download: ${items[0].downloadFileName || "media"}`);
+        } else {
+          showToast("ReaDM: " + ((resp && resp.error) || "Triggering download..."));
+        }
+      });
+    } catch (err) {
+      if (isContextInvalidated(err)) {
+        showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
+        return;
+      }
+      showToast("ReaDM: " + (err && err.message ? err.message : "send failed"));
+    }
+  }
+
+  function probeDashManifests() {
+    if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    for (const item of networkItems) {
+      if (!item || item.stream !== "dash" || typeof item.url !== "string") continue;
+      const url = item.url;
+      if (dashManifests.has(url) || dashPending.has(url)) continue;
+      if ((dashRetry.get(url) || 0) > Date.now()) continue;
+      dashPending.add(url);
+      try {
+        chrome.runtime.sendMessage(
+          { type: "readm-dash-manifest", url, referrer: location.href },
+          (resp) => {
+            dashPending.delete(url);
+            const runtimeError = chrome.runtime.lastError;
+            if (runtimeError) {
+              isContextInvalidated(runtimeError);
+              dashRetry.set(url, Date.now() + 30000);
+              return;
+            }
+            if (!resp || !resp.ok || typeof resp.text !== "string") {
+              dashRetry.set(url, Date.now() + 30000);
+              return;
+            }
+            const parsed = parseDashManifest(resp.text);
+            if (!parsed) {
+              dashRetry.set(url, Date.now() + 30000);
+              return;
+            }
+            dashRetry.delete(url);
+            dashManifests.set(url, parsed);
+            scan();
+          }
+        );
+      } catch (err) {
+        isContextInvalidated(err);
+        dashPending.delete(url);
+        dashRetry.set(url, Date.now() + 30000);
+      }
+    }
+  }
+
+  function parseHlsMaster(text, baseUrl) {
+    if (!text || !text.includes("#EXTM3U")) return null;
+    const lines = text.split(/\r?\n/);
+    const variants = [];
+    const audioTracks = new Map();
+    const subtitleTracks = [];
+    let defaultAudioUrl = "";
+
+    // 1. Extract audio & subtitle tracks from #EXT-X-MEDIA
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (line.startsWith("#EXT-X-MEDIA:")) {
+        const info = line.slice(13);
+        const typeMatch = info.match(/TYPE=([A-Z0-9_-]+)/i);
+        const mediaTypeStr = typeMatch ? typeMatch[1].toUpperCase() : "";
+        if (mediaTypeStr === "AUDIO") {
+          const groupMatch = info.match(/GROUP-ID="([^"]+)"/i) || info.match(/GROUP-ID=([A-Z0-9_-]+)/i);
+          const uriMatch = info.match(/URI="([^"]+)"/i) || info.match(/URI=([^\s,]+)/i);
+          const isDefault = /DEFAULT=YES/i.test(info) || /AUTOSELECT=YES/i.test(info);
+          if (uriMatch) {
+            try {
+              const fullAudioUrl = new URL(uriMatch[1], baseUrl).href;
+              const groupId = groupMatch ? groupMatch[1] : "default";
+              audioTracks.set(groupId, fullAudioUrl);
+              if (isDefault || !defaultAudioUrl) {
+                defaultAudioUrl = fullAudioUrl;
+              }
+            } catch (_) {}
+          }
+        } else if (mediaTypeStr === "SUBTITLES") {
+          const nameMatch = info.match(/NAME="([^"]+)"/i);
+          const langMatch = info.match(/LANGUAGE="([^"]+)"/i);
+          const uriMatch = info.match(/URI="([^"]+)"/i) || info.match(/URI=([^\s,]+)/i);
+          if (uriMatch) {
+            try {
+              const fullSubUrl = new URL(uriMatch[1], baseUrl).href;
+              const subName = (nameMatch && nameMatch[1]) || (langMatch && langMatch[1]) || "Subtitles";
+              subtitleTracks.push({
+                url: fullSubUrl,
+                name: subName
+              });
+            } catch (_) {}
+          }
+        }
+      }
+    }
+
+    // 2. Parse video variants from #EXT-X-STREAM-INF:
+    let currentInf = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      if (line.startsWith("#EXT-X-STREAM-INF:")) {
+        const info = line.slice(18);
+        const bwMatch = info.match(/BANDWIDTH=(\d+)/i);
+        const resMatch = info.match(/RESOLUTION=(\d+)x(\d+)/i);
+        const codecsMatch = info.match(/CODECS="([^"]+)"/i);
+        const audioGroupMatch = info.match(/AUDIO="([^"]+)"/i) || info.match(/AUDIO=([A-Z0-9_-]+)/i);
+        const w = resMatch ? parseInt(resMatch[1], 10) : 0;
+        const h = resMatch ? parseInt(resMatch[2], 10) : 0;
+        const audioGroup = audioGroupMatch ? audioGroupMatch[1] : "";
+        const matchingAudio = (audioGroup && audioTracks.get(audioGroup)) || defaultAudioUrl || "";
+        currentInf = {
+          bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0,
+          width: w,
+          height: h,
+          qualityP: Math.min(w, h) || h || w || 0,
+          codecs: codecsMatch ? codecsMatch[1] : "",
+          audioUrl: matchingAudio,
+          protected: text.includes("#EXT-X-KEY:METHOD=SAMPLE-AES") || text.includes("KEYFORMAT=\"com.widevine\"")
+        };
+      } else if (!line.startsWith("#") && currentInf) {
+        try {
+          const streamUrl = new URL(line, baseUrl).href;
+          variants.push({
+            ...currentInf,
+            url: streamUrl,
+            masterUrl: baseUrl
+          });
+        } catch (_) {}
+        currentInf = null;
+      }
+    }
+
+    if (!variants.length && text.includes("#EXTINF:")) {
+      let totalDuration = 0;
+      const infRegex = /#EXTINF:([0-9.]+)/g;
+      let match;
+      while ((match = infRegex.exec(text)) !== null) {
+        totalDuration += parseFloat(match[1]);
+      }
+      variants.push({
+        bandwidth: 0,
+        width: 0,
+        height: 0,
+        qualityP: 0,
+        duration: Math.round(totalDuration),
+        url: baseUrl,
+        audioUrl: defaultAudioUrl || "",
+        protected: text.includes("#EXT-X-KEY:METHOD=SAMPLE-AES") || text.includes("KEYFORMAT=\"com.widevine\"")
+      });
+      return variants;
+    }
+
+    // 3. Expose audio-only track if available
+    for (const [_, aUrl] of audioTracks.entries()) {
+      variants.push({
+        bandwidth: 128000,
+        width: 0,
+        height: 0,
+        qualityP: 0,
+        codecs: "mp4a",
+        url: aUrl,
+        audioUrl: aUrl,
+        isAudioOnly: true,
+        protected: false
+      });
+      break; // Single best audio track option is enough
+    }
+
+    // 4. Expose subtitle tracks if available
+    for (const sub of subtitleTracks) {
+      variants.push({
+        bandwidth: 0,
+        width: 0,
+        height: 0,
+        qualityP: 0,
+        url: sub.url,
+        subName: sub.name,
+        isSubtitle: true,
+        protected: false
+      });
+    }
+
+    variants.sort((a, b) => {
+      if (a.isSubtitle && !b.isSubtitle) return 1;
+      if (!a.isSubtitle && b.isSubtitle) return -1;
+      if (a.isAudioOnly && !b.isAudioOnly) return 1;
+      if (!a.isAudioOnly && b.isAudioOnly) return -1;
+      return (b.qualityP || 0) - (a.qualityP || 0) || (b.bandwidth || 0) - (a.bandwidth || 0);
+    });
+    return variants.length ? variants : null;
+  }
+
+  function probeHlsManifests() {
+    if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    for (const item of networkItems) {
+      if (!item || item.stream !== "hls" || typeof item.url !== "string") continue;
+      const url = item.url;
+      if (hlsManifests.has(url) || hlsPending.has(url)) continue;
+      if ((hlsRetry.get(url) || 0) > Date.now()) continue;
+      hlsPending.add(url);
+      try {
+        chrome.runtime.sendMessage(
+          { type: "readm-hls-manifest", url, referrer: location.href },
+          (resp) => {
+            hlsPending.delete(url);
+            const runtimeError = chrome.runtime.lastError;
+            if (runtimeError) {
+              isContextInvalidated(runtimeError);
+              hlsRetry.set(url, Date.now() + 30000);
+              return;
+            }
+            if (!resp || !resp.ok || typeof resp.text !== "string") {
+              hlsRetry.set(url, Date.now() + 30000);
+              return;
+            }
+            const parsed = parseHlsMaster(resp.text, url);
+            if (!parsed) {
+              hlsManifests.set(url, []);
+              hlsRetry.set(url, Date.now() + 60000);
+              return;
+            }
+            hlsRetry.delete(url);
+            hlsManifests.set(url, parsed);
+            scan();
+          }
+        );
+      } catch (err) {
+        isContextInvalidated(err);
+        hlsPending.delete(url);
+        hlsRetry.set(url, Date.now() + 30000);
+      }
+    }
+  }
+
+  function refreshStreams() {
+    if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    try {
+      chrome.runtime.sendMessage({ type: "readm-streams" }, (resp) => {
+        const runtimeError = chrome.runtime.lastError;
+        if (runtimeError) {
+          isContextInvalidated(runtimeError);
+          return;
+        }
+        if (!resp || !Array.isArray(resp.items)) return;
+        const signature = resp.items.map((item) => item.url).join("\n");
+        if (signature !== networkSignature) {
+          networkSignature = signature;
+          networkItems = resp.items;
+          scan();
+        }
+        probeDashManifests();
+        probeHlsManifests();
+      });
+    } catch (err) {
+      isContextInvalidated(err);
+    }
+  }
+
+  function clearStreams() {
+    networkItems = [];
+    networkSignature = "";
+    dashManifests.clear();
+    dashPending.clear();
+    dashRetry.clear();
+    hlsManifests.clear();
+    hlsPending.clear();
+    hlsRetry.clear();
+    knownKeys.clear();
+    if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    try {
+      chrome.runtime.sendMessage({ type: "readm-streams-clear" }, () => {});
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function updatePosition() {
+    if (dismissed || !candidates.length) {
+      host.style.display = "none";
+      return;
+    }
+
+    // Keep panel visible while menu is expanded or help dialog is open
+    if (expanded || helpDialogVisible) {
+      host.style.display = "block";
+      return;
+    }
+
+    // If user dragged the panel, keep it at their custom position
+    if (customPosition) {
+      host.style.display = "block";
+      host.style.position = "fixed";
+      host.style.top = customPosition.top + "px";
+      host.style.left = customPosition.left + "px";
+      host.style.right = "auto";
+      return;
+    }
+
+    const videos = Array.from(document.querySelectorAll("video"))
+      .filter((v) => {
+        const r = v.getBoundingClientRect();
+        return (r.width >= 120 && r.height >= 70) || !v.paused || v.duration > 0;
+      });
+
+    // 1. Dedicated video platforms (YouTube, Vimeo, Twitch, Netflix, Hotstar, Dailymotion)
+    if (isPlatformPermalink()) {
+      const video = videos.find((v) => !v.paused) || videos[0];
+      if (video) {
+        const rect = video.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
+          host.style.display = "block";
+          host.style.position = "fixed";
+          host.style.top = Math.max(10, Math.round(rect.top + 10)) + "px";
+          host.style.right = Math.max(10, Math.round(window.innerWidth - rect.right + 10)) + "px";
+          host.style.left = "auto";
+          return;
+        }
+      }
+      host.style.display = "none";
+      return;
+    }
+
+    // 2. General websites and search engines:
+    // Only show if there is an active video in the viewport (actively playing or currently hovered)
+    const activeVideo = videos.find((v) => !v.paused && v.currentTime > 0)
+      || (hoveredVideo && videos.includes(hoveredVideo) ? hoveredVideo : null);
+
+    if (activeVideo) {
+      const rect = activeVideo.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
+        host.style.display = "block";
+        host.style.position = "fixed";
+        host.style.top = Math.max(10, Math.round(rect.top + 10)) + "px";
+        host.style.right = Math.max(10, Math.round(window.innerWidth - rect.right + 10)) + "px";
+        host.style.left = "auto";
+        return;
+      }
+    }
+
+    // No active playing or hovered video in viewport -> HIDE panel completely
+    host.style.display = "none";
+  }
+
+  function render() {
+    shadow.replaceChildren();
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    shadow.appendChild(style);
+
+    if (dismissed || !candidates.length) {
+      updatePosition();
+      return;
+    }
+
+    const bar = document.createElement("div");
+    bar.className = "idm-bar" + (isDragging ? " dragging" : "");
+
+    // Drag handling on the bar
+    bar.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest(".idm-close-btn") || e.target.closest(".idm-help-btn") || e.target.closest(".idm-menu")) {
+        return;
+      }
+      isDragging = true;
+      hasDragged = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+
+      const rect = host.getBoundingClientRect();
+      dragStartLeft = rect.left;
+      dragStartTop = rect.top;
+
+      const onMouseMove = (moveEvent) => {
+        const dx = moveEvent.clientX - dragStartX;
+        const dy = moveEvent.clientY - dragStartY;
+        if (!hasDragged && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+          hasDragged = true;
+          bar.classList.add("dragging");
+        }
+        if (hasDragged) {
+          const maxLeft = Math.max(0, window.innerWidth - (host.offsetWidth || 150));
+          const maxTop = Math.max(0, window.innerHeight - (host.offsetHeight || 30));
+          const newLeft = Math.max(0, Math.min(maxLeft, dragStartLeft + dx));
+          const newTop = Math.max(0, Math.min(maxTop, dragStartTop + dy));
+          customPosition = { top: newTop, left: newLeft };
+          host.style.position = "fixed";
+          host.style.top = newTop + "px";
+          host.style.left = newLeft + "px";
+          host.style.right = "auto";
+        }
+      };
+
+      const onMouseUp = () => {
+        isDragging = false;
+        bar.classList.remove("dragging");
+        window.removeEventListener("mousemove", onMouseMove, true);
+        window.removeEventListener("mouseup", onMouseUp, true);
+        if (hasDragged) {
+          setTimeout(() => { hasDragged = false; }, 100);
+        }
+      };
+
+      window.addEventListener("mousemove", onMouseMove, true);
+      window.addEventListener("mouseup", onMouseUp, true);
+    });
+
+    // Double-click on panel restores initial position (IDM feature)
+    bar.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      customPosition = null;
+      updatePosition();
+    });
+
+    // Main button: Green play triangle + "Download this video"
+    const mainBtn = document.createElement("button");
+    mainBtn.className = "idm-main-btn";
+    mainBtn.type = "button";
+    mainBtn.title = "Download this video with ReaDM";
+
+    const icon = document.createElement("span");
+    icon.className = "idm-icon";
+    icon.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13"><polygon points="3,1 14,8 3,15" fill="#00a651"/></svg>`;
+
+    const text = document.createElement("span");
+    text.className = "idm-text";
+    text.textContent = "Download this video";
+
+    mainBtn.append(icon, text);
+    mainBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (hasDragged) {
+        hasDragged = false;
+        return;
+      }
+      if (isContextInvalidated()) {
+        toastMessage = "ReaDM was updated. Please refresh this page (F5) to reconnect.";
+        render();
+        setTimeout(() => { toastMessage = ""; render(); }, 4000);
+        return;
+      }
+      if (!candidates.length) {
+        toastMessage = "Play the video to capture download link.";
+        render();
+        setTimeout(() => { toastMessage = ""; render(); }, 3500);
+        return;
+      }
+      expanded = !expanded;
+      render();
+    });
+
+    const sep1 = document.createElement("div");
+    sep1.className = "idm-sep";
+
+    // Help button: "?"
+    const helpBtn = document.createElement("button");
+    helpBtn.className = "idm-help-btn";
+    helpBtn.type = "button";
+    helpBtn.title = "ReaDM Download Panel Info";
+    helpBtn.textContent = "?";
+    helpBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      helpDialogVisible = true;
+      expanded = false;
+      render();
+    });
+
+    const sep2 = document.createElement("div");
+    sep2.className = "idm-sep";
+
+    // Close button: "✕"
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "idm-close-btn";
+    closeBtn.type = "button";
+    closeBtn.title = "Hide Download Panel";
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dismissed = true;
+      expanded = false;
+      render();
+    });
+
+    bar.append(mainBtn, sep1, helpBtn, sep2, closeBtn);
+
+    // Dropdown menu if expanded
+    if (expanded) {
+      const menu = document.createElement("div");
+      menu.className = "idm-menu";
+
+      // Stop clicks/drags/wheels inside menu from triggering parent drag or page scroll
+      menu.addEventListener("mousedown", (e) => e.stopPropagation());
+      menu.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+
+      // Item: "Download all"
+      const allItem = document.createElement("div");
+      allItem.className = "idm-menu-item idm-download-all";
+      allItem.textContent = "Download all";
+      allItem.addEventListener("click", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        expanded = false;
+        render();
+        const validItems = candidates.filter((c) => !c.isDrmProtected);
+        if (validItems.length) {
+          // Group by video origin/stream so we don't download redundant quality variants of the SAME video,
+          // but DO download all distinct videos if multiple videos exist on the page.
+          const groups = new Map();
+          for (const it of validItems) {
+            let groupKey = "default";
+            if (it.stream === "youtube") {
+              groupKey = "youtube";
+            } else if (it.stream === "hls" || it.stream === "dash") {
+              try {
+                const u = new URL(it.url);
+                groupKey = `${it.stream}:${u.origin}${u.pathname.replace(/\/(avc1|vid|segments?|[0-9x]+|manifest|\.m3u8).*/, "")}`;
+              } catch (_) {
+                groupKey = `${it.stream}:${it.name.split("-")[0]}`;
+              }
+            } else {
+              groupKey = it.url;
+            }
+            if (!groups.has(groupKey)) groups.set(groupKey, []);
+            groups.get(groupKey).push(it);
+          }
+          const toDownload = [];
+          for (const [_, groupList] of groups.entries()) {
+            if (groupList.length === 1) {
+              toDownload.push(groupList[0]);
+            } else {
+              const bestVideo = groupList.find((v) => v.kind === "video") || groupList[0];
+              toDownload.push(bestVideo);
+              const audio = groupList.find((v) => (v.kind === "music" || v.kind === "audio") && v !== bestVideo);
+              if (audio) toDownload.push(audio);
+              const subs = groupList.filter((v) => (v.kind === "sub" || v.mediaType === "sub") && v !== bestVideo && v !== audio);
+              subs.forEach((s) => toDownload.push(s));
+            }
+          }
+          sendItems(toDownload);
+        } else {
+          toastMessage = "Streams are protected by DRM and cannot be downloaded.";
+          render();
+          setTimeout(() => { toastMessage = ""; render(); }, 4000);
+        }
+      });
+      menu.appendChild(allItem);
+
+      const divider = document.createElement("div");
+      divider.className = "idm-menu-divider";
+      menu.appendChild(divider);
+
+      // Track items 1..N
+      candidates.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "idm-menu-item" + (item.isDrmProtected ? " idm-item-disabled" : "");
+
+        const badge = document.createElement("span");
+        badge.className = "idm-type-badge";
+        const isSub = item.mediaType === "sub" || item.kind === "sub" || item.name.includes("Subtitle") || item.name.includes("SRT");
+        const isDoc = item.mediaType === "doc" || item.kind === "doc" || item.name.includes("[Document]");
+        const isArchive = item.mediaType === "archive" || item.kind === "archive" || item.name.includes("[Archive]");
+        const isFile = item.mediaType === "file" || item.kind === "file" || item.name.includes("[File]") || item.name.includes("[Program]");
+        const isAudio = (item.mediaType === "audio" || item.kind === "music" || item.name.includes("[Audio only]")) && !isSub && !isDoc && !isArchive && !isFile;
+        const isNoAudio = (item.mediaType === "video" || item.name.includes("no audio")) && !isSub && !isDoc && !isArchive && !isFile;
+
+        if (isSub) {
+          badge.classList.add("idm-badge-sub");
+          const subExt = extOf(item.url || item.downloadFileName || "") || "srt";
+          badge.textContent = subExt.toLowerCase() === "srt" ? "SRT" : "Subtitle";
+        } else if (isDoc) {
+          badge.classList.add("idm-badge-doc");
+          badge.textContent = "Document";
+        } else if (isArchive) {
+          badge.classList.add("idm-badge-archive");
+          badge.textContent = "Archive";
+        } else if (isFile) {
+          badge.classList.add("idm-badge-file");
+          badge.textContent = "File";
+        } else if (isAudio) {
+          badge.classList.add("idm-badge-audio");
+          badge.textContent = "Audio only";
+        } else if (isNoAudio) {
+          badge.classList.add("idm-badge-no-audio");
+          badge.textContent = "No audio";
+        } else {
+          badge.classList.add("idm-badge-both");
+          badge.textContent = "Video + Audio";
+        }
+
+        const label = document.createElement("span");
+        label.className = "idm-item-label";
+        const cleanItemLabel = item.name
+          .replace(/\s*\[(Video \+ Audio|Video \(no audio\)|No audio|Audio only|Subtitle(?:\/[A-Z]+)?|SRT|VTT|Document|Archive|Program|File)\]/gi, "")
+          .replace(/\s+(MP4|WEBM|MKV|M4A|MP3|SRT|VTT)\s+file\b/gi, " ($1)")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        label.textContent = cleanItemLabel || item.name;
+
+        row.append(badge, label);
+        row.title = item.isDrmProtected
+          ? "This stream is protected by DRM (Digital Rights Management) encryption and cannot be downloaded."
+          : item.name;
+        if (item.isDrmProtected) {
+          row.style.opacity = "0.7";
+          row.style.cursor = "not-allowed";
+          row.style.color = "#ff7675";
+        }
+        row.addEventListener("mousedown", (e) => e.stopPropagation());
+        row.addEventListener("click", (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (item.isDrmProtected) {
+            toastMessage = "Protected by DRM (Digital Rights Management). Cannot be downloaded.";
+            render();
+            setTimeout(() => { toastMessage = ""; render(); }, 4000);
+            return;
+          }
+          expanded = false;
+          render();
+          sendItems([item]);
+        });
+        menu.appendChild(row);
+      });
+
+      bar.appendChild(menu);
+
+      // Keep menu inside viewport boundaries
+      requestAnimationFrame(() => {
+        try {
+          const rect = menu.getBoundingClientRect();
+          if (rect.left < 8) {
+            menu.style.left = "0";
+            menu.style.right = "auto";
+          }
+          if (rect.right > window.innerWidth - 8) {
+            menu.style.right = "0";
+            menu.style.left = "auto";
+          }
+          if (rect.bottom > window.innerHeight - 8) {
+            const barRect = bar.getBoundingClientRect();
+            if (barRect.top > 320) {
+              menu.style.top = "auto";
+              menu.style.bottom = "24px";
+            }
+          }
+        } catch (_) {}
+      });
+    }
+
+    if (toastMessage) {
+      const toast = document.createElement("div");
+      toast.className = "idm-toast";
+      toast.textContent = toastMessage;
+      bar.appendChild(toast);
+    }
+
+    shadow.appendChild(bar);
+
+    // IDM Info / Help Modal Dialog
+    if (helpDialogVisible) {
+      const backdrop = document.createElement("div");
+      backdrop.className = "idm-modal-backdrop";
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) {
+          helpDialogVisible = false;
+          render();
+        }
+      });
+
+      const dialog = document.createElement("div");
+      dialog.className = "idm-dialog";
+      dialog.addEventListener("click", (e) => e.stopPropagation());
+
+      // Title bar: #cfaf6e with "ReaDM Download Panel" and close button
+      const titlebar = document.createElement("div");
+      titlebar.className = "idm-dialog-titlebar";
+
+      const title = document.createElement("div");
+      title.className = "idm-dialog-title";
+      title.textContent = "ReaDM Download Panel";
+
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "idm-dialog-close";
+      close.textContent = "✕";
+      close.title = "Close";
+      close.addEventListener("click", () => {
+        helpDialogVisible = false;
+        render();
+      });
+      titlebar.append(title, close);
+
+      // Body: blue circle "i" icon + exact text from ReaDM / IDM screenshot
+      const body = document.createElement("div");
+      body.className = "idm-dialog-body";
+
+      const icon = document.createElement("div");
+      icon.className = "idm-info-circle";
+      icon.textContent = "i";
+
+      const textWrap = document.createElement("div");
+      textWrap.className = "idm-dialog-text";
+
+      const p1 = document.createElement("div");
+      p1.className = "idm-dialog-p";
+      p1.innerHTML = "This is ReaDM download panel.<br>It can be customized or turned off on 'ReaDM-&gt; Options dialog-&gt; General tab'";
+
+      const p2 = document.createElement("div");
+      p2.className = "idm-dialog-p";
+      p2.textContent = "This panel can be moved around by dragging it with the mouse pointer, and double click on its surface restores the initial position.";
+
+      textWrap.append(p1, p2);
+      body.append(icon, textWrap);
+
+      // Footer: light-grey with standard blue-bordered "OK" button
+      const footer = document.createElement("div");
+      footer.className = "idm-dialog-footer";
+
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = "idm-dialog-ok-btn";
+      okBtn.textContent = "OK";
+      okBtn.addEventListener("click", () => {
+        helpDialogVisible = false;
+        render();
+      });
+      footer.appendChild(okBtn);
+
+      dialog.append(titlebar, body, footer);
+      backdrop.appendChild(dialog);
+      shadow.appendChild(backdrop);
+    }
+
+    updatePosition();
+  }
+
+  function scan() {
+    const next = collect();
+    for (const item of next) {
+      if (knownKeys.has(item.key)) continue;
+      knownKeys.add(item.key);
+    }
+    candidates = next;
+    host.dataset.count = String(candidates.length);
+    host.dataset.streams = String(networkItems.length);
+    if (!candidates.length) expanded = false;
+    render();
+    return candidates.map((c) => ({
+      key: c.key,
+      url: c.url,
+      kind: c.kind,
+      name: c.name,
+      stream: c.stream || "",
+      dashVideoId: c.dashVideoId || "",
+      dashAudioId: c.dashAudioId || ""
+    }));
+  }
+
+  let pending = null;
+  const schedule = () => {
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = null;
+      scan();
+    }, 700);
+  };
+
+  new MutationObserver(schedule).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["src", "content", "href"]
+  });
+
+  window.addEventListener("scroll", updatePosition, { passive: true });
+  window.addEventListener("resize", updatePosition, { passive: true });
+
+  // Track hover over video elements and containers
+  document.addEventListener("mouseover", (e) => {
+    const target = e.target;
+    if (!target) return;
+    if (target === host || (host.contains && host.contains(target))) {
+      if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+      return;
+    }
+    const v = target.tagName === "VIDEO" ? target : (typeof target.closest === "function" ? target.closest("video, .html5-video-player") : null);
+    if (v) {
+      const vidEl = v.tagName === "VIDEO" ? v : v.querySelector("video");
+      if (vidEl) {
+        hoveredVideo = vidEl;
+        if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+        updatePosition();
+      }
+    }
+  }, { passive: true });
+
+  document.addEventListener("mouseout", (e) => {
+    if (hoveredVideo && (e.target === hoveredVideo || (hoveredVideo.contains && hoveredVideo.contains(e.target)))) {
+      if (hoverHideTimer) clearTimeout(hoverHideTimer);
+      hoverHideTimer = setTimeout(() => {
+        hoveredVideo = null;
+        updatePosition();
+      }, 2000);
+    }
+  }, { passive: true });
+
+  host.addEventListener("mouseenter", () => {
+    if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+  });
+
+  document.addEventListener("play", () => updatePosition(), true);
+  document.addEventListener("pause", () => updatePosition(), true);
+  document.addEventListener("ended", () => updatePosition(), true);
+
+  // Normal bubbling phase click listener on document to close dropdown menu when clicking outside
+  document.addEventListener("click", (e) => {
+    if (!expanded) return;
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    if (!path.includes(host)) {
+      expanded = false;
+      render();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (helpDialogVisible) {
+        helpDialogVisible = false;
+        render();
+      } else if (expanded) {
+        expanded = false;
+        render();
+      }
+    }
+  });
+
+  function handleUrlChange() {
+    const curUrl = location.href;
+    const curVid = getYouTubeVideoId();
+    if (curUrl === lastUrl && (!curVid || curVid === lastVideoId)) return;
+    lastUrl = curUrl;
+    lastVideoId = curVid;
+    expanded = false;
+    dismissed = false;
+    cachedYtData = null;
+    try { document.documentElement.removeAttribute("data-readm-yt"); } catch (_) {}
+    clearStreams();
+    window.dispatchEvent(new CustomEvent("readm:query-yt-formats"));
+    scan();
+    refreshStreams();
+  }
+
+  window.addEventListener("popstate", handleUrlChange);
+  window.addEventListener("yt-navigate-finish", handleUrlChange);
+  window.addEventListener("yt-page-data-updated", handleUrlChange);
+  setInterval(handleUrlChange, 250);
+  setInterval(refreshStreams, 2500);
+
+  // Instantly poll captured media when video playback starts
+  document.addEventListener("play", () => {
+    handleUrlChange();
+    refreshStreams();
+    setTimeout(refreshStreams, 400);
+    setTimeout(refreshStreams, 1200);
+  }, true);
+  document.addEventListener("playing", () => {
+    handleUrlChange();
+    refreshStreams();
+    setTimeout(refreshStreams, 500);
+  }, true);
+  document.addEventListener("timeupdate", () => {
+    if (!candidates.length) refreshStreams();
+  }, true);
+
+  // Test surface: Playwright can scan/render without a live extension runtime.
+  window.__readmMedia = {
+    scan,
+    render,
+    send: (kind) => {
+      if (kind === "all" || kind === "both") sendItems(candidates);
+      else if (candidates.length) sendItems([candidates[candidates.length - 1]]);
+    },
+    sendItems,
+    setStreams: (items) => {
+      networkItems = Array.isArray(items) ? items.slice() : [];
+      networkSignature = networkItems.map((item) => item.url).join("\n");
+      knownKeys.clear();
+      scan();
+    },
+    setDashManifest: (url, text) => {
+      const parsed = parseDashManifest(text);
+      if (!parsed) return false;
+      dashManifests.set(url, parsed);
+      dashRetry.delete(url);
+      scan();
+      return true;
+    },
+    parseDashManifest,
+    items: () => candidates.map((c) => ({ ...c })),
+    host
+  };
+
+  function panelParent() {
+    const fs = document.fullscreenElement;
+    if (fs && fs !== host && fs.tagName !== "VIDEO" && fs.tagName !== "IFRAME") return fs;
+    return document.documentElement;
+  }
+  function attachHost() {
+    const parent = panelParent();
+    if (host.parentNode !== parent) parent.appendChild(host);
+  }
+  document.addEventListener("fullscreenchange", attachHost, true);
+
+  const attach = () => {
+    if (!document.documentElement) return;
+    attachHost();
+    scan();
+    refreshStreams();
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", attach, { once: true });
+  } else {
+    attach();
+  }
+})();

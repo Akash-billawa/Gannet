@@ -1,0 +1,9 @@
+{
+  "name": "com.readm.host",
+  "description": "ReaDM native messaging host",
+  "path": "C:\\PATH\\TO\\ReaDM.Host.cmd",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://EXTENSION_ID_HERE/"
+  ]
+}

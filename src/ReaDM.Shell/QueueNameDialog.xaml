@@ -1,0 +1,18 @@
+<Window x:Class="ReaDM.Shell.QueueNameDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="New queue" Height="170" Width="380" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#161b22" Foreground="#e6edf3" Loaded="OnLoaded">
+    <StackPanel Margin="14">
+        <TextBlock Text="Queue name:" Foreground="#e6edf3" Margin="0,0,0,6" />
+        <TextBox x:Name="NameBox" Background="#0d1117" Foreground="#e6edf3" Padding="6"
+                 KeyDown="OnNameKeyDown" />
+        <TextBlock Text="Rows keep downloading while they change lanes."
+                   Foreground="#8b949e" FontSize="11" Margin="0,8,0,12" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="OK" Width="76" Margin="0,0,8,0" Padding="8,4" Click="OnOk" IsDefault="True" />
+            <Button Content="Cancel" Width="76" Padding="8,4" Click="OnCancel" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

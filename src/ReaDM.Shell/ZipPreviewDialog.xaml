@@ -1,0 +1,34 @@
+<Window x:Class="ReaDM.Shell.ZipPreviewDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ZIP preview" Height="460" Width="720" ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#161b22" Foreground="#e6edf3">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="HeaderText" Grid.Row="0" Foreground="#e6edf3"
+                   FontWeight="SemiBold" Margin="0,0,0,8" Text="ZIP preview" />
+        <DataGrid x:Name="Grid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="None"
+                  Background="#0d1117" Foreground="#e6edf3" RowBackground="#0d1117"
+                  AlternatingRowBackground="#161b22" BorderBrush="#30363d"
+                  HorizontalGridLinesBrush="#21262d" VerticalGridLinesBrush="#21262d">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="110" />
+                <DataGridTextColumn Header="Packed" Binding="{Binding Packed}" Width="110" />
+                <DataGridTextColumn Header="Modified" Binding="{Binding Modified}" Width="150" />
+            </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Grid.Row="2" Foreground="#8b949e" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
+                   Text="Only the archive's central directory was read; no file data has been downloaded." />
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Close" Width="76" Padding="8,4" IsCancel="True" Click="OnClose" />
+        </StackPanel>
+    </Grid>
+</Window>

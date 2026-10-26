@@ -1,0 +1,196 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace ReaDM.Shell;
+
+// Editor for the "Don't start downloading automatically from the following
+// addresses" list. A pattern is a URL fragment; '*' and '?' work as wildcards.
+// The list is a working copy and only reaches settings.json after Settings OK.
+internal sealed class AddressExceptionsDialog : Window
+{
+    private readonly List<string> _patterns;
+    private readonly ListBox _list = new();
+    private readonly TextBox _input = new();
+
+    public List<string> Patterns => _patterns.ToList();
+
+    public AddressExceptionsDialog(IEnumerable<string> patterns)
+    {
+        _patterns = patterns
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        Title = "Excluded download addresses";
+        Width = 640;
+        Height = 430;
+        MinWidth = 520;
+        MinHeight = 360;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        Background = Brush("#161b22");
+        Foreground = Brush("#e6edf3");
+        FontFamily = new FontFamily("Segoe UI");
+        FontSize = 13;
+
+        var root = new Grid { Margin = new Thickness(18, 16, 18, 16) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var hint = new TextBlock
+        {
+            Text = "URLs containing these fragments are left to the browser. Wildcards: * and ?",
+            Foreground = Brush("#8b949e"),
+            Margin = new Thickness(0, 0, 0, 10),
+            TextWrapping = TextWrapping.Wrap
+        };
+        root.Children.Add(hint);
+
+        var listBorder = new Border
+        {
+            Background = Brush("#0d1117"),
+            BorderBrush = Brush("#30363d"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(1)
+        };
+        _list.Background = Brushes.Transparent;
+        _list.BorderThickness = new Thickness(0);
+        _list.Foreground = Brush("#e6edf3");
+        _list.SelectionChanged += (_, _) =>
+        {
+            if (_list.SelectedItem is string selected) _input.Text = selected;
+        };
+        listBorder.Child = _list;
+        Grid.SetRow(listBorder, 1);
+        root.Children.Add(listBorder);
+        RefreshList();
+
+        var editor = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        editor.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _input.Background = Brush("#0d1117");
+        _input.Foreground = Brush("#e6edf3");
+        _input.BorderBrush = Brush("#30363d");
+        _input.BorderThickness = new Thickness(1);
+        _input.Padding = new Thickness(6, 4, 6, 4);
+        _input.ToolTip = "Address pattern, for example https://example.com/private/*";
+        editor.Children.Add(_input);
+
+        var add = MakeButton("Add");
+        add.Margin = new Thickness(8, 0, 0, 0);
+        add.Click += (_, _) => AddCurrent();
+        Grid.SetColumn(add, 1);
+        editor.Children.Add(add);
+
+        var update = MakeButton("Update");
+        update.Margin = new Thickness(6, 0, 0, 0);
+        update.Click += (_, _) => UpdateCurrent();
+        Grid.SetColumn(update, 2);
+        editor.Children.Add(update);
+
+        var remove = MakeButton("Remove");
+        remove.Margin = new Thickness(6, 0, 0, 0);
+        remove.Click += (_, _) => RemoveCurrent();
+        Grid.SetColumn(remove, 3);
+        editor.Children.Add(remove);
+
+        Grid.SetRow(editor, 2);
+        root.Children.Add(editor);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 16, 0, 0)
+        };
+        var ok = MakeButton("OK", primary: true);
+        ok.IsDefault = true;
+        ok.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(_input.Text)) AddCurrent();
+            DialogResult = true;
+        };
+        var cancel = MakeButton("Cancel");
+        cancel.IsCancel = true;
+        cancel.Click += (_, _) => DialogResult = false;
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        Grid.SetRow(buttons, 3);
+        root.Children.Add(buttons);
+
+        Content = root;
+    }
+
+    private void AddCurrent()
+    {
+        var value = _input.Text.Trim();
+        if (value.Length == 0) return;
+        var existing = _patterns.FindIndex(p => string.Equals(p, value, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+        {
+            _list.SelectedIndex = existing;
+            return;
+        }
+        _patterns.Add(value);
+        RefreshList();
+        _list.SelectedIndex = _patterns.Count - 1;
+        _input.Text = value;
+    }
+
+    private void UpdateCurrent()
+    {
+        if (_list.SelectedIndex < 0) return;
+        var value = _input.Text.Trim();
+        if (value.Length == 0)
+        {
+            RemoveCurrent();
+            return;
+        }
+        _patterns[_list.SelectedIndex] = value;
+        var index = _list.SelectedIndex;
+        RefreshList();
+        _list.SelectedIndex = Math.Min(index, _patterns.Count - 1);
+    }
+
+    private void RemoveCurrent()
+    {
+        if (_list.SelectedIndex < 0) return;
+        var index = _list.SelectedIndex;
+        _patterns.RemoveAt(index);
+        RefreshList();
+        if (_patterns.Count > 0) _list.SelectedIndex = Math.Min(index, _patterns.Count - 1);
+        else _input.Text = "";
+    }
+
+    private void RefreshList()
+    {
+        _list.ItemsSource = null;
+        _list.ItemsSource = _patterns;
+    }
+
+    private Button MakeButton(string text, bool primary = false)
+    {
+        var button = new Button
+        {
+            Content = text,
+            MinWidth = 88,
+            Padding = new Thickness(14, 6, 14, 6),
+            Background = Brush(primary ? "#1f6feb" : "#21262d"),
+            Foreground = Brush("#e6edf3"),
+            BorderBrush = Brush("#30363d"),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 0, 0)
+        };
+        return button;
+    }
+
+    private static SolidColorBrush Brush(string hex) =>
+        new((Color)ColorConverter.ConvertFromString(hex));
+}

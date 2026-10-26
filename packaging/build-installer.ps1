@@ -1,0 +1,50 @@
+# Builds the one-file ReaDM installer (SetupReaDM.exe):
+#   1. Release self-contained publishes of Shell (app/) + Host (host/)
+#   2. payload.zip = those two folders
+#   3. Installer publish (Release self-contained single-file) with payload.zip embedded
+#   4. dist\SetupReaDM.exe
+# Payload size is dominated by the self-contained WPF app (~100-200 MB by design in v1;
+# framework-dependent layout is a later optimization).
+# Note: run the dev smokes from src\ReaDM.Installer\bin (Debug) per docs/02; this script
+# produces the END USER artifact only.
+# Uses: ReaDM build env (C:\REA\tools\dotnet-sdk8 on PATH).
+
+$ErrorActionPreference = 'Stop'
+$root = 'C:\REA\ReaDM'
+$env:PATH = "C:\REA\tools\dotnet-sdk8;$env:PATH"
+
+$zipPath = Join-Path $root 'src\ReaDM.Installer\payload.zip'
+if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+$stale = Get-ChildItem (Join-Path $zipPath '..') -Filter 'payload-*'
+if ($stale) { $stale | Remove-Item -Recurse -Force }
+
+Write-Host '= 1 =', 'publish Shell (self-contained folder)'
+dotnet publish (Join-Path $root 'src\ReaDM.Shell\ReaDM.Shell.csproj') -c Release -r win-x64 --self-contained true -o (Join-Path $root 'packaging\stage-app') | Select-String -Pattern 'error|Error' | Select-Object -First 10
+
+Write-Host '= 2 =', 'publish Host (self-contained folder)'
+dotnet publish (Join-Path $root 'src\ReaDM.Host\ReaDM.Host.csproj') -c Release -r win-x64 --self-contained true -o (Join-Path $root 'packaging\stage-host') | Select-String -Pattern 'error|Error' | Select-Object -First 10
+
+Write-Host '= 3 =', 'zip payload'
+$payloadRoot = Join-Path $root 'packaging\stage-payload'
+if (Test-Path $payloadRoot) { Remove-Item $payloadRoot -Recurse -Force }
+New-Item -ItemType Directory -Path (Join-Path $payloadRoot 'app') -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $payloadRoot 'host') -Force | Out-Null
+Copy-Item (Join-Path $root 'packaging\stage-app\*') (Join-Path $payloadRoot 'app') -Recurse -Force
+Copy-Item (Join-Path $root 'packaging\stage-host\*') (Join-Path $payloadRoot 'host') -Recurse -Force
+Compress-Archive -Path (Join-Path $payloadRoot '*') -DestinationPath $zipPath
+$zipSize = (Get-Item $zipPath).Length / 1MB
+Write-Host ("payload.zip = {0:N0} MB" -f $zipSize)
+
+Write-Host '= 4 =', 'publish installer (single-file, payload embedded)'
+$pub = Join-Path $env:TEMP 'readm-installer-publish'
+if (Test-Path $pub) { Remove-Item $pub -Recurse -Force }
+dotnet publish (Join-Path $root 'src\ReaDM.Installer\ReaDM.Installer.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $pub | Select-String -Pattern 'error|Error' | Select-Object -First 10
+
+$dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+Copy-Item (Join-Path $pub 'ReaDM.Installer.exe') (Join-Path $dist 'SetupReaDM.exe') -Force
+$exe = Join-Path $dist 'SetupReaDM.exe'
+Write-Host ("SetupReaDM.exe = {0:N0} MB at {1}" -f ((Get-Item $exe).Length / 1MB) , $exe)
+
+Remove-Item (Join-Path $root 'packaging\stage-app'), (Join-Path $root 'packaging\stage-host'), (Join-Path $root 'packaging\stage-payload') -Recurse -Force -ErrorAction SilentlyContinue
+Write-Host 'BUILD DONE'

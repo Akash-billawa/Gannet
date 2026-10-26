@@ -1,0 +1,462 @@
+using System.Net;
+using System.Text;
+using ReaDM.Core.Engine;
+using Xunit;
+
+namespace ReaDM.Core.Tests;
+
+public class DashManifestTests
+{
+    [Fact]
+    public void SegmentTemplate_Builds_Init_And_Numbered_Segments()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <BaseURL>./</BaseURL>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v720" bandwidth="2400000" width="1280" height="720" codecs="avc1.4d401f">
+                    <SegmentTemplate timescale="1" duration="2" startNumber="1"
+                      initialization="$RepresentationID$/init.mp4"
+                      media="$RepresentationID$/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        var video = Assert.Single(manifest.Videos);
+        Assert.Equal("v720", video.Id);
+        Assert.Equal(2400000, video.Bandwidth);
+        Assert.Equal("720p", video.Quality);
+        Assert.Equal("https://cdn.test/v720/init.mp4", video.InitializationUri!.AbsoluteUri);
+        Assert.Equal(3, video.Segments.Count);
+        Assert.Equal("https://cdn.test/v720/1.m4s", video.Segments[0].Uri.AbsoluteUri);
+        Assert.Equal("https://cdn.test/v720/2.m4s", video.Segments[1].Uri.AbsoluteUri);
+        Assert.Equal("https://cdn.test/v720/3.m4s", video.Segments[2].Uri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void Relative_Segments_Inherit_Signed_Manifest_Query()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="video/avc1/8" bandwidth="4408552" width="1920" height="1080" codecs="avc1.640028">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="$RepresentationID$/init.mp4"
+                      media="$RepresentationID$/seg-$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var token = "exp=1792753430~acl=/media/show~hmac=abc";
+        var manifest = DashManifestParser.Parse(
+            text, new Uri($"https://cdn.test/media/show/master.mpd?hdnea={token}"));
+        var video = Assert.Single(manifest.Videos);
+        Assert.Equal(
+            $"https://cdn.test/media/show/video/avc1/8/init.mp4?hdnea={token}",
+            video.InitializationUri!.AbsoluteUri);
+        Assert.Equal(
+            $"https://cdn.test/media/show/video/avc1/8/seg-1.m4s?hdnea={token}",
+            video.Segments[0].Uri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void Relative_Segment_Query_Overrides_Manifest_Query()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v" bandwidth="1000000" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="init.mp4?x=1" media="seg-$Number$.m4s?x=1"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(
+            text, new Uri("https://cdn.test/manifest.mpd?hdnea=secret"));
+        var video = Assert.Single(manifest.Videos);
+        Assert.Equal("https://cdn.test/init.mp4?x=1", video.InitializationUri!.AbsoluteUri);
+        Assert.Equal("https://cdn.test/seg-1.m4s?x=1", video.Segments[0].Uri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void Audio_Quality_Uses_Idm_Binary_Kbps()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S">
+              <Period>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4">
+                  <Representation id="a" bandwidth="4408552" codecs="mp4a.40.2">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="init.m4a" media="seg-$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v" bandwidth="1000000" width="640" height="360" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="init.mp4" media="seg-$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        Assert.Equal("4305 kbps", Assert.Single(manifest.Audios).Quality);
+    }
+
+    [Fact]
+    public void Main_Role_Audio_Is_Preferred_Over_Higher_Bandwidth()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v" bandwidth="1000000" width="640" height="360" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="init.mp4" media="seg-$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4" lang="hi">
+                  <Role schemeIdUri="urn:mpeg:dash:role:2011" value="main"/>
+                  <Representation id="audio/hi" bandwidth="129626" codecs="mp4a.40.2">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="init.m4a" media="seg-$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4" lang="te">
+                  <Representation id="audio/te" bandwidth="129665" codecs="mp4a.40.2">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="init.m4a" media="seg-$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        Assert.Equal("audio/hi", manifest.Audios[0].Id);
+        Assert.True(manifest.Audios[0].IsMain);
+        Assert.Equal("audio/te", manifest.Audios[1].Id);
+    }
+
+    [Fact]
+    public void SegmentTimeline_Builds_Time_Templated_Segments()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT20S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v" bandwidth="1000000" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" media="$RepresentationID$/$Time$.m4s"
+                      initialization="$RepresentationID$/init.mp4">
+                      <SegmentTimeline>
+                        <S t="0" d="5" r="1"/>
+                        <S t="10" d="10"/>
+                      </SegmentTimeline>
+                    </SegmentTemplate>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        var video = Assert.Single(manifest.Videos);
+        Assert.Equal(3, video.Segments.Count);
+        Assert.Equal("https://cdn.test/v/0.m4s", video.Segments[0].Uri.AbsoluteUri);
+        Assert.Equal("https://cdn.test/v/5.m4s", video.Segments[1].Uri.AbsoluteUri);
+        Assert.Equal("https://cdn.test/v/10.m4s", video.Segments[2].Uri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void SegmentList_Builds_Init_And_Ranges()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S">
+              <Period>
+                <BaseURL>./</BaseURL>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v" bandwidth="1000000" codecs="avc1.42c01e">
+                    <SegmentList>
+                      <Initialization sourceURL="init.mp4"/>
+                      <SegmentURL media="seg1.m4s" mediaRange="0-99"/>
+                      <SegmentURL media="seg2.m4s" mediaRange="100-199"/>
+                    </SegmentList>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        var video = Assert.Single(manifest.Videos);
+        Assert.Equal("https://cdn.test/init.mp4", video.InitializationUri!.AbsoluteUri);
+        Assert.Equal(2, video.Segments.Count);
+        Assert.Equal(0, video.Segments[0].RangeStart);
+        Assert.Equal(100, video.Segments[0].RangeLength);
+        Assert.Equal(100, video.Segments[1].RangeStart);
+        Assert.Equal(100, video.Segments[1].RangeLength);
+    }
+
+    [Fact]
+    public void ContentProtection_Marks_Representation()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="clear" bandwidth="1000000" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="clear/init.mp4" media="clear/$Number$.m4s"/>
+                  </Representation>
+                  <Representation id="drm" bandwidth="2000000" codecs="avc1.42c01e">
+                    <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="drm/init.mp4" media="drm/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        Assert.Equal(2, manifest.Videos.Count);
+        Assert.False(manifest.Videos.Single(v => v.Id == "clear").IsProtected);
+        Assert.True(manifest.Videos.Single(v => v.Id == "drm").IsProtected);
+    }
+
+    [Fact]
+    public async Task Prepare_Selects_Requested_Representations_And_Sizes()
+    {
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <BaseURL>./</BaseURL>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v360" bandwidth="800000" width="640" height="360" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="v360/init.mp4" media="v360/$Number$.m4s"/>
+                  </Representation>
+                  <Representation id="v720" bandwidth="2400000" width="1280" height="720" codecs="avc1.4d401f">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="v720/init.mp4" media="v720/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4">
+                  <Representation id="a128" bandwidth="128000" codecs="mp4a.40.2">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="a128/init.m4a" media="a128/$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
+            ["/v720/init.mp4"] = new byte[100],
+            ["/v720/1.m4s"] = new byte[10],
+            ["/v720/2.m4s"] = new byte[20],
+            ["/v720/3.m4s"] = new byte[30],
+            ["/a128/init.m4a"] = new byte[50],
+            ["/a128/1.m4a"] = new byte[5],
+            ["/a128/2.m4a"] = new byte[5],
+            ["/a128/3.m4a"] = new byte[5]
+        });
+        using var client = new HttpClient();
+        var plan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"), "v720", "a128");
+        Assert.Equal("v720", plan.Video.Id);
+        Assert.Equal("720p", plan.Quality);
+        Assert.Equal("a128", plan.Audio!.Id);
+        Assert.Equal(225, plan.TotalBytes);
+    }
+
+    [Fact]
+    public async Task Prepare_Rejects_All_Drm_Videos()
+    {
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="drm" bandwidth="2400000" codecs="avc1.4d401f">
+                    <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="drm/init.mp4" media="drm/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd)
+        });
+        using var client = new HttpClient();
+        await Assert.ThrowsAsync<DashDrmException>(() =>
+            DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd")));
+    }
+
+    [Fact]
+    public async Task Run_Downloads_Streams_And_Muxes_Mp4()
+    {
+        var assetDirectory = Path.Combine(AppContext.BaseDirectory, "Assets", "Dash");
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT8S">
+              <Period>
+                <BaseURL>./</BaseURL>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="video" bandwidth="254320" width="320" height="180" codecs="avc1.64000d">
+                    <SegmentTemplate timescale="30" duration="120" startNumber="1"
+                      initialization="video-init.m4v" media="video-$Number$.m4v"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4">
+                  <Representation id="audio" bandwidth="67071" codecs="mp4a.40.5">
+                    <SegmentTemplate timescale="48000" duration="192512" startNumber="1"
+                      initialization="audio-init.m4a" media="audio-$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var routes = new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
+            ["/video-init.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-init.m4v")),
+            ["/video-1.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-1.m4v")),
+            ["/video-2.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-2.m4v")),
+            ["/audio-init.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-init.m4a")),
+            ["/audio-1.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-1.m4a")),
+            ["/audio-2.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-2.m4a"))
+        };
+        using var server = new RouteServer(routes);
+        using var client = new HttpClient();
+        var plan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"));
+        Assert.Equal(280587, plan.TotalBytes);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-dash-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            var downloader = new DashDownloader(client, connections: 2);
+            var written = await downloader.RunAsync(plan, target, null);
+            Assert.True(File.Exists(target));
+            Assert.True(written > 200000);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DashMuxer_Muxes_Fragmented_Audio_And_Video()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), $"readm-mux-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        var vPath = Path.Combine(temp, "video.mp4");
+        var aPath = Path.Combine(temp, "audio.m4a");
+        var outPath = Path.Combine(temp, "out.mp4");
+        try
+        {
+            using (var fs = File.Create(vPath))
+            {
+                fs.Write(File.ReadAllBytes("Assets/Dash/video-init.m4v"));
+                fs.Write(File.ReadAllBytes("Assets/Dash/video-1.m4v"));
+                fs.Write(File.ReadAllBytes("Assets/Dash/video-2.m4v"));
+            }
+            using (var fs = File.Create(aPath))
+            {
+                fs.Write(File.ReadAllBytes("Assets/Dash/audio-init.m4a"));
+                fs.Write(File.ReadAllBytes("Assets/Dash/audio-1.m4a"));
+                fs.Write(File.ReadAllBytes("Assets/Dash/audio-2.m4a"));
+            }
+            DashMuxer.Mux(vPath, aPath, outPath);
+            Assert.True(File.Exists(outPath));
+            Assert.True(new FileInfo(outPath).Length > 200000);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, true); } catch { }
+        }
+    }
+
+    private sealed class RouteServer : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly Dictionary<string, byte[]> _routes;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _loop;
+        private readonly string _prefix;
+
+        public RouteServer(Dictionary<string, byte[]> routes)
+        {
+            _routes = routes;
+            using var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            _prefix = $"http://127.0.0.1:{port}/";
+            _listener.Prefixes.Add(_prefix);
+            _listener.Start();
+            _loop = Task.Run(LoopAsync);
+        }
+
+        public Uri Uri(string path) => new(_prefix + path.TrimStart('/'));
+
+        private async Task LoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                HttpListenerContext ctx;
+                try { ctx = await _listener.GetContextAsync(); }
+                catch { return; }
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var path = ctx.Request.Url!.AbsolutePath;
+                        if (!_routes.TryGetValue(path, out var body))
+                        {
+                            ctx.Response.StatusCode = 404;
+                            ctx.Response.Close();
+                            return;
+                        }
+                        ctx.Response.StatusCode = 200;
+                        ctx.Response.ContentType = path.EndsWith(".mpd") ? "application/dash+xml"
+                            : path.EndsWith(".mp4") || path.EndsWith(".m4s") || path.EndsWith(".m4a")
+                                ? "video/mp4"
+                                : "application/octet-stream";
+                        ctx.Response.ContentLength64 = body.Length;
+                        if (ctx.Request.HttpMethod != "HEAD") ctx.Response.OutputStream.Write(body, 0, body.Length);
+                        ctx.Response.Close();
+                    }
+                    catch
+                    {
+                        try { ctx.Response.Abort(); } catch { }
+                    }
+                });
+            }
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            try { _listener.Stop(); } catch { }
+            try { _loop.Wait(1000); } catch { }
+        }
+    }
+}

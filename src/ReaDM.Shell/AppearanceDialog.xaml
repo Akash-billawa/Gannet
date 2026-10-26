@@ -1,0 +1,30 @@
+<Window x:Class="ReaDM.Shell.AppearanceDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Appearance" Height="340" Width="400" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#161b22" Foreground="#e6edf3">
+    <StackPanel Margin="16">
+        <TextBlock Text="Task table font:" Foreground="#e6edf3" Margin="0,0,0,6" />
+        <ComboBox x:Name="FamilyBox" Background="#0d1117" Foreground="#e6edf3">
+            <ComboBoxItem Content="Segoe UI" />
+            <ComboBoxItem Content="Consolas" />
+            <ComboBoxItem Content="Courier New" />
+            <ComboBoxItem Content="Arial" />
+        </ComboBox>
+        <TextBlock Text="Font size (pt):" Foreground="#e6edf3" Margin="0,12,0,6" />
+        <TextBox x:Name="SizeBox" Width="90" HorizontalAlignment="Left" Background="#0d1117"
+                 Foreground="#e6edf3" Padding="6" />
+        <TextBlock Text="Color scheme:" Foreground="#e6edf3" Margin="0,12,0,6" />
+        <ComboBox x:Name="ThemeBox" Background="#0d1117" Foreground="#e6edf3">
+            <ComboBoxItem Content="dark" />
+            <ComboBoxItem Content="light" />
+        </ComboBox>
+        <TextBlock Text="Applies to the menu, category tree, task table and status line."
+                   Foreground="#8b949e" FontSize="11" Margin="0,12,0,16" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="OK" Width="76" Margin="0,0,8,0" Padding="8,4" Click="OnOk" IsDefault="True" />
+            <Button Content="Cancel" Width="76" Padding="8,4" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

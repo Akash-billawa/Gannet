@@ -1,0 +1,1442 @@
+# ReaDM reference notes (IDM -> our independent implementation)
+
+Source: owner-provided local IDM 6.43.15 install. Boundaries (user-set 2026-10-22): use IDM as a technical
+reference for features/workflows/architecture/implementation APPROACH; investigate before implementing;
+NO decompiling, no copying source / assets / icons / UI strings; translate findings into independently
+designed code in our stack (C#/.NET 8/WPF). Registry VALUE CONTENT is not dumped wholesale - only value
+NAMES and factual paths/version numbers. Per-feature template: OBSERVED / INFERRED / PLAN / VERIFY.
+
+## M6 — Installation & browser-integration footprint (2026-10-22)
+
+OBSERVED
+- Per-machine install at `Program Files (x86)\Internet Download Manager` (74 files, 2 subdirs), main exe ~5.9 MB native Win32, OpenSSL bundled (libcrypto/libssl). Not our model: we keep the agreed per-user, no-admin install.
+- Browser capture stack (from file inventory only): kernel network drivers `idmwfp64.sys` (WFP) + `idmtdi64.sys` (TDI) for app-independent capture, per-browser injectors (IE COM/exe monitors, Firefox xpi, "cc handler" + toolbar-button DLLs) - this is the v2 "any-app capture" domain we already deferred with security-friction notes (docs/02 risk 5).
+- Modern browser bridge: `com.tonec.idm` registered under HKCU NativeMessagingHosts for both Chrome and Edge - i.e. modern IDM ALSO uses the extension + native-messaging-host pattern we chose for ReaDM in M2 (independent confirmation of the architecture, not a copy).
+- Everything integration/config related sits per-user in HKCU even though program files are per-machine: config root `HKCU\Software\DownloadManager` (17 subkeys: FoldersTree, Queue, Scheduler, ProxyServers, ProxyPac, WBProxy, Passwords, menuExt, ListSettings, DwnlPanel, IDMBI, maxID, MCN, ConfigTime, SpecialData, SpecialKeys + root values incl. EnableDriver, AppDataIDMFolder, ExceptionServers, per-browser extension tip flags, Firefox extension version markers). Our equivalents live in `%LOCALAPPDATA%\ReaDM\{settings,downloads}.json` (own schema). Their models (folder tree per category, queue, scheduler, proxy profile sets, saved site logins, custom context-menu entries) = future ReaDM feature backlog to implement our own way.
+- Autostart: one HKCU Run value pointing at the main exe. No App Paths entry (HKCU absent). No idm-named scheduled task.
+- Start Menu: per-user Programs folder with app shortcut + help/tutorial/license shortcuts.
+- Uninstall entry: HKCU `...\Uninstall\<product name>`; value names observed: UninstallString, DisplayName, DisplayVersion, DisplayIcon, Publisher, URLInfoAbout, HelpLink.
+
+INFERRED (for our one-click per-user product bar)
+- Per-user install is viable and cleaner: no UAC, config and binaries share a user scope, uninstall is silent. Per Barclays-plan design: install to `%LOCALAPPDATA%\Programs\ReaDM` with `app\` + `host\` subdirs; keep user data at `%LOCALAPPDATA%\ReaDM` across upgrades (keep data on uninstall, their installer offers that choice too - ours defaults to keep).
+- M6's integration core = NM host keys for every DETECTED Chromium-family browser (Chrome, Edge; Firefox later via AMO owner task) + stable extension ids in the generated manifest. We validated our store-id mechanism by reading nothing of theirs: we pin ids via `%LOCALAPPDATA%\ReaDM\extension-ids.json` (owner can add store ids without a rebuild).
+- Desktop surface expected by users: Start Menu folder (app shortcut + uninstall shortcut), Run-key autostart, Apps & Features entry (NoModify/NoRepair, UninstallString -> installed uninstaller, DisplayIcon). All strings ours.
+- `README-recovery.md` in the install dir documents what got installed where + how to fix integration (search order: NM manifest path, HKCU keys, extension presence, shell running) and how to uninstall - dev instructions (register-host.ps1) stay dev-only per product bar.
+
+PLAN
+- `src\ReaDM.Installer` (WPF, net8.0-windows): two-choice minimal window (Install / Uninstall + status log). Ops in `InstallerOps`:
+  Install(layoutDirs) = stop running shell/host; deploy app+host layouts; self-copy installer exe to install root; write NM manifest (host path = installed host exe; allowed_origins from extension-ids.json); register HKCU NM keys per detected browser; Start Menu folder + ReaDM.lnk + Uninstall ReaDM.lnk; HKCU Run value `ReaDM`; HKCU Uninstall\ReaDM (NoModify/NoRepair, UninstallString = `"<installed>\ReaDM.Installer.exe" --uninstall`); write README-recovery.md.
+  Uninstall(sync) = stop processes; remove Run value, NM keys (ours only), uninstall entry, Start Menu folder, NM manifest + extension-ids.json; delete install dir synchronously (smoke) or self-locked-aware delayed rmdir (product run); USER DATA KEPT.
+- Scripted checks: `--smoke-install --app-layout <dir> --host-layout <dir> --report <file>` and `--smoke-uninstall --report <file>` write PASS/FAIL per assertion (files, manifest content incl. host path + allowed_origins, per-detected-browser registry default value, lnk, Run value, uninstall entry / their absence).
+- Browser detection: standard Program Files paths for chrome.exe / msedge.exe (registry App Paths fallback); register only detected browsers; verify separates detected-but-unregistered (FAIL) from not-detected (SKIP PASS line).
+
+VERIFY
+- On-box E2E: run --smoke-install with the Debug output dirs as layouts, expect all PASS (Edge detected; Chrome absent -> skip line), then --smoke-uninstall expecting zero residue; then suite 14/14 (Core untouched). Upgrades: re-run --smoke-install over existing install must remain all PASS.
+- `build-installer.ps1` (next chunk) will produce the real single-file payload installer; InstallerOps takes layout dirs, so the embed later only changes how the layout materializes.
+
+## M6b - first-run integration state (Shell self-registration)
+
+OBSERVED: IDM leaves no user-visible "browser not connected" state; its installer
+performs all per-user registry work up-front (HKCU Software\DownloadManager tree,
+per-browser host registration) and every later launch presumes integration exists.
+INFERRED: the shipped product should be zero-touch as well, but dev-run shells and
+post-uninstall shell executions must also be able to self-repair - so integration
+state must be derivable at runtime (registry + manifest truth), never assumed.
+PLAN: Shell-side BrowserIntegration (status/read, register, host-exe resolve,
+extension-ids.json origin merge), first-run folder + settings persistence, and a
+status-line nudge with a one-click Register until the state is true.
+VERIFY (passed live, October 2025 baseline): empty state - settings.json deleted,
+NM keys/manifest absent - shell ran first-run clean (FirstRunDone persist, default
+folder ensured); status before "not registered (Chrome + Edge detected)";
+--smoke-register flipped to "registered for Chrome + Edge"; manifest path + dev-id
+origin exact; both HKCU keys exact; suite 14/14.
+
+## M7a - download queue (concurrency gate)
+
+OBSERVED: IDM centralizes scheduling in the queue view: parallel limits, timed
+processing, inter-site parallelism rules; the dialog flow probes before enqueueing.
+INFERRED: the cheapest correct subset is a per-row FIFO with a global concurrent
+slot cap; probe-later-queue-later windows are not needed because the File Info
+dialog already probes, and fresh adds can probe while holding their slot.
+PLAN: Queued state + DownloadManager gate/pump (Enqueue/Pump/Launch*), manual
+resume jumps to front, queued cancel/remove clean, settings MaxConcurrent 1-20,
+status-line counters, --smoke-queue sampler for scripted proof.
+VERIFY (passed live): three 4 MB loopback downloads - max=1 saga sampled 19 lines
+with MAX ACTIVE = 1 and 11 queued-visible samples, FINAL all Completed, byte-exact
+files; max=2 saga MAX ACTIVE = 2 across 14 lines, FINAL all Completed; suite 14/14.
+
+## M7b - scheduler (auto-start triggers)
+
+OBSERVED: the local IDM 6.43 install ships HKCU `DownloadManager\Queue` and
+`DownloadManager\Scheduler` subtrees (empty on this box - the schedule lives in
+the app, not the registry payload); behavioral concepts: idle-time auto-start
+of queued/unstarted downloads and daily wall-clock queue processing, once per
+day, with restart-required handling for failed rows.
+INFERRED: two triggers suffice for v1 - idle (no active run for N minutes and
+nothing queued) and daily (HH:MM, once per calendar day). The queue gate already
+caps concurrency, so triggering is just enqueueing Paused rows.
+PLAN: 1 s monitor; idle clock resets whenever ActiveRuns > 0; triggers enqueue
+Paused rows through the existing FIFO; daily uses a persisted last-trigger-date
+guard; settings get a Scheduler group; smoke hooks override thresholds with
+seconds so tests run fast.
+VERIFY (passed live): idle saga - seeded 2 paused rows, exactly one TRIGGER idle
+after 8 s idle, both downloads byte-exact, FINAL rows=2 in 16 s; daily saga -
+exactly one TRIGGER daily at the configured wall clock (pend stayed 2 for the
+whole wait with idle disabled), LastScheduleTriggerDate persisted as today,
+FINAL rows=2 in 22 s; suite 14/14. Live-debug trail that mattered: smoke override
+assignment order bug (late dispatch branch never applied the idle seconds),
+string-enum PowerShell seed rejected by the numeric-enum store, Error rows
+re-qualifying causing a 25-trigger retry storm (fixed by scoping to Paused only +
+restart-required errors), and junk journal files dead-ending LaunchJournal
+(fixed by PrepareResume: unparsable journals are deleted and re-probed).
+
+## M7c - probe-time target-path collision hardening
+
+OBSERVED (original defect, caught by the M7a queue saga): three identical URLs
+`/download/f.bin` were delivered as ONE file - add-time planning unique-checked
+only against files already on disk, so back-to-back rows all solved to `f.bin`
+before any write existed. INFERRED: collisions must be checked against sources
+that exist before the first write - (a) claims by other rows (visible at add
+time), (b) the filesystem itself (visible only at launch time).
+PLAN: MakeTargetPathNamed takes a `taken` set of row paths; AddPendingRow feeds
+Rows; RunRowAsync (fresh launches only) re-resolves the target under the same
+rule just before the probe, via UniquifyTargetForFreshRun. Resumable rows keep
+their journal-recorded path untouched. DownloadRow.TargetPath needed a settable
+accessor (init -> internal set).
+VERIFY (passed live): exact original replay - 3 identical URLs, gate at 1:
+targets solved at add time to f.bin / f (1).bin / f (2).bin, three separate
+byte-exact 4194304 files, FINAL all Completed, suite 14/14. Launch-time layer -
+crash-restored Paused row whose seeded target file was already occupied by an
+unrelated 11-byte file, junk journal forcing the fresh reprobe path: idle
+trigger fired once, the download landed as `2-qx (1).bin` byte-exact 4194304
+and the foreign file was NOT overwritten; junk journal deleted by PrepareResume
+and rebuilt cleanly by the fresh run. Test-harness gotcha banked: PowerShell's
+`@($obj) | ConvertTo-Json` unwraps single-element arrays in the pipe - use
+`ConvertTo-Json -InputObject @(...)` to preserve array semantics for the store
+seed.
+
+## M7d - proxy profile sets
+
+OBSERVED (RE, 2026-10-22, HKCU\Software\DownloadManager on the local IDM 6.43.15
+install): master integration switches `UseHttpProxy=0` / `UseFtpProxy=0` are
+PLAIN numeric REG_DWORDs; subkeys `ProxyServers`, `ProxyPac`, `WBProxy` exist but
+hold no values on this install (no named profiles have ever been configured
+here), so external docs plus the UI-behavior model stand in for profile shape.
+Captured per-job keys (e.g. `DownloadManager\2`) carry a per-download proxy
+tracking value (`uBrProxy REG_SZ "4"`) alongside Host/Path/FileName/UA/Referer/
+Cookie/EncPassword - i.e. the download JOB stores proxy-related state, suggesting
+IDM resolves a proxy per job at start, keeping per-row behavior stable after the
+fact even if the global default changes later.
+INFERRED (own design; behavior only, no IDM code/strings): a named profile set
+(Name, Type HTTP/SOCKS4/SOCKS4a/SOCKS5, Address/h, Port, Username, Password) with
+a global default proxy chosen in Settings; a row binds its profile ONCE at
+add-time, so later default changes or deletions never re-route a row mid-life
+(mirrors the observed per-job stamping idea without any registry steps). SOCKS5
+is the most-automatic type to support natively (dotnet runtime honors
+`socks5://` WebProxy schemes); HTTP proxy covers 95% of real usage; socks4/socks4a
+map to the runtime `socks4://` scheme (remote-DNS addendum of 4a not honored -
+documented limitation).
+PLAN: models first (`ProxyType`, `ProxyProfile`, `AppSettings.ProxyProfiles +
+DefaultProxyProfile`, row stamp + persisted stamp), then a cached per-profile
+HttpClient in the manager (BypassProxyOnLocal=false so localhost tests actually
+route), Settings row-3 combo + Manage dialog (validated names/addr/port on OK),
+and two wire-level E2Es backed by purpose-built harness modes: an HTTP
+forward-proxy serving the payload file (only proxy listener alive; a successful
+download therefore proves the proxy route), and a SOCKS5 TcpListener that logs
+each `CONNECT host:port` then pipes the tunnel to the intentionally-targeted
+harness server behind it (assert the CONNECT log + bytes).
+VERIFY: both E2Es green - `p-e2e-http` (only http://127.0.0.1:32199 proxy listener
+alive): `FINAL qx.bin=Completed`, file byte-exact 4194304 (SHA equal), proving the
+HTTP route; `p-e2e-socks5` (proxy 32200 + serve 32192 behind the tunnel): FINAL
+Completed byte-exact with the proxy report containing `socks5 CONNECT
+localhost:32192`, proving the tunnel carried the download. Suite 14/14 both runs.
+Two harness bugs were caught by the verification - first version echoed the SOCKS
+greeting protocol wrongly (the VER byte was treated as the method count so the
+proxy never sent `05 00` and the download sat in Probing forever), and the tunnel
+was one-directional; both fixed and E2E now clean. Settings reset after the test
+(profiles removed, `DefaultProxyProfile=""` otherwise ALL future downloads would
+route via the dead proxy). Known v1 limitations: passwords stored as plaintext in
+the settings.json body (never logged, never part of any report; future DPAPI);
+socks4/4a remote-DNS unsupported; editing an existing profile rebuilds row stamps
+only for FUTURE downloads (by design).
+
+## M9 - saved site logins
+
+OBSERVED (RE, 2026-10-22): the captured per-job key `HKCU\...\DownloadManager\2`
+binds credentials to the JOB at add-time: `User REG_SZ "anonymous"` +
+`EncPassword REG_NONE` (8-byte blob ending 0x00, some obfuscation — semantics
+only, we do not copy the format) alongside the same pair for the origin URL
+(`U0_u` / `U0_EncP`). The master `Passwords` subkey exists but holds no values on
+this install (no logins saved here), so a saved-logins-list derives from typical
+UI behavior, not registry evidence. Per-job stamping + one obfuscated blob per
+store entry is the observed shape; the blob encoding stays theirs (clean-room).
+INFERRED (own design): a flat saved-login list keyed by host (no port, no
+wildcards v1) with user+password; rows authenticate via the standard credential
+suite so Basic covers the common IDM-auth case and Digest/Negotiate come
+naturally from the platform stack where offered. Password plaintext in
+settings.json (consistent with proxy profiles v1) — documented limitation, DPAPI
+future work. Save-login = an optional checkbox on the File Info dialog: explicit
+per-add choice instead of a settings-only editor.
+PLAN: models (`SavedLogin`, `AppSettings.SavedLogins`, row `AuthUser/AuthPass`
+persisted), manager client cache keyed by (profile|user|pass), dialog Username/
+Password fields + Save login (host-keyed upsert), Settings > Site logins manage
+dialog (reuse of the ProxyProfilesDialog flush-on-selection pattern), dialog
+probe uses a creded one-off client when fields hold data (otherwise the probe
+never passes the server gate and auto-start never fires — a real wiring trap
+caught during design), harness `--serve-user/--serve-pass` Basic gate.
+VERIFY: three E2Es green — `manual`: `--smoke-auth e2e-user e2e-pass` traverses
+the dialog path, probe passes, byte-exact 4194304 Completed with AuthUser/
+AuthPass persisted; `saved`: preseeded `SavedLogins[localhost]` with no flags —
+prefill supplied the credentials, same verified outcome; `negative`: no
+credentials, server 401s the probe, NOTHING completes (evidence the gate is
+real). One real bug: host matching initially included the port, so
+`localhost:32193` never matched the stored `localhost` - match by bare host now.
+Suite 14/14; settings/store reset after the runs.
+
+
+## M10 - folder-tree categories / speed limiter / daily quotas
+OBSERVED (RE, 2026-10-22, local IDM 6.43.15): category tree = one
+`HKCU\...\DownloadManager\FoldersTree\<Name>` key per entry; values `ID` (REG_DWORD),
+`mask` REG_SZ (space-separated extensions, e.g. Documents-style sets),
+`pathW` REG_NONE - plain UTF-16LE bytes holding an absolute save path (NOT the
+obfuscated blob format used elsewhere), plus `rememberLastPath`, `forSiteOnly`,
+`sites` on site-bound entries. Built-ins present under FoldersTree mirror the
+six default categories. No `Scheduler` subkey and no `OptionsSpeed` value
+exists on this install, so IDM-side limiter/quota state offers no registry
+evidence here; our limiter/quota behavior is derived from UI-level behavior
+instead (own math, own persistence).
+INFERRED (own design): user categories ride ON TOP of the fixed six, keyed by
+name with extension masks; a rooted SaveDir overrides the default root
+entirely, an empty one falls back to `<default dir>` (builtins map to
+subfolders). One application-wide speed cap (KB/s, 0 = unlimited) shared by all
+concurrent runs is the observable IDM model; a token bucket gives smooth
+pacing without deadlocking a single large chunk. Daily quota is a bytes-per-day
+counter with a day-roll reset; crossing the cap must stop NEW downloads
+immediately and freeze in-flight ones at the crossing (not abandon them).
+PLAN: `RateLimiter` (token bucket, capacity 1s, partial grants, 15 ms poll,
+`SetLimit(0)` unlimited, shared instance = aggregate cap; lowered limits apply
+mid-flight because the instance is reused, raised ones only to new runs);
+`DownloadCategory.ResolveDir` + `CategoryTaxonomy.SetUserCategories` user layer
+(`UserCategory` list in settings under `CategoryTree`); MainWindow left
+`TreeView` (All downloads + categories) filtering an ICollectionView of rows;
+Settings > Limits (SpeedBox KB/s, QuotaBox MB/day); manage-categories dialog
+(builtins read-only, user add/delete, duplicate/builtin-name validation);
+`DownloadManager` quota machinery - `EnsureQuotaDay` (stamp reset),
+`QuotaReached`, `Pump` gate (queued rows stay Queued), `RegisterQuotaBytes` on
+completion (counts TotalSize; pauses Running rows when crossed) with IMMEDIATE
+settings.json persistence via a save hook for kill-safety; harness parity via
+file + store-state evidence.
+VERIFY: three E2Es green - `speed`: preseeded 64 KB/s, 1 MiB via harness serve
+completed at 18.0 s (bounded asserts 10-30 s), hash-equal, State=3; `quota`:
+preseeded BytesToday=3,000,000, cap=4,194,304, two 2 MiB adds -> a.bin
+Completed byte-exact and BytesToday=5,097,152 PERSISTED in settings.json
+despite the hard kill (the persistence hook was added BECAUSE the first run
+showed the day reset to graceful-exit-only saving - a real data-loss bug on
+crash), b.bin never started (State=6); `cat`: user category ReaX (ext xyz,
+rooted dir) routed the .xyz add byte-exact into the rooted dir with
+cat-report line `ReaX|<dir>` and store Category=ReaX. Two more real bugs fixed:
+fresh-run probe failures left rows stuck in Probing forever (launcher now
+catches probe exceptions as row Error state - unknown to occur in pre-E2E runs
+because the smoke harness previously never produced probe-negative paths);
+smoke URLs used a serve path outside the harness `/download/` prefix and the
+resulting 404 was the probe stall's cause. Suite 17/17 (new: RateLimiter
+unlimited-immediate, 512 KiB @ 128 KiB/s within 3-15 s, SetLimit(0) releases);
+runtime reset afterwards.
+
+
+
+
+## M11 - scheduler after-action / batch wizard (chunk 12: 2026-10-22)
+OBSERVED (behavioral, local IDM 6.43 technical reference - no code/assets examined this round): the local install demonstrably resolves the scheduler's after-completion action from in-app settings - when a scheduled queue drains, the app continues running with the completed list in view (a do-nothing path exists), and an option exists for the application to terminate itself once the scheduler-triggered work finishes once. The Queue/Scheduler registry subtrees stay empty across these actions on this box, so mapping remains purely in-app state (consistent with the M6/M7 findings: export/import is a user feature, runtime behavior is store-driven). On the batch side, behavior is defined by the documented feature surface (Add batch download): a url template with a literal * where the number range belongs, numeric from..to bounds, digit padding, a preview list, and intake from the clipboard and text files, enqueued as one batch.
+INFERRED (own design): the after-action must be anchored to the scheduler itself, not to the download list: a plain list full of Completed rows from manual adds must never terminate the app. Only a scheduler trigger that actually started work arms the exit decision, and it fires when the afternoon observation tick sees all rows Completed. Batch intake funnels every accession (wizard commit, clipboard import, file import) through the same AddFromUrlAsync path the Add URL button uses, so category routing, target planning and the concurrency gate behave identically; the wizard expands the template by replacing the first * with the range number (optionally zero-padded) and validates each expanded line as an http(s) URL before offering it.
+PLAN: settings field ScheduleAfterAction (none|exit), applied from Settings > Scheduler (combo When scheduler downloads are done: Do nothing / Exit ReaDM); MainWindow _afterActionEligible armed in TriggerSchedule and consumed in the OnScheduleTick all-Completed branch, appending AFTER_ACTION=exit to the smoke schedule report and issuing a graceful Close() for the window (through OnClosing's normal save path). BatchWizardDialog with template/range/pad inputs, live preview with count and validation, clipboard and text-file import buttons appending to the extra-URLs box; Tasks menu (Add batch download Ctrl+Shift+B wired via PreviewKeyDown, Import from clipboard, Import from text file); App smoke flags --smoke-batch-template/-template-from/-template-to/-pad (pre-filled dialog with a 1.5 s self-commit reproducing press-Add-all exactly) and --smoke-import-file (scripted walk of the real import path without the file picker). E2E readm-sched-batch-e2e.ps1 modes batch-template (port 32410), batch-import (32411), sched-after (paired ports 32412/32413), all asserting on the on-disk store States and served-payload byte equality.
+VERIFY: three E2Es green - batch-template: wizard smoke self-committed 3 rows from f*.bin (1..3), f1/f2/f3.bin all State=3 byte-equal to the served payload; batch-import: a list containing one junk line + 2 valid URLs produced exactly two rows (junk filtered by the http(s) pre-filter), one.bin/two.bin State=3 byte-equal; sched-after: two seeded Paused rows with junk journals were restored, the idle trigger fired at the 4 s override (TRIGGER idle rows=2), both rows reached State=3 byte-exact, the report shows FINAL rows=2 plus AFTER_ACTION=exit and the shell exited itself (elapsed 11 s, waited as an un-killed pass-through process). One harness-side test defect fixed during the run: the exit-watcher grabbed the shell by name and returned null if it checked too early, immediately reporting a false exit - fixed by launching with -PassThru and refreshing the exact process object. Suite 17/17 re-run after the settings field landed; runtime reset afterwards.
+
+## M12 - task table / context menu / column layout
+
+OBSERVED (owner UI-surface table, artifact ids D102/D209/M129/D487/D505/D506 do not exist in our docs; treated as the OBSERVED contract of record):
+  - task table: queue marker, file name, size, progress, speed, time remaining, rate overlap, description; sorting on every column, multi-selection, keyboard nav, resizable column widths.
+  - additional columns submenu: last attempt, save path, referrer, parent page; show/hide/reorder.
+  - task context menu: redownload, properties (URL + description), refresh download address, columns submenu.
+  - no copies of IDM assets/strings; our naming/id scheme (queue/file/size/progress/speed/left/cat/conns/desc/status + lastatt/savepath/referrer/parent) is own design.
+
+INFERRED:
+  - Sorting restores a view order and a hidden set per table; refresh of widths persists live (operator drag persists immediately).
+  - Redownload on a RUNNING row cancels it first (terminal→queue rule); the cancel-then-queue is the same machine state the busy-flag uses.
+  - Properties dialog folds "refresh address" into the URL field (our convergence with the separately observed IDM menu item).
+  - Junk target hypothesis: a completed row whose target got externally corrupted (size != entry) must be overwritable WITHOUT renames - the fresh-use rename guard only protects ADD flows, not released must-rewrite rows.
+
+PLAN (independent design):
+  - GridView built in code from a column spec array; `MainWindow.ColumnId` attached property identifiers each column; table layout state (order/hidden/widths) lives in settings.json's TableLayout.
+  - OnColumnHeaderClick toggles the multi-run mapper and CustomSort (Comparer<DownloadRow>.Create inside a TableSortComparer facade).
+  - New download table row descriptions arrive via DataTable column offsets; the DownloadRow display props compute derived strings (QueueText/TimeLeftText/DescriptionText/SavePathText/ReferrerText/ParentText/LastAttemptText/Remaining; _rateBytesPerSec + UpdateRate()).
+  - RedownloadRow: cancel path for active rows; terminal rows reload fresh (delete journal + NeedsFreshProbe=true + ForceOverwrite one-shot so UniquifyTargetForFreshRun does NOT rename the redownload target).
+  - OnLoaded restore gains Description/Referrer/ParentUrl/LastAttemptUtc mapping; PersistedDownload grows those fields.
+
+VERIFY (e2e readm-table-e2e.ps1):
+  - mode layout: colorder+toggle+sort+width smoke report SORT/VIEW/HIDDEN/TOGGLE/SETW/ROW0/ROW1/W + settings.json `"file": 333` all PASS.
+  - mode redown: 32768-byte payload A; junk the target with 49152 bytes; --smoke-redownload rdsmall.bin re-probes; PASS_TRUNCATE final=32768 hash-eQUAL payload A (fresh-run rename avoided via ForceOverwrite; old junk got truncated).
+  - mode props: --smoke-prop-desc gd_small.bin:smoke-desc updates the store description and report PROP line PASS.
+  - suite 17/17 PASS after all the table changes.
+
+## M13 - tray + drop target
+
+OBSERVED (behavioral, local IDM 6.43 technical reference - no code/assets examined this round): the local install coexists as a small notification-area presence while its main window is closed, offering from the tray a way to bring the app back and a disposition for the close action, and it hosts a free-floating drop basket that accepts dragged links/files even with the main window hidden; the downloaded intake of the basket is the same File Info dialog and manager as a normal add.
+
+INFERRED (own design):
+  - Tray icon and close-to-tray are two independent features: the icon is drawn at runtime (dark disc + green down arrow + grey tray line, no asset shipped); the WPF app survives while its main window is hidden because Close() is intercepted, not because of a special window.
+  - The basket must not have its own intake logic - drags land in the SAME OfferDroppedData pipeline as main-window drops, so all collision/category/login rules apply unchanged.
+  - The tray menu (Open / Drop target / Close to tray / Quit) mirrors the toolbar Drop toggle: one source of truth in settings.json (DropTargetVisible, CloseToTray).
+
+PLAN: TrayIconService (P/Invoke Shell_NotifyIcon over a message-only HwndSource; 32bpp ICO bytes built in memory bottom-up + CreateIconFromResourceEx so WinForms never enters the project; floating WPF ContextMenu on WM_CONTEXTMENU/WM_RBUTTONUP, WM_LBUTTONDBLCLK reopens the window). DropTargetWindow 120x120 borderless topmost; MainWindow.ToggleDropTarget flips both the tray check and DropButton; OnClosing branches close-to-tray (hide) vs real close (pause running rows, dispose tray + basket, persist). Smoke: --smoke-tray [report] (+--smoke-tray-close simulating the real menu-toggle path) and --smoke-drop-target report --smoke-drop-target-url url.
+
+VERIFY (e2e readm-tray-e2e.ps1):
+  - mode tray: report TRAY=True and after Close() CLOSE_ISVISIBLE=False + HIDDEN_TO_TRAY=True + C2T_after=True, settings.json "CloseToTray": true, app alive while hidden - 13/13 PASS.
+  - mode drop: harness payload 33792 bytes on 32415; basket visible; SimulateDrop sfida-commits the File Info dialog (probe passes; row added; State=3 Completed); saved file byte-equal at the preseeded DefaultDirectory; settings.json "DropTargetVisible": true - 10/10 PASS.
+  - Two e2e-side defects fixed while wiring: the drop URL must ride --smoke-drop-target-url (positional args after the report are ignored by the flag parser, which made the dialog probe a dead port and stall), and the preseeded save dir must use the AppSettings key DefaultDirectory (the earlier DefaultSavePath key was silently dropped and files landed in %USERPROFILE%\Downloads).
+  - Suite 17/17 re-run after the tray service landed; runtime reset afterwards.
+
+
+## M14 - named queues + queue context menu
+
+OBSERVED (owner UI-surface table, artifact ids M208/D51x do not exist in our docs; treated as the OBSERVED contract of record): the task table exposes a queue marker column, and a task context menu lets the operator pick a specific queue to move selections to plus queue-wide pause/resume acts. Our queue column spec was id "queue", header "Q", width 48, bound to QueueText, which previously rendered "Q1" while queued and "" otherwise; the sort case for "queue" compares QueueText textually.
+
+INFERRED (own design):
+  - A named queue is a lane label carried by each row, not a separate scheduler: every row belongs to exactly one lane ("General" default), the column shows that name permanently (an inversion of the Q1-while-queued marker), and moving a row changes ONLY the label - download state machine untouched.
+  - Queue-wide acts act on lane membership: pause parks running rows via the normal pause request and pulls queued rows out of the pump gate immediately; resume re-enters every paused/cancelled/errored row of the lane exactly like an individual Resume. The concurrency gate (MaxConcurrentDownloads) can make one row Running and a lane-mate permanently Queued, which makes PAUSE_QUEUED deterministic in tests.
+  - User-created lane names persist in settings.json NamedQueues; "General" stays implicit and always offered; the set of known lanes is settings names row queues ever used (union), so a deleted settings entry never hides an active lane.
+  - Junk-journal trap: the raw Enqueue path does NOT qualify journals (Pump chooses LaunchJournal when NeedsFreshProbe is false) - a restored row with a junk journal instant-errors; only Resume goes through PrepareResume, which deletes the junk and fresh-probes. Smoke walks must drive the Resume path, the same lesson the M11 scheduler-after-action chunk hit through EnqueueForSchedule.
+
+PLAN (implemented):
+  - DownloadRow gains Queue (default "General") and QueueText => Queue plus RaiseQueueChanged; PersistedDownload gains Queue and DownloadStore.Save persists it; OnLoaded maps empty/missing to "General". AppSettings gains NamedQueues: List<string>.
+  - DownloadManager gains SetQueue(rows, queue) (label change + persist), PauseQueue(queue) -> (running, queued) counts, ResumeQueue(queue) -> resumed count; MainWindow queue column becomes ("queue", "Queue", 110).
+  - Row context menu gains a _Queue submenu built on every open (UpdateQueueMenu from KnownQueues): checkable lane names wired to OnQueueMove (EnsureQueue + SetQueue over the real selection), _New queue... opens the own QueueNameDialog (tiny input dialog, OK/Enter/Cancel), and when the selection shares exactly one lane, _Pause queue/_Res_ume queue act over that lane name.
+  - Smoke: --smoke-queues-report <file> [--smoke-queues-name smokeQ]; AutoSmokeQueues walks: EnsureQueue + SetQueue all rows (MOVED/QROWALL/STORE_Q/STATE_START written at once), Resume both rows, +2.5s PauseQueue (PAUSE_RUNNING/PAUSE_QUEUED/STATE_PAUSEQ), +2.5s ResumeQueue (RESUMED), +30s finals (STATE_FINAL/ERR/FILE_ALL/STORE_FINAL/MENU).
+
+VERIFY (e2e readm-queues-e2e.ps1, harness 4 MiB payload + --delay-ms 80 on port 32416, two junk-journal paused rows a.bin/b.bin, MaxConcurrentDownloads=1):
+  - MOVED=2, QROWALL=smokeQ|smokeQ, STORE_Q=smokeQ|smokeQ (downloads.json carries the lane), STATE_START=2|2, PAUSE_RUNNING=1 + PAUSE_QUEUED=1 + STATE_PAUSEQ=1|2, RESUMED=2, STATE_FINAL=3|3, FILE_ALL=True|True, STORE_FINAL=smokeQ:3|smokeQ:3, MENU=General|smokeQ, settings.json NamedQueues contains smokeQ, both targets byte-size-equal the payload - 15/15 PASS.
+  - Three e2e-side defects fixed while wiring: the first walk used raw Enqueue and both rows instant-errored on their junk journals (STATE_PAUSEQ=5|5; switched to the Resume path which qualifies journals); the settings NamedQueues assertion first expected "General" inside the array although General stays implicit; the final tick needed a 30s window because both re-run rows finish lane-sequentially (row0 ~+10s, row1 ~+16s).
+  - Suite 17/17 re-run after the model/manager/UI changes; runtime reset afterwards.
+
+
+## M15 - search bar
+
+OBSERVED (owner UI-surface table, artifact id M207 does not exist in our docs; treated as the OBSERVED contract of record): the main window offers a search field for the task list that narrows the visible downloads while the filter is engaged.
+
+INFERRED (own design):
+  - Search composes WITH the existing category tree filter (AND), replacing neither: `_view.Refresh()` re-evaluates one FilterRows predicate covering both conditions.
+  - The match surface covers the row's identity fields (file name, URL, description, category, queue lane) via one case-insensitive substring - one box, no advanced syntax (independent design).
+  - Esc in the box clears it and returns focus to the table flow; the empty term is a no-op filter.
+
+PLAN (implemented): a 220px SearchBox TextBox on the toolbar (OnSearchChanged > _searchText.Trim() > _view.Refresh(); OnSearchKeyDown clears on Escape; MatchesSearch concatenates FileNameText/Url/Description/Category/Queue). Smoke: --smoke-search-report <file> --smoke-search-text <term>; AutoSmokeSearch drives the real TextChanged path for one term (VISIBLE/WHO lines), then clears via SearchBox.Text = "" and reports VISIBLE_CLEAR/WHO_CLEAR.
+
+VERIFY (e2e readm-search-e2e.ps1, three junk-journal paused rows alpha/bravo/charlie, charlie carrying Queue=smokeQ + description "smoky smoke page"):
+  - term br: VISIBLE=1 + WHO=bravo.bin (file name match), clear: VISIBLE_CLEAR=3 with all three rows - PASS.
+  - term smoky: VISIBLE=1 + WHO=charlie.bin (description-only match; queue in the haystack too), clear restores all - PASS.
+  - Note: terms are single tokens in Start-Process ArgumentList (PS joins array elements with spaces and never quotes them; space-bearing values must be embedded with explicit quotes or reach the app split - proven by the appearance font bug below).
+  - Suite 17/17 after the changes.
+
+## M16 - appearance dialog
+
+OBSERVED (owner UI-surface table, artifact id M130 does not exist in our docs; treated as the OBSERVED contract of record): the app carries an appearance/preferences dialog exposing a font family, a font size and a color scheme choice for the download list surfaces.
+
+INFERRED (own design):
+  - Appearance scope is deliberately narrow: font family + size land on the task table, and a dark/light scheme swaps the five named chrome surfaces (window, menu, category tree, task table, status line). Body XAML keeps its hardcoded dark hexes as the defaults; only these surfaces swap at runtime through ApplyAppearance() - no global brush-resource refactor for this chunk.
+  - Dialog-to-settings mapping lives in ONE method, Commit(AppSettings), so the smoke hook can drive the exact OK path headlessly (a window object without ShowDialog).
+  - Defaults live in AppSettings initializers: AppearanceFontFamily "Segoe UI", AppearanceFontSize 0 (=12 at apply time), AppearanceTheme "dark".
+
+PLAN (implemented): File>_Appearance... opens AppearanceDialog (family ComboBox [Segoe UI/Consolas/Courier New/Arial], size TextBox 8..32, theme ComboBox [dark/light]); OK persists via Commit + _settings.Save() + ApplyAppearance(); OnLoaded applies saved appearance before FirstRunSetup. Smoke: --smoke-appearance-report <file> [--smoke-appearance-font --smoke-appearance-size --smoke-appearance-theme]; the hook SmokeFill()s the dialog fields, Calls Commit+Save+Apply and reports FONT/SIZE/THEME/WINBG/LISTBG/STATUSFG (color hex strings).
+
+VERIFY (e2e readm-mean-e2e.ps1, two runs):
+  - dark defaults: FONT=Segoe UI, SIZE=12, WINBG=#FF0D1117, LISTBG=#FF161B22, STATUSFG=#FF8B949E, settings.json persisted - PASS.
+  - light + Courier New 14: FONT=Courier New, SIZE=14, WINBG=#FFFAFBFC, LISTBG=#FFEAEEF2, STATUSFG=#FF57606A, persisted `"AppearanceTheme": "light"` + `"AppearanceFontSize": 14` - 12/12 PASS.
+  - One e2e-side defect fixed while wiring: Start-Process -ArgumentList does NOT quote array elements - "Courier New" arrived as two argv tokens and the flag parser consumed only "Courier" (argLen=7 debug proved it); values with spaces must be embedded with explicit `"Courier New"` quotes in the element. The combo TryPick fallback (SelectedIndex=0) masked the mismatch as "attempted Segoe UI" until the arg-length debug line isolated the harness.
+  - Suite 17/17 re-run after all appearance changes; runtime reset afterwards.
+
+## M17 — Add-dialog completion: URL history, Add Later, queue selector (clean-room)
+
+### OBSERVED (confirming evidence-derived claims; no native assets reused)
+- Reference notes rows 1/2/4: manual add dialog closes in three ways - "Start" launches immediately, "Add Later" joins the queue without starting, "Cancel" discards. The URL field is an editable combo holding prior URLs; a "Queue:" field lets the task pick its lane at add time.
+- Retrofit evidence: reading through the reference table image the user pasted (19 capability rows); rows 6/8/9/11/12/14 verified complete; remaining: eager pre-transfer, per-connection details, timestamps, ZIP preview, delete semantics, completion actions, URL history.
+
+### INFERRED
+- URL history = most-recent-first insert, case-insensitive dedupe, bounded list (20). The combo items are advisory only; the dialog still validates the raw typed URL.
+- "Add Later" rows must join the lane queue WITHOUT opening the limiter now; they start when the queue pumps (another download completes / lane or row start). A deferred row that sits already inside the pump queue needs a row-level "start now" that jumps to front + Pump, not an Enqueue early-return swallow.
+- Deferred add needs its own engine path: `EnqueueDeferred` (queue membership + Queued state + persist, NO Pump call) distinct from `Enqueue`.
+
+### PLAN
+- AppSettings.`UrlHistory: List<string>` cap 20 on commit; `FileInfoDialog` URL TextBox -> editable ComboBox fed from history; buttons "Add Later" before Start; new "Queue:" combo listing General + NamedQueues (preset lane appended + selected for smoke).
+- `DownloadManager`: `AddPendingRow` gains `queue` param -> row.Queue; `AddFromUrlAsync(queue)`; new `AddFromUrlDeferredAsync` + `EnqueueDeferred` (no Pump). `Resume(row)` extended: Queued-state rows now jump front + Pump (start-now; also the missing Start-Now for preexisting queued rows).
+- `MainWindow.RunFileInfoResult(result, startNow)`: CommitUrlHistory (dedupe, insert-0, cap), `EnsureQueue(result.Queue)`, deferred vs immediate add call. `CommitUrlHistory` helper private; `_settings.Save()` on commit.
+- Smoke: `AutoSmokeAddDialog(report,url,mode,queue)` + flags `--smoke-add-report/url/mode/queue`: dialog auto-closes on probe (Start-now or Later per smokeMode deferred by ctor), reads last row state; later-mode asserts Queued(6) then drives `_manager.Resume(row)` (the user path); polls max 60 s for completion; reports URL/STATE_ADD/LATER_OK/STATE_FINAL/ERR/FILE_ALL/STORE_Q/URLHIST/HIST0.
+- E2E `readm-add-e2e.ps1` (port 32418, 256 KiB payload, no delay; ONE runtime reused across 3 runs so settings history accumulates): run1 Start URLHIST=1; run2 Later (LATER_OK + STATE_ADD=6 unpumped, then completes); run3 Start + queue smokeQ (STORE_Q=smokeQ); settings asserts: UrlHistory count=3 exact order [run3, run2, run1], NamedQueues has smokeQ.
+
+### VERIFY (18/18 asserts, 2020-10-22 session)
+- e2e ALL PASS: rep1 STATE_ADD=0..STATE_FINAL=3 FILE_ALL True URLHIST=1 HIST0=addhist1.bin STORE_Q=General; rep2 STATE_ADD=6 LATER_OK=True STATE_FINAL=3 URLHIST=2 HIST0=addlate2.bin; rep3 STORE_Q=smokeQ URLHIST=3 HIST0=addqueue3.bin; settings UrlHistory 3 in order + smokeQ lane.
+- Defects caught en route:
+  1) Script-side: Wait-Report positional mixup (needle='60'') + phase-1 kill before STATE_FINAL -> both fixed (poll for 'STATE_FINAL' substring).
+  2) Engine defect (was a real code bug, not a smoke artificer): deferred row joined `_queue`, then smoke's row `Resume(row)` was an early-return swallow (`Row already in _queue`). Resume(row) now handles DownloadState.Queued with front-jump + Pump. Run 2 completed in full after that fix.
+- Build 0 errors 0 warnings. Suite 17/17 (32 s).
+
+Todo list screen replacement—visit the blades: next chunk M18 delete semantics + completion actions (rows 7 + 10).
+## M18 - Delete semantics + completion actions (clean-room)
+
+### OBSERVED (evidence-derived; no native assets)
+- Rows 7 + 10 of the reference table: task removal is distinct from removal with file deletion; delete-from-disk is guarded by a confirmation; per-task completion can auto-open the file or its containing folder; after-all-done program actions (exit) already existed for the scheduler (M11) and stay scheduler-scoped.
+
+### INFERRED
+- Two-tier remove UX: plain Remove (task only, never prompts) vs "Delete File" (Yes = delete completed files from disk + remove tasks; No = remove tasks only; Cancel). Prompt controlled by settings "Ask for confirmation when deleting files from disk" (default on).
+- Completion action fires ONCE per row on the Completed edge (1 s refresh tick edge-detect via a seen-set); "none" default; open-file shells the target, open-folder shells the directory.
+- Test seam: the opener is suppressible (OpenCompletedHook) so E2E can prove the action fired without actually spawning explorer on a .bin.
+
+### PLAN
+- AppSettings: CompletedFileAction ("none"|"open-file"|"open-folder"), ConfirmDeleteFiles (true).
+- SettingsDialog: "When a download finishes:" combo + confirm-delete checkbox; mapped via Tag, preloaded in ctor; saved in OnSettings alongside ScheduleAfterAction.
+- MainWindow row context menu: "_Delete File" (Shift+Del) after Remove; handler OnDeleteFileFromDisk (prompt Yes/No/Cancel per INFERRED; eligible = Completed rows whose file exists; File.Delete failures surface in StatusLine; all selected rows then RemoveAt).
+- MainWindow OnRefreshTick: _completedSeen HashSet edge; InvokeCompletedAction honors the setting; OpenCompletedHook internal seam records instead of shelling.
+- Smoke: AutoSmokeDeleteOpen(report,url,mode) + flags --smoke-del-report/url/mode: sets CompletedFileAction=mode + ConfirmDeleteFiles=false (prompt path documented manual), adds a real row via AddFromUrlAsync, waits for Completed (1 s ticks, cap 45), reports MODE/STATE_FINAL/OPENED/DIR, selects the row and drives the REAL OnDeleteFileFromDisk, then reports DEL_FILE_GONE/ROWS_REMAIN/STORE_ROWS.
+- E2E readm-del-e2e.ps1 (port 32419, 256 KiB payload, shared runtime): run1 open-file (OPENED must equal DIR\file), run2 open-folder (OPENED must equal DIR exactly), run3 none (OPENED=none); every run asserts file deleted + rows/store emptied; final settings.json asserts both keys persisted.
+
+### VERIFY (19/19 asserts, 2026-10-22)
+- e2e ALL PASS. Rows land in the real default Downloads dir; each run: STATE_FINAL=3, action recorder exact, DEL_FILE_GONE=True, ROWS_REMAIN=0, STORE_ROWS=0. Settings: CompletedFileAction persisted (run3 "none" last), ConfirmDeleteFiles=false (set by the helper).
+- Build 0 errors. Suite 17/17 (35 s). Manual note: the Yes/No/Cancel prompt with ConfirmDeleteFiles=true is exercised by hand (modal cannot be auto-clicked); the code path is identical up to the MessageBox branch.
+- Next chunk: M19 small-cluster (clipboard export, sounds, antivirus hook, timestamps - rows 15/17/18/16).
+## M19 - Small cluster: export URL list, completion sound, AV hook, server timestamps
+
+### OBSERVED (evidence-derived; no native assets)
+- Row 15 of the reference table: export task URLs to a text file; scopes follow the table selection (all / selected / queued). Row 18: optional completion sound. Row 17: external antivirus executable runs on completed files. Row 16: option to stamp the finished file's modified time from the server.
+
+### INFERRED
+- Export: Tasks menu "Export URL list..." -> scope dialog (All/Selected/Queued radios) -> SaveFileDialog; one URL per line.
+- Queued scope = DownloadState.Queued only. Restored non-completed rows load as Paused, so the honest queued fixture is a live Add Later (deferred) row.
+- Extras fire on the same once-per-row completion edge as M18: HEAD Last-Modified stamp -> AV command -> sound -> CompletedFileAction. All failures are silent (offline / auth-gated hosts simply keep the download time).
+- AV: AvCommand + AvParameters, {file} expands to the quoted target, hidden detached process (UseShellExecute=false, CreateNoWindow=true).
+- Seams: PlaySoundHook records instead of playing; _smokeStampedUtc / _smokeAvRan record outcomes.
+
+### PLAN
+- AppSettings: PlayCompletionSound, ApplyServerTimestamp, AvEnabled, AvCommand, AvParameters (default "{file}").
+- SettingsDialog: "Files and events" GroupBox at row 6 (sound/stamp/AV checkboxes + command/params boxes), OK row -> 7, Height 580->680; preload in ctor, save in OnSettings.
+- ExportScopeDialog (new): All/Selected/Queued radios, Scope property. MainWindow OnExportFile + internal RunExport(scope,path) writing row.Url lines (all/queued/selected).
+- InvokeCompletedAction: stamp (HEAD via _manager.Http, Content.Headers.LastModified -> File.SetLastWriteTimeUtc) -> RunAvScan -> sound (SystemSounds.Asterisk.Play behind hook) -> M18 switch.
+- Smoke: AutoSmokeExport(report,path,deferredUrl) creates a real deferred row, then exports all/queued/selected reporting ROWS/EXPORT_*/URL lists; AutoSmokeFinishers(report,url,proof) enables all three extras (cmd.exe /c echo {file} > proof), waits for Completed plus extra ticks for the async HEAD, reports STATE_FINAL/STAMPED/SOUND/AV_RAN/AV_PROOF. Flags: --smoke-export-report/path/url, --smoke-finishers-report/url/proof.
+- Harness: fixed Last-Modified "Wed, 21 Oct 2026 12:00:00 GMT" on download responses (HEAD + GET).
+- E2E readm-cluster-e2e.ps1 (port 32420): run1 preseeded 2 completed rows (junk journals required by restore) + real deferred row; run2 finishers; final settings.json asserts all five keys.
+
+### VERIFY (18/18 asserts, 2026-10-23)
+- e2e ALL PASS: run1 ROWS=3, EXPORT_ALL=3 (a|b|deferred), EXPORT_QUEUED=1 (=deferred), EXPORT_SELECTED=1 (=first row) and the on-disk file exact; run2 STATE_FINAL=3, STAMPED=2026-10-21T12:00:00.0000000Z, SOUND=True, AV_RAN=True, AV_PROOF contains the target; 5 settings keys persisted.
+- Corrections en route:
+  1) Preseeded State=6 loads as Paused (restore maps any non-Completed state to Paused) and rows without a journal file are skipped - fixture switched to a real AddFromUrlDeferredAsync row plus junk journals.
+  2) Script assert bug: Get-Content on a 1-line file returns a scalar string, and [0] indexes a char - wrapped in @().
+- Build 0 errors. Suite 17/17 (38 s).
+- Next chunk: M20 eager pre-transfer (CONNECT at transfer start), then M21 per-connection details, M22 ZIP preview.
+## M20 - Eager pre-transfer while the File Info dialog is open
+
+Status: CLOSED (e2e readm-eager-e2e.ps1, 19/19 asserts, port 32421; suite 17/17)
+
+- OBSERVED (spec docs/01-idm-parity-spec.md line 105): the reference starts the
+  download while the Download File Info dialog is still open ("Start download
+  immediately while showing Download File Info", default ON), so bytes
+  accumulate before the operator presses Start. Initial evidence came from the
+  spec pointer; the actual behavior was verified through our own runs below.
+- INFERRED: Start must not re-add a second transfer when the dialog already
+  began one; confirming the dialog adopts the in-flight row. Editing the URL,
+  destination, file name or credentials mid-flight cannot re-point a running
+  transfer, so the provisional one is discarded and a fresh add starts. Cancel
+  must remove the provisional row together with its journal and partial file.
+- PLAN: AppSettings.StartImmediatelyWhileInfo (default true) + Settings
+  checkbox in the Files-and-events group; FileInfoDialog composes a provisional
+  Result on probe success and calls an owner-supplied EagerStartHook; the owner
+  (MainWindow) starts a real DownloadManager row in the General lane. On close
+  the dialog snapshots the provisional fields and bytes downloaded; Start
+  adopts the row when URL/save dir/name/auth are unchanged
+  (DownloadManager.AdoptEagerRow folds description/category/queue into the live
+  row), everything else discards. Discard pauses a Running row, waits for the
+  writer to settle (bounded, also covers Probing), removes the row, then deletes
+  the partial file and journal. Add Later keeps the V1 simplification: the
+  eager transfer is discarded and the normal deferred add is created.
+- VERIFY: run 1 (8 MiB payload, 100 ms per 64 KiB chunk, 1.2 s hold) reported
+  EAGER_STARTED=True, BYTES_BEFORE_CLOSE=5767168 (bytes accumulated while the
+  dialog was open, strictly below the 8388608-byte final size), one row at
+  Completed with the exact payload size, and one persisted store row. Run 2
+  (Cancel at 700 ms, 3538944 bytes in) reported no rows, an empty store and no
+  leftover partial file. Run 3 (destination edited to a moved directory)
+  discarded the provisional transfer in the default dir, completed 8 MiB under
+  the moved dir, and left no stray partial behind. The M17 add-dialog e2e was
+  re-run as regression (18/18): its smoke pins StartImmediatelyWhileInfo off
+  because its assertions describe the deferred-vs-started add path only.
+- NOTE: an adopted eager row keeps its initial target resolution (add-time
+  uniquify) even if the dialog's composed path was re-uniquified at Start; the
+  adoption comparison therefore keys on URL + directory + file name, not the
+  resolved target path.
+
+## M21 - Per-connection details dialog
+
+Status: CLOSED (e2e readm-conn-e2e.ps1, 12/12 asserts, port 32422; suite 17/17)
+
+- OBSERVED (row 13 of the reference capability table): the download can be
+  inspected per connection, i.e. the progress view breaks the transfer down by
+  the parallel connections' current work (each connection's assigned range and
+  progress), not just one aggregate bar.
+- INFERRED: one dialog per task, opened from the row context menu, showing each
+  engine segment with the worker (connection) serving it, its byte range,
+  downloaded/remaining and state; live while the transfer runs; empty for tasks
+  without an active engine instance (queued/finished/failed rows).
+- PLAN: Core `ConnectionSnapshot` (Connection = owner worker, Segment index,
+  Start/End, Downloaded, Status) and `SegmentedDownloader.SnapshotConnections()`
+  taking the engine's segment lock and ordering running -> pending -> done;
+  `DownloadRow.ActiveDownloader` set in StartRunAsync and cleared only by the
+  run that owns it (generation-safe); `DownloadManager.SnapshotConnections(row)`
+  returns an empty list without a live engine. New `ConnectionsDialog` (700x430)
+  with a read-only DataGrid (Connection/Segment/Range/Downloaded/Remaining/
+  Status), title and header carrying the file name and active/total counts, a
+  500 ms DispatcherTimer refresh, stopped on close. Row context menu gains
+  "_Connections..." after Properties; handler shows the dialog centered on the
+  owner.
+- VERIFY: a live 8 MiB / 8-connection / 100 ms-per-chunk run reported
+  SNAP_STATE=Running, CONNS_ACTIVE=8, SEGMENTS_TOTAL=8, OWNERS=8 distinct
+  workers, SUM_D1=2097152 after the claim delay, SUM_D2=7798784 1.2 s later
+  (live growth), DIALOG_ROWS=8 with header "conn.bin - 8 active connection(s),
+  8 segment(s)" and first row "Conn 1 | Seg 1 | downloading"; the transfer then
+  completed at the exact 8388608-byte payload size. M20 eager e2e re-run as
+  regression (19/19) since the row menu and shell changed; suite 17/17.
+- NOTE: segments can outnumber workers after dynamic splits (a finished worker
+  may own multiple completed segments), so the dialog labels rows by
+  Connection+Segment rather than assuming a 1:1 map; the reference's aggregate
+  connection count remains the row-level ConnectionsText.
+
+## M22 - ZIP preview
+
+Status: CLOSED (e2e readm-zip-e2e.ps1, 15/15 asserts, port 32423; suite 17/17)
+
+- OBSERVED (row 14 of the reference capability table): archives can be inspected
+  before downloading - a preview lists the ZIP's contents without pulling the
+  payload (the reference offers this for ZIP-like types).
+- INFERRED: the preview must not spend download bandwidth on file data; read the
+  archive's central directory only. It needs a resumable (Range-capable) URL,
+  since the directory and end record live at the archive's tail; non-zip names
+  or servers without Range get no preview offer. The entry list is a read-only
+  inventory (name, unpacked/packed size, modified time), not an extractor.
+- PLAN: Core `ZipPreview.FetchAsync(http, url, totalSize)` - bounded tail read
+  (last 64 KiB + max comment), backward EOCD scan, ZIP64 EOCD-locator fallback,
+  central-directory Range fetch capped at 8 MiB, entry parse capped at 5000
+  names (UTF-8; legacy CP437 best-effort). File Info dialog gains a `_Preview`
+  button, enabled only when the probe landed with `AcceptRanges` and the derived
+  name ends in a ZIP-like extension (.zip/.jar/.docx/.xlsx/.pptx/.odt/.ods/
+  .apk/.epub/.xpi); a URL change clears the previous probe and re-gates it.
+  New `ZipPreviewDialog` (720x460 DataGrid Name/Size/Packed/Modified) states
+  that only the central directory was read. Failures surface in the probe text
+  tooltip, never as a modal.
+- VERIFY: a real 336-byte ZIP (alpha/beta/gamma.txt) served over HTTP previewed
+  as PREVIEW_AVAILABLE=True, ENTRIES=3, NAMES=alpha.txt|beta.txt|gamma.txt,
+  FIRST=alpha.txt, FIRST_SIZE=5, DIR_BYTES=164 - with ROWS=0 and an untouched
+  save directory (nothing downloaded). The same bytes under a .bin URL were
+  refused as `not-zip-like` with no row. M17 add-dialog 18/18 and M20 eager
+  19/19 re-ran green (File Info dialog changed); suite 17/17.
+- NOTE: the smoke path parses the same central directory but skips showing the
+  entry dialog, then closes as Cancel, so a preview can never create a download
+  row; entry order follows the archive's central directory.
+
+## M23 - Download this video/music or both (browser panel)
+
+Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
+17/17; M17/M20/M21/M22 re-ran green; Playwright panel check passed)
+
+- OBSERVED (row 20 of the reference capability table; reference build
+  idman643build15): on a page carrying media the browser surfaces a small
+  floating panel offering the page's video and/or music, with the transfer done
+  by the native downloader. Reverse-engineering the shipped extension packages
+  (Edge CRX + Firefox XPI) showed the panel is NOT part of the extension: the
+  content script only detects media candidates (`<video>/<audio>`, sources,
+  `og:video`/`og:audio`, stream meta, media links) and posts numeric messages to
+  the native side; the panel itself is rendered by the native helper processes
+  (IDMGrHlp/IDMNetMon/IDMVMPrs), and the extension's `captured.html` is a
+  transfer-confirmation page, not the chooser.
+- INFERRED: the panel is a per-page state machine over detected candidates:
+  collapse to a pill, expand to a checklist, and dispatch "video", "music" or
+  "both" as one batch to the native side. The native side must learn the page
+  URL for the Referer header, because media hosts reject hot-link transfers
+  without it. Progressive http(s) media only - HLS/DASH manifests and blob:
+  URLs are not downloadable files.
+- PLAN: clean-room equivalent split across the same two halves. `media.js`
+  (content script) detects candidates in DOM order (currentSrc/src and
+  `<source>` children, `og:video(:url|:secure_url)`, `og:audio(:url|:secure_url)`,
+  `twitter:player:stream`, media-extension anchors), skips blob:/data: and
+  .m3u8/.mpd, names entries from the URL basename else a sanitized page title,
+  and renders its own Shadow-DOM panel (floating pill -> card with checkbox
+  rows + Video (n) / Music (n) / Both (n), dedupe, debounced MutationObserver,
+  URL-change reset). `background.js` validates the batch, injects
+  `referrer` from `sender.tab.url`, caps 64 and forwards it via
+  `chrome.runtime.sendNativeMessage` to the host. `ReaDM.Host` grew the batch
+  protocol (`{items:[…]}` in, normalized/deduped/validated, forwarded to the
+  `ReaDM.Capture` pipe, camelCase ack out) while keeping the legacy `{url}`
+  path. Shell `CaptureService` routes a batch straight to `CaptureMedia` (no
+  dialog - the panel is the consent surface); the legacy single-URL path keeps
+  the File Info dialog. `DownloadManager` gained an optional referrer that is
+  persisted on the row (`Referrer`/`ParentUrl`) and applied as
+  `HttpClient.DefaultRequestHeaders.Referrer`, so probe, range and every
+  segment request send it; the per-row client cache keys on it, and resume
+  re-applies it from downloads.json because the journal never needed it.
+- VERIFY: harness served a page referrer with two media paths and one hostile
+  referrer, with `--require-referer` returning 403 on mismatch. Batch of three:
+  STATES=3|3|5, SIZES=300000|150000|0, CATEGORIES=Video|Music|Video,
+  REFERRERS and STORE_REFERRERS both persisted exactly, bad-referrer row
+  reported `Probe failed: HTTP 403`, files byte-identical; protocol path fed
+  through the real host binary acknowledged `{"ok":true,"count":2}` and
+  completed 2 rows with the referrer and exact bytes. Playwright on a synthetic
+  page detected 6 candidates (2 video tags, 1 nested source, 2 meta, 1 anchor
+  with query), skipped blob: and .m3u8, and the Both button sent all 6 with
+  both kinds. M17 18/18, M20 19/19, M21 12/12, M22 15/15 re-ran green.
+- NOTE: detection is progressive-media only (no HLS/DASH merging, no DRM or
+  signature circumvention). Content scripts run in the top frame only, so media
+  inside cross-origin iframes is out of scope for V1; a page's own `<source>`
+  children are still covered. The panel names are suggestions - the server's
+  Content-Disposition still wins when present, as with any other download.
+
+## M24 - network stream tap + HLS downloader
+
+- OBSERVED: JioHotstar (The Legend of Hanuman) plays through `blob:` MediaSource
+  elements, so the DOM carries no file URL; the reference download manager still
+  offers that episode and produces a playable local file. Network-wise the page
+  pulls an HLS master playlist plus media segments (and a key URI for encrypted
+  renditions).
+- INFERRED: no DOM-only detector can see this. A `webRequest` tap for
+  `.m3u8`/`.mpd` paths is needed, and the downloader must assemble the stream
+  itself (variant choice, key fetch, segment concatenation). Unencrypted or
+  AES-128 content is reproducible; SAMPLE-AES / Widevine / PlayReady are DRM and
+  out of scope by the clean-room rule.
+- PLAN: extension `background.js` grew a per-tab stream registry fed by
+  `chrome.webRequest.onBeforeRequest` (host permissions already covered
+  http/https; registry capped at 32, deduped by URL, cleared on the tab's
+  main_frame request and on tab close). `media.js` polls that registry every
+  2.5 s (`readm-streams` / `readm-streams-clear`), merges entries into the same
+  chooser as DOM candidates (`kind:"stream"`, `stream:"hls"|"dash"`, teal
+  badge, video counts), and sends `stream` through the existing batch protocol.
+  Shell rows gained `StreamType` (`Row` + persisted store) and the queue routes
+  them to `RunStreamRowAsync`; HLS rows probe/run through the new
+  `HlsDownloader`, DASH fails fast with a clear message.
+- PLAN (HLS core): `HlsPlaylist` parses master/media playlists (attribute lists,
+  quoted values, BYTERANGE, EXT-X-MAP, EXT-X-KEY), sorts master variants by
+  bandwidth desc, and refuses DRM (SAMPLE-AES/SAMPLE-AES-CTR, any non-identity
+  KEYFORMAT, method other than NONE/AES-128) with `HlsDrmException`.
+  `HlsDownloader.PrepareAsync` HEAD-probes the init map and first 8 segments,
+  extrapolates the total, and builds a plan; runs fetch the AES-128 key
+  (explicit IV else media-sequence IV), decode each part in parallel, concat in
+  order into `.part`, then move to `.ts` (or `.mp4` when an init map exists).
+  HLS rows do not resume across restarts (no journal v1; NeedsFreshProbe).
+- PLAN (shell/UI plumbing): `--smoke-hls-report/url/referrer/drm/dir` drives a
+  headless run (report STATES/NAMES/STREAMTYPES/CATEGORIES/REFERRERS/FILE
+  BYTES/HASH), `--smoke-hls-restore-report` reports restored rows. Harness
+  `--serve-hls <dir>` serves fixtures with Range + optional
+  `--require-referer`, logging every `HLS_REQ`.
+- VERIFY: `readm-hls-e2e.ps1` (ports 32427/32428) builds an AES-128 fMP4 720p
+  fixture (init 512 B; segments 120016/127008/134016 cipher bytes; IV
+  DEADBEEF00112233445566778899AABB), lists a clear TS 360p variant at lower
+  bandwidth, and a SAMPLE-AES DRM playlist. Run A downloaded the 720p variant
+  (381512 bytes) hash-equal to the plaintext concat, state Completed, category
+  Video, store StreamType hls, no `.part`, harness log proves the 360p variant
+  was never touched, key/init/three segments all fetched, zero 403s; the DRM
+  row ended Error with the DRM message and wrote no file. Run B fed the same
+  two items through the real `ReaDM.Host` native-messaging binary and repeated
+  the assertions (ack ok, 2 rows, referrer persisted). Run C restarted the
+  shell and confirmed both stream rows restore from downloads.json alone
+  (2 rows, states 3|2 - restore policy maps error to retryable Paused, names
+  and stream types intact). 41/41 asserts pass.
+  `readm-ext-e2e.cjs` (Playwright + Edge loading the unpacked 0.3.0 extension)
+  fetched one HLS URL twice plus a second HLS and a DASH URL from a page: the
+  panel showed exactly 3 rows (dedupe), badges hls/hls/dash, names
+  master/drm/manifest, footer `Video (3)`, and a navigation cleared the list
+  (8/8 asserts). M23 media e2e 26/26 and M17 add e2e 18/18 re-ran green; Core
+  suite 23/23.
+- NOTE: this is a stream downloader, not a DRM bypass. Encrypted renditions
+  that use SAMPLE-AES or a proprietary key system are rejected at parse time.
+  Cookies/User-Agent/Origin spoofing are not plumbed yet - if a site gates the
+  manifest on session cookies the tap still sees the URL but the fetch may 403;
+  that is the next diagnostic if the JioHotstar retest fails. DASH is detected
+  and listed but reports "DASH streams are not supported yet" when started.
+  Extension must be reloaded (0.3.0) for the new tap to exist; the panel polls,
+  so a newly observed stream appears within ~2.5 s.
+
+## M25 - DASH downloader (JioHotstar parity)
+
+- OBSERVED: on JioHotstar the reference panel lists one `DASH` row named
+  `master-3b03972c39-1685525737234` and offers six qualities for a 23m56s
+  episode: 240p 300 kbps, 360p 520, 480p 724, 720p HD 1684, 1080p HD 2316 and
+  1080p HD 4305. The page plays through MSE `blob:` elements, so the manifest
+  URL only exists in the network tap. Playback is behind a login; a temp-profile
+  probe landed on `#mp-login`, so the MPD body and its response headers are
+  still unobserved. The captured URL is already signed/authorized by the page.
+- INFERRED: a DASH download needs the MPD parsed into representations, a video
+  rendition and an audio rendition fetched separately, then concatenated and
+  remuxed into one playable MP4. `ContentProtection` means DRM and is out of
+  scope. Windows Media Foundation can do the remux without any third-party
+  binary, consistent with the clean-room rule.
+- PLAN (core): `DashManifest` / `DashManifestParser` handle MPD, Period and
+  AdaptationSet inheritance, BaseURL at every level, SegmentTemplate
+  (`$RepresentationID$`, `$Bandwidth$`, `$Number$`, `$Time$`, `%0Nd`) with
+  duration or SegmentTimeline, SegmentList media/range, and a limited
+  SegmentBase (one full BaseURL file). Only the first Period is used; dynamic
+  MPDs are rejected. Direct `ContentProtection` on Period/AdaptationSet/
+  Representation marks the rendition protected, and selection throws
+  `DashDrmException` instead of downloading. `DashDownloader.PrepareAsync`
+  HEAD-probes the init plus the first eight segments of each chosen track to
+  estimate bytes, then `RunAsync` fetches init/segments to temp parts with three
+  retries, concatenates each track in order, and hands both to `DashMuxer`.
+  The muxer starts Media Foundation once, opens two source readers, writes into
+  one sink writer, copies samples, and `Finalize_`s to `output.mp4`; the result
+  is moved onto the target. Output extension is `.mp4`. DASH rows do not resume
+  across restarts.
+- PLAN (shell/extension): `DownloadRow`/`PersistedDownload` gained
+  `DashVideoId`/`DashAudioId`, threaded through `AddPendingRow`,
+  `AddFromUrlAsync`, capture items and the native host DTOs; the queue's
+  `RunStreamRowAsync` routes `streamType == "dash"` to the DASH downloader
+  (DRM rejection happens before `EnsureTargetExtension`, so a refused row keeps
+  its extensionless name). Restore already persisted the stream fields.
+  `background.js` cannot use `DOMParser` in an MV3 service worker, so it fetches
+  the MPD text with `credentials:"include"`, `cache:"no-store"` and the page as
+  referrer (retrying without the referrer on failure) under a 4 MiB cap via
+  `readm-dash-manifest`; `media.js` parses it, expands one row per clear video
+  representation (ascending bandwidth, highest checked) with the clear main-role
+  audio auto-selected (highest bitrate within that role; otherwise highest clear
+  audio), hides protected video rows, dedupes by URL plus both
+  representation ids, and retries a failed fetch after 30 s. Smoke flags
+  `--smoke-dash-report/url/referrer/video/audio/drm/dir` and
+  `--smoke-dash-restore-report` drive the headless path.
+- VERIFY: `readm-dash-e2e.ps1` (port 32431) serves a trimmed `e2e.mpd`
+  (`PT7S`, two 4 s video segments and two audio segments), a `drm.mpd` with
+  `ContentProtection`, and a referrer-gated logging server. Run A (direct
+  capture) ended `STATES=3|5`, `NAMES=dash-sample.mp4|dash-drm`,
+  `FILE_BYTES=276818|0`, `ROW_BYTES=276818|0`, categories `Video|Video`,
+  stream types `dash|dash`, both DASH ids preserved in rows and store, target
+  `...\Video\dash-sample.mp4`, MP4 carries `moov`, two `trak`, `avc1` and
+  `mp4a`, no `.part`, and the DRM row reports `DRM-protected stream (not
+  supported)` with no file. The server log proves manifest, video init/two
+  segments and audio init/two segments were fetched, the DRM manifest was
+  fetched, every request carried the referrer, and there were no `DENY`/`MISS`.
+  Run B fed one item through the real `ReaDM.Host` framing: ack
+  `{"ok":true,"count":1}`, terminal row with both ids and a 276818-byte MP4.
+  Run C restarted the shell and restored that row from downloads.json alone
+  with `STREAMTYPES=dash`, `CATEGORIES=Video` and both ids. 50/50 asserts pass.
+  First run exposed a stale `ReaDM.Host.dll` (built before the DASH fields);
+  rebuilding the host fixed the four Run B/C id assertions. Regressions: Core
+  30/30 (7 DASH tests), HLS e2e 41/41, add 18/18, media 26/26, extension 8/8.
+- NOTE: this is not a DRM bypass; protected representations are rejected at
+  selection. Cookies/User-Agent are still not plumbed; the observed Hotstar 403
+  was not a cookie/UA failure but a dropped `hdnea` query (see M25a). The live
+  Hotstar MPD shape is now observed: 6 H.264 video and 21 AAC audio
+  representations (7 languages x 3 bitrate tiers), H.264/AAC fMP4. A fresh-token
+  download retest is still required. Extension version for this chunk is 0.4.0.
+
+## M25a - live JioHotstar 403: signed-query propagation (2026-10-23)
+
+- OBSERVED: the two persisted Hotstar rows are `State=5` (`DownloadState.Error`),
+  not Running, with `Response status code does not indicate success: 403
+  (Forbidden).` The UI text `downloading...` was stale. Row 1 attempted at
+  `LastAttemptUtc=2026-10-23 10:54:24` against manifest `exp=1792753430`
+  (`11:03:50 UTC`, `16:33:50` local); the token still had ~9 minutes. Row 2's
+  token expired at `1792753576` (`16:36:16` local). Both tokens are now expired.
+- OBSERVED: the signed manifest is
+  `https://hses4-vod-jiol.cdn.hotstar.com/videos/hotstarint/thelegendbegins/1260052109/1260052204/master-3b03972c39-1685525737234.mpd?hdnea=exp=1792753430~acl=/videos/hotstarint/thelegendbegins/1260052109/1260052204~ttl=1800~...`
+  (HMAC omitted). The `acl` covers the relative segment paths. The cached MPD
+  (`%TEMP%\readm-cache-mpd-0.xml`) has no `BaseURL`; its video/audio templates
+  are relative (`video/avc1/8/init.mp4`, `.../seg-N.m4s`, etc.).
+- OBSERVED: video bandwidths are `307428, 532500, 742046, 1725117, 2372543,
+  4408552`; `floor(B/1024)` gives `300, 520, 724, 1684, 2316, 4305` kbps, matching
+  IDM's six labels. The real MPD has 6 video and 21 audio representations; the
+  Hindi adaptation is the only `Role=main` audio, while Telugu is the highest
+  audio by 39 bps (`129665` vs `129626`). The existing row therefore carried the
+  Telugu id `audio_1611131319584/te/mp4a/3`; this was a second selection defect.
+- INFERRED: `new Uri(base, relative)` drops the manifest query when the relative
+  URL has a path, so init and every media segment were requested without
+  `hdnea` and the CDN returned 403. The signed ACL is inherited by those paths;
+  an explicit query on a relative URL must still win, and a token must not be
+  propagated cross-origin.
+- PLAN: `DashManifestParser.Combine` now resolves and calls `InheritQuery`: if
+  the base has a query, the resolved URI has none, and scheme/IDN host/port
+  match, it reattaches the base query via `UriBuilder`; otherwise it leaves the
+  URI unchanged. `DashRepresentation` gained `IsMain`; audio parse/sort and
+  `DashDownloader.SelectAudio` prefer a clear `Role=main` rendition, then
+  highest bandwidth. `DashRepresentation.Quality` uses `Bandwidth / 1024`.
+  `media.js` mirrors the main-role preference and 1024-based label.
+  `DownloadRow.TargetPath` now raises `TargetPath`, `FileNameText` and
+  `SavePathText`; `DashDownloader` throws a path-only 403 error instead of a
+  query-bearing exception.
+- VERIFY: Core suite `34/34` (new: signed-query inheritance, explicit-query
+  precedence, IDM binary kbps, main-role audio preference). A one-off parser run
+  against the real cached MPD with a synthetic signed URI returned 6 videos / 21
+  audios, `audio/hi/mp4a/3` first, and the synthetic `hdnea` on every init and
+  segment URI. `dotnet build ReaDM.sln` succeeded with 0 errors (4 pre-existing
+  nullable warnings); `node --check extension\media.js` passed. Live segment
+  fetch remains pending a fresh signed token.
+- NOTE: existing rows retain their old targets
+  `...\Video\1080p · 4409 kbps.mp4` and `... (1).mp4`. A fresh row should target
+  `1080p · 4305 kbps.mp4`. Do not reuse the expired URLs; reload the signed-in
+  Hotstar page, reload unpacked extension 0.4.0, and add a new DASH row.
+
+## Entry 2026-10-23 - IDM 6.43 Download Panel Info Dialog & Position Reset Parity
+
+- **IDM Help Dialog ('?' button):**
+  - Dimensions: 401x212 px window with 6px rounded corners and drop shadow.
+  - Title bar: #cfaf6e active warm gold title bar with 'IDM Download Panel' text and close button.
+  - Body: Material blue circle (#0f8cdb, 34px) containing white serif italic 'i' glyph.
+  - Text:
+    - Paragraph 1: 'This is IDM download panel.\nIt can be customized or turned off on \'IDM-> Options dialog-> General tab\''
+    - Paragraph 2: 'This panel can be moved around by dragging it with the mouse pointer, and double click on its surface restores the initial position.'
+  - Footer: #f0f0f0 light grey footer bar with a standard Windows 'OK' button (#fdfdfd, blue border #0078d7, 74x23 px).
+- **Position Reset Mechanism:**
+  - Implemented 'dblclick' event listener on .idm-bar surface that clears customPosition and resets the panel coordinates back to its dynamic anchor above the target video element.
+
+## M26 - Browser takeover + cookie/UA/referrer handoff (2026-10-24)
+
+- OBSERVED: IDM 6.43 B15's extension takes over capturable navigation and
+  hands the native side URL, method, referrer, cookies, user-agent and proxy
+  context (docs/01-idm-parity-spec.md:61). Chrome MV3 removed blocking
+  `webRequest`, so a response-body/content-type takeover cannot be replicated
+  exactly; the extension must combine link interception with the browser's
+  download lifecycle and document the residual gap.
+- PLAN (extension): `takeover.js` runs at `document_start` in every frame,
+  intercepts trusted left-clicks on `a[href]` with a capturable path or
+  `download` attribute, prevents the browser navigation, and asks the worker to
+  send the URL. Ctrl/Meta force capture; Alt/Shift bypass. On host failure it
+  reports `readm-fallback`, then navigates so the browser download still starts.
+  `background.js` adds `cookies`/`downloads` permissions, `captureAuth()` using
+  `chrome.cookies.getAll({url})` (30 s exact-URL cache, 64-cookie / 64 KiB
+  caps), and `downloads.onCreated` interception that cancels the browser copy
+  only after the native host acks. `fallbackUntil` (URL) plus `fallbackTabs`
+  (tab, 15 s TTL) prevent redirect-induced re-capture loops; tab close clears
+  both. Action/context-menu/media batches all attach UA + cookies.
+- PLAN (native host / shell): `CaptureMessage`/`CaptureItem`/`DownloadRow`
+  carry `BrowserCookies` + `UserAgent`; host and shell sanitize both; the host
+  inherits top-level auth for batched items unless the item overrides it.
+  `DownloadManager.BuildClient` injects cookies into a per-row
+  `CookieContainer` scoped to the captured URL, preserves secure/httpOnly/
+  expiry, and sets Referer/UA; the client cache key includes a SHA-256 of the
+  cookie set so auth never leaks across rows. The UA header is now set only
+  when a nonblank browser UA was captured (the earlier Chrome/130 fallback was
+  removed). `FileInfoDialog` probes with the same capture metadata, and drops
+  cookies/referrer if the operator edits the URL to a different host.
+  `RunYouTubeRowAsync` writes the cookies to a temporary Netscape cookie file
+  and passes `--cookies`/`--user-agent` to yt-dlp, deleting the file in
+  `finally`.
+- VERIFY: an integration harness referenced the current Shell/Core build and
+  downloaded from a local Python server that returns 403 unless
+  `Cookie: sid=abc` and `User-Agent: TestUA/1.0` are present. The row ended
+  Completed with a byte-identical 65536-byte file; the server log showed the
+  cookie and UA on both the HEAD probe and the GET. A reflection harness over
+  the real `ReaDM.Host.dll` proved batched items inherit top-level
+  cookies/UA, per-item auth overrides it, and the legacy `{url}` path inherits
+  both (PASS). Earlier host pipe smoke also passed with per-item auth. Shell
+  build green (only the four pre-existing nullable warnings); `node --check`
+  passed for `background.js`, `takeover.js`, `media.js`.
+- NOTE: browser cookies are persisted in downloads.json so a resumed protected
+  download still works; they are not encrypted yet, which is a security-review
+  item. Automatic takeover cannot match IDM's MIME sniffing under MV3 (see
+  README). Firefox/Opera/Brave native-host registration is still manual and
+  distribution remains incomplete. Extension version 0.5.0.
+
+## M27 - Per-queue scheduler + Scheduler dialog (2026-10-24)
+
+- OBSERVED (contract of record: docs/01-idm-parity-spec.md:122-131, clean-room
+  behavioral reference): queues comprise a main queue plus any number of
+  custom queues; the scheduler dialog has Schedule and "Files in the queue"
+  tabs; one-time downloads versus periodic synchronization is selectable only
+  for custom queues; schedules use Start download at / Stop download at HH:MM;
+  Start Now sits beside Edit/Duplicate/Delete queue management; a failed file
+  moves to the end of the queue and is retried every 30 s indefinitely unless
+  a per-queue retry cap is set; after-queue actions are Hang up modem, Turn off
+  computer (+ force), Sleep, Hibernate, and Open the following file; the
+  machine can be woken to start a scheduled queue; download-limit quota pauses
+  the queue and resumes it later. The local `DownloadManager\Scheduler`
+  registry subtree remains empty, so runtime semantics come from the UI
+  contract rather than registry defaults.
+- INFERRED (own design): a queue is a definition (`QueueDefinition`) plus the
+  existing row lane label; "General" is the implicit main queue and cannot be
+  periodic. Starting a queue resumes every Paused/Cancelled/Error row in lane
+  order; a periodic queue re-arms only inside its start/stop window and only
+  when startable rows exist. Failures are re-queued at the back of the
+  manager FIFO by `RetryRow` after the per-queue delay, so other same-lane
+  files proceed first. After-actions are armed only by a scheduler start and
+  fire only on a natural drain; manual Stop and Stop-at-window stops disarm
+  them. The wake timer uses a kernel waitable timer with the resume flag so it
+  is meaningful only while the OS is suspended.
+- PLAN: `QueueDefinition` in `AppSettings.Queues` carries Name, IsPeriodic,
+  StartTime/StopTime, PeriodMinutes, RetryLimit (0 = unlimited),
+  AfterAction/AfterActionFile/ForceClose, WakeToStart and LastStartDay.
+  `DownloadManager` gained `RowFinished` (quota/pump-preserving completion
+  signal), `StartQueue`, `RetryRow`, `PumpQueued`, and an optional queue on
+  `AddPendingRow`. `QueueScheduler.cs` adds a 1 s runtime per lane: daily
+  one-shot via `LastStartDay`, periodic via `LastPeriodicStart + PeriodMinutes`
+  inside the window, stop-at enforcement, 30 s (configurable internally)
+  retries, drain detection, quota-day roll, wake scheduling, and the six
+  after-actions. `SchedulerDialog` (own XAML) exposes queue add/duplicate/
+  delete, Schedule fields, and a Files-in-queue GridView with move up/down and
+  remove-to-General; OK commits a cloned working copy. The queue tree gains
+  custom leaves with Start/Stop/Scheduler/Duplicate/Delete context actions and
+  a `Q:` filter branch; the toolbar Scheduler / Start Queue / Stop Queue route
+  through the same methods. Smoke hook `--smoke-qschedule[-name|-urls|-dir|
+  -retry-sec|-max]` plants paused rows, arms an always-in-window one-time
+  schedule, and logs START/RETRY_WAIT/RETRY/DRAIN/FINAL_RETRY.
+- VERIFY: full Shell build green (four pre-existing nullable warnings).
+  `qsched_smoke.py` served two 131072-byte files on port 32419; the first GET
+  of `/retry-once.bin` returned HTTP 500 once, later GETs (including Range)
+  returned 200/206. `ScheduledQ` started by the real 1 s tick, logged
+  `SMOKE_SEED rows=2`, `START daily rows=2`, `RETRY_WAIT attempt=1`, retried
+  after the 2 s test delay, drained, and reported `FINAL_RETRY=1`; both files
+  landed byte-exact (131072 each), `QSCHED_SMOKE=PASS`. The first sampler
+  version treated a transient Error as drained and fired FINAL before the
+  retry; it now requires all lane rows Completed plus an inactive runtime that
+  had actually started. The M14 named-queue e2e harness is not present in the
+  repo, so queue lane behavior was not rerun this round; it was last verified
+  15/15 under M14 and the lane code was not changed by this chunk.
+- NOTE: periodic synchronization currently re-runs startable rows but does not
+  compare completed files against server Last-Modified, so changed remote files
+  are not re-downloaded yet. A tracked row manually paused while its queue is
+  active keeps the drain/after-action from completing until it is resumed or
+  the queue is stopped. Quota day-roll resumes every tracked Paused row of an
+  active queue, including one the operator paused by hand. Hang up modem is a
+  deliberate no-op (no dial-up stack). Scheduler dialog layout is our own, not
+  a copy of the reference. Wake-from-sleep was scheduled successfully but not
+  exercised across an actual suspend/resume cycle.
+- FOLLOW-UP (2026-10-25, shutdown after-action): safe end-to-end proof of the
+  `shutdown` after-action. A temporary `shutdown.exe` shim placed in the app
+  output directory (first in `CreateProcess` search order) logged its arguments
+  instead of shutting down. A seeded one-row `ShutdownTestQ` with
+  `AfterAction=shutdown`, `StartTime=00:00`, and a localhost 4096-byte file
+  drained through the real 1 s scheduler; the row reached State=3 and the shim
+  log recorded exactly `SHUTDOWN /s /t 0` (no `/f` because `ForceClose=false`).
+  Live app data was backed up and restored afterwards (2 user rows preserved),
+  the shim and HTTP server were removed, and no real shutdown occurred.
+  Evidence: `%TEMP%\opencode\readm-fake-shutdown.log`; backup
+  `%TEMP%\opencode\shutdown-smoke-backup-20261025-174802`.
+
+## M28 - Download Progress and Download Complete dialogs (2026-10-24)
+
+- OBSERVED (contract of record: docs/01-idm-parity-spec.md §4.2 items 3-4):
+  IDM exposes a live per-task progress window with segment bars (pink start
+  positions, blue downloaded, dim remaining), current/average speed, ETA,
+  connection states, resume support, and Pause/Stop/Hide/cancel-and-delete;
+  the start view is configurable as Show / Show minimized / Don't show. A
+  completion dialog reports file, path, category, size, average speed and
+  transfer time with Open / Open Folder / Close, and can be suppressed in
+  Options -> Downloads. Exact IDM dialog geometry and strings were not
+  observed during this chunk; layout is our own clean-room design.
+- PLAN (state/timing): `DownloadRow` records `StartedUtc`/`CompletedUtc` and
+  active transfer time via a Stopwatch pair stopped across Pause, so average
+  speed and transfer time exclude paused intervals. `AverageSpeedText`,
+  `ElapsedText`, `SpeedText`, `TimeLeftText` and `CanResume` feed both dialogs;
+  timing fields persist in downloads.json, restore on startup, and reset on
+  redownload. `AppSettings.ProgressStartView` (`show|minimized|never`) and
+  `ShowDownloadCompleteDialog` are exposed on the Settings → Downloads tab.
+- PLAN (progress window): `DownloadProgressDialog` (600x400, own XAML,
+  250 ms refresh) draws the base remaining range then one remaining/downloaded
+  bar plus a 2.5 px pink start marker per `ConnectionSnapshot`; it falls back
+  to a single aggregate bar when live snapshots are unavailable. Chips read
+  `C<n> seg<n> downloading|pending|done` or `single stream`. Stats show save
+  path, size, live/average speed, time left, transferred, active time and
+  resume support. Pause/Resume toggles by row state, Stop cancels and keeps
+  files, Hide hides without losing tracking, and Cancel calls the
+  delete-partial path when its checkbox is set. Double-clicking the row
+  reopens a hidden progress window.
+- PLAN (complete window): `DownloadCompleteDialog` (540x316) is modeless,
+  owned by the main window, and shows file, path, category, size, average
+  speed and transfer time. Open is enabled only while the file exists; Open
+  Folder selects the file in Explorer. The dialog is created only for rows
+  that completed during this run (not restored historical rows) and is
+  suppressed by the Options checkbox.
+- PLAN (lifecycle): `MainWindow` tracks live progress/complete dialogs per
+  `DownloadRow`, syncs them on the 250 ms UI tick, closes progress windows on
+  terminal states, and re-arms the one-shot completion edge when a completed
+  row is redownloaded. Cancel-and-delete records the request, lets the engine
+  settle, then removes the row and partial file; a completed race keeps the
+  file. Cancel during the probe phase is a no-op.
+- VERIFY: Shell build green with only the four pre-existing nullable warnings.
+  `dialogs_smoke.py` served a throttled 4 MiB range-capable file on port 32427,
+  backed up/restored settings.json and downloads.json, and exercised four
+  phases through `--smoke-dialogs-report|url|dir`: live dialogs, both
+  suppression paths, minimized start, and cancel-and-delete. Result
+  `DIALOG_SMOKE=PASS`: progress shown at 50.0%, 13 canvas bars, 4 chips,
+  average/live speed 1.2 MB/s, time left `<10s`, resume supported, normalized
+  window; Pause produced `paused (resumable)` + Resume button and resumed
+  Running; complete dialog showed dialog.bin, 1.2 MB/s, 3 s, openable,
+  4194304 bytes; suppression/minimize flags true; partial file existed before
+  cancel and both row and file were gone after. Progress and complete PNGs
+  were captured with RenderTargetBitmap and visually reviewed; the first
+  render exposed a rate-window bug (live speed stayed `--` for a sample at
+  1.6 s because the estimator required a >1.5 s delta), fixed by accepting a
+  >=0.9 s sample window, and both windows were tightened from 470/340 to
+  400/316 px after the review showed unused bottom space.
+- NOTE: HLS/DASH/yt-dlp rows have no per-segment snapshots, so the progress
+  window uses the aggregate bar; `CanResume` is false for those stream types.
+  Very fast downloads may finish before the first dialog refresh, in which
+  case only the completion dialog is visible. Restored completed rows and
+  rows completed before this run start do not raise the completion dialog.
+  Both dialogs use our own palette/layout, not a copy of IDM's pixels or text.
+
+## M29 - Properties dialog parity (2026-10-24)
+
+- OBSERVED (contract of record: docs/01-idm-parity-spec.md 4.2 item 5):
+  IDM exposes a row Properties surface that can change the save path,
+  description, URL, and server login (user/pass) of an item. Exact dialog
+  geometry, tabs, and strings were not observed during this chunk; layout is
+  our own clean-room design.
+- PLAN (dialog): `PropertiesDialog` is 680 px wide with auto height: editable
+  Address (URL), multiline Description, read-only Status/Size, a full editable
+  "Save to" target path with Browse (folder picker preserves the file name),
+  and a "Use server login" group with username/password. A validation pass
+  requires an absolute http(s) URL and a fully qualified save path with a
+  legal file name. For `Running`/`Probing` rows the URL, save path, Browse,
+  and login fields are disabled with an explanatory note, while Description
+  remains editable; text/password edits and the login checkbox set
+  `AuthEdited` so the caller can distinguish a user-chosen credential from an
+  untouched one.
+- PLAN (apply): `DownloadManager.UpdateProperties` normalizes the requested
+  path, uniquifies a changed target through `MakeTargetPathNamed` when another
+  live file or row owns it, updates URL/description/auth, optionally clears
+  browser capture (cookies/referrer/parent), and persists. `MainWindow`
+  re-checks whether the row started while the dialog was open, detects a
+  scheme/host/port change, clears the old login only when the user did not
+  touch auth, clears browser capture for the new host, and routes URL or path
+  changes through `RedownloadRow` (fresh probe, discarded journal,
+  `ForceOverwrite`, front-of-queue). Description-only and login-only edits
+  apply in place without restarting.
+- PLAN (persistence): `MainWindow.OnLoaded` now restores `AuthUser`/`AuthPass`
+  from downloads.json. They were already persisted by `FileInfoDialog` and
+  `UpdateProperties`, but were silently dropped on startup before this chunk.
+- VERIFY: build green with only the two pre-existing `CS8625` warnings at
+  `MainWindow.xaml.cs(2617)`. A safe smoke backed up/restored the whole
+  `%LOCALAPPDATA%\ReaDM` tree, seeded a completed row with old credentials,
+  and confirmed: the 680x500 dialog prefilled URL, save path, username, and
+  password; `urlReadOnly=False` for a completed row; a colliding target became
+  `props-new (1).bin`; description/user/password and the applied path reached
+  downloads.json; the captured `properties.png` was visually reviewed. A
+  second phase served a 65,536-byte file on port 32415, changed the save path
+  and description on a completed row, then drove `RedownloadRow`; the fresh
+  probe wrote `props-redown.bin` SHA-256-equal at 65,536 bytes, store State=3,
+  and the new description persisted. Every assertion passed.
+- NOTE: exact IDM Properties geometry/tabs remain unobserved. Identity edits
+  are intentionally blocked for active rows (stop first) rather than mutating
+  a live transfer; Description still applies immediately. A host change
+  discards browser cookies/referrer/parent and an untouched login because they
+  belong to the old origin. Credentials remain plaintext in settings/store
+  (existing v1 limitation, DPAPI upgrade path). The apply path re-checks the
+  row state but is not atomic against a queued row starting in the same
+  dispatcher turn. The smoke is a temporary harness, not a repo-resident
+  script yet.
+
+## M30 - Options General integration toggles (2026-10-24)
+
+- OBSERVED (contract of record: docs/01-idm-parity-spec.md 4.2 item 6): the
+  reference Options surface exposes a General tab with launch/clipboard
+  integration controls. Exact IDM geometry, strings, and defaults were not
+  observed in this chunk; layout and wording remain our own clean-room design.
+- PLAN (auto-start): `StartupRegistration` owns the per-user
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value named `ReaDM`.
+  `BuildCommand` quotes the running apphost; when the host is `dotnet.exe`, it
+  emits a quoted `dotnet "<entry.dll>"` command instead. The Settings General
+  tab's `AutoStartWithWindows` checkbox is initialized from the registry, not
+  only from settings.json, so an installer-created or externally removed Run
+  value is reflected truthfully. `OnOk` applies the requested state; on
+  failure it shows a warning and keeps the dialog open rather than silently
+  persisting a lie.
+- PLAN (clipboard): `AppSettings.ClipboardMonitoring` defaults to true to
+  preserve the pre-M30 always-on behavior. `App.OnStartup` reads it before
+  creating `ClipboardMonitor`; `App.SetClipboardMonitoring(bool)` starts a new
+  monitor or stops the existing one and reports `ClipboardMonitoringActive`.
+  The Settings toggle therefore takes effect immediately after OK without an
+  app restart. `ClipboardMonitor.IsRunning` exposes actual timer state for
+  diagnostics.
+- PLAN (persistence): both fields are part of the normal `AppSettings` save in
+  `MainWindow.ApplySettings`; disabling clipboard monitoring does not delete
+  the monitor, so re-enabling can reuse the same instance. The installer's
+  existing Run value remains untouched by this dialog except when the user
+  changes the checkbox.
+- VERIFY: a safe smoke backed up/restored the whole `%LOCALAPPDATA%\ReaDM`
+  tree and the HKCU Run value, then drove the real dialog in two phases.
+  Phase 1 (`autostart=true`, `clipboard=false`) reported
+  `SETTINGS_DIALOG=width=600 height=660 tab=0`, `AUTOSTART_BEFORE=False`,
+  `AUTOSTART_UI=True`, `CLIPBOARD_UI=False`, `COMMIT=True`,
+  `AUTOSTART_REG=True`, `AUTOSTART_SAVED=True`, `CLIPBOARD_SAVED=False`; the
+  Run value was the quoted dev apphost path and settings.json held
+  `AutoStartWithWindows=true`, `ClipboardMonitoring=false`. Phase 2
+  (`autostart=false`, `clipboard=true`) reported `COMMIT=True`,
+  `AUTOSTART_REG=False`, `AUTOSTART_SAVED=False`, `CLIPBOARD_SAVED=True`;
+  the Run value was deleted and settings.json held `false/true`. The captured
+  `settings.png` (600x660, tab 0) was visually reviewed: second-phase state,
+  auto-start unchecked, clipboard checked, tabs wrapped into three rows.
+  Build was green after updating the XAML-compiler stub for the external
+  server/sound handlers; only the two pre-existing `CS8625` warnings remained
+  at `MainWindow.xaml.cs(2670)`.
+- NOTE: the smoke suppresses clipboard monitoring by design, so it proves
+  persistence and UI/registry parity but not a live clipboard on/off cycle;
+  `ClipboardMonitoringActive` stayed false. The monitor's start/stop path is
+  code-inspected only until a non-smoke runtime test is run. Auto-start points
+  at the current executable path, so moving an unpackaged build leaves a stale
+  Run value until the checkbox is re-applied. The General tab still contains
+  disabled browser-integration, Keys, and panel-customization controls; this
+  chunk does not close those, nor the remaining File types, Downloads,
+  Connection, Proxy, and Sounds gaps in Options item 6.
+
+## M31 - Options Downloads manual User-Agent (2026-10-24)
+
+- OBSERVED (contract of record: docs/01-idm-parity-spec.md 4.2 item 6): the
+  reference Options surface exposes a Downloads tab with a manual User-Agent
+  override. Exact IDM strings, geometry, defaults, and empty-value semantics
+  were not observed in this chunk; label and hint are our own clean-room text.
+- PLAN (settings/UI): `AppSettings.ManualUserAgent` (default `""`) is part of
+  settings.json. `SettingsDialog` owns an enabled `ManualUserAgentBox` on the
+  Downloads tab; `ManualUserAgent` trims the input, the constructor seeds the
+  box from settings, and `MainWindow.ApplySettings` writes it back.
+- PLAN (resolution): `FileInfoDialog.EffectiveUserAgent` prefers a captured
+  browser UA and falls back to the manual value; the background probe,
+  provisional result, and final result all use it. `DownloadManager.
+  AddPendingRow` applies `ManualUserAgent` when no caller UA is supplied, so
+  manual, batch, import, and CLI adds inherit it; `DownloadRow.UserAgent` is
+  persisted and drives `BuildClient`, the HLS/DASH `ClientFor` path, and the
+  yt-dlp `--user-agent` argument. An empty value adds no header, leaving the
+  HttpClient defaults and yt-dlp behavior untouched. Browser captures always
+  pass their own UA and win over the setting.
+- VERIFY: `ua-settings-smoke.ps1` backed up/restored app data and the HKCU Run
+  value, seeded `ReaDM-Prefill-UA/2.0`, and drove the real dialog. Reports:
+  `MANUAL_UA_UI_MATCH=True`, `MANUAL_UA_SAVED_MATCH=True`,
+  `SETTINGS_UA_MATCH=True`, `SETTINGS_DIALOG=width=600 height=660 tab=0`,
+  `AUTOSTART_BEFORE=True`, `AUTOSTART_UI=False`, `CLIPBOARD_UI=False`,
+  `MANUAL_UA_UI=ReaDM-Prefill-UA/2.0`, `COMMIT=True`,
+  `AUTOSTART_REG=False`, `SHOT=True`, `AUTOSTART_SAVED=False`,
+  `CLIPBOARD_SAVED=False`, `MANUAL_UA_SAVED=ReaDM-Prefill-UA/2.0`,
+  `CLIPBOARD_ACTIVE=False`, `UA_SETTINGS_SMOKE=PASS`.
+  `ua-smoke.ps1` then seeded `ReaDM-UA-Smoke/1.0` and served a 65,536-byte
+  file on port 32433: `REQUESTS=3`, `EXPECTED_UA_HITS=3`,
+  `OTHER_UA_COUNT=0`, `ROW_UA=ReaDM-UA-Smoke/1.0`, `ROW_STATE=3`,
+  `FILE_LENGTH=65536`, `FILE_NAME=ua.bin`, `UA_SMOKE=PASS`; app data was
+  restored afterward. Build was green after refreshing the shared Core
+  assembly and adding `SiteLoginEditDialog` to the manual XAML compile
+  project; only the two pre-existing `CS8625` warnings remained at
+  `MainWindow.xaml.cs(2672)`.
+- NOTE: the setting applies when a row is added; Properties does not expose
+  per-row UA editing, and changing the option does not rewrite existing rows.
+  Browser integration remains the preferred identity because it carries the
+  real UA, cookies, and referrer. HLS/DASH and yt-dlp inherit the same row UA.
+  The Downloads tab still shows disabled placeholders for show-start-dialog,
+  queue-only, start-immediately-while-info, the queue panel, ignore-mod-time,
+  duplicate/start policies, and virus checking. Exact IDM label/default/empty
+  semantics remain unobserved.
+
+## M32 - Options Downloads duplicate-link policy (2026-10-24)
+
+- OBSERVED (contract of record: docs/01-idm-parity-spec.md 4.2 item 6): the
+  reference Options surface exposes a duplicate-link handling choice on the
+  Downloads tab. Exact IDM wording, default, and dialog geometry were not
+  observed in this chunk; the combo labels and Ask dialog are our own
+  clean-room text and layout.
+- PLAN (settings/UI): `AppSettings.DuplicateLinkPolicy` (default `"ask"`) is
+  part of settings.json. The Downloads tab now exposes an enabled
+  `DuplicateLinkCombo` with tags `ask`, `overwrite`, `rename`, and `skip`;
+  `SettingsDialog` seeds it from settings, its `DuplicateLinkPolicy` property
+  returns the selected tag, and `MainWindow.ApplySettings` writes it back.
+  Unknown or missing values parse as Ask.
+- PLAN (detection): `DownloadManager.FindDuplicateLinks` trims the candidate
+  URL, compares case-insensitively, and returns every row on that URL except
+  rows in Error or Cancelled state. All add paths - manual File Info result,
+  eager provisional start, browser capture, batch/import, and silent CLI -
+  now call `MainWindow.AddDownloadAsync`, so the policy applies uniformly.
+- PLAN (actions): Ask opens `DuplicateLinkDialog` (480 px, four choices:
+  Overwrite, Rename, Skip, Cancel; Cancel maps to Skip). Smoke mode and silent
+  CLI downgrade Ask to Skip so no modal can hang a headless run. Overwrite
+  pauses a running duplicate, waits up to 5 s for Running/Probing to settle,
+  deletes every matching target file, removes the rows, and deletes their
+  journals before adding the replacement; if a target cannot be deleted the
+  add is refused with a status line. Rename passes `forceUniqueName` through
+  `AddFromUrlAsync`/`AddFromUrlDeferredAsync` so `MakeTargetPathNamed` picks
+  the next `name (n).ext` even when the original is represented only by a row
+  and no file exists on disk. Skip returns null without touching the list.
+- PLAN (eager File Info): the eager-start hook returns null when the URL is
+  already present, leaving the decision to the final Add path; a provisional
+  row discarded on an edit is excluded from duplicate matching so it cannot
+  prompt against itself.
+- VERIFY: the safe settings smoke backed up/restored app data and the HKCU Run
+  value, seeded `DuplicateLinkPolicy=rename`, and drove the real dialog:
+  `SETTINGS_DIALOG=width=600 height=660 tab=0`, `DUPLICATE_UI=rename`,
+  `COMMIT=True`, `DUPLICATE_SAVED=rename`; settings.json contained the
+  persisted value. `dup-policy-smoke.ps1` used a completed seed row and
+  `--smoke-dup-report/--smoke-dup-policy`: Skip reported `ADDED=False`,
+  `SEED_REMAINS=True`, `SEED_FILE_AFTER=True`, `ROWS=1`; Rename reported
+  `ADDED=True`, target `readm-dup (1).bin`, `RENAMED=True`, `ROWS=2`;
+  Overwrite reported `ADDED=True`, target equal to the seed path,
+  `SEED_REMAINS=False`, `SEED_FILE_AFTER=False`, `ROWS=1`. Deferred adds
+  reported `ADD_STATE=6` (Queued). Build was green with only the two
+  pre-existing `CS8625` warnings at `MainWindow.xaml.cs(2808)`.
+- NOTE: the Ask dialog is compiled and wired but has no automated interaction
+  path, so its ShowDialog choice mapping is code-inspected only. Overwrite is
+  destructive by design (all matching rows, target, and journal), and the
+  replacement add is not transactional against a row that starts running in
+  the same dispatcher turn. Exact IDM labels/defaults/geometry remain
+  unobserved. The duplicate-start policy, virus check, and the other Downloads
+  placeholders remain open; the duplicate policy item itself is closed.
+
+## M33 - Store-loss guard + confirmed browser batches (2026-10-25)
+
+- OBSERVED (incident): at 07:36 a ~30-item browser batch created 30 journals
+  (07:36:05-07:40:08 local) and 29 persisted rows, including an orphan
+  `https://packages-prod.broadcom.com/tools/frozen/linux/linux.iso`; spacing
+  was ~5 s with `MaxConcurrentDownloads=3`. At 08:32:05 the 48-row /
+  101,424-byte store became `[]`. The user explicitly denied clearing/deleting
+  the list and said they only opened Edge. The 07:36 trigger remains unproven;
+  the leading hypothesis is pre-existing queued rows in a running app's
+  memory. The 08:32 writer is unknown; `OnClosing` ordering is compatible but
+  PID timing is inconsistent. A snapshot of the post-clear state is preserved
+  under `...\readm-snapshot-20261025-0832\ReaDM\`; 64 journals remain.
+- PLAN (store guard): `DownloadStore.Save(ObservableCollection<DownloadRow>
+  rows, bool allowEmpty = false)` returns `bool`. When the list is empty and
+  `allowEmpty` is false, it never writes: `StoreHasRows()` selects
+  `skip-empty` for a non-empty main or `.bak`, otherwise `skip-empty-clean`,
+  and the call returns false. Empty writes are possible only with
+  `allowEmpty: true` (explicit deletion) and audit `save-empty-allowed`.
+  Writes go to `downloads.json.<guid>.tmp` then `File.Replace` (or `Move` when
+  the target does not exist), with `downloads.json.bak` as the replace backup.
+  `Load()` tries the main file, then `.bak` only when the main file is missing
+  or corrupt; an intentional `[]` is authoritative and is not replaced by an
+  old backup. `store-audit.log` is a small append-only diagnostic beside the
+  store.
+- PLAN (restore/delete): `MainWindow.OnLoaded` no longer skips the persisted
+  list. It recreates every row, maps Completed to Completed and everything
+  else to Paused, restores timing/size, and persists once only when at least
+  one row was restored (an empty startup no longer rewrites the store).
+  `DownloadManager`
+  gained an `allowEmptyStore` path (`_persistAllowEmpty`, constructor fourth
+  argument, `RemoveAt(row, allowEmptyStore)`); explicit delete/discard and
+  duplicate-overwrite cleanup pass true so an operator can intentionally empty
+  the list.
+- PLAN (capture contract): `CaptureRequest(Items, IsBatch, AutoStart = false)`
+  and `CaptureMessage.AutoStart` carry confirmation from native messaging into
+  the Shell; `App.xaml.cs` calls `CaptureMedia(request.Items,
+  request.AutoStart)`. `MainWindow.CaptureMedia(items, startNow = false)` sets
+  `Held: !startNow`. `DownloadManager.AddFromUrlHeldAsync` adds through
+  `AddPendingRow`, keeps stream/dash fields, sets `NeedsFreshProbe = true`,
+  marks the row `DownloadState.Paused`, persists, and never calls
+  `Enqueue`/`Pump`; it is therefore not in `_queue` and cannot be picked up by
+  a slot-free pump. Explicit panel batches use `autoStart: true` and the normal
+  `AddFromUrlAsync` path.
+- PLAN (held persistence/scheduling): `DownloadRow.IsHeld` is persisted as
+  `PersistedDownload.Held` (older stores default false). `StatusText` reports
+  "held (waiting for confirmation)". `PendingScheduleRows` excludes held rows,
+  `QueueScheduler.HasStartableWork` ignores them, and automatic periodic/daily
+  queue starts call `StartQueue(..., includeHeld: false)`. A manual Start Queue
+  uses `includeHeld: true`; `Enqueue`/`EnqueueDeferred` clear the flag, so
+  Resume, Resume All, Resume Queue, Start Queue, redownload, and normal adds
+  release it. This closes the earlier gap where held rows were Paused and the
+  idle scheduler could re-enqueue them.
+- PLAN (host/extension): `ReaDM.Host` now distinguishes single legacy captures
+  from batches. A single message emits `CaptureBatch` with `url`, optional
+  referrer/name/kind/stream/dash ids, user agent, and cookies, `items: null`,
+  `autoStart: false`; the Shell opens File Info. A batch emits `items` plus
+  `autoStart`; `CaptureBatch` gained the single-capture fields, nullable
+  `Items`, and `AutoStart`. `extension/background.js` `onMediaBatch` adds
+  `autoStart: true` only for the explicit media-panel send; `sendItems` is not
+  called by startup, history, or automatic page scans.
+- VERIFY (store guard): `store-guard-smoke.ps1` (app-data backup/restore) ran
+  with a two-row store: `STORE_GUARD_SMOKE=PASS`, `BLOCKED=False`,
+  `COUNT_AFTER_BLOCKED=2`, `ALLOWED=True`, `COUNT_AFTER_ALLOWED=0`,
+  `AFTER_ALLOWED=EMPTY`, `AFTER_BLOCKED_HAS_ROWS=YES`, `BACKUP_EXISTS=True`,
+  `AUDIT_EXISTS=True`; audit contained `skip-empty` and `save-empty-allowed`.
+  Restored from `...\store-guard-backup-20261025-105508`; live state verified
+  `[]` with 64 journals, no `.bak`, no audit.
+- VERIFY (held live): `capture-hold-live-probe.ps1` launched the real Shell
+  with the pipe test surface. Initial 0; one unconfirmed item became 1 row
+  State=2; a second became 2 rows State=2|2; a two-item batch became 4 rows
+  State=2|2|2|2. `JOURNALS=64` (no new journals) and the HLS restore report
+  had `ROWS=0`; app data restored from
+  `...\capture-hold-live-backup-20261025-111234`.
+- VERIFY (auto-start): one item with `autoStart:true` produced one row
+  State=3 and a 4096-byte file. A two-item batch produced exactly two rows,
+  both with 4096-byte files, one State=3 and one State=5 error (the error was
+  reproducible only with the single-threaded Python HTTP test server and is
+  not a guard failure). A separate two-item smoke once reported four rows
+  (`STATES=3|3|2|2`) but was not reproduced by the clean one/two-item probes;
+  contamination is suspected but not conclusively explained.
+- VERIFY (host routing): `host-routing-smoke.ps1` spoke the native protocol
+  directly. SINGLE produced a pipe line with `url`, `items:null`,
+  `autoStart:false` and a count-1 ack; BATCH_AUTO produced two `items` with
+  `autoStart:true` and count 2; BATCH_HELD produced one item with
+  `autoStart:false` and count 1. `HOST_ROUTING_SMOKE=PASS`.
+- VERIFY (held scheduler): a seeded store with one held row and one non-held
+  Paused control (`HELD=1|0`) was launched with `--smoke-schedule
+  --smoke-schedule-idle-sec 1`. The report showed `monitor=attached rows=2
+  idle=True daily=False` and `TRIGGER idle rows=1`; the held row stayed
+  State=2, the control row reached State=5, final store
+  `HELD=1|0`. `HELD_SCHEDULER_SMOKE=PASS`; restored from
+  `...\capture-held-scheduler-backup-20261025-112710`.
+- VERIFY (deployment): `packaging\build-installer.ps1` (SDK 8.0.426) produced
+  `dist\SetupReaDM.exe`; `--smoke-install` passed every check and installed
+  the Shell 11:44 build (531,456-byte DLL) and Host 11:33 build, with the NM
+  manifest, Chrome + Edge keys, shortcuts, Run value, uninstall entry, and
+  recovery guide. The installed-host routing smoke also passed all three
+  single/batch-auto/batch-held cases. A final installed `--smoke-schedule`
+  run kept the held row State=2 and moved the control row to State=5
+  (`HELD_SCHEDULER_SMOKE=PASS`; backup
+  `...\capture-held-scheduler-backup-20261025-115210`). The live store's one
+  user row survived reinstall and every backup/restore smoke.
+- VERIFY (empty save): a compiled probe against the installed Shell called
+  `Save(empty,false)` then `Save(empty,true)`: `EMPTY_BLOCKED=False`,
+  `STORE_AFTER_BLOCKED=False`, `BAK_AFTER_BLOCKED=False`, audit
+  `skip-empty-clean`; `EMPTY_ALLOWED=True`, `STORE_AFTER_ALLOWED=[]`,
+  `BAK_AFTER_ALLOWED=False`; `EMPTY_SAVE_GUARD=PASS`. Restored from
+  `...\empty-save-backup-20261025-115612`.
+- VERIFY (extension E2E): a fresh temporary Edge profile loaded the unpacked
+  extension from `C:\REA\ReaDM\extension` and evaluated `onMediaBatch` through
+  CDP. The installed native host forwarded the batch to a listening
+  `ReaDM.Capture` pipe; the native reply was
+  `{"ok":true,"count":1,"error":null}` and the pipe payload had one item with
+  `autoStart:true`; `EXTENSION_E2E=PASS` after the final install.
+- VERIFY (build/syntax): manual Shell compile green with only the two
+  pre-existing `CS8625` warnings at `MainWindow.xaml.cs(2872,34)` and
+  `(2872,40)`; the final `dotnet publish` build is also green. `node --check`
+  passes for `extension/background.js` and `extension/media.js`;
+  `manifest.json` parses as ReaDM connector 0.5.0.
+- NOTE: the 2026-10-25 11:44 installer deployment is live under
+  `%LOCALAPPDATA%\Programs\ReaDM`; the registered host is installed and the
+  NM manifest/Run key point at it. An already-open Edge profile may still need
+  an extension reload/restart if its service worker predates the new
+  `background.js`; the fresh-profile E2E proves the on-disk extension. Root
+  causes for 07:36 and 08:32 remain open, and recovery of the lost 48-row
+  store from the 29 incident journals plus
+  `ua-smoke\appdata-backup\downloads.json` remains optional.
+- FOLLOW-UP (2026-10-25, Edge history): the 07:36 batch aligns with
+  `https://chatgpt.com/c/6adc7d43-3858-83ee-89ff-cd7f52faf339` (“Test Android
+  Security”), opened at 07:36:04 local. No Edge download was created at that
+  time; the 30 incident URLs are direct installer/PDF links consistent with
+  that page and also appear in Edge's historical download list. The likeliest
+  trigger is therefore the old media panel's explicit `Download all` action on
+  that page, not an automatic startup/history scan; the new held-batch path
+  makes the same action non-destructive.
+- FOLLOW-UP (2026-10-25, 08:32 writer): the 08:26/08:32 local app starts
+  align with the 08:32:05 empty write. The tree at that moment still had
+  unconditional `Persist()` in `OnLoaded`/`OnClosing` and the old
+  `DownloadStore.Save` that writes `[]` whenever the in-memory row set is
+  empty. The likeliest sequence is a forced stop/crash while the old
+  non-atomic `File.WriteAllText` was truncating `downloads.json`, followed by
+  a start whose `Load()` returned zero rows and whose unconditional
+  `OnLoaded` persist wrote `[]`; the 08:26 UIAutomation launch failed with
+  “app not running” and the 08:32 relaunch stayed alive (PID 10376), matching
+  the 08:32:05 write. The exact interruption point is not provable from the
+  surviving files, but the destructive code path is confirmed and is now
+  blocked by the atomic store guard.
+- FOLLOW-UP (2026-10-25, recovery audit): the 19-row backup + 30 incident
+  journals form 49 rows / 43 unique URLs (six duplicate `proof.ovh.net` rows).
+  Eleven PDF/script targets still exist under `Downloads`, `platform-tools`
+  exists under `Downloads\ABDM\Compressed`, and most installer targets are
+  absent. Recovery was declined by the user; the live one-row store was not
+  modified.
+
+## 2026-10-26 - replay guard hardening and M34 start-dialog behavior
+
+- OBSERVED (replayed downloads): restarting the browser caused Chromium to
+  emit historical `DownloadItem`s through `chrome.downloads.onCreated` as the
+  extension service worker started. The first fix filtered on
+  `state === "in_progress"` plus a 60-second `startTime` window; a restart could
+  still re-emit an item whose start time was recent, and a host-down capture
+  could be retried on every worker start.
+- FIX (persistent id guard): `extension/background.js` now keeps
+  `handledDownloadIds` in `chrome.storage.local` (cap 800, oldest evicted).
+  The set is loaded once per worker, historical/non-capturable/fallback ids are
+  remembered without a host call, and a fresh id is remembered before
+  `sendCapture` so a failed host attempt is not replayed later. Manifest bumped
+  to 0.5.1. This is extension-only; no shell rebuild or reinstall is needed.
+- VERIFY (VM): `readm-download-guard-test.js` stubs `chrome.storage.local`
+  across two worker loads. Evidence: historical complete 0 calls, fresh 1,
+  same-worker replay 0, old in-progress 0, worker-restart replay 0,
+  worker-restart complete 0, fresh-after-restart 1, extension-owned 0;
+  `STORED_IDS=[10,11,12,13]`, `GUARD_TEST=PASS`. `node --check` passes.
+- M34 (Options Downloads): `ShowStartDialog` (default true) and
+  `AddToQueueOnly` (default false) added to `AppSettings` and the real
+  Downloads tab. Implicit intakes (`CaptureUrl` for browser/clipboard and
+  `OfferDroppedData`) bypass `FileInfoDialog` when the start dialog is off and
+  add through the shared duplicate/category pipeline; queue-only sets
+  `Deferred: true`. Manual Add URL keeps the dialog. Settings smoke lines are
+  `SHOWSTART_UI/SAVED` and `QUEUEONLY_UI/SAVED`; capture smoke is
+  `--smoke-capture-report/--smoke-capture-url/--smoke-capture-dir` with
+  `--smoke-settings-queue-only`.
+- VERIFY (M34 E2E, `readm-capture-e2e.ps1` port 32434): safe backup/restore of
+  `%LOCALAPPDATA%\ReaDM` and the HKCU Run value. Settings committed
+  `SHOWSTART_SAVED=False`, `QUEUEONLY_SAVED=True`. Start mode: State=3,
+  262,144 bytes, hash-equal, target `startdir\browser-name.bin`, no modal.
+  Queue mode: State=6, no file, no journal. `CAPTURE_SMOKE=PASS` 16/16. The
+  installed shell was restarted from `%LOCALAPPDATA%\Programs\ReaDM\app`.
+- BUILD: Shell Debug green, only the two pre-existing CS8625 warnings at
+  `MainWindow.xaml.cs(2961)`; Core suite 54/54.
+- OPEN: the live store remains 5 rows (four completed YouTube + one GitHub
+  State=5) after restore; the `.bak` was rotated to the same 5 rows by the
+  installed shell's normal startup save. The old 6-row `.bak` is still in
+  `%TEMP%\readm-live-backup-20261026-082909` if ever needed.
+- OPEN: the replay guard is on disk but each already-open Edge/Brave profile
+  must reload the unpacked extension (or restart the browser) to pick up
+  connector 0.5.1. M34 is not yet in the installed shell until the installer
+  is rebuilt/deployed.
+
+## 2026-10-26 - M35 File types automatic-capture policy
+
+- DESIGN (Options -> File types): automatic browser download takeover and
+  clipboard URLs now share `ReaDM.Core.Models.CaptureRuleSet`: a normalized
+  extension allow-list (defaults mirror the connector), excluded sites
+  (exact host / subdomain suffix / `*` `?` globs), excluded address fragments
+  (substring, or wildcard glob anywhere in the URL), MIME fallback, and one
+  `IsAutomaticCaptureAllowed` gate. An empty allow-list is authoritative and
+  disables automatic capture. Explicit intakes (context menu, media panel,
+  manual Add URL, drag-and-drop, CLI) deliberately bypass the gate; browser
+  takeover filtering happens before the host handoff, clipboard filtering in
+  `MainWindow.CaptureClipboard`.
+- FIX (address wildcard fragments): the first policy VM run failed
+  `allowed.test/private/*` because wildcard matching was anchored at the
+  start. The UI describes address patterns as URL fragments, so Core and the
+  extension now try the raw pattern and `"*" + pattern + "*"`; anchored
+  patterns such as `https://host/private/*` remain covered. Core test theory
+  gained anchored, unanchored, and `*/private/*` cases.
+- FIX (guard test accounting): the earlier `fresh-in-progress nativeCalls=2`
+  was a mock bug. Chrome calls `runtime.sendNativeMessage(application,
+  message)`; `readm-download-guard-test.js` treated the first argument
+  (`"com.readm.host"`) as the message, so the `readm-config` fetch incremented
+  the capture counter. After the two-argument signature fix the evidence is
+  exactly one host call per fresh id and zero for every replay.
+- SETTINGS/UI: the File types tab edits the allow-list and excluded-site list,
+  restores `Default` lists, and opens `AddressExceptionsDialog` for the
+  excluded-address list; `AppSettings.CaptureRules` persists in settings.json.
+  `AutoSmokeSettings` now selects tab 1 when any of the three policy fields is
+  supplied so `settings.png` proves the new UI. The reviewed screenshot is
+  `%TEMP%\readm-m35-smoke\settings.png` (600x660).
+- HOST/CONNECTOR: `ReaDM.Host` answers `{"type":"readm-config"}` by reading
+  `%LOCALAPPDATA%\ReaDM\settings.json` and replying `ok`, `version`, `fileTypes`
+  (null when absent, empty when explicitly disabled), `excludedSites`, and
+  `excludedAddresses`. Connector 0.5.2 caches it in `chrome.storage.local`
+  under `captureRules` (60 s TTL, 15 s failure retry), applies the rules in
+  `onBrowserDownload` using browser filename first then URL extension then
+  MIME, filters `readm-takeover` requests, and treats Ctrl/Cmd as an explicit
+  force gesture. Config changes reach a running worker on the next TTL expiry.
+- VERIFY (policy VM, `readm-capture-policy-test.js`): 18/18 PASS. Custom type
+  allowed; unlisted type ignored; exact and wildcard site ignored; address
+  fragment ignored; suggested filename and MIME allow-listed; policy persisted;
+  config-request reply carries all three lists; takeover allow/filter/force;
+  worker restart reuses the persisted cache without a config fetch; empty list
+  disables and round-trips as `[]`; host-down falls back to built-in defaults
+  while still rejecting unknown types.
+- VERIFY (M35 E2E, `readm-m35-e2e.ps1` + `readm-host-config.js`): safe
+  backup/restore of `%LOCALAPPDATA%\ReaDM` and the HKCU Run value. With no
+  settings file the real host replied `fileTypes:null`, empty site/address
+  lists. The real Settings dialog committed `zip,exe,mp4,foo`,
+  `blocked.test,*.camp.test`, and `allowed.test/private/*`; settings.json and
+  the host reply matched. A fresh shell filter run reported zip / uppercase ZIP
+  / exe / foo allowed; pdf, extensionless, blocked.test, sub.camp.test, and
+  allowed.test/private/* rejected; cdn.other.test/a/private/b.zip allowed.
+  `M35_SMOKE=PASS` 34/34. Live store restored to 5 rows and the installed shell
+  restarted.
+- BUILD: solution green, 0 errors, 7 warnings (3 pre-existing `DashMuxer`
+  CA1416 + 4 CS8625 at `MainWindow.xaml.cs(3005)`); Core suite 88/88;
+  `node --check` passes `background.js`, `takeover.js`, and `media.js`.
+- DEPLOY: `packaging\build-installer.ps1` produced a 256 MB
+  `dist\SetupReaDM.exe`; `--smoke-install` passed every assertion (app/host
+  files, NM manifest name/path/origins, Chrome + Edge NM keys, shortcuts,
+  autostart, uninstall entry, recovery guide, `INSTALL-OK`). The existing
+  `extension-ids.json` was preserved. Installed Shell/Host are dated 09:14; the
+  installed host answered `readm-config` with `fileTypes:null` against the
+  restored live settings, the live store stayed at 5 rows, and the installed
+  Shell was restarted at 09:17.
+- OPEN: connector 0.5.2 must be reloaded in each open Edge/Brave profile (or
+  the browser restarted) before the M35 policy and replay guard are active
+  there. Policy edits then reach a running worker within the 60 s cache TTL.

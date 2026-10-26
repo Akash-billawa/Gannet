@@ -1,0 +1,117 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+namespace ReaDM.Shell;
+
+// Runtime theme swap for the DynamicResource palette plus the DWM bits that
+// make a custom-chrome window feel native (dark frame + rounded corners).
+internal static class ThemeManager
+{
+    private static readonly Dictionary<string, (string Dark, string Light)> Palette = new(StringComparer.Ordinal)
+    {
+        ["Surface0Brush"] = ("#FF0F1115", "#FFF6F7F9"),
+        ["Surface1Brush"] = ("#FF161920", "#FFFFFFFF"),
+        ["Surface2Brush"] = ("#FF1E222B", "#FFEFF2F6"),
+        ["Surface3Brush"] = ("#FF252A34", "#FFE3E8EF"),
+        ["HairlineBrush"] = ("#14FFFFFF", "#14000000"),
+        ["HairlineStrongBrush"] = ("#24FFFFFF", "#24000000"),
+        ["TextPrimaryBrush"] = ("#FFF3F4F6", "#FF0F172A"),
+        ["TextSecondaryBrush"] = ("#FF9CA3AF", "#FF5B6675"),
+        ["TextMutedBrush"] = ("#FF4B5563", "#FF94A3B8"),
+        ["InputBrush"] = ("#FF12151B", "#FFFFFFFF"),
+        ["HoverBrush"] = ("#0DFFFFFF", "#0A000000"),
+        ["PressedBrush"] = ("#1AFFFFFF", "#14000000"),
+        ["AccentSelectionBrush"] = ("#1F3B82F6", "#143B82F6"),
+        ["AccentSelectionStrongBrush"] = ("#2B3B82F6", "#1F3B82F6"),
+        ["ScrollThumbBrush"] = ("#FF4B5563", "#FFB0BAC7"),
+        ["ToolTipBackgroundBrush"] = ("#FF1E222B", "#FFFFFFFF"),
+        ["ToolTipBorderBrush"] = ("#24FFFFFF", "#24000000")
+    };
+
+    private static ResourceDictionary? _theme;
+
+    // Shared accent palette: identical in both schemes.
+    private static readonly Dictionary<string, string> FixedPalette = new(StringComparer.Ordinal)
+    {
+        ["AccentBrush"] = "#FF3B82F6",
+        ["AccentHoverBrush"] = "#FF60A5FA",
+        ["AccentPressedBrush"] = "#FF2563EB",
+        ["AccentMutedBrush"] = "#263B82F6",
+        ["CyanBrush"] = "#FF06B6D4",
+        ["EmeraldBrush"] = "#FF10B981",
+        ["EmeraldMutedBrush"] = "#2210B981",
+        ["AmberBrush"] = "#FFF59E0B",
+        ["AmberMutedBrush"] = "#22F59E0B",
+        ["CrimsonBrush"] = "#FFEF4444",
+        ["CrimsonMutedBrush"] = "#22EF4444"
+    };
+
+    public static bool IsDark(string? theme)
+        => !string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase);
+
+    public static void Apply(string? theme)
+    {
+        EnsureLoaded();
+        if (_theme is null) return;
+
+        var dark = IsDark(theme);
+        foreach (var pair in Palette)
+        {
+            var hex = dark ? pair.Value.Dark : pair.Value.Light;
+            _theme[pair.Key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        }
+        foreach (var pair in FixedPalette)
+        {
+            _theme[pair.Key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(pair.Value));
+        }
+    }
+
+    public static Brush GetBrush(string key)
+        => Application.Current?.TryFindResource(key) as Brush ?? Brushes.Gray;
+
+    public static void ApplyWindowChrome(Window window, string? theme)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero) return;
+
+        var dark = IsDark(theme);
+        var useDark = dark ? 1 : 0;
+        // DWMWA_USE_IMMERSIVE_DARK_MODE (20 on current Windows; 19 on early Win10).
+        if (DwmSetWindowAttribute(handle, 20, ref useDark, sizeof(int)) != 0)
+        {
+            DwmSetWindowAttribute(handle, 19, ref useDark, sizeof(int));
+        }
+        // DWMWA_WINDOW_CORNER_PREFERENCE: 2 = round (Windows 11 only).
+        var corner = 2;
+        DwmSetWindowAttribute(handle, 33, ref corner, sizeof(int));
+    }
+
+    private static void EnsureLoaded()
+    {
+        if (_theme is not null) return;
+        var app = Application.Current;
+        if (app is null) return;
+
+        foreach (var dictionary in app.Resources.MergedDictionaries)
+        {
+            var source = dictionary.Source?.OriginalString;
+            if (source is not null && source.EndsWith("Obsidian.xaml", StringComparison.OrdinalIgnoreCase))
+            {
+                _theme = dictionary;
+                return;
+            }
+        }
+
+        var loaded = new ResourceDictionary
+        {
+            Source = new Uri("Themes/Obsidian.xaml", UriKind.Relative)
+        };
+        app.Resources.MergedDictionaries.Insert(0, loaded);
+        _theme = loaded;
+    }
+
+    [DllImport("dwmapi.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+}

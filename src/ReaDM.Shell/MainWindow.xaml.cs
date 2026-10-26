@@ -1,0 +1,4102 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ReaDM.Core.Engine;
+using ReaDM.Core.Models;
+
+namespace ReaDM.Shell;
+
+public partial class MainWindow : Window
+{
+    private readonly AppSettings _settings;
+    private readonly DownloadManager _manager;
+    private readonly DispatcherTimer _refreshTimer;
+    private readonly System.ComponentModel.ICollectionView _view;
+    private string? _categoryFilter;
+    private TrayIconService? _tray;
+    private DropTargetWindow? _dropTarget;
+    private bool _forceExit;
+    private bool _windowHiddenToTray;
+    private readonly Dictionary<DownloadRow, DownloadProgressDialog> _progressDialogs = new();
+    private readonly Dictionary<DownloadRow, DownloadCompleteDialog> _completeDialogs = new();
+    private readonly HashSet<DownloadRow> _cancelDelete = new();
+    private readonly DateTime _runStartedUtc = DateTime.UtcNow;
+    private bool DialogUiEnabled => !App.SmokeMode || App.DialogSmoke;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _settings = AppSettings.Load();
+        RestoreWindowPlacement();
+        CategoryTaxonomy.SetUserCategories(_settings.CategoryTree);
+        _manager = new DownloadManager(() => _settings, Persist, s => s.Save(), allowEmpty => Persist(allowEmpty));
+        _view = System.Windows.Data.CollectionViewSource.GetDefaultView(_manager.Rows);
+        _view.Filter = FilterRows;
+        Downloads.ItemsSource = _view;
+        var savedSort = _settings.TableLayout.SortId;
+        if (TableColumns.Any(c => string.Equals(c.Id, savedSort, StringComparison.OrdinalIgnoreCase)))
+        {
+            _tableSort = (savedSort!, _settings.TableLayout.SortAsc);
+        }
+        ApplyTableLayout();
+        ApplyTableSort();
+        InitializeQueueScheduler();
+        RebuildTree();
+        _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+        _refreshTimer.Tick += OnRefreshTick;
+        PreviewKeyDown += OnWindowKeyDown;
+        InitTray();
+        if (_settings.DropTargetVisible)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowDropTarget);
+        }
+    }
+
+    // --- Tray (M13) ---------------------------------------------------------
+    // Shell notification-area icon with a context menu; the "close to tray"
+    // setting keeps ReaDM running when the main window closes. The icon is
+    // drawn at runtime (dark disc + green arrow) so no asset is shipped.
+    private void InitTray()
+    {
+        _tray = new TrayIconService(_settings.DropTargetVisible, _settings.CloseToTray);
+        _tray.ShowRequested += ShowFromTray;
+        _tray.QuitRequested += () => QuitApp(force: true);
+        _tray.DropTargetToggled += ToggleDropTarget;
+        _tray.CloseToTrayToggled += value =>
+        {
+            _settings.CloseToTray = value;
+            _settings.Save();
+        };
+    }
+
+    internal void ShowFromTray()
+    {
+        _windowHiddenToTray = false;
+        Show();
+        if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    internal void QuitApp(bool force)
+    {
+        if (force) _forceExit = true;
+        Application.Current.Shutdown();
+    }
+
+    // --- Floating drop basket (M13) ----------------------------------------
+    // Always-on-top mini window; drags fall through to the SAME offer path as
+    // main-list drops (OfferDroppedData), so it adds no second intake logic.
+    internal void ToggleDropTarget(bool show)
+    {
+        _settings.DropTargetVisible = show;
+        _settings.Save();
+        if (show) ShowDropTarget(); else HideDropTarget();
+    }
+
+    private void ShowDropTarget()
+    {
+        if (_dropTarget is null) _dropTarget = new DropTargetWindow(this) { WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen };
+        _dropTarget.Show();
+        _tray?.SetDropTargetChecked(true);
+        if (DropButton is { }) DropButton.IsChecked = true;
+    }
+
+    private void HideDropTarget()
+    {
+        _dropTarget?.Hide();
+        _tray?.SetDropTargetChecked(false);
+        if (DropButton is { }) DropButton.IsChecked = false;
+    }
+
+    // Task table (independent design of the orderable/idle main list):
+    // every column has an id; order, visibility and widths persist in
+    // settings.json; header clicks sort by that column's model value.
+    private static readonly (string Id, string Header, double Width, string Binding)[] TableColumns =
+    {
+        ("file", "File Name", 149, nameof(DownloadRow.FileNameText)),
+        ("queue", "Q", 20, nameof(DownloadRow.QueueText)),
+        ("size", "Size", 75, nameof(DownloadRow.SizeText)),
+        ("status", "Status", 65, nameof(DownloadRow.StatusText)),
+        ("left", "Time left", 75, nameof(DownloadRow.TimeLeftText)),
+        ("speed", "Transfer rate", 95, nameof(DownloadRow.SpeedText)),
+        ("lastatt", "Last Try Date", 65, nameof(DownloadRow.LastAttemptText)),
+        ("desc", "Description", 200, nameof(DownloadRow.DescriptionText)),
+        ("progress", "Progress", 80, nameof(DownloadRow.PercentText)),
+        ("cat", "Category", 80, nameof(DownloadRow.CategoryText)),
+        ("conns", "Connections", 100, nameof(DownloadRow.ConnectionsText)),
+        ("savepath", "Save path", 220, nameof(DownloadRow.SavePathText)),
+        ("referrer", "Referrer", 180, nameof(DownloadRow.ReferrerText)),
+        ("parent", "Parent page", 180, nameof(DownloadRow.ParentText))
+    };
+
+    private (string Id, bool Asc)? _tableSort;
+    private List<GridViewColumn> _allColumns = new();
+    private readonly Dictionary<string, GridViewColumnHeader> _headers = new();
+    internal static readonly string[] TableColumnIds = TableColumns.Select(c => c.Id).ToArray();
+    internal static readonly Dictionary<string, string> TableColumnTitles =
+        TableColumns.ToDictionary(c => c.Id, c => c.Header);
+    private static readonly Dictionary<string, string> TableColumnDisplayHeaders =
+        new(StringComparer.OrdinalIgnoreCase) { ["lastatt"] = "Last Try..." };
+
+    // GridViewColumn is not a FrameworkElement and has no Tag; an attached
+    // property carries the column model id for width persistence + visibility.
+    public static readonly DependencyProperty ColumnIdProperty = DependencyProperty.RegisterAttached(
+        "ColumnId", typeof(string), typeof(MainWindow), new PropertyMetadata(""));
+
+    public static string GetColumnId(GridViewColumn col) => (string)col.GetValue(ColumnIdProperty);
+    public static void SetColumnId(GridViewColumn col, string value) => col.SetValue(ColumnIdProperty, value);
+
+    private void ApplyTableLayout()
+    {
+        var layout = _settings.TableLayout;
+        var ids = TableColumns.Select(c => c.Id).ToArray();
+        var defaultWidth = TableColumns.ToDictionary(c => c.Id, c => c.Width);
+        var binding = TableColumns.ToDictionary(c => c.Id, c => c.Binding);
+        var order = ids
+            .Where(layout.Order.Contains)
+            .Concat(ids.Where(i => !layout.Order.Contains(i)));
+        var hidden = new HashSet<string>(layout.Hidden, StringComparer.OrdinalIgnoreCase);
+        var gridView = new GridView { AllowsColumnReorder = false };
+        _allColumns = new List<GridViewColumn>();
+        _headers.Clear();
+        foreach (var id in order)
+        {
+            var cell = new GridViewColumnHeader();
+            var col = new GridViewColumn
+            {
+                Header = cell,
+                Width = layout.Widths.TryGetValue(id, out var w) ? Math.Clamp(w, 24, 900) : defaultWidth[id]
+            };
+            SetColumnId(col, id);
+            if (id == "file" && TryFindResource("FileNameCellTemplate") is DataTemplate fileTemplate)
+            {
+                col.CellTemplate = fileTemplate;
+            }
+            else
+            {
+                col.CellTemplate = BuildCellTemplate(binding[id]);
+            }
+            _allColumns.Add(col);
+            _headers[id] = cell;
+            if (!hidden.Contains(id)) gridView.Columns.Add(col);
+            cell.Click += OnColumnHeaderClick;
+            HookHeaderGrip(cell, col);
+        }
+        Downloads.View = gridView;
+        ApplySortGlyphs();
+        var descriptor = System.ComponentModel.DependencyPropertyDescriptor
+            .FromProperty(GridViewColumn.WidthProperty, typeof(GridViewColumn));
+        foreach (var col in gridView.Columns.OfType<GridViewColumn>())
+        {
+            descriptor.AddValueChanged(col, (_, _) =>
+            {
+                var cid = GetColumnId(col);
+                if (!string.IsNullOrEmpty(cid))
+                {
+                    _settings.TableLayout.Widths[cid] = col.Width;
+                    _settings.Save();
+                }
+            });
+        }
+    }
+
+    private bool IsColumnVisible(string id)
+    {
+        if (Downloads.View is not GridView g) return false;
+        return g.Columns.OfType<GridViewColumn>()
+            .Any(c => string.Equals(GetColumnId(c), id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // IDM-style cell: text trims with an ellipsis when the column is too
+    // narrow, and hovering any cell shows the full untruncated value.
+    private static DataTemplate BuildCellTemplate(string path)
+    {
+        var factory = new System.Windows.FrameworkElementFactory(typeof(TextBlock));
+        factory.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+        factory.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        factory.SetValue(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding(path));
+        factory.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(path));
+        return new DataTemplate { VisualTree = factory };
+    }
+
+    // Double-clicking a column header's resize grip auto-fits the column to
+    // its widest content (header text included), like IDM/Explorer lists.
+    private void HookHeaderGrip(GridViewColumnHeader header, GridViewColumn column)
+    {
+        // Drag-resize: the header template exposes a PART_HeaderGrip thumb.
+        // The stock GridViewColumnHeader hookup does not bind it back to the
+        // column when the header instance is supplied via GridViewColumn.Header,
+        // so the grip is wired here directly against the column (clamped to
+        // the same 24..900 range the width persistence path uses).
+        System.Windows.RoutedEventHandler? wired = null;
+        wired = (_, _) =>
+        {
+            header.Loaded -= wired;
+            if (header.Template.FindName("PART_HeaderGrip", header)
+                is not System.Windows.Controls.Primitives.Thumb grip) return;
+            grip.DragDelta += (_, d) =>
+            {
+                column.Width = Math.Clamp(column.Width + d.HorizontalChange, 24, 900);
+            };
+        };
+        header.Loaded += wired;
+        // Double-clicking the divider area auto-fits the column to its
+        // widest content (header text included), like IDM/Explorer lists.
+        // Tunneling: the preview fires before the resize Thumb captures the
+        // mouse, so the double-click is still observable. The hit zone is
+        // the right ~10 DIPs of the header (the divider area).
+        header.PreviewMouseLeftButtonDown += (s, e) =>
+        {
+            if (e.ClickCount != 2) return;
+            if (e.GetPosition(header).X < header.ActualWidth - 10) return;
+            AutoFitColumn(column);
+            e.Handled = true;
+        };
+    }
+
+    private void AutoFitColumn(GridViewColumn column)
+    {
+        var id = GetColumnId(column);
+        if (string.IsNullOrEmpty(id)) return;
+        var binding = TableColumns.FirstOrDefault(c => c.Id == id).Binding;
+        if (string.IsNullOrEmpty(binding)) return;
+        var widest = 0.0;
+        foreach (var row in _manager.Rows)
+        {
+            var text = typeof(DownloadRow).GetProperty(binding)?.GetValue(row)?.ToString();
+            widest = Math.Max(widest, MeasureTextWidth(text));
+        }
+        if (id == "file") widest += 20; // category icon + spacing
+        var headerWidth = MeasureTextWidth(ToggleSortGlyph(id));
+        var width = Math.Clamp(Math.Max(widest, headerWidth) + 28, 24, 900);
+        // Assignment fires the width-persistence hook registered by the
+        // layout builder, so the fitted width is saved like a manual resize.
+        column.Width = width;
+    }
+
+    private double MeasureTextWidth(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var typeface = new System.Windows.Media.Typeface(
+            Downloads.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var formatted = new System.Windows.Media.FormattedText(
+            text,
+            System.Globalization.CultureInfo.CurrentCulture,
+            System.Windows.FlowDirection.LeftToRight,
+            typeface,
+            Downloads.FontSize,
+            System.Windows.Media.Brushes.Black,
+            System.Windows.Media.VisualTreeHelper.GetDpi(Downloads).PixelsPerDip);
+        return formatted.WidthIncludingTrailingWhitespace;
+    }
+
+    private string SortHeaderText(string id)
+    {
+        var text = TableColumnTitles.TryGetValue(id, out var title) ? title : id;
+        if (TableColumnDisplayHeaders.TryGetValue(id, out var display)) text = display;
+        if (_tableSort is { } sort && string.Equals(sort.Id, id, StringComparison.OrdinalIgnoreCase))
+        {
+            text += sort.Asc ? "  \u25B2" : "  \u25BC";
+        }
+        return text;
+    }
+
+    private string ToggleSortGlyph(string id) => SortHeaderText(id);
+
+    private void ApplySortGlyphs()
+    {
+        foreach (var pair in _headers)
+        {
+            pair.Value.Content = SortHeaderText(pair.Key);
+        }
+    }
+
+    private void OnColumnHeaderClick(object sender, RoutedEventArgs e)
+    {
+        string? id = null;
+        foreach (var h in _headers)
+        {
+            if (ReferenceEquals(h.Value, sender)) id = h.Key;
+        }
+        if (id is null) return;
+        var next = _tableSort switch
+        {
+            null => (Id: id, Asc: true),
+            { } cur when cur.Id == id => (Id: id, Asc: !cur.Asc),
+            _ => (Id: id, Asc: true)
+        };
+        _tableSort = (next.Id, next.Asc);
+        ApplyTableSort();
+    }
+
+    internal void ApplyTableSort()
+    {
+        if (_view is not System.Windows.Data.ListCollectionView lcv) return;
+        if (_tableSort is not { } sort)
+        {
+            lcv.CustomSort = null;
+        }
+        else
+        {
+            lcv.CustomSort = new TableSortComparer(sort.Id, sort.Asc);
+        }
+        _settings.TableLayout.SortId = _tableSort?.Id;
+        _settings.TableLayout.SortAsc = _tableSort?.Asc ?? true;
+        _settings.Save();
+        ApplySortGlyphs();
+    }
+
+    private sealed class TableSortComparer : System.Collections.IComparer
+    {
+        private readonly string _id;
+        private readonly bool _asc;
+        public TableSortComparer(string id, bool asc) { _id = id; _asc = asc; }
+        public int Compare(object? x, object? y)
+        {
+            if (x is not DownloadRow a || y is not DownloadRow b) return 0;
+            var result = _id switch
+            {
+                "file" => string.Compare(a.FileNameText, b.FileNameText, StringComparison.OrdinalIgnoreCase),
+                "cat" => string.Compare(a.Category, b.Category, StringComparison.OrdinalIgnoreCase),
+                "desc" => string.Compare(a.DescriptionText, b.DescriptionText, StringComparison.OrdinalIgnoreCase),
+                "status" => ((int)a.State).CompareTo((int)b.State),
+                "queue" => string.Compare(a.QueueText, b.QueueText, StringComparison.Ordinal),
+                "size" => a.TotalSize.CompareTo(b.TotalSize),
+                "progress" => a.Percent.CompareTo(b.Percent),
+                "left" => a.Remaining.CompareTo(b.Remaining),
+                "speed" => string.Compare(a.SpeedText, b.SpeedText, StringComparison.OrdinalIgnoreCase),
+                "conns" => a.Connections.CompareTo(b.Connections),
+                "lastatt" => (a.LastAttemptUtc ?? DateTime.MinValue).CompareTo(b.LastAttemptUtc ?? DateTime.MinValue),
+                "savepath" => string.Compare(a.TargetPath, b.TargetPath, StringComparison.OrdinalIgnoreCase),
+                "referrer" => string.Compare(a.Referrer, b.Referrer, StringComparison.OrdinalIgnoreCase),
+                "parent" => string.Compare(a.ParentUrl, b.ParentUrl, StringComparison.OrdinalIgnoreCase),
+                _ => 0
+            };
+            return _asc ? result : -result;
+        }
+    }
+
+    // Categories tree matching IDM 6.43: All Downloads, Unfinished, Finished, Grabber projects, Queues
+    private void RebuildTree()
+    {
+        var roots = new List<TreeViewItem>();
+
+        // 1. All Downloads
+        var allRoot = CreateTreeBranch("All Downloads", "All", "Folder", isExpanded: true);
+        foreach (var cat in new[] { "Compressed", "Documents", "Music", "Programs", "Video" })
+        {
+            allRoot.Items.Add(CreateTreeLeaf(cat, "All_" + cat, cat));
+        }
+        roots.Add(allRoot);
+
+        // 2. Unfinished
+        var unfinRoot = CreateTreeBranch("Unfinished", "Unfinished", "Folder", isExpanded: true);
+        foreach (var cat in new[] { "Compressed", "Documents", "Music", "Programs", "Video" })
+        {
+            unfinRoot.Items.Add(CreateTreeLeaf(cat, "Unfinished_" + cat, cat));
+        }
+        roots.Add(unfinRoot);
+
+        // 3. Finished
+        var finRoot = CreateTreeBranch("Finished", "Finished", "Folder", isExpanded: true);
+        foreach (var cat in new[] { "Compressed", "Documents", "Music", "Programs", "Video" })
+        {
+            finRoot.Items.Add(CreateTreeLeaf(cat, "Finished_" + cat, cat));
+        }
+        roots.Add(finRoot);
+
+        // 4. Grabber projects
+        roots.Add(CreateTreeLeaf("Grabber projects", "Grabber", "Globe"));
+
+        // 5. Queues: one node per configured lane, with inline management.
+        var queuesRoot = CreateTreeBranch("Queues", "Queues", "Folder", isExpanded: true);
+        foreach (var def in _settings.Queues)
+        {
+            if (string.IsNullOrWhiteSpace(def.Name)) continue;
+            queuesRoot.Items.Add(CreateQueueLeaf(def));
+        }
+        roots.Add(queuesRoot);
+
+        CategoryView.ItemsSource = roots;
+        if (_categoryFilter is null && !allRoot.IsSelected) allRoot.IsSelected = true;
+    }
+
+    private static TreeViewItem CreateTreeBranch(string header, string tag, string iconType, bool isExpanded = false)
+    {
+        var item = new TreeViewItem
+        {
+            Header = BuildTreeHeader(header, iconType),
+            Tag = tag,
+            IsExpanded = isExpanded
+        };
+        System.Windows.Automation.AutomationProperties.SetName(item, header);
+        return item;
+    }
+
+    private static TreeViewItem CreateTreeLeaf(string header, string tag, string iconType)
+    {
+        var item = new TreeViewItem
+        {
+            Header = BuildTreeHeader(header, iconType),
+            Tag = tag
+        };
+        System.Windows.Automation.AutomationProperties.SetName(item, header);
+        return item;
+    }
+
+    private TreeViewItem CreateQueueLeaf(QueueDefinition def)
+    {
+        var item = CreateTreeLeaf(QueueDisplayName(def.Name), "Q:" + def.Name, def.IsPeriodic ? "Sync" : "Queue");
+        item.ContextMenu = BuildQueueContextMenu(def.Name);
+        item.MouseDoubleClick += (_, e) =>
+        {
+            if (e.ChangedButton != System.Windows.Input.MouseButton.Left) return;
+            e.Handled = true;
+            OpenQueueScheduler(def.Name);
+        };
+        return item;
+    }
+
+    private ContextMenu BuildQueueContextMenu(string queueName)
+    {
+        var menu = new ContextMenu();
+        var start = new MenuItem { Header = "Start queue" };
+        start.Click += (_, _) => StartQueueNow(queueName);
+        var stop = new MenuItem { Header = "Stop queue" };
+        stop.Click += (_, _) => StopQueueNow(queueName, manual: true);
+        var edit = new MenuItem { Header = "Scheduler..." };
+        edit.Click += (_, _) => OpenQueueScheduler(queueName);
+        var duplicate = new MenuItem { Header = "Duplicate queue" };
+        duplicate.Click += (_, _) => DuplicateQueue(queueName);
+        var delete = new MenuItem { Header = "Delete queue", IsEnabled = queueName != "General" };
+        delete.Click += (_, _) => DeleteQueue(queueName);
+        var neu = new MenuItem { Header = "New queue..." };
+        neu.Click += (_, _) => NewQueueInteractive();
+        menu.Items.Add(start);
+        menu.Items.Add(stop);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(edit);
+        menu.Items.Add(duplicate);
+        menu.Items.Add(delete);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(neu);
+        return menu;
+    }
+
+    private void NewQueueInteractive()
+    {
+        var dialog = new QueueNameDialog { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!EnsureQueue(dialog.QueueName)) return;
+        RebuildTree();
+    }
+
+    private void DuplicateQueue(string queueName)
+    {
+        var source = FindQueueDefinition(queueName);
+        if (source is null) return;
+        var copy = source.Clone();
+        copy.Name = UniqueQueueName(queueName == "General" ? "Main download queue copy" : queueName + " copy");
+        copy.LastStartDay = "";
+        _settings.Queues.Add(copy);
+        _settings.NamedQueues.Add(copy.Name);
+        _settings.Save();
+        RebuildTree();
+    }
+
+    private string UniqueQueueName(string baseName)
+    {
+        var name = baseName.Trim();
+        if (name.Length == 0) name = "New queue";
+        var candidate = name;
+        var n = 2;
+        while (_settings.Queues.Any(q => string.Equals(q.Name, candidate, StringComparison.Ordinal)))
+        {
+            candidate = $"{name} ({n++})";
+        }
+        return candidate;
+    }
+
+    private void DeleteQueue(string queueName)
+    {
+        if (string.Equals(queueName, "General", StringComparison.Ordinal)) return;
+        StopQueueNow(queueName, manual: true);
+        var rows = _manager.Rows.Where(r => string.Equals(r.Queue, queueName, StringComparison.Ordinal)).ToList();
+        if (rows.Count > 0) _manager.SetQueue(rows, "General");
+        _settings.Queues.RemoveAll(q => string.Equals(q.Name, queueName, StringComparison.Ordinal));
+        _settings.NamedQueues.RemoveAll(n => string.Equals(n, queueName, StringComparison.Ordinal));
+        _queueRuntime.Remove(queueName);
+        _settings.Save();
+        RebuildTree();
+    }
+
+    private static FrameworkElement BuildTreeHeader(string text, string iconType)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
+        var path = new System.Windows.Shapes.Path
+        {
+            Width = 14,
+            Height = 14,
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Stretch = System.Windows.Media.Stretch.Uniform
+        };
+
+        var (geo, color) = iconType switch
+        {
+            "Folder" => ("M2,4 H8 L10,6 H22 V19 H2 Z", "#f39c12"),
+            "Compressed" => ("M4,4 H20 V20 H4 Z M10,4 V20 M10,6 H12 M10,10 H12 M10,14 H12", "#feca57"),
+            "Documents" => ("M6,2 H14 L18,6 V22 H6 Z M14,2 V6 H18", "#ff7675"),
+            "Music" => ("M12,3 V14 A3,3 0 1 1 9,11 A3,3 0 0 1 12,14 M12,3 L19,5 V9 L12,7", "#00cec9"),
+            "Programs" => ("M4,4 H20 V20 H4 Z M4,9 H20 M7,6.5 H7.01 M10,6.5 H10.01", "#55efc4"),
+            "Video" => ("M4,6 H20 V18 H4 Z M9,9 L16,12 L9,15 Z", "#a29bfe"),
+            "Globe" => ("M12,2 A10,10 0 1 1 11.99,2 M2,12 H22 M12,2 A10,15 0 0 1 12,22 A10,15 0 0 1 12,2", "#0984e3"),
+            "Queue" => ("M12,4 A8,8 0 1 1 11.99,4 M12,8 V12 L15,14", "#e17055"),
+            "Sync" => ("M4,12 A8,8 0 0 1 18,6 L20,4 M20,12 A8,8 0 0 1 6,18 L4,20", "#00b894"),
+            _ => ("M2,4 H8 L10,6 H22 V19 H2 Z", "#f39c12")
+        };
+
+        path.Data = System.Windows.Media.Geometry.Parse(geo);
+        path.Fill = Brush(color);
+        panel.Children.Add(path);
+
+        var tb = new TextBlock
+        {
+            Text = text,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11,
+            Foreground = Brush("#dfe4ea")
+        };
+        panel.Children.Add(tb);
+        return panel;
+    }
+
+    private bool FilterRows(object item)
+    {
+        if (item is not DownloadRow row) return false;
+        if (!MatchesSearch(row)) return false;
+
+        if (string.IsNullOrEmpty(_categoryFilter) || _categoryFilter == "All") return true;
+
+        if (_categoryFilter == "Unfinished") return row.State != DownloadState.Completed;
+        if (_categoryFilter == "Finished") return row.State == DownloadState.Completed;
+
+        if (_categoryFilter.StartsWith("All_"))
+        {
+            var cat = _categoryFilter[4..];
+            return string.Equals(row.Category, cat, StringComparison.OrdinalIgnoreCase);
+        }
+        if (_categoryFilter.StartsWith("Unfinished_"))
+        {
+            var cat = _categoryFilter[11..];
+            return row.State != DownloadState.Completed && string.Equals(row.Category, cat, StringComparison.OrdinalIgnoreCase);
+        }
+        if (_categoryFilter.StartsWith("Finished_"))
+        {
+            var cat = _categoryFilter[9..];
+            return row.State == DownloadState.Completed && string.Equals(row.Category, cat, StringComparison.OrdinalIgnoreCase);
+        }
+        if (_categoryFilter.StartsWith("Q:", StringComparison.Ordinal))
+        {
+            return string.Equals(row.Queue, _categoryFilter[2..], StringComparison.Ordinal);
+        }
+        if (_categoryFilter == "Queues" || _categoryFilter == "Queue_Main")
+        {
+            return string.Equals(row.Queue, "Main download queue", StringComparison.OrdinalIgnoreCase) || string.Equals(row.Queue, "General", StringComparison.OrdinalIgnoreCase);
+        }
+        if (_categoryFilter == "Queue_Sync")
+        {
+            return string.Equals(row.Queue, "Synchronization queue", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(row.Category, _categoryFilter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Toolbar search: one case-insensitive substring across the row's identity
+    // fields (file name, URL, description, category and queue lane); combined
+    // with the active category filter rather than replacing it.
+    private string _searchText = "";
+
+    private bool MatchesSearch(DownloadRow row)
+    {
+        if (_searchText.Length == 0) return true;
+        var haystack = string.Concat(row.FileNameText, "\n", row.Url, "\n", row.Description ?? "",
+            "\n", row.Category, "\n", row.Queue);
+        return haystack.Contains(_searchText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnSearchChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        _searchText = SearchBox.Text.Trim();
+        _view.Refresh();
+    }
+
+    private void OnSearchKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            SearchBox.Text = "";
+            e.Handled = true;
+        }
+    }
+
+    // Columns submenu: per-column display toggles plus an arrange dialog with
+    // reorder controls — the independent take on a configurable list layout.
+    private void OnRowMenuOpening(object? sender, RoutedEventArgs e)
+    {
+        ColumnsMenu.Items.Clear();
+        foreach (var spec in TableColumns)
+        {
+            var item = new MenuItem
+            {
+                Header = spec.Header,
+                IsCheckable = true,
+                Tag = spec.Id
+            };
+            item.IsChecked = IsColumnVisible(spec.Id);
+            item.Click += OnToggleColumnMenu;
+            ColumnsMenu.Items.Add(item);
+        }
+        ColumnsMenu.Items.Add(new Separator());
+        var arrange = new MenuItem { Header = "Arrange columns..." };
+        arrange.Click += OnArrangeColumns;
+        ColumnsMenu.Items.Add(arrange);
+        UpdateQueueMenu();
+    }
+
+    // Queue submenu: the known queue names at open time, each with a move
+    // click; a single-queue selection additionally exposes queue-wide actions.
+    private void UpdateQueueMenu()
+    {
+        QueueMenu.Items.Clear();
+        var selected = SelectedRows();
+        var current = selected.Select(r => r.Queue).Distinct(StringComparer.Ordinal).ToList();
+        var move = new MenuItem { Header = "_Move to" };
+        foreach (var name in KnownQueues())
+        {
+            var item = new MenuItem { Header = QueueDisplayName(name), IsCheckable = true, Tag = name };
+            item.IsChecked = current.Contains(name, StringComparer.OrdinalIgnoreCase);
+            item.Click += OnQueueMove;
+            move.Items.Add(item);
+        }
+        move.Items.Add(new Separator());
+        var neu = new MenuItem { Header = "_New queue..." };
+        neu.Click += OnQueueNew;
+        move.Items.Add(neu);
+        QueueMenu.Items.Add(move);
+        if (current.Count != 1) return;
+        var pause = new MenuItem { Header = "_Pause queue" };
+        pause.Click += OnQueuePause;
+        var resume = new MenuItem { Header = "Res_ume queue" };
+        resume.Click += OnQueueResume;
+        QueueMenu.Items.Add(new Separator());
+        QueueMenu.Items.Add(pause);
+        QueueMenu.Items.Add(resume);
+    }
+
+    private List<string> KnownQueues()
+    {
+        var names = new List<string> { "General" };
+        foreach (var def in _settings.Queues)
+        {
+            if (!string.IsNullOrWhiteSpace(def.Name) && !names.Contains(def.Name, StringComparer.Ordinal))
+            {
+                names.Add(def.Name);
+            }
+        }
+        foreach (var name in _settings.NamedQueues) if (!names.Contains(name, StringComparer.Ordinal)) names.Add(name);
+        foreach (var row in _manager.Rows) if (!names.Contains(row.Queue, StringComparer.Ordinal)) names.Add(row.Queue);
+        return names;
+    }
+
+    private bool EnsureQueue(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return false;
+        if (string.Equals(name, "General", StringComparison.Ordinal)) return true;
+        if (_settings.NamedQueues.Contains(name, StringComparer.Ordinal))
+        {
+            EnsureQueueDefinition(name, custom: true);
+            return true;
+        }
+        _settings.NamedQueues.Add(name);
+        EnsureQueueDefinition(name, custom: true);
+        _settings.Save();
+        RebuildTree();
+        return true;
+    }
+
+    private void OnQueueMove(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || item.Tag is not string name) return;
+        var rows = SelectedRows();
+        if (rows.Count == 0) return;
+        EnsureQueue(name);
+        _manager.SetQueue(rows, name);
+    }
+
+    private void OnQueueNew(object sender, RoutedEventArgs e)
+    {
+        var dialog = new QueueNameDialog { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!EnsureQueue(dialog.QueueName)) return;
+        var rows = SelectedRows();
+        if (rows.Count > 0) _manager.SetQueue(rows, dialog.QueueName);
+    }
+
+    private void OnQueuePause(object sender, RoutedEventArgs e)
+    {
+        var lanes = SelectedRows().Select(r => r.Queue).Distinct(StringComparer.Ordinal).ToList();
+        if (lanes.Count != 1) return;
+        _manager.PauseQueue(lanes[0]);
+    }
+
+    private void OnQueueResume(object sender, RoutedEventArgs e)
+    {
+        var lanes = SelectedRows().Select(r => r.Queue).Distinct(StringComparer.Ordinal).ToList();
+        if (lanes.Count != 1) return;
+        _manager.ResumeQueue(lanes[0]);
+    }
+
+    private void OnToggleColumnMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item || item.Tag is not string id) return;
+        var layout = _settings.TableLayout;
+        if (IsColumnVisible(id))
+        {
+            if (!layout.Hidden.Contains(id)) layout.Hidden.Add(id);
+        }
+        else layout.Hidden.Remove(id);
+        _settings.Save();
+        ApplyTableLayout();
+    }
+
+    private void OnArrangeColumns(object sender, RoutedEventArgs e)
+    {
+        var dialog = new TableColumnsDialog(_settings) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            ApplyTableLayout();
+        }
+    }
+
+    private void OnTreeSelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        _categoryFilter = (e.NewValue as TreeViewItem)?.Tag as string;
+        if (_categoryFilter == "All") _categoryFilter = null;
+        _view.Refresh();
+    }
+
+    // Appearance: fonts and the dark/light scheme land on the named chrome
+    // surfaces (menu, category tree, task table, status line). Hardcoded XAML
+    // colors stay as the dark defaults; only these named chrome surfaces swap at runtime.
+    private static System.Windows.Media.SolidColorBrush Brush(string hex)
+        => new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
+
+    internal void ApplyAppearance()
+    {
+        var family = new System.Windows.Media.FontFamily(
+            string.IsNullOrWhiteSpace(_settings.AppearanceFontFamily) ? "Segoe UI" : _settings.AppearanceFontFamily);
+        Downloads.FontFamily = family;
+        Downloads.FontSize = _settings.AppearanceFontSize > 0 ? _settings.AppearanceFontSize : 11;
+        var dark = !string.Equals(_settings.AppearanceTheme, "light", StringComparison.OrdinalIgnoreCase);
+        var winBg = dark ? Brush("#393939") : Brush("#fafbfc");
+        var menuBg = dark ? Brush("#202020") : Brush("#eaeef2");
+        var treeBg = dark ? Brush("#202020") : Brush("#eaeef2");
+        var listBg = dark ? Brush("#393939") : Brush("#eaeef2");
+        var fg = dark ? Brush("#ffffff") : Brush("#1b2a33");
+        // Hardcoded XAML colors stay as the dark defaults; only these named
+        // chrome surfaces swap at runtime (menu/tree/table/status/window).
+        var statusFg = dark ? Brush("#cccccc") : Brush("#57606a");
+        Background = winBg;
+        MainMenu.Background = menuBg; MainMenu.Foreground = fg;
+        CategoryView.Background = treeBg; CategoryView.Foreground = fg;
+        Downloads.Background = listBg; Downloads.Foreground = fg;
+        StatusLine.Foreground = statusFg;
+    }
+
+    private void OnAppearance(object sender, RoutedEventArgs e)
+    {
+        var dialog = new AppearanceDialog(_settings) { Owner = this };
+        if (dialog.ShowDialog() != true || !dialog.Commit(_settings)) return;
+        _settings.Save();
+        ApplyAppearance();
+    }
+
+    private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case System.Windows.Input.Key.N when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+                OpenFileInfoDialog(null, null, null);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.B when System.Windows.Input.Keyboard.Modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift):
+                OpenBatchWizard();
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.A when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+                Downloads.SelectAll();
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back when Downloads.SelectedItem is DownloadRow:
+                DoRemoveSelected();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        var restoredCount = 0;
+        foreach (var saved in DownloadStore.Load())
+        {
+            var row = new DownloadRow
+            {
+                Url = saved.Url,
+                TargetPath = saved.TargetPath,
+                JournalPath = saved.JournalPath,
+                Connections = saved.Connections,
+                StreamType = saved.StreamType ?? "",
+                DashVideoId = saved.DashVideoId ?? "",
+                DashAudioId = saved.DashAudioId ?? "",
+                Category = string.IsNullOrEmpty(saved.Category) ? "General" : saved.Category,
+                Queue = string.IsNullOrEmpty(saved.Queue) ? "General" : saved.Queue,
+                Description = saved.Description,
+                ProxyProfileName = saved.ProxyProfile ?? "",
+                AuthUser = saved.AuthUser ?? "",
+                AuthPass = saved.AuthPass ?? "",
+                Referrer = saved.Referrer ?? "",
+                ParentUrl = saved.ParentUrl ?? "",
+                BrowserCookies = saved.BrowserCookies ?? new(),
+                UserAgent = saved.UserAgent ?? "",
+                State = saved.State == DownloadState.Completed ? DownloadState.Completed : DownloadState.Paused,
+                IsHeld = saved.Held && saved.State != DownloadState.Completed
+            };
+            if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
+            row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
+            if (TryReadRowSize(saved, out var total, out var done)) row.NoteProgress(done, total);
+            _manager.Rows.Add(row);
+            restoredCount++;
+        }
+        EnsureQueueDefinitions();
+        RebuildTree();
+        if (restoredCount > 0) Persist();
+        _refreshTimer.Start();
+        UpdateButtons();
+        ApplyAppearance();
+        FirstRunSetup();
+        if (_settings.ShowTipsOnStartup && _smokeUrl is null && _smokeQueueUrls is null && _smokeScheduleReport is null)
+        {
+            ShowTipOfDay();
+        }
+        UpdateIntegrationStatus();
+        if (_smokeScheduleReport is { } schedRep)
+        {
+            _smokeScheduleReport = null;
+            _smokeScheduleActiveReport = schedRep;
+            _scheduleStartedAt = DateTime.UtcNow;
+            try { File.AppendAllText(schedRep, $"sampler=1s idleSec={_scheduleIdleOverrideSec} daily={_scheduleDailyOverride ?? "-"} restore={restoredCount}\n"); } catch { }
+        }
+        StartScheduleMonitor();
+        if (_smokeQueueUrls is { } queueUrls)
+        {
+            var rep = _smokeQueueReport ?? Path.Combine(Path.GetTempPath(), "readm-queue-report.txt");
+            _smokeQueueUrls = null;
+            _smokeQueueReport = null;
+            RunSmokeQueue(queueUrls, _smokeDir, rep, _smokeQueueMax);
+            _smokeDir = null;
+        }
+        if (_smokeUrl is { } url)
+        {
+            _smokeUrl = null;
+            RunSmoke(url, _smokeDir, _smokeConns, _smokeSeq, _smokeRemoveMode);
+            _smokeDir = null;
+            _smokeConns = null;
+            _smokeSeq = null;
+            _smokeRemoveMode = null;
+        }
+    }
+
+    private static bool TryReadRowSize(PersistedDownload saved, out long total, out long done)
+    {
+        total = done = 0;
+        var data = DownloadManager.TryReadJournal(saved.JournalPath);
+        if (data is not null && data.TotalSize > 0)
+        {
+            total = data.TotalSize;
+            done = data.Segments.Sum(s => s.Downloaded);
+            return true;
+        }
+
+        if (saved.TotalSize > 0)
+        {
+            total = done = saved.TotalSize;
+            return true;
+        }
+
+        if (File.Exists(saved.TargetPath))
+        {
+            try
+            {
+                var len = new FileInfo(saved.TargetPath).Length;
+                if (len > 0)
+                {
+                    total = done = len;
+                    return true;
+                }
+            }
+            catch { }
+        }
+
+        return false;
+    }
+
+    private void FirstRunSetup()
+    {
+        if (_settings.FirstRunDone) return;
+        try
+        {
+            Directory.CreateDirectory(_settings.DefaultDirectory);
+        }
+        catch
+        {
+        }
+        _settings.FirstRunDone = true;
+        _settings.Save();
+    }
+
+    private void UpdateIntegrationStatus()
+    {
+        StatusLine.Text = BrowserIntegration.StatusText();
+        IntegrationButton.Visibility = BrowserIntegration.HostRegistered()
+            ? Visibility.Collapsed : Visibility.Visible;
+        CopyRegButton.Visibility = File.Exists(@"C:\REA\ReaDM\extension\register-host.ps1")
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnRegisterIntegration(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            StatusLine.Text = BrowserIntegration.RegisterAll() + " - " + BrowserIntegration.StatusText();
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "register failed: " + ex.Message;
+        }
+        UpdateIntegrationStatus();
+    }
+
+    private void OnCopyRegisterScript(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText("powershell -ExecutionPolicy Bypass -File \"C:\\REA\\ReaDM\\extension\\register-host.ps1\"");
+            StatusLine.Text = "register script command copied to clipboard";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "copy failed: " + ex.Message;
+        }
+    }
+
+    private void Persist() => Persist(allowEmpty: false);
+
+    private void Persist(bool allowEmpty)
+    {
+        DownloadStore.Save(_manager.Rows, allowEmpty);
+        StatusLine.Text = $"{_manager.Rows.Count} tracked - {_manager.ActiveRuns} running - {_manager.QueuedCount} queued";
+    }
+
+    private void OnRefreshTick(object? sender, EventArgs e)
+    {
+        var running = new List<DownloadRow>();
+        foreach (var row in _manager.Rows)
+        {
+            row.RefreshUi();
+            // Completion edge: fire the per-task "when a download finishes"
+            // action exactly once per completed cycle. A redownload moves the
+            // row out of Completed, which re-arms the edge for the next run.
+            if (row.State == DownloadState.Completed)
+            {
+                if (_completedSeen.Add(row))
+                {
+                    InvokeCompletedAction(row);
+                    ShowCompleteDialog(row);
+                }
+            }
+            else
+            {
+                _completedSeen.Remove(row);
+            }
+            if (row.State == DownloadState.Error)
+            {
+                if (_failedSeen.Add(row))
+                {
+                    SoundService.Play(_settings.Sounds.DownloadFailed, System.Media.SystemSounds.Hand, "DownloadFailed");
+                }
+            }
+            else
+            {
+                _failedSeen.Remove(row);
+            }
+            if (row.State == DownloadState.Running) running.Add(row);
+        }
+        SyncProgressDialogs(running);
+        ProcessCancelDelete();
+        UpdateButtons();
+    }
+
+    private void SyncProgressDialogs(IReadOnlyList<DownloadRow> running)
+    {
+        if (!DialogUiEnabled || _settings.ProgressStartView == "never")
+        {
+            foreach (var dialog in _progressDialogs.Values.ToList()) dialog.CloseForTerminal();
+            return;
+        }
+
+        foreach (var row in running)
+        {
+            if (_progressDialogs.ContainsKey(row) || row.StartedUtc is null) continue;
+            var dialog = new DownloadProgressDialog(row,
+                () => _manager.SnapshotConnections(row),
+                _manager.Pause, _manager.Resume, _manager.Cancel, CancelAndDeleteRow)
+            {
+                Owner = this
+            };
+            _progressDialogs[row] = dialog;
+            dialog.Closed += (_, _) => _progressDialogs.Remove(row);
+            dialog.Show();
+            if (_settings.ProgressStartView == "minimized") dialog.WindowState = WindowState.Minimized;
+        }
+
+        foreach (var pair in _progressDialogs.ToList())
+        {
+            var row = pair.Key;
+            if (!_manager.Rows.Contains(row) ||
+                row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error)
+            {
+                pair.Value.CloseForTerminal();
+            }
+        }
+    }
+
+    private void ShowCompleteDialog(DownloadRow row)
+    {
+        if (!DialogUiEnabled || !_settings.ShowDownloadCompleteDialog) return;
+        // Restored completed tasks are historical: only a completion observed
+        // in this session gets a fresh complete window.
+        if (row.CompletedUtc is not { } completed || completed < _runStartedUtc.AddSeconds(-1)) return;
+        if (_completeDialogs.ContainsKey(row)) return;
+        var dialog = new DownloadCompleteDialog(row) { Owner = this };
+        _completeDialogs[row] = dialog;
+        dialog.Closed += (_, _) => _completeDialogs.Remove(row);
+        dialog.Show();
+    }
+
+    internal void CancelAndDeleteRow(DownloadRow row)
+    {
+        if (row.State is DownloadState.Running or DownloadState.Queued)
+        {
+            _cancelDelete.Add(row);
+            _manager.Cancel(row);
+            if (row.State == DownloadState.Cancelled)
+            {
+                _cancelDelete.Remove(row);
+                RemoveRow(row, deleteFile: true);
+            }
+            return;
+        }
+        if (row.State == DownloadState.Probing) return;
+        RemoveRow(row, deleteFile: true);
+    }
+
+    private void ProcessCancelDelete()
+    {
+        if (_cancelDelete.Count == 0) return;
+        foreach (var row in _cancelDelete.ToList())
+        {
+            if (!_manager.Rows.Contains(row))
+            {
+                _cancelDelete.Remove(row);
+                continue;
+            }
+            if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued) continue;
+            _cancelDelete.Remove(row);
+            // A cancellation that lost the race against success keeps its file.
+            if (row.State == DownloadState.Completed) continue;
+            RemoveRow(row, deleteFile: true);
+        }
+    }
+
+    private readonly HashSet<DownloadRow> _completedSeen = new();
+    private readonly HashSet<DownloadRow> _failedSeen = new();
+
+    // Smoke seams for the completion-edge extras: the opener and the sound
+    // are suppressible; the stamp and AV record their outcomes in fields.
+    internal Action<string>? OpenCompletedHook { get; set; }
+    internal Action? PlaySoundHook { get; set; }
+    private string? _smokeOpenedPath;
+    private DateTime? _smokeStampedUtc;
+    private bool _smokeSoundFired;
+    private bool _smokeAvRan;
+
+    private void InvokeCompletedAction(DownloadRow row)
+    {
+        // M19 extras, all on the once-per-row completion edge: stamp the file
+        // with the server's Last-Modified, run the configured AV command, play
+        // the completion sound, then the M18 open-file/open-folder action.
+        if (_settings.ApplyServerTimestamp) _ = StampServerTimestampAsync(row);
+        if (_settings.AvEnabled && !string.IsNullOrWhiteSpace(_settings.AvCommand)) RunAvScan(row);
+        if (_settings.Sounds.DownloadComplete.Enabled)
+        {
+            if (PlaySoundHook is { } play)
+            {
+                _smokeSoundFired = true;
+                play();
+            }
+            else
+            {
+                SoundService.Play(_settings.Sounds.DownloadComplete, System.Media.SystemSounds.Asterisk, "DownloadComplete");
+            }
+        }
+        switch (_settings.CompletedFileAction)
+        {
+            case "open-file":
+                if (OpenCompletedHook is { } recordFile)
+                {
+                    _smokeOpenedPath = row.TargetPath;
+                    recordFile(row.TargetPath);
+                    return;
+                }
+                try
+                {
+                    Process.Start(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true });
+                }
+                catch { }
+                break;
+            case "open-folder":
+                var dir = Path.GetDirectoryName(row.TargetPath) ?? "";
+                if (OpenCompletedHook is { } recordDir)
+                {
+                    _smokeOpenedPath = dir;
+                    recordDir(dir);
+                    return;
+                }
+                try
+                {
+                    Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                }
+                catch { }
+                break;
+        }
+    }
+
+    // Server timestamp: a completion-edge HEAD picks up Last-Modified and
+    // stamps the finished target. Failures are silent (offline servers,
+    // auth-gated hosts) — the file simply keeps its download time.
+    private async System.Threading.Tasks.Task StampServerTimestampAsync(DownloadRow row)
+    {
+        try
+        {
+            if (!Uri.TryCreate(row.Url, UriKind.Absolute, out var uri)) return;
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head, uri);
+            using var response = await _manager.Http.SendAsync(request,
+                System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+            if (response.Content.Headers.LastModified is { } stamp)
+            {
+                File.SetLastWriteTimeUtc(row.TargetPath, stamp.UtcDateTime);
+                _smokeStampedUtc = stamp.UtcDateTime;
+            }
+        }
+        catch { }
+    }
+
+    // External scanner hook: {file} expands to the quoted target path; the
+    // scan runs hidden and detached from the UI.
+    private void RunAvScan(DownloadRow row)
+    {
+        try
+        {
+            var args = _settings.AvParameters.Trim().Replace("{file}", $"\"{row.TargetPath}\"");
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = _settings.AvCommand.Trim(),
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            _smokeAvRan = true;
+        }
+        catch
+        {
+            StatusLine.Text = "Antivirus command failed to start.";
+        }
+    }
+
+    // Remove+delete: Yes deletes the completed files from disk and removes
+    // the tasks; No removes the task entries without touching files; Cancel
+    // aborts. Task-only removal (plain Remove) is never prompted.
+    private void OnDeleteFileFromDisk(object sender, RoutedEventArgs e)
+    {
+        var rows = SelectedRows();
+        if (rows.Count == 0) return;
+        var eligible = rows
+            .Where(r => r.State == DownloadState.Completed && File.Exists(r.TargetPath))
+            .ToList();
+        if (eligible.Count > 0 && _settings.ConfirmDeleteFiles)
+        {
+            var ask = MessageBox.Show(this,
+                $"Delete {eligible.Count} completed file(s) from disk and remove the task(s)?\n\n" +
+                "Yes - delete files + remove tasks\nNo - remove tasks only\nCancel - do nothing",
+                "Delete File", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (ask == MessageBoxResult.Cancel) return;
+            if (ask == MessageBoxResult.No) eligible.Clear();
+        }
+        var deleted = 0;
+        foreach (var row in eligible)
+        {
+            try
+            {
+                File.Delete(row.TargetPath);
+                deleted++;
+            }
+            catch
+            {
+                StatusLine.Text = $"Could not delete {row.FileNameText} from disk.";
+            }
+        }
+        foreach (var row in rows) _manager.RemoveAt(row, allowEmptyStore: true);
+        StatusLine.Text = $"Removed {rows.Count} task(s)" +
+            (deleted > 0 ? $" and deleted {deleted} file(s) from disk." : ".");
+    }
+
+    private void UpdateButtons()
+    {
+        var rows = SelectedRows();
+        PauseButton.IsEnabled = rows.Any(r => r.State == DownloadState.Running);
+        ResumeButton.IsEnabled = rows.Any(r => r.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error or DownloadState.Queued);
+        CancelButton.IsEnabled = rows.Any(r => r.State is DownloadState.Running or DownloadState.Queued);
+        RemoveButton.IsEnabled = rows.Count > 0;
+        if (StopAllButton != null) StopAllButton.IsEnabled = _manager.Rows.Any(r => r.State == DownloadState.Running);
+        if (DeleteCompletedButton != null) DeleteCompletedButton.IsEnabled = _manager.Rows.Any(r => r.State == DownloadState.Completed);
+    }
+
+    private System.Collections.Generic.List<DownloadRow> SelectedRows()
+        => Downloads.SelectedItems.OfType<DownloadRow>().ToList();
+
+    private void OnAddUrl(object sender, RoutedEventArgs e)
+    {
+        OpenFileInfoDialog(null, null, null);
+    }
+
+    private FileInfoDialog? OpenFileInfoDialog(string? url, string? primeDir, int? conns, bool smokeAutoStart = false,
+        string? smokeAuthUser = null, string? smokeAuthPass = null, bool? smokeSaveLogin = null,
+        string? smokeMode = null, string? presetQueue = null, int smokeEagerHoldMs = 0,
+        bool smokeCancelEager = false, string? smokeEagerMoveDir = null, bool smokePreview = false,
+        CaptureItem? capture = null, string? primeFileName = null)
+    {
+        var dialog = new FileInfoDialog(_settings, _manager.Http, url, smokeAutoStart: smokeAutoStart,
+            smokeAuthUser: smokeAuthUser, smokeAuthPass: smokeAuthPass, smokeSaveLogin: smokeSaveLogin,
+            smokeLater: string.Equals(smokeMode, "later", StringComparison.OrdinalIgnoreCase),
+            presetQueue: presetQueue,
+            eagerStart: _settings.StartImmediatelyWhileInfo,
+            smokeEagerHoldMs: smokeEagerHoldMs, smokeCancelEager: smokeCancelEager,
+            smokeEagerMoveDir: smokeEagerMoveDir, smokePreview: smokePreview,
+            browserCookies: capture?.BrowserCookies, browserUserAgent: capture?.UserAgent,
+            browserReferrer: capture?.Referrer)
+        {
+            Owner = this
+        };
+        // Eager pre-transfer: the dialog asks the shell to start a real row as
+        // soon as the probe lands, so data accumulates while it is still open.
+        dialog.EagerStartHook = provisional =>
+        {
+            if (_manager.FindDuplicateLinks(provisional.Url).Count > 0) return null;
+            return _manager
+                .AddFromUrlAsync(provisional.Url, provisional.SaveDir, provisional.Connections,
+                    provisional.Description, provisional.Category, provisional.FileName,
+                    authUser: provisional.AuthUser, authPass: provisional.AuthPass, queue: "General",
+                    referrer: provisional.Referrer, browserCookies: provisional.BrowserCookies,
+                    userAgent: provisional.UserAgent)
+                .GetAwaiter().GetResult();
+        };
+        dialog.EagerDiscardHook = DiscardEagerRow;
+        if (primeDir is { Length: > 0 })
+        {
+            dialog.PrimeSaveDir(primeDir);
+        }
+        if (primeFileName is { Length: > 0 })
+        {
+            dialog.PrimeFileName(primeFileName);
+        }
+        if (conns is { } c)
+        {
+            dialog.ConnectionsBox.SelectedItem = c;
+        }
+        if (dialog.ShowDialog() != true)
+        {
+            // Cancel: the eager transfer and any partial file go with it.
+            dialog.DiscardEager();
+            return dialog;
+        }
+        if (dialog.TryGetResult(out var result))
+        {
+            RunFileInfoResult(result, dialog.StartNow, dialog);
+        }
+        return dialog;
+    }
+
+    private sealed record AddDownloadRequest(
+        string Url,
+        string? Directory = null,
+        int? Connections = null,
+        string? Description = null,
+        string? CategoryOverride = null,
+        string? FileNameOverride = null,
+        string? AuthUser = null,
+        string? AuthPass = null,
+        string? Queue = null,
+        string? Referrer = null,
+        string? StreamType = null,
+        string? DashVideoId = null,
+        string? DashAudioId = null,
+        IReadOnlyList<BrowserCookie>? BrowserCookies = null,
+        string? UserAgent = null,
+        bool Deferred = false,
+        bool Held = false,
+        bool Silent = false,
+        DownloadRow? Except = null,
+        DuplicateLinkAction? ForcedAction = null);
+
+    private static DuplicateLinkAction ParseDuplicatePolicy(string? policy) =>
+        (policy ?? "").Trim().ToLowerInvariant() switch
+        {
+            "overwrite" => DuplicateLinkAction.Overwrite,
+            "rename" => DuplicateLinkAction.Rename,
+            "skip" => DuplicateLinkAction.Skip,
+            _ => DuplicateLinkAction.Ask
+        };
+
+    private async Task<DownloadRow?> AddDownloadAsync(AddDownloadRequest request)
+    {
+        var duplicates = _manager.FindDuplicateLinks(request.Url)
+            .Where(r => !ReferenceEquals(r, request.Except))
+            .ToList();
+        var action = request.ForcedAction ?? ParseDuplicatePolicy(_settings.DuplicateLinkPolicy);
+        if (duplicates.Count > 0)
+        {
+            if (action == DuplicateLinkAction.Ask)
+            {
+                if (request.Silent || App.SmokeMode)
+                {
+                    action = DuplicateLinkAction.Skip;
+                }
+                else
+                {
+                    var dialog = new DuplicateLinkDialog(duplicates[0]) { Owner = this };
+                    action = dialog.ShowDialog() == true ? dialog.Action : DuplicateLinkAction.Skip;
+                }
+            }
+
+            switch (action)
+            {
+                case DuplicateLinkAction.Skip:
+                    StatusLine.Text = $"Duplicate link skipped: {duplicates[0].FileNameText}";
+                    return null;
+                case DuplicateLinkAction.Overwrite:
+                    foreach (var duplicate in duplicates)
+                    {
+                        if (!await _manager.RemoveDuplicateForOverwriteAsync(duplicate))
+                        {
+                            StatusLine.Text = $"Could not overwrite {duplicate.FileNameText}; it is still in use.";
+                            return null;
+                        }
+                    }
+                    break;
+            }
+        }
+
+        var forceUnique = duplicates.Count > 0 && action == DuplicateLinkAction.Rename;
+        if (request.Held)
+        {
+            return await _manager.AddFromUrlHeldAsync(request.Url, request.Directory, request.Connections,
+                request.Description, request.CategoryOverride, request.FileNameOverride,
+                request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
+                request.StreamType, request.DashVideoId, request.DashAudioId,
+                request.BrowserCookies, request.UserAgent, forceUnique);
+        }
+        if (request.Deferred)
+        {
+            return await _manager.AddFromUrlDeferredAsync(request.Url, request.Directory, request.Connections,
+                request.Description, request.CategoryOverride, request.FileNameOverride,
+                request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
+                request.BrowserCookies, request.UserAgent,
+                request.StreamType, request.DashVideoId, request.DashAudioId, forceUnique);
+        }
+        return await _manager.AddFromUrlAsync(request.Url, request.Directory, request.Connections,
+            request.Description, request.CategoryOverride, request.FileNameOverride,
+            request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
+            request.StreamType, request.DashVideoId, request.DashAudioId,
+            request.BrowserCookies, request.UserAgent, forceUnique);
+    }
+
+    // Applies the composed File Info result: optional saved-login persistence,
+    // URL-history commit, lane persistence, then the queued add — started
+    // immediately (Start) or deferred without a pump call (Add Later).
+    private async void RunFileInfoResult(FileInfoDialog.Result result, bool startNow = true, FileInfoDialog? dialog = null)
+    {
+        DownloadRow? discardedEager = null;
+        if (dialog?.EagerRow is { } eager)
+        {
+            // Adoption when the operator confirmed the download the dialog had
+            // already started (same URL, destination, name and credentials).
+            // Any edit restarts from scratch: the running row cannot be
+            // re-pointed mid-flight, so the provisional transfer is discarded.
+            var same = startNow
+                && string.Equals(eager.Url, result.Url, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(dialog.EagerDir, result.SaveDir, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(dialog.EagerName, result.FileName, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(dialog.EagerUser, result.AuthUser, StringComparison.Ordinal)
+                && string.Equals(dialog.EagerPass, result.AuthPass, StringComparison.Ordinal);
+            if (same)
+            {
+                var adoptedQueue = ApplyResultMeta(result);
+                _manager.AdoptEagerRow(eager, result.Description ?? "", result.Category, adoptedQueue);
+                StatusLine.Text = $"Download started while the File Info dialog was open ({eager.Downloaded:N0} bytes in).";
+                return;
+            }
+            dialog.DiscardEager();
+            discardedEager = eager;
+        }
+        var queue = ApplyResultMeta(result);
+        await AddDownloadAsync(new AddDownloadRequest(
+            result.Url, result.SaveDir, result.Connections, result.Description, result.Category, result.FileName,
+            result.AuthUser, result.AuthPass, queue, result.Referrer,
+            BrowserCookies: result.BrowserCookies, UserAgent: result.UserAgent,
+            Deferred: !startNow, Except: discardedEager));
+    }
+
+    // Saved-login persistence, URL-history commit and lane registration — the
+    // shared metadata side of both the normal add and the eager adoption.
+    private string ApplyResultMeta(FileInfoDialog.Result result)
+    {
+        if (result.SaveLogin
+            && result.AuthUser.Length > 0
+            && Uri.TryCreate(result.Url, UriKind.Absolute, out var uri))
+        {
+            var host = uri.Host;
+            var existing = _settings.SavedLogins.FirstOrDefault(l => l.Matches(result.Url));
+            if (existing is { })
+            {
+                existing.Username = result.AuthUser;
+                existing.Password = result.AuthPass;
+            }
+            else
+            {
+                _settings.SavedLogins.Add(new SavedLogin
+                {
+                    HostPattern = host,
+                    Username = result.AuthUser,
+                    Password = result.AuthPass
+                });
+            }
+            _settings.Save();
+        }
+        CommitUrlHistory(result.Url);
+        var queue = string.IsNullOrWhiteSpace(result.Queue) ? "General" : result.Queue.Trim();
+        EnsureQueue(queue);
+        return queue;
+    }
+
+    // Discards a provisional eager row: pause a live run, wait for the writer
+    // to release the file, then remove the row, its journal and its partial
+    // file. Fire-and-forget; failures are swallowed (nothing to clean).
+    private void DiscardEagerRow(DownloadRow row) => _ = DiscardEagerRowAsync(row);
+
+    private async System.Threading.Tasks.Task DiscardEagerRowAsync(DownloadRow row)
+    {
+        try
+        {
+            for (var i = 0; i < 100 && row.State == DownloadState.Probing; i++)
+                await System.Threading.Tasks.Task.Delay(50);
+            if (row.State == DownloadState.Running) _manager.Pause(row);
+            for (var i = 0; i < 100 && row.State is DownloadState.Running or DownloadState.Probing; i++)
+                await System.Threading.Tasks.Task.Delay(50);
+            var target = row.TargetPath;
+            var journal = row.JournalPath;
+            _manager.RemoveAt(row, allowEmptyStore: true);
+            try { if (File.Exists(target)) File.Delete(target); } catch { }
+            try { if (File.Exists(journal)) File.Delete(journal); } catch { }
+        }
+        catch { }
+    }
+
+    // URL history commit: most-recent-first, case-insensitive dedupe, hard cap.
+    private void CommitUrlHistory(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        var clean = url.Trim();
+        var hist = _settings.UrlHistory;
+        var match = hist.FirstOrDefault(h => string.Equals(h, clean, StringComparison.OrdinalIgnoreCase));
+        if (match is not null) hist.Remove(match);
+        hist.Insert(0, clean);
+        while (hist.Count > 20) hist.RemoveAt(hist.Count - 1);
+        _settings.Save();
+    }
+
+    // Browser-capture entry point (native host -> pipe -> here): by default the
+    // URL opens in the File Info dialog exactly like a manual add, carrying the
+    // browser's cookies/User-Agent/Referer so authenticated downloads survive
+    // the handoff. With "Show start download dialog" off the capture is added
+    // directly with its detected category and default folder instead.
+    internal void CaptureUrl(string url) => CaptureUrl(new CaptureItem(url, "", "", ""));
+
+    // Clipboard monitoring is an automatic intake: apply the Options -> File
+    // types policy before it opens a dialog or creates a row. Explicit drop,
+    // context-menu, media-panel, and manual adds intentionally bypass this gate.
+    internal void CaptureClipboard(string url)
+    {
+        if (!_settings.CaptureRules.IsAutomaticCaptureAllowed(url))
+        {
+            StatusLine.Text = "Clipboard URL skipped by the automatic capture rules (Options > File types).";
+            return;
+        }
+        CaptureUrl(url);
+    }
+
+    internal void CaptureUrl(CaptureItem item)
+    {
+        if (_settings.ShowStartDialog)
+        {
+            OpenFileInfoDialog(item.Url, null, null, capture: item);
+            return;
+        }
+        _ = AddCapturedUrlAsync(item);
+    }
+
+    private async System.Threading.Tasks.Task AddCapturedUrlAsync(CaptureItem item)
+    {
+        try
+        {
+            var name = string.IsNullOrWhiteSpace(item.Name) ? null : CleanMediaName(item.Name);
+            var row = await AddDownloadAsync(new AddDownloadRequest(
+                item.Url, null, null, FileNameOverride: name,
+                Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
+                StreamType: item.Stream.Length > 0 ? item.Stream : null,
+                DashVideoId: item.DashVideoId.Length > 0 ? item.DashVideoId : null,
+                DashAudioId: item.DashAudioId.Length > 0 ? item.DashAudioId : null,
+                BrowserCookies: item.BrowserCookies, UserAgent: item.UserAgent,
+                Deferred: _settings.AddToQueueOnly));
+            if (row is null) return; // duplicate policy already reported the skip
+            StatusLine.Text = _settings.AddToQueueOnly
+                ? $"Added to queue: {row.FileNameText}"
+                : $"Downloading: {row.FileNameText}";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Browser download could not be added: " + ex.Message;
+        }
+    }
+
+    // Media-panel batch (native host -> pipe -> here): each item becomes a row
+    // directly - no File Info dialog - carrying the embedding page as Referer.
+    // Only an explicit panel confirmation (autoStart) may start the transfers;
+    // an unconfirmed batch is held paused so it can never start on its own.
+    internal async void CaptureMedia(IReadOnlyList<CaptureItem> items, bool startNow = false)
+    {
+        var added = 0;
+        foreach (var item in items)
+        {
+            var isStream = item.Stream.Length > 0;
+            var isSub = item.Kind == "sub" || item.Name.Contains("[Subtitle", StringComparison.OrdinalIgnoreCase) || item.Name.Contains("[SRT", StringComparison.OrdinalIgnoreCase);
+            var isDoc = item.Kind == "doc" || item.Name.Contains("[Document]", StringComparison.OrdinalIgnoreCase);
+            var isArchive = item.Kind == "archive" || item.Name.Contains("[Archive]", StringComparison.OrdinalIgnoreCase);
+            var isProgram = item.Kind == "file" || item.Name.Contains("[Program]", StringComparison.OrdinalIgnoreCase);
+            var isAudio = item.Kind is "music" or "audio" || item.Name.Contains("[Audio only]", StringComparison.OrdinalIgnoreCase);
+            var isNoAudio = item.Name.Contains("no audio", StringComparison.OrdinalIgnoreCase)
+                || (item.Stream == "hls" && string.IsNullOrEmpty(item.DashAudioId) && (item.Url.Contains("/avc1/") || item.Url.Contains("video-only")));
+
+            var tag = isSub ? (item.Name.Contains("SRT", StringComparison.OrdinalIgnoreCase) ? "[SRT]" : "[Subtitle]")
+                : isDoc ? "[Document]"
+                : isArchive ? "[Archive]"
+                : isProgram ? "[Program]"
+                : isAudio ? "[Audio only]"
+                : isNoAudio ? "[Video (no audio)]"
+                : "[Video + Audio]";
+
+            var descType = isSub ? "Subtitle"
+                : isDoc ? "Document"
+                : isArchive ? "Archive"
+                : isProgram ? "Program"
+                : isStream ? "Video stream"
+                : isAudio ? "Music"
+                : "Video";
+
+            var itemFileName = CleanMediaName(item.Name);
+            if (!string.IsNullOrEmpty(itemFileName) && !Path.HasExtension(itemFileName))
+            {
+                if (Uri.TryCreate(item.Url, UriKind.Absolute, out var parsedUri))
+                {
+                    var uExt = Path.GetExtension(parsedUri.AbsolutePath);
+                    if (!string.IsNullOrEmpty(uExt))
+                    {
+                        itemFileName += uExt;
+                    }
+                }
+                if (!Path.HasExtension(itemFileName) && isSub)
+                {
+                    itemFileName += ".srt";
+                }
+            }
+
+            var description = $"{tag} {descType} from browser";
+            var row = await AddDownloadAsync(new AddDownloadRequest(
+                item.Url, null, null, description, FileNameOverride: itemFileName,
+                Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
+                StreamType: isStream ? item.Stream : null,
+                DashVideoId: item.DashVideoId.Length > 0 ? item.DashVideoId : null,
+                DashAudioId: item.DashAudioId.Length > 0 ? item.DashAudioId : null,
+                BrowserCookies: item.BrowserCookies, UserAgent: item.UserAgent,
+                Held: !startNow));
+            if (row is not null) added++;
+        }
+        if (added > 0)
+        {
+            StatusLine.Text = added == 1
+                ? (startNow ? "Added a browser media download." : "Added a browser media download (paused).")
+                : (startNow ? $"Added {added} browser media downloads." : $"Added {added} browser media downloads (paused).");
+        }
+    }
+
+    private static string? CleanMediaName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var trimmed = name.Trim();
+        foreach (var bad in Path.GetInvalidFileNameChars())
+        {
+            trimmed = trimmed.Replace(bad, '_');
+        }
+        trimmed = trimmed.Trim(' ', '.');
+        if (trimmed.Length == 0) return null;
+        return trimmed.Length <= 120 ? trimmed : trimmed[..120];
+    }
+
+    // Restore check for stream rows: they carry no crash journal, so OnLoaded
+    // must keep them from the store alone. Reported after restore, before any
+    // new run is started.
+    internal void AutoSmokeHlsRestore(string report)
+    {
+        var rows = Downloads.Items.OfType<DownloadRow>().ToList();
+        File.WriteAllLines(report, new[]
+        {
+            "ROWS=" + rows.Count,
+            "STATES=" + string.Join("|", rows.Select(r => ((int)r.State).ToString())),
+            "NAMES=" + string.Join("|", rows.Select(r => r.FileNameText)),
+            "STREAMTYPES=" + string.Join("|", rows.Select(r => r.StreamType)),
+            "CATEGORIES=" + string.Join("|", rows.Select(r => r.Category))
+        });
+    }
+
+    // --- HLS stream smoke hook --------------------------------------------------
+    // Routes a network-style stream item through the same intake the panel uses
+    // (kind "stream" + streamType "hls"), then reports the finished target: the
+    // DRM playlist (when supplied) must land in Error, never in a partial file.
+    internal void AutoSmokeHls(string report, string url, string referrer, string? drmUrl, string? directory)
+    {
+        if (!string.IsNullOrEmpty(directory)) _settings.DefaultDirectory = directory;
+        var items = new List<CaptureItem>
+        {
+            new(url, referrer, "hls-sample", "video", "hls")
+        };
+        if (!string.IsNullOrWhiteSpace(drmUrl))
+        {
+            items.Add(new CaptureItem(drmUrl, referrer, "hls-drm", "video", "hls"));
+        }
+        CaptureMedia(items, startNow: true);
+        var rows = _manager.Rows.TakeLast(items.Count).ToList();
+        SmokeWrite(report, new[] { $"ITEMS={items.Count}", $"ROWS={rows.Count}", $"DEFAULT_DIR={_settings.DefaultDirectory}" });
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (rows.Any(r => r.State is not (DownloadState.Completed or DownloadState.Error))
+                && ticks < 240) return;
+            timer.Stop();
+            SmokeAppend(report, new[]
+            {
+                $"STATES={string.Join("|", rows.Select(r => (int)r.State))}",
+                $"NAMES={string.Join("|", rows.Select(r => r.FileNameText))}",
+                $"TARGETS={string.Join("|", rows.Select(r => r.TargetPath))}",
+                $"FILE_BYTES={string.Join("|", rows.Select(r => { try { return File.Exists(r.TargetPath) ? new FileInfo(r.TargetPath).Length : 0; } catch { return -1; } }))}",
+                $"ROW_BYTES={string.Join("|", rows.Select(r => r.TotalSize))}",
+                $"CATEGORIES={string.Join("|", rows.Select(r => r.Category))}",
+                $"REFERRERS={string.Join("|", rows.Select(r => r.Referrer))}",
+                $"STREAMTYPES={string.Join("|", rows.Select(r => r.StreamType))}",
+                $"STORE_STREAMTYPES={string.Join("|", DownloadStore.Load().Select(d => d.StreamType))}",
+                $"STORE_COUNT={DownloadStore.Load().Count}",
+                $"ERRORS={string.Join("|", rows.Select(r => r.ErrorMessage ?? ""))}"
+            });
+        };
+        timer.Start();
+    }
+
+    // Restore check for DASH rows: like HLS they carry no crash journal, so
+    // OnLoaded must keep them from the store alone, retaining the chosen
+    // representation ids as well as the stream type.
+    internal void AutoSmokeDashRestore(string report)
+    {
+        var rows = Downloads.Items.OfType<DownloadRow>().ToList();
+        SmokeWrite(report, new[]
+        {
+            "ROWS=" + rows.Count,
+            "STATES=" + string.Join("|", rows.Select(r => ((int)r.State).ToString())),
+            "NAMES=" + string.Join("|", rows.Select(r => r.FileNameText)),
+            "STREAMTYPES=" + string.Join("|", rows.Select(r => r.StreamType)),
+            "CATEGORIES=" + string.Join("|", rows.Select(r => r.Category)),
+            "DASH_VIDEO_IDS=" + string.Join("|", rows.Select(r => r.DashVideoId)),
+            "DASH_AUDIO_IDS=" + string.Join("|", rows.Select(r => r.DashAudioId))
+        });
+    }
+
+    // --- DASH stream smoke hook -------------------------------------------------
+    // Routes a quality row through the same intake the panel uses (kind "stream",
+    // streamType "dash", video/audio representation ids) and reports the muxed
+    // target. The name intentionally omits an extension so the shared
+    // EnsureTargetExtension path is proven to append ".mp4". An optional
+    // protected manifest (when supplied) must land in Error, never in a partial
+    // file.
+    internal void AutoSmokeDash(string report, string url, string referrer, string videoId,
+        string? audioId, string? drmUrl, string? directory)
+    {
+        if (!string.IsNullOrEmpty(directory)) _settings.DefaultDirectory = directory;
+        var items = new List<CaptureItem>
+        {
+            new(url, referrer, "dash-sample", "video", "dash", videoId, audioId ?? "")
+        };
+        if (!string.IsNullOrWhiteSpace(drmUrl))
+        {
+            items.Add(new CaptureItem(drmUrl, referrer, "dash-drm", "video", "dash", videoId, audioId ?? ""));
+        }
+        CaptureMedia(items, startNow: true);
+        var rows = _manager.Rows.TakeLast(items.Count).ToList();
+        SmokeWrite(report, new[] { $"ITEMS={items.Count}", $"ROWS={rows.Count}", $"DEFAULT_DIR={_settings.DefaultDirectory}" });
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (rows.Any(r => r.State is not (DownloadState.Completed or DownloadState.Error))
+                && ticks < 240) return;
+            timer.Stop();
+            var stored = DownloadStore.Load();
+            SmokeAppend(report, new[]
+            {
+                $"STATES={string.Join("|", rows.Select(r => (int)r.State))}",
+                $"NAMES={string.Join("|", rows.Select(r => r.FileNameText))}",
+                $"TARGETS={string.Join("|", rows.Select(r => r.TargetPath))}",
+                $"FILE_BYTES={string.Join("|", rows.Select(r => { try { return File.Exists(r.TargetPath) ? new FileInfo(r.TargetPath).Length : 0; } catch { return -1; } }))}",
+                $"ROW_BYTES={string.Join("|", rows.Select(r => r.TotalSize))}",
+                $"CATEGORIES={string.Join("|", rows.Select(r => r.Category))}",
+                $"REFERRERS={string.Join("|", rows.Select(r => r.Referrer))}",
+                $"STREAMTYPES={string.Join("|", rows.Select(r => r.StreamType))}",
+                $"DASH_VIDEO_IDS={string.Join("|", rows.Select(r => r.DashVideoId))}",
+                $"DASH_AUDIO_IDS={string.Join("|", rows.Select(r => r.DashAudioId))}",
+                $"STORE_DASH_VIDEO_IDS={string.Join("|", stored.Select(d => d.DashVideoId))}",
+                $"STORE_DASH_AUDIO_IDS={string.Join("|", stored.Select(d => d.DashAudioId))}",
+                $"STORE_COUNT={stored.Count}",
+                $"ERRORS={string.Join("|", rows.Select(r => r.ErrorMessage ?? ""))}"
+            });
+        };
+        timer.Start();
+    }
+
+    // --- Browser video/music panel smoke hook ----------------------------------
+    // Feeds the media-batch intake exactly like the native host does: a video
+    // item and a music item with the embedding page as Referer (the harness
+    // rejects requests without it), plus an optional wrong-referrer item that
+    // must fail so the header path is proven, then reports every row.
+    internal void AutoSmokeMedia(string report, string videoUrl, string audioUrl,
+        string referrer, string? badUrl)
+    {
+        var items = new List<CaptureItem>
+        {
+            new(videoUrl, referrer, "clip.mp4", "video"),
+            new(audioUrl, referrer, "track.mp3", "music")
+        };
+        if (!string.IsNullOrWhiteSpace(badUrl))
+        {
+            items.Add(new CaptureItem(badUrl, "http://127.0.0.1:1/evil.html", "blocked.mp4", "video"));
+        }
+        CaptureMedia(items, startNow: true);
+        var rows = _manager.Rows.TakeLast(items.Count).ToList();
+        SmokeWrite(report, new[] { $"ITEMS={items.Count}", $"ROWS={rows.Count}" });
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (rows.Any(r => r.State is not (DownloadState.Completed or DownloadState.Error))
+                && ticks < 60) return;
+            timer.Stop();
+            SmokeAppend(report, new[]
+            {
+                $"STATES={string.Join("|", rows.Select(r => (int)r.State))}",
+                $"NAMES={string.Join("|", rows.Select(r => r.FileNameText))}",
+                $"SIZES={string.Join("|", rows.Select(r => r.TotalSize))}",
+                $"REFERRERS={string.Join("|", rows.Select(r => r.Referrer))}",
+                $"CATEGORIES={string.Join("|", rows.Select(r => r.Category))}",
+                $"ERRORS={string.Join("|", rows.Select(r => r.ErrorMessage ?? ""))}",
+                $"STORE_REFERRERS={string.Join("|", DownloadStore.Load().Select(d => d.Referrer))}",
+                $"STORE_COUNT={DownloadStore.Load().Count}"
+            });
+        };
+        timer.Start();
+    }
+
+    // Batch intake: every entry (wizard commit, clipboard import, text-file
+    // import) funnels through AddFromUrlAsync so category routing, target-path
+    // planning and the concurrency gate behave exactly like a manual add.
+    private void OpenBatchWizard()
+    {
+        var dialog = new BatchWizardDialog { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            RunBatchUrls(dialog.BatchUrls);
+        }
+    }
+
+    private void OnAddBatch(object sender, RoutedEventArgs e) => OpenBatchWizard();
+
+    private void OnImportClipboard(object sender, RoutedEventArgs e)
+    {
+        var text = System.Windows.Clipboard.GetText();
+        var urls = text
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => l.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                        l.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (urls.Count == 0)
+        {
+            MessageBox.Show(this, "Clipboard holds no http(s) URL lines.", "Import",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        RunBatchUrls(urls);
+    }
+
+    private void OnImportFile(object sender, RoutedEventArgs e)
+    {
+        var open = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "Text files|*.txt;*.csv;*.lk;*.lst|All files|*.*",
+            Title = "Import URL list"
+        };
+        if (open.ShowDialog(this) != true) return;
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(open.FileName);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Import failed: {ex.Message}", "Import",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var urls = lines.Select(l => l.Trim())
+            .Where(l => l.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                        l.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (urls.Count == 0)
+        {
+            MessageBox.Show(this, "No http(s) URL lines in that file.", "Import",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        RunBatchUrls(urls);
+    }
+
+    // Export URL list: scope chooser (all / selected / queued), then a save
+    // picker; RunExport writes one URL per line and is also the smoke path.
+    private void OnExportFile(object sender, RoutedEventArgs e)
+    {
+        var scopeDialog = new ExportScopeDialog { Owner = this };
+        if (scopeDialog.ShowDialog() != true) return;
+        var save = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "Text files|*.txt|All files|*.*",
+            Title = "Export URL list",
+            FileName = "readm-urls.txt"
+        };
+        if (save.ShowDialog(this) != true) return;
+        var count = RunExport(scopeDialog.Scope, save.FileName);
+        StatusLine.Text = $"Exported {count} URL(s) ({scopeDialog.Scope}) to {save.FileName}.";
+    }
+
+    internal int RunExport(string scope, string path)
+    {
+        IEnumerable<DownloadRow> rows = scope switch
+        {
+            "queued" => _manager.Rows.Where(r => r.State == DownloadState.Queued),
+            "selected" => SelectedRows(),
+            _ => _manager.Rows
+        };
+        var lines = rows.Select(r => r.Url).ToList();
+        try
+        {
+            File.WriteAllLines(path, lines);
+        }
+        catch
+        {
+            return -1;
+        }
+        return lines.Count;
+    }
+
+    private async void RunBatchUrls(IEnumerable<string> urls)
+    {
+        var list = urls.ToList();
+        var added = 0;
+        foreach (var u in list)
+        {
+            if (await AddDownloadAsync(new AddDownloadRequest(u)) is not null) added++;
+        }
+        StatusLine.Text = added == list.Count
+            ? $"Batch: {list.Count} downloads queued."
+            : $"Batch: {added} of {list.Count} downloads queued.";
+    }
+
+    internal void AutoSmokeBatch(string template, int from, int to, int pad)
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            var dialog = new BatchWizardDialog(template, from, to, pad, smokeAutoCommit: true) { Owner = this };
+            if (dialog.ShowDialog() == true)
+            {
+                RunBatchUrls(dialog.BatchUrls);
+            }
+        });
+    }
+
+    // Task-table smoke walk: applies the requested sort/toggle/order/redownload/
+    // description edits (the same code paths the menus use), then writes a
+    // report: current column order+hidden set, sort state and row order.
+    internal void AutoSmokeTable(string report, string? sortSpec, string? toggleCol,
+        string? orderSpec, string? redownloadFile, string? propDesc, string? setWidth,
+        string? autoFit = null, string? resize = null)
+    {
+        // The smoke walk must observe seeded/restored rows, so give the shell a
+        // moment to finish OnLoaded (store restore) before introspecting.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            RunTableSmokeWalk(report, sortSpec, toggleCol, orderSpec, redownloadFile, propDesc, setWidth, autoFit, resize);
+        };
+        timer.Start();
+    }
+
+    internal void RunTableSmokeWalk(string report, string? sortSpec, string? toggleCol,
+        string? orderSpec, string? redownloadFile, string? propDesc, string? setWidth,
+        string? autoFit = null, string? resize = null)
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            var lines = new List<string>();
+            if (propDesc is { } edit)
+            {
+                if (edit.Contains('|'))
+                {
+                    var parts = edit.Split('|', 5);
+                    if (parts.Length >= 3)
+                    {
+                        var name = parts[0];
+                        var desc = parts[1];
+                        var target = parts[2];
+                        var user = parts.Length > 3 ? parts[3] : "";
+                        var pass = parts.Length > 4 ? parts[4] : "";
+                        var row = _manager.Rows.FirstOrDefault(r =>
+                            string.Equals(r.FileNameText, name, StringComparison.OrdinalIgnoreCase));
+                        if (row is { })
+                        {
+                            var shotPath = Path.Combine(
+                                Path.GetDirectoryName(report) ?? Path.GetTempPath(), "properties.png");
+                            var dialog = new PropertiesDialog(row) { Owner = this };
+                            dialog.Show();
+                            dialog.UpdateLayout();
+                            CaptureDialog(dialog, shotPath);
+                            lines.Add($"PROP_DIALOG=width={dialog.ActualWidth:0} height={dialog.ActualHeight:0}" +
+                                $" url={dialog.Url} save={dialog.SavePath} auth={dialog.AuthUser}" +
+                                $" passSet={dialog.AuthPass.Length > 0} urlReadOnly={dialog.UrlBox.IsReadOnly}");
+                            lines.Add($"PROP_SHOT={File.Exists(shotPath)}");
+                            dialog.Close();
+                            var applied = _manager.UpdateProperties(
+                                row, row.Url, desc, target, user, pass, clearBrowserCapture: false);
+                            lines.Add($"PROPFULL={name} desc={row.Description} path={row.TargetPath}" +
+                                $" applied={applied} user={row.AuthUser} passSet={row.AuthPass.Length > 0}");
+                            row.RefreshUi();
+                        }
+                        else lines.Add($"PROPFULL=missing {name}");
+                    }
+                    else lines.Add("PROPFULL=bad spec");
+                }
+                else
+                {
+                    var at = edit.IndexOf(':');
+                    if (at > 0)
+                    {
+                        var name = edit[..at];
+                        var desc = edit[(at + 1)..];
+                        var row = _manager.Rows.FirstOrDefault(r =>
+                            string.Equals(r.FileNameText, name, StringComparison.OrdinalIgnoreCase));
+                        if (row is { })
+                        {
+                            _manager.UpdateDescription(row, desc);
+                            lines.Add($"PROP={name} desc={desc}");
+                        }
+                        else lines.Add($"PROP=missing {name}");
+                    }
+                }
+            }
+
+            if (redownloadFile is { } file)
+            {
+                var row = _manager.Rows.FirstOrDefault(r =>
+                    string.Equals(r.FileNameText, file, StringComparison.OrdinalIgnoreCase));
+                if (row is { })
+                {
+                    _manager.RedownloadRow(row);
+                    lines.Add($"REPROBE={file}");
+                    row.RefreshUi();
+                }
+                else lines.Add($"REPROBE=missing {file}");
+            }
+            if (orderSpec is { } order)
+            {
+                _settings.TableLayout.Order = order
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToList();
+                _settings.Save();
+                ApplyTableLayout();
+                lines.Add($"ORDER={order}");
+            }
+            if (toggleCol is { } col)
+            {
+                var layout = _settings.TableLayout;
+                var wasVisible = IsColumnVisible(col);
+                if (wasVisible)
+                {
+                    if (!layout.Hidden.Contains(col)) layout.Hidden.Add(col);
+                }
+                else layout.Hidden.Remove(col);
+                _settings.Save();
+                ApplyTableLayout();
+                lines.Add($"COL={col} wasVisible={wasVisible} nowVisible={IsColumnVisible(col)}");
+            }
+            if (sortSpec is { } sort)
+            {
+                var parts = sort.Split(':');
+                _tableSort = (parts[0], parts.Length < 2 || parts[1] != "desc");
+                ApplyTableSort();
+                lines.Add($"SORT={_tableSort?.Id}:{(_tableSort?.Asc == true ? "asc" : "desc")}");
+            }
+            if (setWidth is { } widthSpec && Downloads.View is GridView grid)
+            {
+                var at = widthSpec.IndexOf(':');
+                if (at > 0 && int.TryParse(widthSpec[(at + 1)..], out var wValue))
+                {
+                    var id0 = widthSpec[..at];
+                    var target = grid.Columns.OfType<GridViewColumn>()
+                        .FirstOrDefault(c => string.Equals(GetColumnId(c), id0, StringComparison.OrdinalIgnoreCase));
+                    if (target is { })
+                    {
+                        // Real path: assignment fires the width descriptor hook
+                        // the layout builder registered, which persists+saved.
+                        target.Width = wValue;
+                        lines.Add($"SETW={id0}:{wValue}");
+                    }
+                    else lines.Add($"SETW=missing {id0}");
+                }
+            }
+            if (autoFit is { } fit && Downloads.View is GridView fitGrid)
+            {
+                var target = fitGrid.Columns.OfType<GridViewColumn>()
+                    .FirstOrDefault(c => string.Equals(GetColumnId(c), fit, StringComparison.OrdinalIgnoreCase));
+                if (target is { })
+                {
+                    AutoFitColumn(target);
+                    lines.Add($"AUTOFIT={fit}:{target.Width:F0}");
+                }
+                else lines.Add($"AUTOFIT=missing {fit}");
+            }
+            if (resize is { } rs && Downloads.View is GridView rsGrid)
+            {
+                var at = rs.IndexOf(':');
+                if (at > 0 && double.TryParse(rs[(at + 1)..], out var delta))
+                {
+                    var idr = rs[..at];
+                    var target = rsGrid.Columns.OfType<GridViewColumn>()
+                        .FirstOrDefault(c => string.Equals(GetColumnId(c), idr, StringComparison.OrdinalIgnoreCase));
+                    var hdr = _headers.FirstOrDefault(h => string.Equals(h.Key, idr, StringComparison.OrdinalIgnoreCase)).Value;
+                    if (target is { } && hdr is { })
+                    {
+                        hdr.ApplyTemplate();
+                        if (hdr.Template.FindName("PART_HeaderGrip", hdr) is System.Windows.Controls.Primitives.Thumb grip)
+                        {
+                            var before = target.Width;
+                            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
+                            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(delta, 0));
+                            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(delta, 0, false));
+                            lines.Add($"RESIZE={idr}:{before:F0}->{target.Width:F0}");
+                        }
+                        else lines.Add($"RESIZE=nogrip {idr}");
+                    }
+                    else lines.Add($"RESIZE=missing {idr}");
+                }
+            }
+            // Snapshot the current view order (applied column order, hidden set).
+            var layout2 = _settings.TableLayout;
+            var order2 = layout2.Order
+                .Where(i => MainWindow.TableColumnIds.Contains(i))
+                .Concat(MainWindow.TableColumnIds.Where(i => !layout2.Order.Contains(i)))
+                .Where(i => !layout2.Hidden.Contains(i));
+            lines.Add("VIEW=" + string.Join(",", order2));
+            var hidden2 = string.Join(",", layout2.Hidden);
+            lines.Add($"HIDDEN={hidden2}");
+            lines.Add($"SORTSTATE={_tableSort?.Id}:{(_tableSort?.Asc == true ? "asc" : "desc")}");
+            var n = 0;
+            foreach (var row in Downloads.Items.OfType<DownloadRow>())
+            {
+                lines.Add($"ROW{n}={row.FileNameText} state={(int)row.State} size={row.TotalSize} left={row.TimeLeftText}");
+                n++;
+            }
+            lines.Add($"W={string.Join(":", _settings.TableLayout.Widths.OrderBy(kvp => kvp.Key).Select(kvp => $"{kvp.Key}={kvp.Value}"))}");
+            try { File.WriteAllLines(report, lines); } catch { }
+        });
+    }
+
+    internal void AutoSmokeImportFile(string path)
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            // Scripted walk of the real import path (menu handler minus the
+            // file-picker step, which a script cannot press).
+            try
+            {
+                var lines = File.ReadAllLines(path);
+                var urls = lines.Select(l => l.Trim())
+                    .Where(l => l.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                l.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (urls.Count == 0)
+                {
+                    StatusLine.Text = "Import file held no http(s) URLs.";
+                    return;
+                }
+                RunBatchUrls(urls);
+            }
+            catch (Exception ex)
+            {
+                StatusLine.Text = $"Import failed: {ex.Message}";
+            }
+        });
+    }
+
+
+    // Scripted Add via the dialog itself: preloads every field, sets
+    // SmokeAutoStart so the dialog closes itself as soon as the probe lands —
+    // same Start path a click would take.
+    internal void AutoSmokeInfoDialog(string url, string? primeDir, int? conns,
+        string? authUser = null, string? authPass = null, bool? saveLogin = null)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            var dialog = new FileInfoDialog(_settings, _manager.Http, url, smokeAutoStart: true,
+                smokeAuthUser: authUser, smokeAuthPass: authPass, smokeSaveLogin: saveLogin) { Owner = this };
+            if (primeDir is { Length: > 0 })
+            {
+                dialog.PrimeSaveDir(primeDir);
+            }
+            if (conns is { } c)
+            {
+                dialog.ConnectionsBox.SelectedItem = c;
+            }
+            if (dialog.ShowDialog() == true && dialog.TryGetResult(out var result))
+            {
+                RunFileInfoResult(result);
+            }
+        });
+    }
+
+    private void OnPause(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in SelectedRows().Where(r => r.State == DownloadState.Running)) _manager.Pause(row);
+    }
+
+    private void OnResume(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in SelectedRows()) _manager.Resume(row);
+    }
+
+    private void OnCancel(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in SelectedRows()) _manager.Cancel(row);
+    }
+
+    private void OnRedownload(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in SelectedRows()) _manager.RedownloadRow(row);
+        StatusLine.Text = $"Redownload queued for {SelectedRows().Count} row(s).";
+    }
+
+    private void OnProperties(object sender, RoutedEventArgs e)
+    {
+        OpenRowProperties(focusUrl: false);
+    }
+
+    // Per-connection details: a live per-segment view of the selected task's
+    // engine instance, refreshed twice a second while the dialog is open.
+    private void OnShowConnections(object sender, RoutedEventArgs e)
+    {
+        if (Downloads.SelectedItem is not DownloadRow row) return;
+        var dialog = new ConnectionsDialog(row, () => _manager.SnapshotConnections(row)) { Owner = this };
+        dialog.ShowDialog();
+    }
+
+    private void OnRefreshAddress(object sender, RoutedEventArgs e)
+    {
+        OpenRowProperties(focusUrl: true);
+    }
+
+    // Row properties: task details with editable URL, description, save path,
+    // and server login. Description/login changes apply in place; an address or
+    // save-location edit re-probes the row from scratch on OK.
+    private void OpenRowProperties(bool focusUrl)
+    {
+        var row = Downloads.SelectedItem as DownloadRow;
+        if (row is null) return;
+        var dialog = new PropertiesDialog(row) { Owner = this };
+        if (focusUrl)
+        {
+            dialog.Loaded += (_, _) => { dialog.UrlBox.Focus(); dialog.UrlBox.SelectAll(); };
+        }
+        if (dialog.ShowDialog() != true) return;
+
+        var newUrl = dialog.Url;
+        var newDesc = dialog.Description;
+        var newPath = dialog.SavePath;
+        var newUser = dialog.AuthUser;
+        var newPass = dialog.AuthPass;
+        var urlChanged = !string.Equals(newUrl, row.Url, StringComparison.OrdinalIgnoreCase);
+        var pathChanged = !string.Equals(newPath, row.TargetPath, StringComparison.OrdinalIgnoreCase);
+        var authChanged = !string.Equals(newUser, row.AuthUser, StringComparison.Ordinal)
+            || !string.Equals(newPass, row.AuthPass, StringComparison.Ordinal);
+        var descChanged = !string.Equals(newDesc, row.Description ?? "", StringComparison.Ordinal);
+        if (!urlChanged && !pathChanged && !authChanged && !descChanged) return;
+
+        if (row.State is DownloadState.Running or DownloadState.Probing
+            && (urlChanged || pathChanged || authChanged))
+        {
+            if (descChanged)
+                _manager.UpdateDescription(row, newDesc.Length > 0 ? newDesc : null);
+            MessageBox.Show(this,
+                "The download started while Properties was open. Stop it before changing the address, save location, or login.",
+                "Properties", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var hostChanged = false;
+        if (urlChanged
+            && Uri.TryCreate(newUrl, UriKind.Absolute, out var newUri)
+            && Uri.TryCreate(row.Url, UriKind.Absolute, out var oldUri))
+        {
+            hostChanged = !string.Equals(oldUri.Scheme, newUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(oldUri.Host, newUri.Host, StringComparison.OrdinalIgnoreCase)
+                || oldUri.Port != newUri.Port;
+        }
+
+        var clearedLogin = false;
+        if (hostChanged && !dialog.AuthEdited
+            && string.Equals(newUser, row.AuthUser, StringComparison.Ordinal)
+            && string.Equals(newPass, row.AuthPass, StringComparison.Ordinal))
+        {
+            clearedLogin = newUser.Length > 0 || newPass.Length > 0;
+            newUser = "";
+            newPass = "";
+        }
+
+        var appliedPath = _manager.UpdateProperties(row, newUrl, newDesc, newPath, newUser, newPass, hostChanged);
+        if (urlChanged || pathChanged)
+        {
+            _manager.RedownloadRow(row);
+            var message = pathChanged && !string.Equals(appliedPath, newPath, StringComparison.OrdinalIgnoreCase)
+                ? "Properties updated - target renamed to avoid overwrite; fresh probe scheduled."
+                : "Properties updated - fresh probe scheduled.";
+            if (clearedLogin) message += " Server login cleared for the new host.";
+            StatusLine.Text = message;
+        }
+        else if (authChanged || clearedLogin)
+        {
+            StatusLine.Text = "Properties updated - login applies on the next connection.";
+        }
+        else
+        {
+            StatusLine.Text = "Properties updated.";
+        }
+    }
+
+
+    private void OnRemove(object sender, RoutedEventArgs e)
+    {
+        DoRemoveSelected();
+    }
+
+    private void DoRemoveSelected()
+    {
+        var rows = SelectedRows();
+        if (rows.Count == 0) return;
+        var names = string.Join(", ", rows.Take(3).Select(r => r.FileNameText));
+        var suffix = rows.Count > 3 ? $" (+{rows.Count - 3} more)" : "";
+        var result = MessageBox.Show(this,
+            $"Remove {rows.Count} row(s): {names}{suffix}?\n\n" +
+            "Yes = also delete the files from disk.\n" +
+            "No = keep the files on disk.\n" +
+            "Cancel = do not remove.",
+            "Remove", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (result == MessageBoxResult.Cancel) return;
+        foreach (var row in rows) RemoveRow(row, deleteFile: result == MessageBoxResult.Yes);
+    }
+
+    internal void RemoveRow(DownloadRow row, bool deleteFile)
+    {
+        // Only touch disk state for non-running rows: a running row's engine
+        // task still owns both files; its removal is remove-only (existing).
+        if (row.State != DownloadState.Running)
+        {
+            if (deleteFile && File.Exists(row.TargetPath))
+            {
+                File.Delete(row.TargetPath);
+            }
+            // Removing the row abandons its resume anchor — drop the journal too
+            // so journal/ does not accumulate orphans.
+            try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); }
+            catch (IOException) { }
+        }
+        _manager.RemoveAt(row, allowEmptyStore: true);
+    }
+
+    private void OnSettings(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsDialog(_settings) { Owner = this };
+        if (dialog.ShowDialog() == true) ApplySettings(dialog);
+    }
+
+    private void ApplySettings(SettingsDialog dialog)
+    {
+        _settings.DefaultConnections = dialog.DefaultConnections;
+        _settings.DefaultDirectory = dialog.DefaultDirectory;
+        _settings.MaxConcurrentDownloads = dialog.MaxConcurrentDownloads;
+        _settings.AutoStartWithWindows = dialog.AutoStartWithWindows;
+        _settings.ClipboardMonitoring = dialog.ClipboardMonitoring;
+        _settings.ScheduleIdleEnabled = dialog.ScheduleIdleEnabled;
+        _settings.ScheduleIdleMinutes = dialog.ScheduleIdleMinutes;
+        _settings.ScheduleDailyEnabled = dialog.ScheduleDailyEnabled;
+        _settings.ScheduleDailyTime = dialog.ScheduleDailyTime;
+        _settings.ScheduleAfterAction = dialog.ScheduleAfterAction;
+        _settings.StartImmediatelyWhileInfo = dialog.StartImmediatelyWhileInfo;
+        _settings.ShowStartDialog = dialog.ShowStartDialog;
+        _settings.AddToQueueOnly = dialog.AddToQueueOnly;
+        _settings.ManualUserAgent = dialog.ManualUserAgent;
+        _settings.DuplicateLinkPolicy = dialog.DuplicateLinkPolicy;
+        _settings.CompletedFileAction = dialog.CompletedFileAction;
+        _settings.ConfirmDeleteFiles = dialog.ConfirmDeleteFiles;
+        _settings.ProgressStartView = dialog.ProgressStartView;
+        _settings.ShowDownloadCompleteDialog = dialog.ShowDownloadCompleteDialog;
+        _settings.PlayCompletionSound = dialog.PlayCompletionSound;
+        _settings.Sounds = dialog.GetSoundsSettings();
+        _settings.ServerExceptions = dialog.WorkingServerExceptions;
+        _settings.ApplyServerTimestamp = dialog.ApplyServerTimestamp;
+        _settings.AvEnabled = dialog.AvEnabled;
+        _settings.AvCommand = dialog.AvCommand;
+        _settings.AvParameters = dialog.AvParameters;
+        _settings.ProxyProfiles = dialog.WorkingProfiles;
+        _settings.DefaultProxyProfile = dialog.DefaultProxyProfile;
+        _settings.SavedLogins = dialog.WorkingLogins;
+        _settings.CategoryTree = dialog.WorkingCategories;
+        _settings.CaptureRules = dialog.GetCaptureRuleSet();
+        _settings.SpeedLimitKbPerSec = dialog.SpeedLimitKbPerSec;
+        _settings.BytesQuotaPerDay = dialog.BytesQuotaPerDay;
+        _settings.Save();
+        (Application.Current as App)?.SetClipboardMonitoring(dialog.ClipboardMonitoring);
+        CategoryTaxonomy.SetUserCategories(dialog.WorkingCategories);
+        RebuildTree();
+        StartScheduleMonitor();
+    }
+
+    private void OnExit(object sender, RoutedEventArgs e) => QuitApp(force: true);
+
+    private void OnDropButtonChanged(object sender, RoutedEventArgs e)
+    {
+        if (DropButton.IsChecked == _settings.DropTargetVisible) return;
+        ToggleDropTarget(DropButton.IsChecked == true);
+    }
+
+    private static void SmokeWrite(string report, IEnumerable<string> lines)
+    {
+        try { File.WriteAllLines(report, lines.ToArray()); } catch { }
+    }
+
+    private static void SmokeAppend(string report, IEnumerable<string> lines)
+    {
+        try { File.AppendAllLines(report, lines.ToArray()); } catch { }
+    }
+
+    // --- Tray smoke hook -----------------------------------------------------
+    // TRAY/C2T lines land once; with --smoke-tray-close the window then hides
+    // to tray (setting persisted through the real menu-handler code path) and
+    // the CLOSE_ lines land after the dispatcher proves still running.
+    internal void AutoSmokeTray(string report, bool closeWindow)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            SmokeWrite(report, new[]
+            {
+                $"TRAY={_tray?.Visible == true}",
+                $"C2T={_settings.CloseToTray}",
+                $"DROP_Init={_settings.DropTargetVisible}"
+            });
+            if (!closeWindow) return;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                _tray?.PerformCloseToTrayToggle();
+                Close();
+            };
+            timer.Start();
+            var watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            watch.Tick += (_, _) =>
+            {
+                watch.Stop();
+                SmokeAppend(report, new[]
+                {
+                    $"CLOSE_ISVISIBLE={IsVisible}",
+                    $"HIDDEN_TO_TRAY={_windowHiddenToTray}",
+                    $"C2T_after={_settings.CloseToTray}"
+                });
+            };
+            watch.Start();
+        }));
+    }
+
+    // --- Drop-basket smoke hook ----------------------------------------------
+    internal void AutoSmokeDropTarget(string report, string dropUrl)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            ToggleDropTarget(true);
+            SmokeWrite(report, new[]
+            {
+                $"DROP=visible vis={_dropTarget?.IsVisible == true}"
+            });
+            var t2 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            t2.Tick += (_, _) =>
+            {
+                t2.Stop();
+                _dropTarget?.SimulateDrop(dropUrl, smokeAutoStart: true);
+                var t3 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+                t3.Tick += (_, _) =>
+                {
+                    t3.Stop();
+                    var row = _manager.Rows.FirstOrDefault(r =>
+                        r.FileNameText.Contains("drbasket", StringComparison.OrdinalIgnoreCase));
+                    SmokeAppend(report, new[]
+                    {
+                        $"DROP_OFFERED={dropUrl}",
+                        $"ROW_ADDED={row is not null}",
+                        $"ROW_STATE={(int)(row?.State ?? DownloadState.Error)}",
+                        $"STORED_VISIBLE={_settings.DropTargetVisible}"
+                    });
+                };
+                t3.Start();
+            };
+            t2.Start();
+        };
+        timer.Start();
+    }
+
+    // --- Named-queue smoke hook ----------------------------------------------
+    // Preseeded rows move into the named lane (persisted immediately), both
+    // enqueue behind MaxConcurrentDownloads=1 (one runs, one stays queued),
+    // the queue pause holds both, the queue resume finishes both, and the
+    // final lines report row/store/menu introspection.
+    internal void AutoSmokeQueues(string report, string queueName)
+    {
+        EnsureQueue(queueName);
+        var rows = _manager.Rows.ToList();
+        var initial = new List<string>();
+        _manager.SetQueue(rows, queueName);
+        initial.Add($"MOVED={rows.Count}");
+        initial.Add($"QROWALL={string.Join("|", rows.Select(r => r.Queue))}");
+        var store = DownloadStore.Load();
+        initial.Add($"STORE_Q={string.Join("|", store.Select(d => d.Queue))}");
+        initial.Add($"STATE_START={string.Join("|", rows.Select(r => (int)r.State))}");
+        // Resume (not raw Enqueue): the user path qualifies the journal first —
+        // a planted junk journal is deleted and fresh-probes against the harness.
+        foreach (var row in rows) _manager.Resume(row);
+        SmokeWrite(report, initial);
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        var tick = 0;
+        timer.Tick += (_, _) =>
+        {
+            tick++;
+            if (tick == 1)
+            {
+                var paused = _manager.PauseQueue(queueName);
+                SmokeAppend(report, new[]
+                {
+                    $"PAUSE_RUNNING={paused.running}",
+                    $"PAUSE_QUEUED={paused.queued}",
+                    $"STATE_PAUSEQ={string.Join("|", _manager.Rows.Select(r => (int)r.State))}"
+                });
+                timer.Interval = TimeSpan.FromSeconds(2.5);
+            }
+            else if (tick == 2)
+            {
+                var resumed = _manager.ResumeQueue(queueName);
+                SmokeAppend(report, new[] { $"RESUMED={resumed}" });
+                timer.Interval = TimeSpan.FromSeconds(30);
+            }
+            else
+            {
+                timer.Stop();
+                var store2 = DownloadStore.Load();
+                SmokeAppend(report, new[]
+                {
+                    $"STATE_FINAL={string.Join("|", _manager.Rows.Select(r => (int)r.State))}",
+                    $"ERR={string.Join("|", _manager.Rows.Select(r => r.ErrorMessage ?? "-"))}",
+                    $"FILE_ALL={string.Join("|", rows.Select(r => File.Exists(r.TargetPath)))}",
+                    $"STORE_FINAL={string.Join("|", store2.Select(d => $"{d.Queue}:{(int)d.State}"))}",
+                    $"MENU={string.Join("|", KnownQueues())}"
+                });
+            }
+        };
+        timer.Start();
+    }
+
+    // --- Search smoke hook ----------------------------------------------------
+    // Drives the real TextBox text-change path for one search term, then the
+    // real Escape-clear path, reporting visible counts and identities.
+    internal void AutoSmokeSearch(string report, string text)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.0) };
+        var tick = 0;
+        timer.Tick += (_, _) =>
+        {
+            tick++;
+            if (tick == 1)
+            {
+                SearchBox.Text = text;
+                SmokeWrite(report, new[]
+                {
+                    $"TERMS={text}",
+                    $"VISIBLE={_view.Cast<DownloadRow>().Count()}",
+                    $"WHO={string.Join("|", _view.Cast<DownloadRow>().Select(r => r.FileNameText))}"
+                });
+                timer.Interval = TimeSpan.FromSeconds(1.0);
+            }
+            else
+            {
+                timer.Stop();
+                SearchBox.Text = "";
+                SmokeAppend(report, new[]
+                {
+                    $"VISIBLE_CLEAR={_view.Cast<DownloadRow>().Count()}",
+                    $"WHO_CLEAR={string.Join("|", _view.Cast<DownloadRow>().Select(r => r.FileNameText))}"
+                });
+            }
+        };
+        timer.Start();
+    }
+
+    private void OnMenuResumeAll(object sender, RoutedEventArgs e) => AutoResumeRows();
+
+    private void OnStopAll(object sender, RoutedEventArgs e)
+    {
+        var running = _manager.Rows.Where(r => r.State == DownloadState.Running).ToList();
+        foreach (var r in running) _manager.Pause(r);
+    }
+
+    private void OnDeleteCompleted(object sender, RoutedEventArgs e)
+    {
+        var done = _manager.Rows.Where(r => r.State == DownloadState.Completed).ToList();
+        foreach (var r in done) _manager.RemoveAt(r, allowEmptyStore: true);
+    }
+
+    private void OnScheduler(object sender, RoutedEventArgs e) => OpenQueueScheduler();
+
+    private void OnStartQueue(object sender, RoutedEventArgs e) => StartQueueNow(SelectedQueueLane());
+
+    private void OnStopQueue(object sender, RoutedEventArgs e) => StopQueueNow(SelectedQueueLane(), manual: true);
+
+    private void OnTellAFriend(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "ReaDM - Modern High-Speed Download Manager\n\nRecommend ReaDM to your friends and colleagues!",
+            "Tell a Friend", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void OnToggleCategories(object sender, RoutedEventArgs e)
+    {
+        if (CategoryColumn.Width.Value > 0)
+        {
+            CategoryColumn.Width = new GridLength(0);
+            SplitterColumn.Width = new GridLength(0);
+        }
+        else
+        {
+            CategoryColumn.Width = new GridLength(143);
+            SplitterColumn.Width = new GridLength(4);
+        }
+    }
+
+    private void OnToggleDropTarget(object sender, RoutedEventArgs e)
+    {
+        ToggleDropTarget(!_settings.DropTargetVisible);
+    }
+
+    private void OnRefreshView(object sender, RoutedEventArgs e)
+    {
+        _view.Refresh();
+    }
+
+    private void OnRegistrationInfo(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "ReaDM 1.0\nStatus: Registered & Active\nFree and Open-Source Software",
+            "Registration", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // --- Appearance smoke hook ------------------------------------------------
+    // Seeds the dialog fields as if the operator picked them, runs the same
+    // Commit the OK handler uses, then reports the applied surface state.
+    internal void AutoSmokeAppearance(string report, string family, double size, string theme)
+    {
+        var dialog = new AppearanceDialog(_settings);
+        dialog.SmokeFill(family, size, theme);
+        if (!dialog.Commit(_settings))
+        {
+            SmokeWrite(report, new[] { "COMMIT=false" });
+            return;
+        }
+        _settings.Save();
+        ApplyAppearance();
+        var winColor = (System.Windows.Media.Color)Background.GetValue(System.Windows.Media.SolidColorBrush.ColorProperty);
+        var listColor = ((System.Windows.Media.SolidColorBrush)Downloads.Background).Color;
+        SmokeWrite(report, new[]
+        {
+            $"FONT={Downloads.FontFamily.Source}",
+            $"SIZE={Downloads.FontSize}",
+            $"THEME={theme}",
+            $"WINBG={winColor}",
+            $"LISTBG={listColor}",
+            $"STATUSFG={((System.Windows.Media.SolidColorBrush)StatusLine.Foreground).Color}"
+        });
+    }
+
+    internal void AutoSmokeSettings(string report, bool? autoStart, bool? clipboard,
+        bool? showStart = null, bool? queueOnly = null, string? captureTypes = null,
+        string? excludedSites = null, string? excludedAddresses = null)
+    {
+        var before = StartupRegistration.IsEnabled();
+        var dialog = new SettingsDialog(_settings) { Owner = this };
+        dialog.Show();
+        dialog.UpdateLayout();
+        dialog.SmokeFill(autoStart ?? dialog.AutoStartWithWindows, clipboard ?? dialog.ClipboardMonitoring,
+            showStart, queueOnly, captureTypes, excludedSites, excludedAddresses);
+        // M35 evidence: when file-type policy fields are exercised, capture the
+        // File types tab rather than the General tab.
+        if (captureTypes is not null || excludedSites is not null || excludedAddresses is not null)
+            dialog.Tabs.SelectedIndex = 1;
+        dialog.UpdateLayout();
+
+        var shot = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(), "settings.png");
+        CaptureDialog(dialog, shot);
+
+        var commit = dialog.SmokeCommit();
+        var rules = dialog.GetCaptureRuleSet();
+        var lines = new List<string>
+        {
+            $"SETTINGS_DIALOG=width={dialog.ActualWidth:0} height={dialog.ActualHeight:0} tab={dialog.Tabs.SelectedIndex}",
+            $"AUTOSTART_BEFORE={before}",
+            $"AUTOSTART_UI={dialog.AutoStartWithWindows}",
+            $"CLIPBOARD_UI={dialog.ClipboardMonitoring}",
+            $"SHOWSTART_UI={dialog.ShowStartDialog}",
+            $"QUEUEONLY_UI={dialog.AddToQueueOnly}",
+            $"MANUAL_UA_UI={dialog.ManualUserAgent}",
+            $"DUPLICATE_UI={dialog.DuplicateLinkPolicy}",
+            $"CAPTURE_TYPES_UI={string.Join(",", rules.FileTypes)}",
+            $"EXCLUDED_SITES_UI={string.Join(",", rules.ExcludedSites)}",
+            $"EXCLUDED_ADDRESSES_UI={string.Join(",", rules.ExcludedAddresses)}",
+            $"COMMIT={commit}",
+            $"AUTOSTART_REG={StartupRegistration.IsEnabled()}",
+            $"SHOT={File.Exists(shot)}"
+        };
+        if (commit)
+        {
+            ApplySettings(dialog);
+            lines.Add($"AUTOSTART_SAVED={_settings.AutoStartWithWindows}");
+            lines.Add($"CLIPBOARD_SAVED={_settings.ClipboardMonitoring}");
+            lines.Add($"SHOWSTART_SAVED={_settings.ShowStartDialog}");
+            lines.Add($"QUEUEONLY_SAVED={_settings.AddToQueueOnly}");
+            lines.Add($"MANUAL_UA_SAVED={_settings.ManualUserAgent}");
+            lines.Add($"DUPLICATE_SAVED={_settings.DuplicateLinkPolicy}");
+            lines.Add($"CAPTURE_TYPES_SAVED={string.Join(",", _settings.CaptureRules.FileTypes)}");
+            lines.Add($"EXCLUDED_SITES_SAVED={string.Join(",", _settings.CaptureRules.ExcludedSites)}");
+            lines.Add($"EXCLUDED_ADDRESSES_SAVED={string.Join(",", _settings.CaptureRules.ExcludedAddresses)}");
+            lines.Add($"CLIPBOARD_ACTIVE={(Application.Current as App)?.ClipboardMonitoringActive == true}");
+        }
+        SmokeWrite(report, lines);
+        dialog.Close();
+    }
+
+    // Loads the persisted automatic-capture policy and reports the gate result
+    // for each URL. Used by the M35 E2E after the settings dialog has committed;
+    // a fresh process proves the policy was written to settings.json.
+    internal void AutoSmokeCaptureFilter(string report, string urls)
+    {
+        var lines = new List<string>
+        {
+            $"TYPES={string.Join(",", _settings.CaptureRules.FileTypes)}",
+            $"SITES={string.Join(",", _settings.CaptureRules.ExcludedSites)}",
+            $"ADDRESSES={string.Join(",", _settings.CaptureRules.ExcludedAddresses)}"
+        };
+        foreach (var url in urls.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            lines.Add($"ALLOWED|{url}|{_settings.CaptureRules.IsAutomaticCaptureAllowed(url)}");
+        }
+        SmokeWrite(report, lines);
+    }
+
+    // Direct browser-capture smoke: settings say "don't show the start dialog",
+    // the capture lands through CaptureUrl exactly like a host handoff, and the
+    // report shows the resulting row without any modal interaction.
+    internal async void AutoSmokeCapture(string report, string url, string? directory, bool queueOnly)
+    {
+        var lines = new List<string>
+        {
+            $"MODE={(queueOnly ? "queue" : "start")}",
+            $"URL={url}",
+            $"DIALOG_SETTING=False",
+            $"QUEUE_SETTING={queueOnly}"
+        };
+        DownloadRow? row = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(directory)) _settings.DefaultDirectory = directory!;
+            _settings.ShowStartDialog = false;
+            _settings.AddToQueueOnly = queueOnly;
+            CaptureUrl(new CaptureItem(url, "", "browser-name.bin", "file"));
+
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < deadline)
+            {
+                await System.Threading.Tasks.Task.Delay(150);
+                row = _manager.Rows.LastOrDefault();
+                if (row is null) continue;
+                if (queueOnly ? row.State == DownloadState.Queued : row.State is DownloadState.Completed or DownloadState.Error)
+                    break;
+            }
+
+            if (row is null)
+            {
+                lines.Add("ROWS=0");
+                lines.Add("RESULT=no-row");
+                return;
+            }
+            lines.Add($"ROWS={_manager.Rows.Count}");
+            lines.Add($"STATE={(int)row.State}");
+            lines.Add($"ERROR={row.ErrorMessage ?? ""}");
+            lines.Add($"TARGET={row.TargetPath}");
+            lines.Add($"FILE={File.Exists(row.TargetPath)}");
+            lines.Add($"SIZE={(File.Exists(row.TargetPath) ? new FileInfo(row.TargetPath).Length : 0)}");
+            lines.Add($"RESULT={(queueOnly
+                ? row.State == DownloadState.Queued && !File.Exists(row.TargetPath)
+                : row.State == DownloadState.Completed && File.Exists(row.TargetPath))}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add("ERROR=" + ex.Message);
+        }
+        finally
+        {
+            SmokeWrite(report, lines);
+        }
+    }
+
+    internal async void AutoSmokeDuplicate(string report, string policy)
+    {
+        var action = ParseDuplicatePolicy(policy);
+        if (action == DuplicateLinkAction.Ask) action = DuplicateLinkAction.Skip;
+        var root = Path.Combine(Path.GetTempPath(), "readm-dup-smoke");
+        var url = "http://127.0.0.1:9/readm-dup.bin";
+        var lines = new List<string> { $"POLICY={policy}", $"ACTION={action}" };
+        DownloadRow? seed = null;
+        DownloadRow? added = null;
+        try
+        {
+            Directory.CreateDirectory(root);
+            foreach (var old in _manager.FindDuplicateLinks(url).ToList()) _manager.RemoveAt(old, allowEmptyStore: true);
+            seed = _manager.AddPendingRow(url, root, 2, fileNameOverride: "readm-dup.bin");
+            seed.SetTerminated(DownloadState.Completed);
+            File.WriteAllText(seed.TargetPath, "seed");
+            var seedPath = seed.TargetPath;
+            lines.Add($"SEED_PATH={seedPath}");
+            lines.Add($"SEED_FILE_BEFORE={File.Exists(seedPath)}");
+            added = await AddDownloadAsync(new AddDownloadRequest(url, root, 1,
+                FileNameOverride: "readm-dup.bin", Deferred: true, ForcedAction: action));
+            lines.Add($"ADDED={added is not null}");
+            lines.Add($"TARGET={(added?.TargetPath ?? "none")}");
+            lines.Add($"SEED_REMAINS={_manager.Rows.Contains(seed)}");
+            lines.Add($"SEED_FILE_AFTER={File.Exists(seedPath)}");
+            lines.Add($"RENAMED={(added is not null && !string.Equals(added.TargetPath, seedPath, StringComparison.OrdinalIgnoreCase))}");
+            lines.Add($"ROWS={_manager.Rows.Count}");
+            if (added is not null) lines.Add($"ADD_STATE={(int)added.State}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add("ERROR=" + ex.Message);
+        }
+        finally
+        {
+            if (added is not null) { try { _manager.RemoveAt(added, allowEmptyStore: true); } catch { } }
+            if (seed is not null && _manager.Rows.Contains(seed)) { try { _manager.RemoveAt(seed, allowEmptyStore: true); } catch { } }
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+            catch { }
+        }
+        SmokeWrite(report, lines);
+    }
+
+    private void OnTipOfDay(object sender, RoutedEventArgs e)
+    {
+        ShowTipOfDay();
+    }
+
+    private void ShowTipOfDay()
+    {
+        var dialog = new TipOfTheDayDialog(_settings) { Owner = this };
+        dialog.ShowDialog();
+    }
+
+    private void OnAbout(object sender, RoutedEventArgs e)
+    {
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        MessageBox.Show(this,
+            $"ReaDM {version}\n\n" +
+            "Free download manager. No nag screens, no trials, no telemetry.\n" +
+            "Segmented multi-connection HTTP(S) downloads with crash-safe resume.",
+            "About ReaDM", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    // --- Add-dialog smoke hook ------------------------------------------------
+    // Drives the File Info dialog close-to-completion for the add-dialog chunk:
+    // auto-close on probe (Start or Add Later per smokeMode), then reports row
+    // state at add time, the deferred row's unpumped queue state, the lane
+    // selector result, and the URL-history commit after completion.
+    internal void AutoSmokeAddDialog(string report, string url, string mode, string? queue)
+    {
+        // Pin eager pre-transfer off: this chunk verifies the add flows, and
+        // its add-time state assertions are about deferred vs started only.
+        _settings.StartImmediatelyWhileInfo = false;
+        _settings.Save();
+        OpenFileInfoDialog(url, null, null, smokeAutoStart: true, smokeMode: mode, presetQueue: queue);
+        var row = _manager.Rows[^1];
+        var initial = new List<string>
+        {
+            $"URL={url}",
+            $"STATE_ADD={(int)row.State}"
+        };
+        if (mode == "later")
+        {
+            initial.Add($"LATER_OK={row.State == DownloadState.Queued}");
+            // User start path for a deferred row: the row-level Resume that the
+            // Resume button drives (journal qualification + fresh probe).
+            if (row.State == DownloadState.Queued) _manager.Resume(row);
+        }
+        SmokeWrite(report, initial);
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (row.State != DownloadState.Completed && ticks < 30) return;
+            timer.Stop();
+            var storeRow = DownloadStore.Load()
+                .FirstOrDefault(d => d.TargetPath == row.TargetPath);
+            SmokeAppend(report, new[]
+            {
+                $"STATE_FINAL={(int)row.State}",
+                $"ERR={(string.IsNullOrWhiteSpace(row.ErrorMessage) ? "none" : row.ErrorMessage)}",
+                $"FILE_ALL={File.Exists(row.TargetPath)}",
+                $"STORE_Q={storeRow?.Queue ?? row.Queue}",
+                $"URLHIST={_settings.UrlHistory.Count}",
+                $"HIST0={_settings.UrlHistory.FirstOrDefault() ?? ""}"
+            });
+        };
+        timer.Start();
+    }
+
+    // --- Delete + completed-action smoke hook ----------------------------------
+    // Adds a real row against the harness, waits for its completion edge
+    // (exercising the "when a download finishes" action through the recorder
+    // seam), then drives the Remove+Delete context action with the row
+    // selected and the confirmation prompt suppressed by settings.
+    internal void AutoSmokeDeleteOpen(string report, string url, string mode)
+    {
+        _settings.CompletedFileAction = mode;
+        _settings.ConfirmDeleteFiles = false;
+        _settings.Save();
+        OpenCompletedHook = _ => { };
+        _smokeOpenedPath = null;
+        _ = _manager.AddFromUrlAsync(url, null, null);
+        var row = _manager.Rows[^1];
+        SmokeWrite(report, new[] { $"MODE={mode}", $"URL={url}" });
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (row.State != DownloadState.Completed && ticks < 45) return;
+            timer.Stop();
+            var target = row.TargetPath;
+            var dir = Path.GetDirectoryName(target) ?? "";
+            SmokeAppend(report, new[]
+            {
+                $"STATE_FINAL={(int)row.State}",
+                $"OPENED={_smokeOpenedPath ?? "none"}",
+                $"DIR={dir}"
+            });
+            // Remove+delete on the finished row: select it, then the real
+            // context-menu handler with the prompt suppressed above.
+            Downloads.SelectedItem = row;
+            OnDeleteFileFromDisk(null, null);
+            var t2 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            t2.Tick += (_, _) =>
+            {
+                t2.Stop();
+                SmokeAppend(report, new[]
+                {
+                    $"DEL_FILE_GONE={!File.Exists(target)}",
+                    $"ROWS_REMAIN={_manager.Rows.Count}",
+                    $"STORE_ROWS={DownloadStore.Load().Count}"
+                });
+            };
+            t2.Start();
+        };
+        timer.Start();
+    }
+
+    // --- Export smoke hook ------------------------------------------------------
+    // With script-preseeded completed rows plus one real deferred (Add Later)
+    // row, drives all three export scopes through the real RunExport and
+    // reports counts + contents. A preseeded State=6 row cannot stand in for
+    // the queued scope: restore maps any non-Completed state to Paused, so the
+    // live deferred row is the honest fixture.
+    internal void AutoSmokeExport(string report, string path, string? deferredUrl)
+    {
+        if (!string.IsNullOrWhiteSpace(deferredUrl))
+        {
+            _ = _manager.AddFromUrlDeferredAsync(deferredUrl, null, null);
+        }
+        var rows = _manager.Rows.ToList();
+        var first = rows.Count > 0 ? rows[0] : null;
+        var nAll = RunExport("all", path);
+        var allLines = File.ReadAllLines(path);
+        var nQueued = RunExport("queued", path);
+        var queuedLines = File.ReadAllLines(path);
+        Downloads.SelectedItem = first;
+        var nSelected = RunExport("selected", path);
+        var selectedLines = File.ReadAllLines(path);
+        Downloads.SelectedItem = null;
+        SmokeWrite(report, new[]
+        {
+            $"ROWS={rows.Count}",
+            $"EXPORT_ALL={nAll}",
+            $"ALL_URLS={string.Join("|", allLines)}",
+            $"EXPORT_QUEUED={nQueued}",
+            $"QUEUED_URLS={string.Join("|", queuedLines)}",
+            $"EXPORT_SELECTED={nSelected}",
+            $"SELECTED_URLS={string.Join("|", selectedLines)}"
+        });
+    }
+
+    // --- Completion-extras smoke hook (stamp + AV + sound) ---------------------
+    // Turns all three M19 extras on, adds one real row, waits for the
+    // completion edge, then reports the stamp, the sound recorder and the AV
+    // proof file content (cmd echo of the {file}-expanded target).
+    internal void AutoSmokeFinishers(string report, string url, string proof)
+    {
+        _settings.ApplyServerTimestamp = true;
+        _settings.PlayCompletionSound = true;
+        _settings.AvEnabled = true;
+        _settings.AvCommand = "cmd.exe";
+        _settings.AvParameters = $"/c echo {{file}} > \"{proof}\"";
+        _settings.Save();
+        PlaySoundHook = () => { };
+        _smokeStampedUtc = null;
+        _smokeSoundFired = false;
+        _smokeAvRan = false;
+        _ = _manager.AddFromUrlAsync(url, null, null);
+        var row = _manager.Rows[^1];
+        SmokeWrite(report, new[] { $"URL={url}", $"TARGET={row.TargetPath}" });
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (row.State != DownloadState.Completed && ticks < 45) return;
+            // The stamp HEAD lands asynchronously right after the edge; give
+            // it a few extra ticks before reporting.
+            if (row.State == DownloadState.Completed && _smokeStampedUtc is null && ticks < 55) return;
+            timer.Stop();
+            SmokeAppend(report, new[]
+            {
+                $"STATE_FINAL={(int)row.State}",
+                $"STAMPED={_smokeStampedUtc?.ToString("o") ?? "none"}",
+                $"SOUND={_smokeSoundFired}",
+                $"AV_RAN={_smokeAvRan}",
+                $"AV_PROOF={(File.Exists(proof) ? File.ReadAllText(proof).Trim() : "missing")}"
+            });
+        };
+        timer.Start();
+    }
+
+    // --- Eager pre-transfer smoke hook ----------------------------------------
+    // Drives the real File Info dialog with eager start enabled and holds it
+    // open, so the transfer accumulates bytes before Start is pressed. Reports
+    // the eager start, the bytes observed at dialog close, and — after the
+    // confirm path settles — one adopted row at full size. Mode "cancel" closes
+    // the dialog with Cancel instead and proves the partial row/file is gone.
+    internal void AutoSmokeEager(string report, string url, int holdMs, string mode, string? moveDir)
+    {
+        _settings.StartImmediatelyWhileInfo = true;
+        _settings.Save();
+        var cancel = string.Equals(mode, "cancel", StringComparison.OrdinalIgnoreCase);
+        var dialog = OpenFileInfoDialog(url, null, null,
+            smokeEagerHoldMs: holdMs <= 0 ? 700 : holdMs,
+            smokeCancelEager: cancel, smokeEagerMoveDir: moveDir);
+        var initial = new List<string>
+        {
+            $"URL={url}",
+            $"MODE={(cancel ? "cancel" : moveDir is null ? "start" : "move")}",
+            $"EAGER_STARTED={dialog?.EagerStarted == true}",
+            $"BYTES_BEFORE_CLOSE={dialog?.EagerBytesAtClose ?? 0}",
+            $"EAGER_TARGET={dialog?.EagerTarget ?? "none"}"
+        };
+        SmokeWrite(report, initial);
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            var rows = _manager.Rows
+                .Where(r => string.Equals(r.Url, url, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (cancel)
+            {
+                // The discard is asynchronous: wait for it to settle.
+                if (rows.Count > 0 && ticks < 10) return;
+                timer.Stop();
+                var storeRows = DownloadStore.Load()
+                    .Count(d => string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase));
+                SmokeAppend(report, new[]
+                {
+                    $"ROWS_AFTER_CANCEL={rows.Count}",
+                    $"STORE_ROWS={storeRows}"
+                });
+                return;
+            }
+            var completed = rows.FirstOrDefault(r => r.State == DownloadState.Completed);
+            if (completed is null)
+            {
+                if (ticks < 60) return;
+                timer.Stop();
+                SmokeAppend(report, new[]
+                {
+                    $"ROWS={rows.Count}",
+                    $"COMPLETED_ROWS=0",
+                    $"STATE_FINAL={(rows.Count == 0 ? -1 : (int)rows[0].State)}",
+                    "TARGET=none",
+                    $"FILE_SIZE={(rows.Count > 0 && File.Exists(rows[0].TargetPath)
+                        ? new FileInfo(rows[0].TargetPath).Length : -1)}",
+                    $"STORE_ROWS={DownloadStore.Load().Count(d =>
+                        string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase))}"
+                });
+                return;
+            }
+            // A discarded provisional row may still be settling while the fresh
+            // row has already completed; report only once the table is stable.
+            if (rows.Count > 1 && ticks < 60) return;
+            timer.Stop();
+            SmokeAppend(report, new[]
+            {
+                $"ROWS={rows.Count}",
+                $"COMPLETED_ROWS={rows.Count(r => r.State == DownloadState.Completed)}",
+                $"STATE_FINAL={(int)completed.State}",
+                $"TARGET={completed.TargetPath}",
+                $"FILE_SIZE={(File.Exists(completed.TargetPath)
+                    ? new FileInfo(completed.TargetPath).Length : -1)}",
+                $"STORE_ROWS={DownloadStore.Load().Count(d =>
+                    string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase))}"
+            });
+        };
+        timer.Start();
+    }
+
+    // --- Progress/complete dialog smoke hook ----------------------------------
+    // Three live transfers: (1) show both dialogs and sample their contents,
+    // (2) suppress both through settings, (3) start minimized. The rows live in
+    // the caller's temp directory and are removed afterwards.
+    internal async void AutoSmokeDialogs(string report, string url, string? directory)
+    {
+        var lines = new List<string> { $"URL={url}" };
+        var created = new List<DownloadRow>();
+        try
+        {
+            directory ??= Path.GetTempPath();
+            Directory.CreateDirectory(directory);
+            _settings.CompletedFileAction = "none";
+            _settings.PlayCompletionSound = false;
+            _settings.ApplyServerTimestamp = false;
+            _settings.AvEnabled = false;
+
+            _settings.ProgressStartView = "show";
+            _settings.ShowDownloadCompleteDialog = true;
+            var first = await _manager.AddFromUrlAsync(url, directory, 4);
+            created.Add(first);
+            DownloadProgressDialog? progress = null;
+            for (var i = 0; i < 400; i++)
+            {
+                if (_progressDialogs.TryGetValue(first, out var dialog) && dialog.SegmentBarCount > 0)
+                {
+                    progress = dialog;
+                    break;
+                }
+                if (first.State is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled) break;
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            // Sample after the transfer has visibly advanced so the report
+            // proves live updates, not just dialog creation.
+            await System.Threading.Tasks.Task.Delay(1600);
+            lines.Add($"PROGRESS_SHOWN={progress is not null}");
+            lines.Add($"PROGRESS_PERCENT={progress?.ShownPercent ?? "-"}");
+            lines.Add($"PROGRESS_BARS={progress?.SegmentBarCount ?? 0}");
+            lines.Add($"PROGRESS_CHIPS={progress?.ConnectionChipCount ?? 0}");
+            lines.Add($"PROGRESS_AVG={progress?.AverageValue.Text ?? "-"}");
+            lines.Add($"PROGRESS_SPEED={progress?.SpeedValue.Text ?? "-"}");
+            lines.Add($"PROGRESS_LEFT={progress?.TimeLeftValue.Text ?? "-"}");
+            lines.Add($"PROGRESS_RESUME={progress?.ResumeValue.Text ?? "-"}");
+            lines.Add($"PROGRESS_WINDOW={progress?.WindowState.ToString() ?? "-"}");
+            lines.Add($"PROGRESS_DELETE_DEFAULT={progress?.DeletePartialCheck.IsChecked}");
+            if (progress is not null)
+            {
+                CaptureDialog(progress, Path.Combine(directory, "progress.png"));
+                lines.Add($"PROGRESS_SHOT={File.Exists(Path.Combine(directory, "progress.png"))}");
+            }
+
+            _manager.Pause(first);
+            await System.Threading.Tasks.Task.Delay(600);
+            lines.Add($"PAUSE_STATUS={progress?.StatusText.Text ?? "-"}");
+            lines.Add($"PAUSE_BUTTON={progress?.PauseButton.Content ?? "-"}");
+            _manager.Resume(first);
+            await System.Threading.Tasks.Task.Delay(300);
+            lines.Add($"RESUME_STATE={first.State}");
+
+            for (var i = 0; i < 400 && !_completeDialogs.ContainsKey(first); i++)
+            {
+                if (first.State is DownloadState.Error or DownloadState.Cancelled) break;
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            if (_completeDialogs.TryGetValue(first, out var complete))
+            {
+                lines.Add("COMPLETE_SHOWN=True");
+                lines.Add($"COMPLETE_FILE={complete.ShownFile}");
+                lines.Add($"COMPLETE_AVG={complete.ShownAverage}");
+                lines.Add($"COMPLETE_TIME={complete.ShownTime}");
+                lines.Add($"COMPLETE_CANOPEN={complete.CanOpen}");
+                lines.Add($"COMPLETE_SIZE={(File.Exists(first.TargetPath) ? new FileInfo(first.TargetPath).Length : -1)}");
+                CaptureDialog(complete, Path.Combine(directory, "complete.png"));
+                lines.Add($"COMPLETE_SHOT={File.Exists(Path.Combine(directory, "complete.png"))}");
+                complete.Close();
+                await System.Threading.Tasks.Task.Delay(400);
+            }
+            else
+            {
+                lines.Add("COMPLETE_SHOWN=False");
+            }
+            lines.Add($"FIRST_STATE={first.State}");
+
+            _settings.ProgressStartView = "never";
+            _settings.ShowDownloadCompleteDialog = false;
+            var second = await _manager.AddFromUrlAsync(url, directory, 4);
+            created.Add(second);
+            var suppressedProgress = false;
+            for (var i = 0; i < 400; i++)
+            {
+                if (_progressDialogs.ContainsKey(second)) suppressedProgress = true;
+                if (second.State is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled) break;
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            await System.Threading.Tasks.Task.Delay(800);
+            lines.Add($"SUPPRESS_PROGRESS={!suppressedProgress}");
+            lines.Add($"SUPPRESS_COMPLETE={!_completeDialogs.ContainsKey(second)}");
+            lines.Add($"SECOND_STATE={second.State}");
+
+            _settings.ProgressStartView = "minimized";
+            var third = await _manager.AddFromUrlAsync(url, directory, 4);
+            created.Add(third);
+            DownloadProgressDialog? minimized = null;
+            for (var i = 0; i < 400; i++)
+            {
+                if (_progressDialogs.TryGetValue(third, out var dialog))
+                {
+                    minimized = dialog;
+                    break;
+                }
+                if (third.State is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled) break;
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            lines.Add($"MINIMIZED={minimized?.WindowState == WindowState.Minimized}");
+            for (var i = 0; i < 400 &&
+                third.State is (DownloadState.Running or DownloadState.Probing or DownloadState.Queued); i++)
+            {
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            lines.Add($"THIRD_STATE={third.State}");
+
+            _settings.ProgressStartView = "never";
+            var fourth = await _manager.AddFromUrlAsync(url, directory, 4);
+            created.Add(fourth);
+            for (var i = 0; i < 100; i++)
+            {
+                if (fourth.State == DownloadState.Running &&
+                    File.Exists(fourth.TargetPath) && new FileInfo(fourth.TargetPath).Length > 0) break;
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            lines.Add($"PARTIAL_BEFORE={File.Exists(fourth.TargetPath) && new FileInfo(fourth.TargetPath).Length > 0}");
+            CancelAndDeleteRow(fourth);
+            var removed = false;
+            for (var i = 0; i < 100; i++)
+            {
+                if (!_manager.Rows.Contains(fourth))
+                {
+                    removed = true;
+                    break;
+                }
+                await System.Threading.Tasks.Task.Delay(100);
+            }
+            lines.Add($"CANCEL_DELETE_REMOVED={removed}");
+            lines.Add($"CANCEL_DELETE_FILE_GONE={!File.Exists(fourth.TargetPath)}");
+            lines.Add("DONE=1");
+
+            foreach (var row in created.ToList())
+            {
+                if (_progressDialogs.TryGetValue(row, out var dialog)) dialog.CloseForTerminal();
+                if (_completeDialogs.TryGetValue(row, out var completeDialog)) completeDialog.Close();
+                RemoveRow(row, deleteFile: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.Message}");
+            lines.Add("DONE=0");
+        }
+        finally
+        {
+            _settings.ProgressStartView = "show";
+            _settings.ShowDownloadCompleteDialog = true;
+        }
+        SmokeWrite(report, lines);
+    }
+
+    private static void CaptureDialog(Window window, string path)
+    {
+        try
+        {
+            window.UpdateLayout();
+            var dpi = VisualTreeHelper.GetDpi(window);
+            var width = Math.Max(1, (int)Math.Round(window.ActualWidth * dpi.DpiScaleX));
+            var height = Math.Max(1, (int)Math.Round(window.ActualHeight * dpi.DpiScaleY));
+            var bitmap = new RenderTargetBitmap(width, height, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY,
+                PixelFormats.Pbgra32);
+            bitmap.Render(window);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+        }
+        catch
+        {
+            // A screenshot failure must never fail the functional smoke.
+        }
+    }
+
+    // --- Per-connection details smoke hook ------------------------------------
+    // Starts a live 8 MiB transfer, waits until the engine is running, then
+    // samples the per-segment snapshot twice to prove real progress, opens the
+    // real ConnectionsDialog non-modally and captures its rows, then waits for
+    // the transfer to finish. Reports everything the dialog is built from.
+    internal async void AutoSmokeConnections(string report, string url)
+    {
+        var lines = new List<string> { $"URL={url}" };
+        try
+        {
+            var row = await _manager.AddFromUrlAsync(url, null, 8);
+            double? sum1 = null;
+            var waited = 0;
+            while (row.State != DownloadState.Running && waited < 80)
+            {
+                await System.Threading.Tasks.Task.Delay(100);
+                waited++;
+            }
+            lines.Add($"SNAP_STATE={row.State}");
+            // Let the workers claim their first segments before sampling.
+            await System.Threading.Tasks.Task.Delay(300);
+            var snap1 = _manager.SnapshotConnections(row);
+            sum1 = snap1.Sum(s => s.Downloaded);
+            lines.Add($"CONNS_ACTIVE={snap1.Count(s => s.Status == SegmentStatus.Running)}");
+            lines.Add($"SEGMENTS_TOTAL={snap1.Count}");
+            lines.Add($"OWNERS={snap1.Where(s => s.Status == SegmentStatus.Running).Select(s => s.Connection).Distinct().Count()}");
+            lines.Add($"SUM_D1={sum1}");
+            await System.Threading.Tasks.Task.Delay(1200);
+            var snap2 = _manager.SnapshotConnections(row);
+            lines.Add($"SUM_D2={snap2.Sum(s => s.Downloaded)}");
+            lines.Add($"SEGMENTS_TOTAL_2={snap2.Count}");
+            var dialog = new ConnectionsDialog(row, () => _manager.SnapshotConnections(row))
+            {
+                Owner = this,
+                ShowInTaskbar = false
+            };
+            dialog.Show();
+            dialog.Refresh();
+            lines.Add($"DIALOG_ROWS={dialog.RowCount}");
+            lines.Add($"DIALOG_HEADER={dialog.HeaderText.Text}");
+            var first = (dialog.Grid.Items.Count > 0 ? dialog.Grid.Items[0] as ConnectionsDialog.ConnectionRow : null);
+            lines.Add($"DIALOG_FIRST={(first is null ? "none" : $"{first.Connection} | {first.Segment} | {first.Status}")}");
+            dialog.Close();
+            var ticks = 0;
+            while (row.State is DownloadState.Running or DownloadState.Probing && ticks < 120)
+            {
+                await System.Threading.Tasks.Task.Delay(500);
+                ticks++;
+            }
+            lines.Add($"STATE_FINAL={(int)row.State}");
+            lines.Add($"FILE_SIZE={(File.Exists(row.TargetPath) ? new FileInfo(row.TargetPath).Length : -1)}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.Message}");
+        }
+        SmokeWrite(report, lines);
+    }
+
+    // ZIP preview smoke: drive the real File Info dialog to its probe, run the
+    // range-based central-directory fetch, record the entries and close as
+    // Cancel. No download row must be created by a preview.
+    internal void AutoSmokeZip(string report, string url)
+    {
+        var lines = new List<string> { $"URL={url}" };
+        try
+        {
+            _settings.StartImmediatelyWhileInfo = false;
+            _settings.Save();
+            var dialog = OpenFileInfoDialog(url, null, null, smokePreview: true);
+            var result = dialog?.SmokeZipResult;
+            lines.Add($"PREVIEW_AVAILABLE={(result is { Available: true } ? "True" : "False")}");
+            if (result is null)
+            {
+                lines.Add("REASON=not-zip-like");
+            }
+            else if (!result.Available)
+            {
+                lines.Add($"REASON={result.Error}");
+            }
+            else
+            {
+                lines.Add($"ENTRIES={result.TotalEntries}");
+                lines.Add($"DIR_BYTES={result.DirectoryBytes}");
+                lines.Add($"NAMES={string.Join("|", result.Entries.Select(en => en.Name))}");
+                var first = result.Entries.FirstOrDefault(en => !en.IsDirectory);
+                lines.Add($"FIRST={(first is null ? "none" : first.Name)}");
+                lines.Add($"FIRST_SIZE={first?.UncompressedSize ?? -1}");
+            }
+            lines.Add($"ROWS={_manager.Rows.Count(r => string.Equals(r.Url, url, StringComparison.OrdinalIgnoreCase))}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.Message}");
+        }
+        SmokeWrite(report, lines);
+    }
+
+    // Restore the last normal placement, clamped to the current virtual screen
+    // so a monitor that disappeared cannot strand the window off-screen.
+    private void RestoreWindowPlacement()
+    {
+        if (_settings.WindowWidth is { } savedWidth && savedWidth > 0
+            && _settings.WindowHeight is { } savedHeight && savedHeight > 0)
+        {
+            var maxWidth = Math.Max(640, SystemParameters.VirtualScreenWidth);
+            var maxHeight = Math.Max(480, SystemParameters.VirtualScreenHeight);
+            Width = Math.Min(Math.Max(640, savedWidth), maxWidth);
+            Height = Math.Min(Math.Max(480, savedHeight), maxHeight);
+        }
+
+        if (_settings.WindowLeft is { } savedLeft && _settings.WindowTop is { } savedTop)
+        {
+            var left = SystemParameters.VirtualScreenLeft;
+            var top = SystemParameters.VirtualScreenTop;
+            var right = left + SystemParameters.VirtualScreenWidth;
+            var bottom = top + SystemParameters.VirtualScreenHeight;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = Math.Min(Math.Max(savedLeft, left), Math.Max(left, right - Width));
+            Top = Math.Min(Math.Max(savedTop, top), Math.Max(top, bottom - Height));
+        }
+
+        if (_settings.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowPlacement()
+    {
+        var bounds = RestoreBounds;
+        if (bounds.IsEmpty || double.IsNaN(bounds.Width) || double.IsNaN(bounds.Height)
+            || bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return;
+        }
+        _settings.WindowLeft = bounds.Left;
+        _settings.WindowTop = bounds.Top;
+        _settings.WindowWidth = bounds.Width;
+        _settings.WindowHeight = bounds.Height;
+        _settings.WindowMaximized = WindowState == WindowState.Maximized;
+        _settings.Save();
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        SaveWindowPlacement();
+        if (_settings.CloseToTray && !_forceExit)
+        {
+            e.Cancel = true;
+            _windowHiddenToTray = true;
+            Hide();
+            return;
+        }
+        // Pause anywhere running so journals stay CANCEL-safe across app restarts.
+        foreach (var row in _manager.Rows)
+        {
+            if (row.State == DownloadState.Running) _manager.Pause(row);
+        }
+        _tray?.Dispose();
+        _dropTarget?.Close();
+        Persist();
+    }
+
+    internal void AutoResumeRows()
+    {
+        foreach (var row in _manager.Rows)
+        {
+            if (row.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)
+            {
+                _manager.Resume(row);
+            }
+        }
+    }
+
+    // Smoke-test hooks (used by automated UI checks only).
+    private string? _smokeUrl;
+    private string? _smokeDir;
+    private int? _smokeConns;
+    private (string action, int delayMs)[]? _smokeSeq;
+    private string? _smokeRemoveMode;
+    private string? _smokeQueueUrls;
+    private string? _smokeQueueReport;
+    private int _smokeQueueMax = 1;
+    private string? _smokeScheduleReport;
+    private string? _smokeScheduleActiveReport;
+    private string? _smokeQueueSchedulerReport;
+    private int _scheduleIdleOverrideSec;
+    private string? _scheduleDailyOverride;
+    private DispatcherTimer? _scheduleTimer;
+    private DateTime? _idleSince;
+    private DateTime? _scheduleStartedAt;
+    private DateTime _smokeScheduleLastSample = DateTime.MinValue;
+    private bool _afterActionEligible;
+
+    internal void AutoAdd(string url, string? dir, int? conns, (string action, int delayMs)[]? sequence = null,
+        string? removeMode = null)
+    {
+        if (_refreshTimer.IsEnabled)
+        {
+            RunSmoke(url, dir, conns, sequence, removeMode);
+        }
+        else
+        {
+            _smokeUrl = url;
+            _smokeDir = dir;
+            _smokeConns = conns;
+            _smokeSeq = sequence;
+            _smokeRemoveMode = removeMode;
+        }
+    }
+
+    internal void AutoSmokeSchedule(string report, int idleSec, string? dailyTime)
+    {
+        _scheduleIdleOverrideSec = Math.Clamp(idleSec, 0, 3600);
+        _scheduleDailyOverride = dailyTime;
+        if (_refreshTimer.IsEnabled)
+        {
+            _smokeScheduleActiveReport = report;
+            _scheduleStartedAt = DateTime.UtcNow;
+            try { File.AppendAllText(report, $"sampler=1s idleSec={idleSec} daily={dailyTime ?? "-"}\n"); } catch { }
+            StartScheduleMonitor();
+            return;
+        }
+        _smokeScheduleReport = report;
+    }
+
+    // Schedule triggers mirror the behavioral reference: (1) idle - when no
+    // download is running for the configured idle window and Paused/Error rows
+    // exist, enqueue them (queue preserves store order and honors the global
+    // max-concurrent gate); (2) daily - at/after a HH:MM wall-clock time, once
+    // per calendar day (LastScheduleTriggerDate persists the guard).
+    private void StartScheduleMonitor()
+    {
+        var idleEnabled = _scheduleIdleOverrideSec > 0 || _settings.ScheduleIdleEnabled;
+        var dailyEnabled = _scheduleDailyOverride is not null || _settings.ScheduleDailyEnabled;
+        if (!idleEnabled && !dailyEnabled)
+        {
+            _scheduleTimer?.Stop();
+            return;
+        }
+        _scheduleStartedAt ??= DateTime.UtcNow;
+        _scheduleTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _scheduleTimer.Tick -= OnScheduleTick;
+        _scheduleTimer.Tick += OnScheduleTick;
+        _scheduleTimer.Start();
+        if (_smokeScheduleActiveReport is { } dbg)
+        {
+            try { File.AppendAllText(dbg, $"monitor=attached rows={_manager.Rows.Count} idle={idleEnabled} daily={dailyEnabled}\n"); } catch { }
+        }
+    }
+
+    private void OnScheduleTick(object? sender, EventArgs e)
+    {
+        var idleEnabled = _scheduleIdleOverrideSec > 0 || _settings.ScheduleIdleEnabled;
+        var dailyEnabled = _scheduleDailyOverride is not null || _settings.ScheduleDailyEnabled;
+
+        if (idleEnabled)
+        {
+            var idleSpan = _scheduleIdleOverrideSec > 0
+                ? TimeSpan.FromSeconds(_scheduleIdleOverrideSec)
+                : TimeSpan.FromMinutes(Math.Clamp(_settings.ScheduleIdleMinutes, 1, 1440));
+            if (_manager.ActiveRuns > 0)
+            {
+                _idleSince = null;
+            }
+            else
+            {
+                _idleSince ??= DateTime.UtcNow;
+                var idle = DateTime.UtcNow - _idleSince.Value;
+                if (idle >= idleSpan && _manager.QueuedCount == 0)
+                {
+                    TriggerSchedule("idle");
+                    _idleSince = null;
+                }
+            }
+        }
+
+        if (dailyEnabled)
+        {
+            var hhmm = _scheduleDailyOverride ?? _settings.ScheduleDailyTime;
+            var now = DateTime.Now;
+            var today = now.ToString("yyyy-MM-dd");
+            if (hhmm is { } parsed && TimeSpan.TryParse(parsed, System.Globalization.CultureInfo.InvariantCulture, out var at)
+                && now.TimeOfDay >= at && _settings.LastScheduleTriggerDate != today)
+            {
+                _settings.LastScheduleTriggerDate = today;
+                _settings.Save();
+                TriggerSchedule("daily");
+            }
+        }
+
+        var rep = _smokeScheduleActiveReport;
+        if (rep is null) return;
+
+        var probes = string.Empty;
+        if ((DateTime.UtcNow - _smokeScheduleLastSample).TotalSeconds >= 5)
+        {
+            probes = SampleScheduleText();
+        }
+
+        var rows = _manager.Rows.ToList();
+        if (rows.Count > 0 && rows.All(r => r.State == DownloadState.Completed))
+        {
+            _scheduleTimer?.Stop();
+            probes += $"FINAL rows={rows.Count}\n";
+            _smokeScheduleActiveReport = null;
+            // After-action: only for scheduler-originated runs that actually
+            // pulled the trigger; a lingering list of Completed rows alone
+            // must not exit the app.
+            if (_afterActionEligible)
+            {
+                _afterActionEligible = false;
+                switch (_settings.ScheduleAfterAction)
+                {
+                    case "exit":
+                        probes += "AFTER_ACTION=exit\n";
+                        try { if (probes.Length > 0) File.AppendAllText(rep, probes); } catch { }
+                        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Close());
+                        return;
+                }
+            }
+        }
+        try { if (probes.Length > 0) File.AppendAllText(rep, probes); } catch { }
+    }
+
+    private void TriggerSchedule(string reason)
+    {
+        var count = _manager.PendingScheduleRows().Count;
+        if (count == 0 && _manager.QueuedCount == 0) return;
+        _afterActionEligible = true;
+        _manager.EnqueueForSchedule();
+        if (_smokeScheduleActiveReport is { } rep)
+        {
+            try { File.AppendAllText(rep, $"TRIGGER {reason} rows={count}\n"); } catch { }
+        }
+    }
+
+    private string SampleScheduleText()
+    {
+        _smokeScheduleLastSample = DateTime.UtcNow;
+        var idleTxt = _idleSince is { } i ? ((int)(DateTime.UtcNow - i).TotalSeconds).ToString() : "-";
+        var elapsed = _scheduleStartedAt is { } s ? (int)(DateTime.UtcNow - s).TotalSeconds : 0;
+        var errs = string.Join(";", _manager.Rows.Select(r =>
+        {
+            var st = r.StatusText;
+            return r.State == DownloadState.Error || (r.State == DownloadState.Paused && r.ErrorMessage is not null)
+                ? $"{r.FileNameText}={st}"
+                : null;
+        }).Where(x => x is not null).Take(2));
+        return $"t{elapsed} idle={idleTxt} pend={_manager.PendingScheduleRows().Count} q={_manager.QueuedCount} run={_manager.ActiveRuns}" +
+               (errs.Length > 0 ? " err=" + errs : string.Empty) + "\n";
+    }
+
+    internal void AutoSmokeQueue(string urls, string? dir, string report, int max = 1)
+    {
+        if (_refreshTimer.IsEnabled)
+        {
+            RunSmokeQueue(urls, dir, report, max);
+            return;
+        }
+        _smokeQueueUrls = urls;
+        _smokeQueueReport = report;
+        _smokeDir = dir;
+        _smokeQueueMax = max;
+    }
+
+    // Queue concurrency gate check: adds the URLs in order with the gate clamped
+    // to `max` and samples row states into the report; a correct pump never
+    // starts more than `max` downloads at once and drains everything terminal.
+    private void RunSmokeQueue(string urls, string? dir, string report, int max = 1)
+    {
+        _settings.MaxConcurrentDownloads = Math.Clamp(max, 1, 20);
+        foreach (var u in urls.Split(','))
+        {
+            _ = _manager.AddFromUrlAsync(u.Trim(), dir, null);
+        }
+        var sw = Stopwatch.StartNew();
+        var sampler = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(350) };
+        sampler.Tick += (_, _) =>
+        {
+            var parts = new List<string>();
+            var allTerminal = true;
+            foreach (var row in _manager.Rows)
+            {
+                var name = row.State == DownloadState.Queued ? $"queue:{row.FileNameText}" : row.FileNameText;
+                parts.Add($"{name}={row.State}");
+                if (row.State is not (DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error)) allTerminal = false;
+            }
+            try { File.AppendAllText(report, $"t{sw.ElapsedMilliseconds} " + string.Join(" | ", parts) + "\n"); } catch { }
+            if (allTerminal)
+            {
+                sampler.Stop();
+                try { File.AppendAllText(report, $"FINAL {string.Join(" | ", parts)}\n"); } catch { }
+            }
+            else if (sw.ElapsedMilliseconds > 90000)
+            {
+                sampler.Stop();
+                try { File.AppendAllText(report, "TIMEOUT\n"); } catch { }
+            }
+        };
+        sampler.Start();
+    }
+
+    private void RunSmoke(string url, string? dir, int? conns, (string action, int delayMs)[]? sequence,
+        string? removeMode = null)
+    {
+        var row = _manager.AddPendingRow(url, dir, conns);
+        if (sequence is null && removeMode is null)
+        {
+            _ = _manager.RunRowAsync(row);
+            return;
+        }
+        if (removeMode is { } mode)
+        {
+            // Wait for the run to reach a terminal state, then exercise the
+            // real removal path (RemoveRow) with the scripted file choice.
+            var waitTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(250)
+            };
+            waitTimer.Tick += (_, _) =>
+            {
+                if (row.State is DownloadState.Running or DownloadState.Probing) return;
+                waitTimer.Stop();
+                RemoveRow(row, deleteFile: mode == "delete");
+            };
+            waitTimer.Start();
+        }
+        if (sequence is not null)
+        {
+            foreach (var (action, delayMs) in sequence)
+            {
+                var timer = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromMilliseconds(delayMs)
+                };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    switch (action)
+                    {
+                        case "pause": _manager.Pause(row); break;
+                        case "resume": _manager.Resume(row); break;
+                        case "cancel": _manager.Cancel(row); break;
+                    }
+                };
+                timer.Start();
+            }
+        }
+        _ = _manager.RunRowAsync(row);
+    }
+
+    // --- Drag-drop intake (M2) ---------------------------------------------
+    // Accepted drags: browser URL text (address bar, a link) or a .url
+    // shortcut file. They enter the same offer path as a manual Add — the
+    // File Info dialog with suggestion machinery — so no separate UI logic.
+
+    private void OnListDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = DropUrl(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnListDrop(object sender, DragEventArgs e) => OfferDroppedData(e.Data);
+
+    // Scripted hooks reuse the exact production pipeline: --smoke-drop feeds
+    // application text, --smoke-drop-file feeds a FileDrop data object. With
+    // --smoke-info also passed, the offered dialog auto-Starts after probe.
+    internal void AutoSmokeDropText(string text, bool smokeAutoStart = false)
+    {
+        var data = new DataObject();
+        data.SetData(DataFormats.Text, text);
+        OfferDroppedData(data, smokeAutoStart);
+    }
+
+    internal void AutoSmokeDropFile(string path, bool smokeAutoStart = false)
+    {
+        var data = new DataObject();
+        data.SetData(DataFormats.FileDrop, new[] { path });
+        OfferDroppedData(data, smokeAutoStart);
+    }
+
+    // Scripted drag-out probe: --smoke-dragout runs the same data builder
+    // the real MouseMove drag uses and reports the offer/decline outcome on
+    // the status line, so headless tests can assert the decision path.
+    internal void AutoSmokeDragOutProbe()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (_manager.Rows.Count == 0)
+            {
+                StatusLine.Text = "dragout-declined: no rows";
+                return;
+            }
+            var list = TryBuildFileDropList(_manager.Rows[0]);
+            StatusLine.Text = list is null
+                ? "dragout-declined"
+                : "dragout-ok: " + string.Join(";", list.Cast<string>());
+        });
+    }
+
+    internal void OfferDroppedData(IDataObject data, bool smokeAutoStart = false)
+    {
+        if (DropUrl(data) is not { } url) return;
+        // Dropped links are implicit captures, so they follow the start-dialog
+        // preference too; a manual Add URL still always opens the dialog.
+        if (!_settings.ShowStartDialog)
+        {
+            CaptureUrl(url);
+            return;
+        }
+        OpenFileInfoDialog(url, null, null, smokeAutoStart);
+    }
+
+    internal static string? DropUrl(IDataObject data)
+    {
+        if (data.GetDataPresent(DataFormats.Text, true)
+            && data.GetData(DataFormats.Text, true) is string text)
+        {
+            var token = FirstHttpUrl(text);
+            if (token is not null) return token;
+        }
+        if (data.GetDataPresent(DataFormats.FileDrop)
+            && data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var path in files)
+            {
+                if (string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        foreach (var line in File.ReadAllLines(path))
+                        {
+                            if (line.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)
+                                && FirstHttpUrl(line[4..].Trim()) is { } parsed)
+                            {
+                                return parsed;
+                            }
+                        }
+                    }
+                    catch (IOException)
+                    {
+                        // unreadable shortcut: just decline silently below
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static string? FirstHttpUrl(string text)
+    {
+        var match = Regex.Match(text, @"https?://[^\s""'<>]+", RegexOptions.IgnoreCase);
+        return match.Success ? match.Value.TrimEnd('.', ',', ';', ')', '>') : null;
+    }
+
+    // IDM's grid behavior: a right-click operates on the row under the
+    // cursor, so pre-select that row before the context menu opens.
+    private void OnListPreviewRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (HitListItem(e.OriginalSource as DependencyObject) is { } item)
+        {
+            item.IsSelected = true;
+        }
+    }
+
+    private static ListViewItem? HitListItem(DependencyObject? source)
+    {
+        var dep = source;
+        while (dep is not null && dep is not ListViewItem)
+        {
+            dep = System.Windows.Media.VisualTreeHelper.GetParent(dep);
+        }
+        return dep as ListViewItem;
+    }
+
+    // Drag-out (M2): pressing the left button inside a row and moving past
+    // the system drag threshold offers that row's file as a FileDrop list,
+    // draggable into Explorer or any shell drop target. Rows whose file is
+    // missing on disk (error / cancelled without partial) decline.
+    private System.Windows.Point? _dragStart;
+
+    private void OnListMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        _dragStart = e.GetPosition(Downloads);
+    }
+
+    // IDM behavior: double-clicking a list row opens its properties dialog.
+    private void OnRowDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (HitListItem(e.OriginalSource as DependencyObject) is null) return;
+        if (Downloads.SelectedItem is DownloadRow row &&
+            _progressDialogs.TryGetValue(row, out var progress))
+        {
+            progress.Show();
+            progress.WindowState = WindowState.Normal;
+            progress.Activate();
+            return;
+        }
+        if (Downloads.SelectedItem is DownloadRow) OpenRowProperties(focusUrl: false);
+    }
+
+    private void OnListMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (e.LeftButton != System.Windows.Input.MouseButtonState.Pressed || _dragStart is not { } start) return;
+        var pos = e.GetPosition(Downloads);
+        if (Math.Abs(pos.X - start.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(pos.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragStart = null; // a press starts at most one OLE drag
+        if (HitListItem(e.OriginalSource as DependencyObject) is not { } item) return;
+        if (Downloads.ItemContainerGenerator.ItemFromContainer(item) is not DownloadRow row) return;
+        if (TryBuildFileDropList(row) is not { } list) return;
+        var data = new DataObject();
+        data.SetFileDropList(list);
+        try
+        {
+            _ = DragDrop.DoDragDrop(Downloads, data, DragDropEffects.Copy | DragDropEffects.Move);
+        }
+        catch
+        {
+            // no external receiver accepted the drag; nothing more to do
+        }
+    }
+
+    private static System.Collections.Specialized.StringCollection? TryBuildFileDropList(DownloadRow row)
+    {
+        if (string.IsNullOrEmpty(row.TargetPath) || !File.Exists(row.TargetPath)) return null;
+        return new System.Collections.Specialized.StringCollection { row.TargetPath };
+    }
+
+    private void OnOpenFolder(object sender, RoutedEventArgs e)
+    {
+        if (Downloads.SelectedItem is DownloadRow row && File.Exists(row.TargetPath))
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"/select,\"{row.TargetPath}\""
+            });
+        }
+    }
+
+    internal async void HandleCliCommand(
+        string? url,
+        string? savePath,
+        string? fileName,
+        bool silent,
+        bool addToQueue,
+        bool startQueue,
+        bool exitOnComplete)
+    {
+        ShowFromTray();
+
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            var trimmedUrl = url.Trim();
+            if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri) ||
+                uri.Scheme is not ("http" or "https"))
+            {
+                StatusLine.Text = $"Ignored invalid CLI URL: {url}";
+                if (!silent)
+                {
+                    MessageBox.Show(this,
+                        $"The URL '{url}' is not a valid HTTP or HTTPS address.",
+                        "ReaDM", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                return;
+            }
+
+            var targetDir = !string.IsNullOrWhiteSpace(savePath) ? savePath.Trim() : null;
+            var targetName = !string.IsNullOrWhiteSpace(fileName) ? fileName.Trim() : null;
+
+            if (silent)
+            {
+                var row = await AddDownloadAsync(new AddDownloadRequest(trimmedUrl, targetDir, null,
+                    FileNameOverride: targetName, Deferred: addToQueue, Silent: true));
+                if (row is not null)
+                {
+                    if (addToQueue)
+                    {
+                        StatusLine.Text = $"Added to queue (deferred): {targetName ?? trimmedUrl}";
+                    }
+                    else
+                    {
+                        StatusLine.Text = $"Downloading: {targetName ?? trimmedUrl}";
+                        if (exitOnComplete) WatchForExitOnComplete(row);
+                    }
+                }
+            }
+            else
+            {
+                var dialog = OpenFileInfoDialog(trimmedUrl, targetDir, null,
+                    smokeMode: addToQueue ? "later" : null,
+                    presetQueue: addToQueue ? "General" : null,
+                    primeFileName: targetName);
+
+                if (exitOnComplete && dialog?.TryGetResult(out _) == true && dialog.EagerRow is { } eager)
+                {
+                    WatchForExitOnComplete(eager);
+                }
+            }
+        }
+
+        if (startQueue)
+        {
+            StartQueueNow(SelectedQueueLane());
+        }
+    }
+
+    private void WatchForExitOnComplete(DownloadRow row)
+    {
+        if (row.State == DownloadState.Completed)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                Application.Current.Shutdown();
+            }));
+            return;
+        }
+
+        System.ComponentModel.PropertyChangedEventHandler? handler = null;
+        handler = (s, e) =>
+        {
+            if (e.PropertyName == nameof(DownloadRow.State) && row.State == DownloadState.Completed)
+            {
+                row.PropertyChanged -= handler;
+                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    Application.Current.Shutdown();
+                }));
+            }
+        };
+        row.PropertyChanged += handler;
+    }
+}
+

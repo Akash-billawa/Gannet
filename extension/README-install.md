@@ -1,0 +1,99 @@
+# ReaDM connector — install (developer mode)
+
+Clean-room minimal MV3 extension with three jobs: automatic takeover of
+capturable link/browser downloads, a "Download with ReaDM" context-menu entry,
+and a floating media panel on pages with video or audio. It never downloads
+anything itself - it forwards candidates (plus the browser's cookies,
+User-Agent and page Referer for the exact URL) to the ReaDM native messaging
+host, which hands them to the running ReaDM shell.
+
+## 1. Build the host
+
+The native host is `src\ReaDM.Host` — a tiny stdio wrapper speaking the
+native-messaging spec (4-byte little-endian length-prefixed JSON on
+stdin/stdout). It validates the payload, forwards it to the running ReaDM shell
+over the `ReaDM.Capture` named pipe, and acks `{ok, count, error}` back to
+the browser. Media batches also carry the page URL as the Referer.
+
+    dotnet build C:\ReaDM\src\ReaDM.Host\ReaDM.Host.csproj
+
+For local testing you can skip the browser entirely and send a capture
+request with the harness:
+
+    ReaDM.Harness.exe --nm-send "https://example.com/file.zip"
+
+The running ReaDM shell opens its File Info dialog with the URL prefilled —
+the same path a browser capture will take.
+
+If the target machine has no .NET 8 runtime on PATH, publish self-contained
+instead (`dotnet publish src\ReaDM.Host -c Release -r win-x64
+--self-contained -p:PublishSingleFile=true`) and pass the published exe to
+the registration script's `-HostExe`.
+
+## 2. Load the extension
+
+1. Chrome / Edge / Firefox: Extensions page -> enable developer mode.
+2. "Load unpacked" -> select this `extension/` folder.
+3. Copy the extension ID shown on the card.
+
+## 3. Register the host manifest
+
+`register-host.ps1` generates the real manifest (built exe path + your
+extension id) into `%LOCALAPPDATA%\ReaDM.Host\com.readm.host.json` and writes the
+per-user (HKCU, no admin) registry key for the browsers you choose:
+
+    pwsh extension\register-host.ps1 -ExtensionId "your28charExtensionId"
+    pwsh extension\register-host.ps1 -ExtensionId "..." -Browsers Chrome,Edge,Firefox
+
+It auto-detects `src\ReaDM.Host\bin\{Debug,Release}\net8.0\ReaDM.Host.exe`
+(or take `-HostExe`), and accepts comma-separated values (also works via
+`pwsh -File`, which does not split arrays). `extension\com.readm.host.json`
+stays as the placeholder template; the live copy is the generated one. Re-run
+the script any time the id or binary location changes.
+
+## 4. Use
+
+Left-click a link whose path ends in a capturable type (archives, installers,
+documents, audio/video, subtitle files) or that carries a `download`
+attribute; the extension hands it to ReaDM instead of letting the browser
+download it. Hold **Ctrl** (or Cmd) to force capture of any http(s) link, or
+**Alt**/**Shift** to leave the click to the browser. Browser-native downloads
+that still start (Content-Disposition, a missed click) are intercepted through
+`downloads.onCreated`; the browser copy is cancelled only after ReaDM acks the
+handoff, and a 15 s fallback window keeps redirects from re-capturing it.
+
+Right-click any link -> "Download with ReaDM" also opens the URL in the
+shell's File Info dialog.
+
+On a page with media, a pill appears at the bottom-right ("ReaDM � N video �
+N music"). Click it, untick anything you do not want, then pick **Video (n)**,
+**Music (n)** or **Both (n)**. The batch is queued straight into the shell
+(no dialog) with the page URL as Referer, so hot-link protected hosts accept
+it. Order Online and queue actions apply as usual.
+
+Captures read cookies with `chrome.cookies.getAll({url})` and forward them
+with the page UA/Referer; ReaDM scopes those cookies to the captured URL and
+passes them to the HTTP engine and to yt-dlp (temporary Netscape file, deleted
+after the run). Cookies are cached for 30 s per exact URL, capped at 64
+cookies / 64 KiB, and are persisted with the download job so resumes keep
+working after a shell restart.
+
+**MV3 limitation:** Chrome/Edge no longer allow blocking `webRequest` response
+takeover, so ReaDM cannot sniff the final `Content-Type` before the browser
+starts a download. Automatic capture therefore keys off the URL extension,
+`download` attributes, and `downloads.onCreated`; a server that serves an
+extensionless attachment still reaches the context menu / media panel but may
+not be taken over automatically.
+
+Scope: progressive http(s) media plus HLS and DASH. The worker taps network
+requests for `.m3u8`/`.mpd` manifests, so streams that only exist as MSE
+`blob:` URLs still appear in the panel after the first segment request
+(`hls`/`dash` badge). HLS downloads work for unencrypted and AES-128 content;
+SAMPLE-AES / Widevine / PlayReady rows are refused as DRM. DASH manifests are
+parsed in the page and expanded into one row per clear video quality (the
+highest is checked; the best clear audio track is selected automatically).
+The shell downloads both tracks and remuxes them into a playable MP4. DRM
+representations are refused. `blob:` and `data:` URLs are still skipped by the
+DOM pass. Detection runs in the top frame, so media inside cross-origin
+iframes is not offered. Reload the unpacked extension after updating (current
+version 0.5.2).

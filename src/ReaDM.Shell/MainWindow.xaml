@@ -1,0 +1,498 @@
+<Window x:Class="ReaDM.Shell.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ReaDM" Icon="app.ico" Height="719" Width="1135" WindowStartupLocation="CenterScreen"
+        Background="#393939" Loaded="OnLoaded" Closing="OnClosing">
+    <Window.Resources>
+        <!-- Cell template for File Name with Category icon -->
+        <DataTemplate x:Key="FileNameCellTemplate">
+            <Grid VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Path Data="{Binding CategoryIconGeometry}" Fill="{Binding CategoryColorBrush}" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center" Stretch="Uniform" />
+                <TextBlock Grid.Column="1" Text="{Binding FileNameText}" Foreground="#ffffff" VerticalAlignment="Center" FontSize="11"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding FileTooltipText}" />
+                <Border Grid.Column="2" Margin="6,0,2,0" Padding="4,1" CornerRadius="2"
+                        Background="{Binding MediaTypeBadgeBackground}"
+                        Visibility="{Binding MediaTypeBadgeVisibility}"
+                        ToolTip="{Binding FileTooltipText}">
+                    <TextBlock Text="{Binding MediaTypeBadgeText}" FontSize="9" FontWeight="SemiBold"
+                               Foreground="{Binding MediaTypeBadgeForeground}" />
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Neon Toolbar Button Style -->
+        <Style x:Key="IdmToolbarButton" TargetType="Button">
+            <Setter Property="Width" Value="74" />
+            <Setter Property="Height" Value="68" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2" Padding="2">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#4a4a4a" />
+                                <Setter TargetName="border" Property="BorderBrush" Value="#666666" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#2b2b2b" />
+                                <Setter TargetName="border" Property="BorderBrush" Value="#888888" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.38" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Toolbar Button Label Style -->
+        <Style x:Key="ToolbarLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="#ffffff" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <!-- Dark ScrollBar Style -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="#202020" />
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="{TemplateBinding Background}">
+                            <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}"
+                                   IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton x:Name="DecreasePage"
+                                                  Command="{x:Static ScrollBar.PageUpCommand}"
+                                                  Focusable="False" Opacity="0" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Background="#555555" BorderThickness="0" />
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton x:Name="IncreasePage"
+                                                  Command="{x:Static ScrollBar.PageDownCommand}"
+                                                  Focusable="False" Opacity="0" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+                                <Setter TargetName="DecreasePage" Property="Command"
+                                        Value="{x:Static ScrollBar.PageLeftCommand}" />
+                                <Setter TargetName="IncreasePage" Property="Command"
+                                        Value="{x:Static ScrollBar.PageRightCommand}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="Height" Value="12" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ListViewItem Grid Lines and Selection Style -->
+        <Style TargetType="ListViewItem">
+            <Setter Property="Height" Value="19" />
+            <Setter Property="Foreground" Value="#ffffff" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="#555555" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="true">
+                            <GridViewRowPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="true">
+                                <Setter TargetName="Bd" Property="Background" Value="#173e65" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#1b4f80" />
+                                <Setter Property="Foreground" Value="#ffffff" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsSelected" Value="true" />
+                                    <Condition Property="Selector.IsSelectionActive" Value="false" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="#142c44" />
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- GridViewColumnHeader Dark Theme Style -->
+        <Style TargetType="GridViewColumnHeader">
+            <Setter Property="Background" Value="#191919" />
+            <Setter Property="Foreground" Value="#ffffff" />
+            <Setter Property="BorderBrush" Value="#555555" />
+            <Setter Property="BorderThickness" Value="0,0,1,1" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridViewColumnHeader">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                            </Border>
+                            <Thumb x:Name="PART_HeaderGrip" Width="7" Margin="-1,0"
+                                   HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                                   Background="Transparent" BorderThickness="0"
+                                   Cursor="SizeWE" Focusable="False" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- TreeViewItem IDM Selection Style -->
+        <Style TargetType="TreeViewItem">
+            <Setter Property="Foreground" Value="#ffffff" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Padding" Value="1,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TreeViewItem">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <ToggleButton x:Name="Expander" Style="{x:Null}" Focusable="False" IsChecked="{Binding Path=IsExpanded, RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press" Width="12" Height="12" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent" Width="12" Height="12">
+                                            <Path x:Name="ExpandPath" Data="M 2 2 L 6 6 L 2 10 Z" Fill="#888888" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="ExpandPath" Property="Data" Value="M 2 4 L 10 4 L 6 8 Z" />
+                                                <Setter TargetName="ExpandPath" Property="Fill" Value="#cccccc" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Border x:Name="SelectionBorder" Grid.Column="1" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="2" Padding="2,0" Margin="0">
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                            </Border>
+                            <ItemsPresenter x:Name="ItemsHost" Grid.Column="1" Grid.Row="1" Margin="0" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="HasItems" Value="false">
+                                <Setter TargetName="Expander" Property="Visibility" Value="Hidden" />
+                            </Trigger>
+                            <Trigger Property="IsExpanded" Value="false">
+                                <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="true">
+                                <Setter TargetName="SelectionBorder" Property="Background" Value="#173b61" />
+                                <Setter TargetName="SelectionBorder" Property="BorderBrush" Value="#0078d7" />
+                                <Setter Property="Foreground" Value="#ffffff" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- IDM Menu Bar -->
+        <Menu Grid.Row="0" x:Name="MainMenu" Height="20" Background="#202020" Foreground="#ffffff" BorderBrush="#2c2c2c" BorderThickness="0,0,0,1">
+            <MenuItem Header="_Tasks">
+                <MenuItem Header="Add batch _download..." InputGestureText="Ctrl+Shift+B" Click="OnAddBatch" />
+                <Separator Background="#333333" />
+                <MenuItem Header="_Import from clipboard" Click="OnImportClipboard" />
+                <MenuItem Header="Import from _text file..." Click="OnImportFile" />
+                <MenuItem Header="E_xport URL list..." Click="OnExportFile" />
+                <Separator Background="#333333" />
+                <MenuItem Header="E_xit" Click="OnExit" />
+            </MenuItem>
+            <MenuItem Header="_File">
+                <MenuItem Header="Add _URL..." InputGestureText="Ctrl+N" Click="OnAddUrl" />
+                <MenuItem Header="Stop _All" Click="OnStopAll" />
+                <MenuItem Header="Delete _Completed" Click="OnDeleteCompleted" />
+                <Separator Background="#333333" />
+                <MenuItem Header="_Appearance..." Click="OnAppearance" />
+                <MenuItem Header="_Settings..." Click="OnSettings" />
+                <Separator Background="#333333" />
+                <MenuItem Header="E_xit" Click="OnExit" />
+            </MenuItem>
+            <MenuItem Header="_Downloads">
+                <MenuItem Header="_Pause" Click="OnPause" />
+                <MenuItem Header="Res_ume" Click="OnResume" />
+                <MenuItem Header="_Stop" Click="OnPause" />
+                <MenuItem Header="_Cancel" Click="OnCancel" />
+                <Separator Background="#333333" />
+                <MenuItem Header="_Redownload" Click="OnRedownload" />
+                <MenuItem Header="_Remove" InputGestureText="Del" Click="OnRemove" />
+                <MenuItem Header="_Delete File" InputGestureText="Shift+Del" Click="OnDeleteFileFromDisk" />
+                <Separator Background="#333333" />
+                <MenuItem Header="_Scheduler..." Click="OnScheduler" />
+                <MenuItem Header="Start _Queue" Click="OnStartQueue" />
+                <MenuItem Header="Stop Q_ueue" Click="OnStopQueue" />
+                <Separator Background="#333333" />
+                <MenuItem Header="Resume _All" Click="OnMenuResumeAll" />
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="_Categories" Click="OnToggleCategories" />
+                <MenuItem Header="_Arrange Columns..." Click="OnArrangeColumns" />
+                <MenuItem Header="_Drop Basket" Click="OnToggleDropTarget" />
+                <Separator Background="#333333" />
+                <MenuItem Header="_Refresh" InputGestureText="F5" Click="OnRefreshView" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Tip of the Day..." Click="OnTipOfDay" />
+                <MenuItem Header="_About ReaDM..." Click="OnAbout" />
+                <MenuItem Header="_Tell a Friend..." Click="OnTellAFriend" />
+            </MenuItem>
+            <MenuItem Header="_Registration">
+                <MenuItem Header="Register browser _integration..." Click="OnRegisterIntegration" />
+                <MenuItem Header="_Registration Info..." Click="OnRegistrationInfo" />
+            </MenuItem>
+        </Menu>
+
+        <!-- IDM Neon Toolbar -->
+        <Border Grid.Row="1" Background="#393939" BorderBrush="#555555" BorderThickness="0,0,0,1" Padding="4,2,4,3">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- 1. Add URL -->
+                    <Button x:Name="AddButton" Style="{StaticResource IdmToolbarButton}" Click="OnAddUrl" ToolTip="Add URL (Ctrl+N)">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M12,4 V20 M4,12 H20" Stroke="#00e676" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Add URL" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 2. Resume -->
+                    <Button x:Name="ResumeButton" Style="{StaticResource IdmToolbarButton}" Click="OnResume" ToolTip="Resume selected download">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M12,2 A10,10 0 1 1 11.99,2 M12,7 V17 M8,13 L12,17 L16,13" Stroke="#00e5ff" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Resume" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 3. Stop -->
+                    <Button x:Name="PauseButton" Style="{StaticResource IdmToolbarButton}" Click="OnPause" ToolTip="Stop (Pause) selected download">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M6,6 H18 V18 H6 Z" Stroke="#54a0ff" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Stop" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 4. Stop All -->
+                    <Button x:Name="StopAllButton" Style="{StaticResource IdmToolbarButton}" Click="OnStopAll" ToolTip="Stop all active downloads">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M6,8 V4 C6,3 7,3 7.5,4 V9 M9,4 V3 C9,2 10,2 10.5,3 V9 M12,5 V3.5 C12,2.5 13,2.5 13.5,3.5 V9 M15,7 V5.5 C15,4.5 16,4.5 16.5,5.5 V13 C16.5,17 14,20 10.5,20 C8,20 5.5,17.5 5.5,14 L5.5,10 C5.5,9 6.5,9 7,10" Stroke="#ff9f43" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Stop All" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 5. Delete -->
+                    <Button x:Name="RemoveButton" Style="{StaticResource IdmToolbarButton}" Click="OnRemove" ToolTip="Delete selected download">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M5,7 H19 M9,4 H15 M7,7 L8,20 H16 L17,7 M10,10 V16 M14,10 V16" Stroke="#feca57" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Delete" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 6. Delete Completed -->
+                    <Button x:Name="DeleteCompletedButton" Style="{StaticResource IdmToolbarButton}" Click="OnDeleteCompleted" ToolTip="Delete all completed downloads">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M4,7 H16 M8,4 H12 M6,7 L7,19 H13 L14,7 M13,13 L16,16 L22,9" Stroke="#ff4081" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Delete Co..." Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 7. Options -->
+                    <Button x:Name="SettingsButton" Style="{StaticResource IdmToolbarButton}" Click="OnSettings" ToolTip="Options / Settings">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M12,8 A4,4 0 1 1 11.99,8 M12,2 V5 M12,19 V22 M2,12 H5 M19,12 H22 M4.9,4.9 L7,7 M17,17 L19.1,19.1 M4.9,19.1 L7,17 M17,7 L19.1,4.9" Stroke="#9c88ff" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Options" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 8. Scheduler -->
+                    <Button x:Name="SchedulerButton" Style="{StaticResource IdmToolbarButton}" Click="OnScheduler" ToolTip="Scheduler">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M12,5 A8,8 0 1 1 11.99,5 M12,9 V13 L15,15 M4,3 L7,5 M20,3 L17,5 M6,19 L4,21 M18,19 L20,21" Stroke="#ff7675" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Scheduler" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 9. Start Queue -->
+                    <Button x:Name="StartQueueButton" Style="{StaticResource IdmToolbarButton}" Click="OnStartQueue" ToolTip="Start main download queue">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M3,5 H9 L11,7 H21 V19 H3 Z M12,9 V16 M9,13 L12,16 L15,13" Stroke="#48dbfb" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Start Qu..." Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 10. Stop Queue -->
+                    <Button x:Name="StopQueueButton" Style="{StaticResource IdmToolbarButton}" Click="OnStopQueue" ToolTip="Stop main download queue">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M3,5 H9 L11,7 H21 V19 H3 Z M10,10 H14 V14 H10 Z" Stroke="#8395a7" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Stop Qu..." Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 11. Tell a Friend -->
+                    <Button x:Name="TellFriendButton" Style="{StaticResource IdmToolbarButton}" Click="OnTellAFriend" ToolTip="Tell a Friend">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Path Data="M7,11 V20 H3 V11 Z M7,20 H16 C17.5,20 18.5,19 18.5,17.5 L19.5,12.5 C19.5,11.5 18.5,11 17.5,11 H13 L14,7 C14,5.5 13,4 12,4 L8,11" Stroke="#fd79a8" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="32" Height="32" Stretch="Uniform" Margin="0,2,0,2" />
+                            <TextBlock Text="Tell a Friend" Style="{StaticResource ToolbarLabel}" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Hidden alias for CancelButton -->
+                    <Button x:Name="CancelButton" Visibility="Collapsed" Click="OnCancel" />
+                </StackPanel>
+
+                <!-- Search box and drop target on right -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <ToggleButton x:Name="DropButton" Content="Drop" Padding="8,4" Margin="0,0,8,0"
+                                  Background="#202020" Foreground="#ffffff" BorderBrush="#555555"
+                                  Checked="OnDropButtonChanged" Unchecked="OnDropButtonChanged" ToolTip="Toggle floating drop basket" />
+                    <TextBox x:Name="SearchBox" Width="160" Padding="6,3" Background="#202020" VerticalContentAlignment="Center"
+                             Foreground="#ffffff" BorderBrush="#555555" CaretBrush="#ffffff"
+                             TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown"
+                             AutomationProperties.Name="Search downloads"
+                             ToolTip="Search downloads (Esc clears)" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main Body: Categories Sidebar + Splitter + Downloads Grid -->
+        <Grid Grid.Row="2" Margin="6,0,7,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="CategoryColumn" Width="143" />
+                <ColumnDefinition x:Name="SplitterColumn" Width="4" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Categories Panel -->
+            <DockPanel Grid.Column="0">
+                <Border DockPanel.Dock="Top" Background="#393939" BorderBrush="#555555" BorderThickness="1,1,1,0" Padding="8,1">
+                    <Grid>
+                        <TextBlock Text="Categories" FontWeight="Bold" Foreground="#ffffff" FontSize="11" VerticalAlignment="Center" />
+                        <Button Content="✕" Width="12" Height="12" HorizontalAlignment="Right" Background="Transparent" Foreground="#888888" BorderThickness="0" FontSize="10" Click="OnToggleCategories" ToolTip="Hide Categories panel" Cursor="Hand" />
+                    </Grid>
+                </Border>
+                <Border BorderBrush="#555555" BorderThickness="1">
+                    <TreeView x:Name="CategoryView" Background="#202020" Foreground="#ffffff"
+                              BorderThickness="0" SelectedItemChanged="OnTreeSelectionChanged"
+                              AutomationProperties.Name="Categories"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </Border>
+            </DockPanel>
+
+            <!-- Splitter -->
+            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="#333333" ResizeDirection="Columns" />
+
+            <!-- Main Downloads DataGrid -->
+            <Border Grid.Column="2" BorderBrush="#555555" BorderThickness="1" Background="#393939">
+                <ListView x:Name="Downloads" Background="#393939" Foreground="#ffffff" AutomationProperties.Name="Downloads"
+                           SelectionMode="Extended" HorizontalContentAlignment="Stretch"
+                           BorderThickness="0"
+                           AllowDrop="True" Drop="OnListDrop" DragOver="OnListDragOver"
+                           PreviewMouseRightButtonDown="OnListPreviewRightButtonDown"
+                           PreviewMouseLeftButtonDown="OnListMouseLeftButtonDown"
+                           MouseDoubleClick="OnRowDoubleClick"
+                           MouseMove="OnListMouseMove"
+                           ContextMenuOpening="OnRowMenuOpening">
+                    <ListView.View>
+                        <GridView AllowsColumnReorder="False" />
+                    </ListView.View>
+                    <ListView.ContextMenu>
+                        <ContextMenu x:Name="RowMenu" Background="#202020" Foreground="#ffffff">
+                            <MenuItem Header="_Pause" Click="OnPause" />
+                            <MenuItem Header="Res_ume" Click="OnResume" />
+                            <MenuItem Header="_Cancel" Click="OnCancel" />
+                            <Separator Background="#333333" />
+                            <MenuItem Header="_Redownload" Click="OnRedownload" />
+                            <MenuItem Header="_Properties..." Click="OnProperties" />
+                            <MenuItem Header="_Connections..." Click="OnShowConnections" />
+                            <MenuItem Header="Refresh download add_ress..." Click="OnRefreshAddress" />
+                            <MenuItem x:Name="QueueMenu" Header="_Queue" />
+                            <MenuItem x:Name="ColumnsMenu" Header="_Columns" />
+                            <Separator Background="#333333" />
+                            <MenuItem Header="_Remove" InputGestureText="Del" Click="OnRemove" />
+                            <MenuItem Header="_Delete File" InputGestureText="Shift+Del" Click="OnDeleteFileFromDisk" />
+                            <Separator Background="#333333" />
+                            <MenuItem Header="Open containing _folder" Click="OnOpenFolder" />
+                        </ContextMenu>
+                    </ListView.ContextMenu>
+                </ListView>
+            </Border>
+        </Grid>
+
+        <!-- Status Bar -->
+        <Border Grid.Row="3" Background="#202020" BorderBrush="#2c2c2c" BorderThickness="0,1,0,0" Padding="8,3">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusLine" Foreground="#cccccc" FontSize="11"
+                           Text="ready" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,4,0">
+                    <Button x:Name="IntegrationButton" Content="Register browser integration" Padding="8,2"
+                            Margin="0,0,6,0" Background="#2b2b2b" Foreground="#cccccc" BorderBrush="#444444"
+                            FontSize="11" Click="OnRegisterIntegration" Visibility="Collapsed" />
+                    <Button x:Name="CopyRegButton" Content="Copy register script" Padding="8,2"
+                            Background="#2b2b2b" Foreground="#cccccc" BorderBrush="#444444"
+                            FontSize="11" Click="OnCopyRegisterScript" Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
+
+

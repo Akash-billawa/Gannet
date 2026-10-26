@@ -1,0 +1,1326 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using ReaDM.Core.Engine;
+using ReaDM.Core.Models;
+
+namespace ReaDM.Shell;
+
+// Wires UI rows to real engine downloads: probe -> run -> pause/resume/cancel,
+// with per-download crash journals under %LOCALAPPDATA%\ReaDM\journal and a
+// downloads.json list persisted safely on every lifecycle change.
+// Concurrency: new/resumed rows enter a FIFO queue; the pump starts journal
+// runs while ActiveRuns < MaxConcurrentDownloads (fresh rows probe first while
+// holding their slot). Manual smoke paths may bypass the gate deliberately.
+public sealed class DownloadManager
+{
+    private static readonly string JournalDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "journal");
+
+    private readonly HttpClient _http = BuildClient(null, "", "", null);
+    // Per-proxy-profile clients, cached by profile name: journal-resumed runs
+    // and later probes of the same row must ride the same route the row was
+    // stamped with. Profiles are resolved from settings on first use.
+    private readonly ConcurrentDictionary<string, HttpClient> _profileClients = new();
+    private readonly Func<AppSettings> _settings;
+    private readonly Action _persist;
+    private readonly Action<bool>? _persistAllowEmpty;
+    private readonly object _gate = new();
+    private readonly List<DownloadRow> _queue = new();
+    // Shared aggregate speed cap across concurrently running rows.
+    private RateLimiter? _limiter;
+    private readonly Action<AppSettings>? _persistSettings;
+
+    public ObservableCollection<DownloadRow> Rows { get; } = new();
+
+    public int ActiveRuns { get; private set; }
+    public int QueuedCount { get { lock (_gate) return _queue.Count; } }
+
+    // Raised after a run slot is released and before the pump starts the next
+    // row. The queue scheduler uses it to implement the reference retry policy
+    // (failed row -> end of its queue -> retry after 30 s).
+    public event Action<DownloadRow>? RowFinished;
+
+    public DownloadManager(Func<AppSettings> settings, Action persist, Action<AppSettings>? saveSettings = null,
+        Action<bool>? persistAllowEmpty = null)
+    {
+        _settings = settings;
+        _persist = persist;
+        _persistSettings = saveSettings;
+        _persistAllowEmpty = persistAllowEmpty;
+        Directory.CreateDirectory(JournalDir);
+    }
+
+    public HttpClient Http => _http;
+
+    // Proxy profile set support: rows carry the profile name they were stamped
+    // with; unknown/absent names fall back to the direct client. HTTP profiles
+    // tunnel via CONNECT (or absolute-URI for plain http), SOCKS profiles use
+    // the runtime's native socks scheme support in SocketsHttpHandler.
+    private HttpClient ClientFor(DownloadRow row)
+    {
+        var name = row.ProxyProfileName;
+        var referrer = row.Referrer;
+        var cookies = row.BrowserCookies;
+        var userAgent = row.UserAgent;
+        if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(row.AuthUser)
+            && string.IsNullOrWhiteSpace(referrer) && cookies.Count == 0
+            && string.IsNullOrWhiteSpace(userAgent)) return _http;
+        var profile = _settings().ProxyProfiles.FirstOrDefault(p => p.Name == name);
+        var key = BuildClientCacheKey(row.AuthUser, row.AuthPass, referrer, cookies, userAgent);
+        if (string.IsNullOrWhiteSpace(name) || profile is null
+            || profile.Port is <= 0 || string.IsNullOrWhiteSpace(profile.Address))
+        {
+            // No usable profile: build a credential/referrer/cookie-only client
+            // when any of them is present.
+            if (string.IsNullOrWhiteSpace(row.AuthUser) && string.IsNullOrWhiteSpace(referrer)
+                && cookies.Count == 0 && string.IsNullOrWhiteSpace(userAgent)) return _http;
+            return _profileClients.GetOrAdd("direct|" + key,
+                _ => BuildClient(null, row.AuthUser, row.AuthPass, referrer, cookies, userAgent, row.Url));
+        }
+        // Credential/referrer/cookie changes rebuild the client: the key covers them.
+        return _profileClients.GetOrAdd(name + "|" + key,
+            _ => BuildClient(profile, row.AuthUser, row.AuthPass, referrer, cookies, userAgent, row.Url));
+    }
+
+    private static string BuildClientCacheKey(string authUser, string authPass,
+        string referrer, IReadOnlyList<BrowserCookie> cookies, string userAgent)
+    {
+        var cookieText = new StringBuilder();
+        foreach (var cookie in cookies)
+        {
+            cookieText.Append(cookie.Name).Append('=').Append(cookie.Value).Append(';')
+                .Append(cookie.Domain).Append(';').Append(cookie.Path).Append(';')
+                .Append(cookie.Secure ? '1' : '0').Append(cookie.HttpOnly ? '1' : '0').Append(';');
+        }
+        var cookieHash = cookieText.Length == 0
+            ? ""
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cookieText.ToString())));
+        return $"{authUser}|{authPass}|{referrer}|{cookieHash}|{userAgent}";
+    }
+
+    internal static HttpClient BuildClient(ProxyProfile? p, string authUser, string authPass,
+        string? referrer = null, IReadOnlyList<BrowserCookie>? cookies = null,
+        string? userAgent = null, string? targetUrl = null)
+    {
+        var handler = new SocketsHttpHandler();
+        if (p is { })
+        {
+            var scheme = p.Type switch
+            {
+                ProxyType.SOCKS5 => "socks5",
+                ProxyType.SOCKS4 or ProxyType.SOCKS4a => "socks4",
+                _ => "http"
+            };
+            var proxy = new WebProxy($"{scheme}://{p.Address.Trim()}:{p.Port}") { BypassProxyOnLocal = false };
+            if (!string.IsNullOrWhiteSpace(p.Username))
+            {
+                proxy.Credentials = new NetworkCredential(p.Username, p.Password ?? "");
+            }
+            handler.Proxy = proxy;
+        }
+        if (!string.IsNullOrWhiteSpace(authUser))
+        {
+            // Standard suite: the handler performs the 401 dance (Basic,
+            // Digest, Negotiate) before any segment request succeeds.
+            handler.Credentials = new NetworkCredential(authUser, authPass ?? "");
+        }
+        handler.UseCookies = true;
+        handler.CookieContainer = new CookieContainer();
+        var targetUri = Uri.TryCreate(targetUrl, UriKind.Absolute, out var parsedTarget)
+            && parsedTarget.Scheme is "http" or "https" ? parsedTarget : null;
+        if (cookies is { Count: > 0 } && targetUri is not null)
+        {
+            foreach (var cookie in cookies)
+            {
+                try
+                {
+                    var item = new Cookie(cookie.Name, cookie.Value,
+                        string.IsNullOrEmpty(cookie.Path) ? "/" : cookie.Path, cookie.Domain)
+                    {
+                        Secure = cookie.Secure,
+                        HttpOnly = cookie.HttpOnly
+                    };
+                    if (cookie.ExpirationDate is > 0 and < 4102444800)
+                    {
+                        item.Expires = DateTimeOffset.FromUnixTimeSeconds(
+                            (long)cookie.ExpirationDate.Value).UtcDateTime;
+                    }
+                    handler.CookieContainer.Add(targetUri, item);
+                }
+                catch
+                {
+                    // Ignore a malformed cookie; the rest of the capture still works.
+                }
+            }
+        }
+        var client = new HttpClient(handler)
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+        if (!string.IsNullOrWhiteSpace(userAgent))
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", userAgent.Trim());
+        }
+        // Media captures carry the page that embedded the stream: hotlink
+        // protection keys off the Referer header for probe and segments alike.
+        if (Uri.TryCreate(referrer, UriKind.Absolute, out var referrerUri)
+            && referrerUri.Scheme is "http" or "https")
+        {
+            client.DefaultRequestHeaders.Referrer = referrerUri;
+        }
+        return client;
+    }
+
+    public DownloadRow AddPendingRow(string urlText, string? directory, int? connections,
+        string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
+        string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
+        string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
+        bool forceUniqueName = false)
+    {
+        EnsureQuotaDay(_settings());
+        var settings = _settings();
+        var effectiveUserAgent = userAgent?.Trim();
+        if (string.IsNullOrEmpty(effectiveUserAgent))
+        {
+            effectiveUserAgent = settings.ManualUserAgent?.Trim() ?? "";
+        }
+        var fileName = string.IsNullOrWhiteSpace(fileNameOverride)
+            ? ExtractFileName(urlText)
+            : fileNameOverride.Trim();
+        var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" ? streamType!.Trim().ToLowerInvariant() : "";
+        var category = stream.Length > 0 && stream != "youtube"
+            ? CategoryTaxonomy.All.FirstOrDefault(c => c.Name == "Video") ?? CategoryTaxonomy.General
+            : CategoryTaxonomy.DetectCategory(fileName);
+        if (categoryOverride is { } wanted && wanted != category.Name)
+        {
+            category = CategoryTaxonomy.All.FirstOrDefault(c => c.Name == wanted) ?? CategoryTaxonomy.General;
+        }
+        // Category routing is a "categories basic" MVP behavior: files added
+        // without an explicit save directory land in the category's resolved
+        // folder (user-defined categories may carry a rooted absolute dir).
+        var saveDir = string.IsNullOrEmpty(directory)
+            ? category.ResolveDir(settings.DefaultDirectory)
+            : directory;
+        var (resolvedUser, resolvedPass) = settings.ResolveLoginForUrl(urlText, authUser, authPass);
+        var row = new DownloadRow
+        {
+            Url = urlText,
+            TargetPath = MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath), forceUniqueName),
+            JournalPath = Path.Combine(JournalDir, $"{Guid.NewGuid():N}.state.json"),
+            Connections = settings.ResolveConnectionsForUrl(urlText, connections),
+            Category = category.Name,
+            Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+            ProxyProfileName = settings.DefaultProxyProfile ?? "",
+            AuthUser = resolvedUser,
+            AuthPass = resolvedPass,
+            Referrer = referrer ?? "",
+            ParentUrl = referrer ?? "",
+            BrowserCookies = browserCookies?.ToList() ?? new(),
+            UserAgent = effectiveUserAgent,
+            Queue = string.IsNullOrWhiteSpace(queue) ? "General" : queue.Trim(),
+            StreamType = stream,
+            DashVideoId = dashVideoId?.Trim() ?? "",
+            DashAudioId = dashAudioId?.Trim() ?? "",
+            State = DownloadState.Probing
+        };
+        Rows.Add(row);
+        _persist();
+        return row;
+    }
+
+    public Task<DownloadRow> AddFromUrlAsync(string urlText, string? directory, int? connections,
+        string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
+        string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
+        string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
+        bool forceUniqueName = false)
+    {
+        var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
+            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
+            browserCookies, userAgent, forceUniqueName);
+        row.NeedsFreshProbe = true;
+        Enqueue(row);
+        return Task.FromResult(row);
+    }
+
+    // Deferred add ("Add Later" in the File Info dialog): the row joins its
+    // lane's queue WITHOUT opening the limiter now. Unlike Enqueue there is no
+    // pump call, so the row waits for a user Resume or for the pump that fires
+    // when another download completes — the deferred task is listed and
+    // persisted from the moment the dialog closes.
+    public Task<DownloadRow> AddFromUrlDeferredAsync(string urlText, string? directory, int? connections,
+        string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
+        string? authUser = null, string? authPass = null, string? queue = null,
+        string? referrer = null, IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
+        string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        bool forceUniqueName = false)
+    {
+        var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
+            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
+            browserCookies, userAgent, forceUniqueName);
+        row.NeedsFreshProbe = true;
+        EnqueueDeferred(row);
+        return Task.FromResult(row);
+    }
+
+    // Held add (untrusted browser batch): the row is listed and persisted but
+    // never enters the pump queue, so a batch that arrives without an explicit
+    // operator confirmation cannot start downloads on its own. Resume/Start
+    // Queue is the only path out of this state.
+    public Task<DownloadRow> AddFromUrlHeldAsync(string urlText, string? directory, int? connections,
+        string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
+        string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
+        string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
+        bool forceUniqueName = false)
+    {
+        var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
+            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
+            browserCookies, userAgent, forceUniqueName);
+        row.NeedsFreshProbe = true;
+        row.IsHeld = true;
+        row.SetTerminated(DownloadState.Paused);
+        _persist();
+        return Task.FromResult(row);
+    }
+
+    public IReadOnlyList<DownloadRow> FindDuplicateLinks(string? urlText)
+    {
+        var url = urlText?.Trim() ?? "";
+        if (url.Length == 0) return Array.Empty<DownloadRow>();
+        return Rows
+            .Where(r => r.State is not (DownloadState.Error or DownloadState.Cancelled)
+                && string.Equals((r.Url ?? "").Trim(), url, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    // Overwrite is destructive: settle an active writer first, then drop the
+    // old row, target and journal before the caller adds the replacement.
+    public async Task<bool> RemoveDuplicateForOverwriteAsync(DownloadRow row)
+    {
+        if (row.State == DownloadState.Running) Pause(row);
+        for (var i = 0; i < 100 && row.State is DownloadState.Running or DownloadState.Probing; i++)
+            await Task.Delay(50);
+        if (row.State is DownloadState.Running or DownloadState.Probing) return false;
+
+        var target = row.TargetPath;
+        var journal = row.JournalPath;
+        try { if (File.Exists(target)) File.Delete(target); }
+        catch { return false; }
+
+        RemoveAt(row);
+        try { if (File.Exists(journal)) File.Delete(journal); } catch { }
+        return true;
+    }
+
+    public void EnqueueDeferred(DownloadRow row)
+    {
+        row.IsHeld = false;
+        lock (_gate)
+        {
+            if (_queue.Contains(row)) return;
+            _queue.Add(row);
+        }
+        row.SetTerminated(DownloadState.Queued);
+        _persist();
+    }
+
+    public void Enqueue(DownloadRow row, bool jumpFront = false)
+    {
+        // Any explicit start path ends the unconfirmed-batch hold. Automatic
+        // scheduling filters held rows out before it calls Enqueue.
+        row.IsHeld = false;
+        lock (_gate)
+        {
+            if (_queue.Contains(row)) return;
+            if (jumpFront) _queue.Insert(0, row); else _queue.Add(row);
+        }
+        row.SetTerminated(DownloadState.Queued);
+        _persist();
+        Pump();
+    }
+
+    private void Pump()
+    {
+        lock (_gate)
+        {
+            var max = Math.Clamp(_settings().MaxConcurrentDownloads, 1, 20);
+            while (ActiveRuns < max && _queue.Count > 0)
+            {
+                var row = _queue[0];
+                if (QuotaReached(_settings()))
+                {
+                    // Daily quota consumed: the queued row keeps its place in
+                    // line and the pump waits for the day to roll over.
+                    break;
+                }
+                _queue.RemoveAt(0);
+                ActiveRuns++;
+                row.SetTerminated(DownloadState.Running);
+                _persist();
+                _ = row.NeedsFreshProbe ? LaunchFresh(row) : LaunchJournal(row);
+            }
+        }
+    }
+
+    // Daily-quota bookkeeping: bytes are credited when a download COMPLETES
+    // (v1 approximation: a resumed row counts its full size on the day it
+    // completes), the counter resets on the first activity of a new day, and
+    // reaching the cap pauses in-flight rows and holds the queue.
+    internal void EnsureQuotaDay(AppSettings settings)
+    {
+        var today = DateTime.Today.ToString("yyyy-MM-dd");
+        if (string.Equals(settings.QuotaDayStamp, today, StringComparison.Ordinal)) return;
+        settings.QuotaDayStamp = today;
+        settings.BytesToday = 0;
+        _persist();
+        // Day-roll writes settings.json immediately: a crash right after
+        // midnight must not restore yesterday's counts.
+        _persistSettings?.Invoke(settings);
+    }
+
+    internal bool QuotaReached(AppSettings settings)
+        => settings.BytesQuotaPerDay > 0 && Math.Max(settings.BytesToday, 0) >= settings.BytesQuotaPerDay;
+
+    private void RegisterQuotaBytes(DownloadRow row)
+    {
+        var settings = _settings();
+        if (settings.BytesQuotaPerDay <= 0) return;
+        EnsureQuotaDay(settings);
+        settings.BytesToday += Math.Max(row.TotalSize, 0);
+        var reached = QuotaReached(settings);
+        // Daily totals must survive a hard exit (kill/crash), so settings.json
+        // is rewritten here instead of waiting for a graceful close.
+        _persistSettings?.Invoke(settings);
+        _persist();
+        if (!reached) return;
+        foreach (var running in Rows.Where(r => r.State == DownloadState.Running).ToList())
+        {
+            Pause(running);
+        }
+    }
+
+    private async Task LaunchFresh(DownloadRow row)
+    {
+        try
+        {
+            row.SetTerminated(DownloadState.Probing);
+            await RunRowAsync(row);
+        }
+        catch (Exception ex)
+        {
+            // Probe failures surface as row errors; nothing may silently keep
+            // the row in Probing forever with no retry path.
+            row.SetTerminated(DownloadState.Error, ex.Message);
+            _persist();
+        }
+        finally
+        {
+            OnSlotFreed(row);
+        }
+    }
+
+    private async Task LaunchJournal(DownloadRow row)
+    {
+        try
+        {
+            await StartRunAsync(row, null);
+        }
+        catch (Exception ex)
+        {
+            row.SetTerminated(DownloadState.Error, ex.Message);
+            _persist();
+        }
+        finally
+        {
+            OnSlotFreed(row);
+        }
+    }
+
+    private void OnSlotFreed(DownloadRow row)
+    {
+        lock (_gate)
+        {
+            if (ActiveRuns > 0) ActiveRuns--;
+        }
+        _persist();
+        try { RowFinished?.Invoke(row); } catch { }
+        Pump();
+    }
+
+    // Probe-time collision hardening: the add-time check only sees paths
+    // already claimed by other rows; a fresh run can still hit a conflicting
+    // file (junk in the save dir, a re-added URL, rows restored from the store).
+    // Before any write, a fresh row's target is resolved to a free name like
+    // "f (1).ext". Resumable rows keep their journal-recorded path untouched.
+    private void UniquifyTargetForFreshRun(DownloadRow row)
+    {
+        lock (_gate)
+        {
+            if (row.ForceOverwrite)
+            {
+                // Explicit redownload writes INTO this exact path on purpose
+                // (the operator already knows the old content is the junk).
+                row.ForceOverwrite = false;
+                return;
+            }
+            var dir = Path.GetDirectoryName(row.TargetPath);
+            if (string.IsNullOrEmpty(dir)) return;
+            var takenPaths = Rows.Where(r => r != row).Select(r => r.TargetPath);
+            var resolved = MakeTargetPathNamed(Path.GetFileName(row.TargetPath), dir, takenPaths);
+            if (string.Equals(resolved, row.TargetPath, StringComparison.OrdinalIgnoreCase)) return;
+            row.TargetPath = resolved;
+        }
+    }
+
+    public async Task RunRowAsync(DownloadRow row)
+    {
+        if (row.StreamType is "hls" or "dash")
+        {
+            await RunStreamRowAsync(row);
+            return;
+        }
+        if (row.StreamType is "youtube" or "ytdl" || IsYouTubeWatchUrl(row.Url) || IsYouTubeWatchUrl(row.Referrer))
+        {
+            await RunYouTubeRowAsync(row);
+            return;
+        }
+        UniquifyTargetForFreshRun(row);
+        DownloadJournalData probe;
+        try
+        {
+            probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), new Uri(row.Url));
+        }
+        catch
+        {
+            await RunStreamingDownloadAsync(row);
+            return;
+        }
+
+        if (probe.TotalSize <= 0)
+        {
+            await RunStreamingDownloadAsync(row);
+            return;
+        }
+        row.NoteProgress(0, probe.TotalSize);
+        await StartRunAsync(row, probe);
+    }
+
+    private async Task RunStreamRowAsync(DownloadRow row)
+    {
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        row.SetTerminated(DownloadState.Probing);
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        _persist();
+        try
+        {
+            if (row.StreamType == "dash")
+            {
+                var dashPlan = await DashDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url),
+                    string.IsNullOrWhiteSpace(row.DashVideoId) ? null : row.DashVideoId,
+                    string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token);
+                if (row.RunGeneration != generation) return;
+                EnsureTargetExtension(row, DashDownloader.ContainerExtension);
+                row.NoteProgress(0, dashPlan.TotalBytes);
+                row.SetTerminated(DownloadState.Running);
+                _persist();
+
+                var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()));
+                var draft = await dashDownloader.RunAsync(dashPlan, row.TargetPath,
+                    (done, total) => row.NoteProgress(done, total), token);
+                if (row.RunGeneration != generation) return;
+                row.NoteProgress(draft, draft);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+                return;
+            }
+
+            var plan = await HlsDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url),
+                string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token);
+            if (row.RunGeneration != generation) return;
+            EnsureTargetExtension(row, HlsDownloader.ContainerExtension(plan.Media, plan.Audio is not null));
+            row.NoteProgress(0, plan.TotalBytes);
+            row.SetTerminated(DownloadState.Running);
+            _persist();
+
+            var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()));
+            var written = await downloader.RunAsync(plan, row.TargetPath,
+                (done, total) => row.NoteProgress(done, total), token);
+            if (row.RunGeneration != generation) return;
+            row.NoteProgress(written, written);
+            row.SetTerminated(DownloadState.Completed);
+            RegisterQuotaBytes(row);
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+        }
+        catch (Exception ex) when (ex is HlsDrmException or DashDrmException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, "DRM-protected stream (not supported)");
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            _persist();
+        }
+    }
+
+    private static bool IsYouTubeWatchUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        if (host == "youtu.be") return true;
+        if (host.EndsWith("youtube.com"))
+        {
+            var path = uri.AbsolutePath.ToLowerInvariant();
+            return path.StartsWith("/watch") || path.StartsWith("/shorts") || path.StartsWith("/live");
+        }
+        return false;
+    }
+
+    private static bool IsYouTubeUrl(string url) => IsYouTubeWatchUrl(url);
+
+    // yt-dlp cannot read the HttpClient's CookieContainer, so hand it the
+    // browser cookies in Netscape format for this run only, then delete them.
+    private static string? WriteNetscapeCookieFile(IReadOnlyList<BrowserCookie> cookies)
+    {
+        if (cookies.Count == 0) return null;
+        var path = Path.Combine(Path.GetTempPath(), $"readm-cookies-{Guid.NewGuid():N}.txt");
+        try
+        {
+            using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
+            writer.WriteLine("# Netscape HTTP Cookie File");
+            foreach (var cookie in cookies)
+            {
+                if (string.IsNullOrWhiteSpace(cookie.Name) || string.IsNullOrWhiteSpace(cookie.Domain)) continue;
+                var domain = Clean(cookie.Domain);
+                var includeSubdomains = domain.StartsWith('.') ? "TRUE" : "FALSE";
+                var secure = cookie.Secure ? "TRUE" : "FALSE";
+                var expiry = cookie.ExpirationDate is > 0 and < 4102444800
+                    ? ((long)cookie.ExpirationDate.Value).ToString()
+                    : "0";
+                var prefix = cookie.HttpOnly ? "#HttpOnly_" : "";
+                var cookiePath = string.IsNullOrEmpty(cookie.Path) ? "/" : Clean(cookie.Path);
+                writer.WriteLine($"{prefix}{domain}\t{includeSubdomains}\t{cookiePath}\t{secure}\t{expiry}\t{Clean(cookie.Name)}\t{Clean(cookie.Value)}");
+            }
+            return path;
+        }
+        catch
+        {
+            try { File.Delete(path); } catch { }
+            return null;
+        }
+
+        static string Clean(string value) =>
+            value.Replace("\t", " ").Replace("\r", "").Replace("\n", "");
+    }
+
+    private async Task RunYouTubeRowAsync(DownloadRow row)
+    {
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        row.SetTerminated(DownloadState.Running);
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        _persist();
+
+        string? cookieFile = null;
+        try
+        {
+            var appDir = AppDomain.CurrentDomain.BaseDirectory;
+            var ytDlpPath = Path.Combine(appDir, "yt-dlp.exe");
+            if (!File.Exists(ytDlpPath))
+            {
+                var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ReaDM", "app", "yt-dlp.exe");
+                if (File.Exists(localApp)) ytDlpPath = localApp;
+                else if (File.Exists(@"C:\REA\ReaDM\publish_out\yt-dlp.exe")) ytDlpPath = @"C:\REA\ReaDM\publish_out\yt-dlp.exe";
+            }
+
+            if (!File.Exists(ytDlpPath))
+            {
+                throw new FileNotFoundException("yt-dlp.exe is required for YouTube streaming downloads.");
+            }
+
+            var ffmpegDir = appDir.TrimEnd('\\', '/');
+            if (!File.Exists(Path.Combine(ffmpegDir, "ffmpeg.exe")))
+            {
+                var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ReaDM", "app");
+                if (File.Exists(Path.Combine(localApp, "ffmpeg.exe"))) ffmpegDir = localApp;
+                else if (File.Exists(@"C:\REA\ReaDM\publish_out\ffmpeg.exe")) ffmpegDir = @"C:\REA\ReaDM\publish_out";
+            }
+
+            var targetQual = row.DashVideoId?.ToLowerInvariant();
+            var isAudioOnly = row.Category == "Music" || targetQual == "audio"
+                || row.FileNameText.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
+                || row.FileNameText.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase);
+
+            var targetFile = row.TargetPath;
+            var targetDir = Path.GetDirectoryName(targetFile) ?? "";
+            if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
+
+            var baseName = Path.GetFileNameWithoutExtension(targetFile);
+            foreach (var ch in Path.GetInvalidFileNameChars())
+            {
+                baseName = baseName.Replace(ch, '_');
+            }
+            var ext = isAudioOnly ? ".mp3" : ".mp4";
+            var tempTarget = Path.Combine(targetDir, baseName + ext);
+
+            var downloadUrl = IsYouTubeUrl(row.Url) ? row.Url : (IsYouTubeUrl(row.Referrer) ? row.Referrer : row.Url);
+            cookieFile = WriteNetscapeCookieFile(row.BrowserCookies);
+
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = ytDlpPath,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                StandardErrorEncoding = System.Text.Encoding.UTF8
+            };
+
+            psi.ArgumentList.Add("--no-playlist");
+            psi.ArgumentList.Add("--newline");
+            psi.ArgumentList.Add("--ffmpeg-location");
+            psi.ArgumentList.Add(ffmpegDir);
+
+            if (isAudioOnly)
+            {
+                psi.ArgumentList.Add("-f");
+                psi.ArgumentList.Add("ba/b");
+                psi.ArgumentList.Add("-x");
+                psi.ArgumentList.Add("--audio-format");
+                psi.ArgumentList.Add("mp3");
+            }
+            else
+            {
+                var targetHeight = 1080;
+                if (int.TryParse(targetQual, out var h) && h > 0)
+                {
+                    targetHeight = h;
+                }
+                psi.ArgumentList.Add("-S");
+                psi.ArgumentList.Add($"res:{targetHeight},ext:mp4:m4a");
+                psi.ArgumentList.Add("-f");
+                psi.ArgumentList.Add("bv*+ba/b");
+                psi.ArgumentList.Add("--merge-output-format");
+                psi.ArgumentList.Add("mp4");
+            }
+
+            if (!string.IsNullOrWhiteSpace(row.Referrer))
+            {
+                psi.ArgumentList.Add("--referer");
+                psi.ArgumentList.Add(row.Referrer);
+            }
+            if (!string.IsNullOrWhiteSpace(row.UserAgent))
+            {
+                psi.ArgumentList.Add("--user-agent");
+                psi.ArgumentList.Add(row.UserAgent.Trim());
+            }
+            if (cookieFile is not null)
+            {
+                psi.ArgumentList.Add("--cookies");
+                psi.ArgumentList.Add(cookieFile);
+            }
+            psi.ArgumentList.Add("-o");
+            psi.ArgumentList.Add(tempTarget);
+            psi.ArgumentList.Add(downloadUrl);
+
+            using var process = new System.Diagnostics.Process { StartInfo = psi };
+            var errorBuilder = new System.Text.StringBuilder();
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                var match = System.Text.RegularExpressions.Regex.Match(e.Data, @"\[download\]\s+(\d+\.?\d*)%\s+of\s+~?\s*(\d+\.?\d*)\s*([KMG]iB)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (match.Success)
+                {
+                    if (double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var pct) &&
+                        double.TryParse(match.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var szVal))
+                    {
+                        var unit = match.Groups[3].Value.ToLowerInvariant();
+                        long mult = unit.StartsWith("g") ? (1L << 30) : unit.StartsWith("m") ? (1L << 20) : (1L << 10);
+                        var totalBytes = (long)(szVal * mult);
+                        var downloaded = (long)(totalBytes * (pct / 100.0));
+                        row.NoteProgress(downloaded, totalBytes);
+                    }
+                }
+            };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (!string.IsNullOrWhiteSpace(e.Data))
+                {
+                    lock (errorBuilder)
+                    {
+                        errorBuilder.AppendLine(e.Data);
+                    }
+                }
+            };
+
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            using var reg = token.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(true); } catch { }
+            });
+
+            await process.WaitForExitAsync(token);
+
+            if (row.RunGeneration != generation) return;
+
+            if (token.IsCancellationRequested)
+            {
+                row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                return;
+            }
+
+            if (process.ExitCode != 0)
+            {
+                string err;
+                lock (errorBuilder)
+                {
+                    err = errorBuilder.ToString().Trim();
+                }
+                var errMsg = !string.IsNullOrWhiteSpace(err) ? err.Split('\n').LastOrDefault()?.Trim() : $"Exit code {process.ExitCode}";
+                row.SetTerminated(DownloadState.Error, errMsg ?? "YouTube download failed");
+                return;
+            }
+
+            if (File.Exists(tempTarget))
+            {
+                row.TargetPath = tempTarget;
+                var len = new FileInfo(tempTarget).Length;
+                row.NoteProgress(len, len);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+            }
+            else
+            {
+                var found = Directory.GetFiles(targetDir, Path.GetFileNameWithoutExtension(targetFile) + ".*")
+                    .FirstOrDefault(f => !f.EndsWith(".part") && !f.EndsWith(".ytdl"));
+                if (found != null && File.Exists(found))
+                {
+                    row.TargetPath = found;
+                    var len = new FileInfo(found).Length;
+                    row.NoteProgress(len, len);
+                    row.SetTerminated(DownloadState.Completed);
+                    RegisterQuotaBytes(row);
+                }
+                else
+                {
+                    row.SetTerminated(DownloadState.Error, "Output file not found");
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            if (cookieFile is not null)
+            {
+                try { File.Delete(cookieFile); } catch { }
+            }
+            _persist();
+        }
+    }
+
+    private async Task RunStreamingDownloadAsync(DownloadRow row)
+    {
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        row.SetTerminated(DownloadState.Running);
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        _persist();
+
+        try
+        {
+            var dir = Path.GetDirectoryName(row.TargetPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, row.Url);
+            using var response = await ClientFor(row).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+
+            long totalBytes = response.Content.Headers.ContentLength ?? 0;
+            row.NoteProgress(0, totalBytes);
+
+            await using var contentStream = await response.Content.ReadAsStreamAsync(token);
+            await using var fileStream = new FileStream(row.TargetPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 64 << 10, useAsync: true);
+
+            var buffer = new byte[64 << 10];
+            long totalRead = 0;
+            int read;
+            while ((read = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length), token)) > 0)
+            {
+                await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
+                totalRead += read;
+                row.NoteProgress(totalRead, totalBytes > 0 ? totalBytes : totalRead);
+            }
+
+            if (row.RunGeneration != generation) return;
+
+            if (totalRead > 0)
+            {
+                row.NoteProgress(totalRead, totalRead);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+            }
+            else
+            {
+                row.SetTerminated(DownloadState.Error, "Empty response");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            _persist();
+        }
+    }
+
+    private void EnsureTargetExtension(DownloadRow row, string extension)
+    {
+        var current = Path.GetExtension(row.TargetPath);
+        if (string.Equals(current, extension, StringComparison.OrdinalIgnoreCase)) return;
+        var directory = Path.GetDirectoryName(row.TargetPath) ?? "";
+        var stem = Path.GetFileNameWithoutExtension(row.TargetPath);
+        if (stem.Length == 0) stem = "video";
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        row.TargetPath = Path.Combine(directory, stem + extension);
+        UniquifyTargetForFreshRun(row);
+    }
+
+    // Resume path: rebuild from a saved crash journal, no probe needed.
+    public static DownloadJournalData? TryReadJournal(string journalPath)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<DownloadJournalData>(File.ReadAllText(journalPath));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task StartRunAsync(DownloadRow row, DownloadJournalData? probeData)
+    {
+        if (row.StreamType is "hls" or "dash")
+        {
+            await RunStreamRowAsync(row);
+            return;
+        }
+        var data = probeData ?? TryReadJournal(row.JournalPath);
+        if (data is null)
+        {
+            row.SetTerminated(DownloadState.Error, "no journal data to resume");
+            _persist();
+            return;
+        }
+        if (!File.Exists(row.JournalPath))
+        {
+            var dir = Path.GetDirectoryName(row.JournalPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = row.JournalPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(data));
+            File.Move(tmp, row.JournalPath, overwrite: true);
+        }
+
+        // Generation guard: a stale run (superseded by a newer Resume) must not
+        // overwrite the fresh run's state on its way out. All mutators here run on
+        // the UI thread (SynchronizationContext captured), so no lock is needed.
+        var generation = ++row.RunGeneration;
+        row.SetTerminated(DownloadState.Running);
+        row.TouchLastAttempt();
+        _persist();
+        var downloader = new SegmentedDownloader(ClientFor(row), data, row.JournalPath,
+            new SegmentedDownloaderOptions { ConnectionCount = row.Connections, RateLimiter = ResolveLimiter(_settings()) });
+        downloader.Progress += p => row.NoteProgress(p.DownloadedBytes, p.TotalBytes);
+        row.ActiveDownloader = downloader;
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+
+        try
+        {
+            var result = await downloader.RunAsync(row.TargetPath, token);
+            if (row.RunGeneration != generation) return;
+            if (result.Completed)
+            {
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+            }
+            else if (token.IsCancellationRequested)
+            {
+                row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+            }
+            else
+            {
+                row.SetTerminated(DownloadState.Error, result.Error ?? "incomplete");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            // A superseded run must not clear the newer run's downloader.
+            if (ReferenceEquals(row.ActiveDownloader, downloader)) row.ActiveDownloader = null;
+            _persist();
+        }
+    }
+
+    // Live per-segment snapshot for the Connections dialog (empty when the row
+    // has no active engine instance: queued, finished or failed rows).
+    public IReadOnlyList<ConnectionSnapshot> SnapshotConnections(DownloadRow row)
+        => row.ActiveDownloader?.SnapshotConnections() ?? Array.Empty<ConnectionSnapshot>();
+
+    // Shared aggregate cap: one instance covers all concurrent rows; a raised
+    // setting takes effect on the next run (a lowered one applies immediately
+    // through SetLimit because the instance is reused).
+    private RateLimiter? ResolveLimiter(AppSettings settings)
+    {
+        var kb = Math.Max(settings.SpeedLimitKbPerSec, 0);
+        if (kb <= 0) return null;
+        _limiter ??= new RateLimiter(kb * 1024L);
+        _limiter.SetLimit(kb * 1024L);
+        return _limiter;
+    }
+
+    public void Pause(DownloadRow row)
+    {
+        if (row.State != DownloadState.Running) return;
+        row.IsPauseRequested = true;
+        row.Cts.Cancel();
+    }
+
+    public void Cancel(DownloadRow row)
+    {
+        if (row.State == DownloadState.Queued)
+        {
+            lock (_gate) _queue.Remove(row);
+            row.SetTerminated(DownloadState.Cancelled);
+            _persist();
+            return;
+        }
+        if (row.State != DownloadState.Running) return;
+        row.IsPauseRequested = false;
+        row.Cts.Cancel();
+    }
+
+    // Scheduler support: rows eligible for automatic queue processing.
+    // Paused only — Deliberately user-returned errors need a manual restart
+    // (Resumed individually through Resume), mirroring the engine's rule
+    // that failed queue processing ends in a restart decision, not a loop.
+    public List<DownloadRow> PendingScheduleRows()
+    {
+        lock (_gate)
+        {
+            return [.. Rows.Where(r => r.State == DownloadState.Paused && !r.IsHeld)];
+        }
+    }
+
+    // Journal-resume qualification: a resumable run needs a journal that both
+    // exists and parses; anything else fresh-probes (and a junk journal file is
+    // removed so the fresh run rebuilds it cleanly instead of tripping over it).
+    private static void PrepareResume(DownloadRow row)
+    {
+        var path = row.JournalPath;
+        var hasData = TryReadJournal(path) is not null;
+        row.NeedsFreshProbe = !hasData;
+        if (!hasData && File.Exists(path))
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    public void EnqueueForSchedule()
+    {
+        foreach (var row in PendingScheduleRows())
+        {
+            PrepareResume(row);
+            Enqueue(row, jumpFront: false);
+        }
+    }
+
+    // Start one named queue: every paused/cancelled/errored row in the lane
+    // re-enters the FIFO in list order. Already-queued rows keep their place.
+    // Unlike ResumeQueue this does not jump each row to the front, so a
+    // scheduler start preserves the visible file order. includeHeld is false
+    // for automatic queue schedules; a manual Start Queue keeps it true.
+    public List<DownloadRow> StartQueue(string queue, bool includeErrors = true, bool includeHeld = true)
+    {
+        var candidates = Rows
+            .Where(r => string.Equals(r.Queue, queue, StringComparison.Ordinal)
+                        && (includeHeld || !r.IsHeld)
+                        && (r.State is DownloadState.Paused or DownloadState.Cancelled
+                            || (includeErrors && r.State == DownloadState.Error)))
+            .ToList();
+        foreach (var row in candidates)
+        {
+            row.IsPauseRequested = false;
+            PrepareResume(row);
+            Enqueue(row, jumpFront: false);
+        }
+        // Return every row now owned by the running queue, including rows
+        // that were already waiting/running and were started immediately.
+        var tracked = new HashSet<DownloadRow>(candidates);
+        foreach (var row in Rows)
+        {
+            if (string.Equals(row.Queue, queue, StringComparison.Ordinal)
+                && row.State is DownloadState.Running or DownloadState.Queued or DownloadState.Probing)
+            {
+                tracked.Add(row);
+            }
+        }
+        return tracked.ToList();
+    }
+
+    // One automatic retry: the row must still be failed; the journal/queue
+    // preparation is identical to a manual Resume, but the caller controls
+    // the delay and attempt budget.
+    public bool RetryRow(DownloadRow row)
+    {
+        if (row.State != DownloadState.Error) return false;
+        row.IsPauseRequested = false;
+        PrepareResume(row);
+        Enqueue(row, jumpFront: false);
+        return true;
+    }
+
+    // Quota day-roll / settings change: let the existing FIFO continue.
+    public void PumpQueued() => Pump();
+
+    public void Resume(DownloadRow row)
+    {
+        // Deferred/queued row: "start now" — jump to the front of the lane
+        // queue and open the limiter. An Enqueue early-return would swallow
+        // this because the row already sits in _queue.
+        if (row.State == DownloadState.Queued)
+        {
+            lock (_gate)
+            {
+                if (_queue.Remove(row)) _queue.Insert(0, row);
+            }
+            Pump();
+            return;
+        }
+        if (row.State is not (DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)) return;
+        row.IsPauseRequested = false;
+        PrepareResume(row);
+        Enqueue(row, jumpFront: true);
+    }
+
+    // Named-queue lanes: a row's Queue string labels the lane it belongs to;
+    // moving a row changes only the label (download state is untouched) and
+    // every lane name a row ever used stays discoverable via KnownQueues.
+    public void SetQueue(IEnumerable<DownloadRow> rows, string queue)
+    {
+        var moved = 0;
+        foreach (var row in rows.ToList())
+        {
+            if (string.Equals(row.Queue, queue, StringComparison.Ordinal)) continue;
+            row.Queue = queue;
+            row.RaiseQueueChanged();
+            moved++;
+        }
+        if (moved > 0) _persist();
+    }
+
+    // Queue-wide pause: running rows take the normal pause request (the run
+    // loop converts them to Paused), queued rows leave the pump gate
+    // immediately; finished lanes keep their terminal state untouched.
+    public (int running, int queued) PauseQueue(string queue)
+    {
+        var parked = 0;
+        var held = 0;
+        foreach (var row in Rows.Where(r => r.Queue == queue).ToList())
+        {
+            if (row.State == DownloadState.Running)
+            {
+                Pause(row);
+                parked++;
+            }
+            else if (row.State == DownloadState.Queued)
+            {
+                lock (_gate) _queue.Remove(row);
+                row.SetTerminated(DownloadState.Paused);
+                held++;
+            }
+        }
+        if (parked + held > 0) _persist();
+        return (parked, held);
+    }
+
+    // Queue-wide resume: every paused (or cancelled/errored) row in the lane
+    // re-enters the scheduler exactly like an individual Resume.
+    public int ResumeQueue(string queue)
+    {
+        var resumed = 0;
+        foreach (var row in Rows
+            .Where(r => r.Queue == queue && r.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)
+            .ToList())
+        {
+            Resume(row);
+            resumed++;
+        }
+        return resumed;
+    }
+
+    public void RemoveAt(DownloadRow row, bool allowEmptyStore = false)
+    {
+        lock (_gate) _queue.Remove(row);
+        if (row.State == DownloadState.Running) Pause(row);
+        Rows.Remove(row);
+        if (allowEmptyStore && _persistAllowEmpty is not null) _persistAllowEmpty(true);
+        else _persist();
+    }
+
+    // Redownload from scratch: drop the journal (and its byte state) so the
+    // next run fresh-probes and rewrites the target file completely. Only
+    // reaches a terminal row directly; a running row is cancelled first and
+    // the queued/active machine must settle before a redownload re-enters.
+    public void RedownloadRow(DownloadRow row)
+    {
+        if (row.State is DownloadState.Running or DownloadState.Probing)
+        {
+            row.IsPauseRequested = false;
+            row.Cts.Cancel();
+            return;
+        }
+        lock (_gate) _queue.Remove(row);
+        try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); } catch { }
+        row.ResetTiming();
+        row.NeedsFreshProbe = true;
+        row.ForceOverwrite = true;
+        Enqueue(row, jumpFront: true);
+    }
+
+    // Eager pre-transfer adoption: the File Info dialog started this row while
+    // it was open and the operator confirmed the same URL/destination, so the
+    // final dialog metadata is folded into the live row instead of re-adding it.
+    public void AdoptEagerRow(DownloadRow row, string description, string category, string queue)
+    {
+        row.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        if (!string.IsNullOrWhiteSpace(category)) row.Category = category;
+        row.Queue = string.IsNullOrWhiteSpace(queue) ? "General" : queue.Trim();
+        _persist();
+    }
+
+    // Task property edits: description from the Properties dialog; a URL edit
+    // goes through RedownloadRow on the caller side (fresh probe from the new
+    // address). Nothing engine-visible here beyond persistence.
+    public void UpdateDescription(DownloadRow row, string? description)
+    {
+        row.Description = description;
+        _persist();
+    }
+
+    // Properties parity: description/login changes are persisted in place; an
+    // address or target-path edit is applied before the caller restarts the row.
+    // A changed target that already exists is made unique so a fresh rewrite
+    // cannot clobber an unrelated file.
+    public string UpdateProperties(DownloadRow row, string url, string? description,
+        string targetPath, string? authUser, string? authPass, bool clearBrowserCapture)
+    {
+        var requested = Path.GetFullPath(targetPath);
+        var directory = Path.GetDirectoryName(requested);
+        var fileName = Path.GetFileName(requested);
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(fileName))
+            throw new ArgumentException("The save path must include a folder and file name.", nameof(targetPath));
+
+        var applied = requested;
+        if (!string.Equals(requested, row.TargetPath, StringComparison.OrdinalIgnoreCase))
+        {
+            applied = MakeTargetPathNamed(fileName, directory,
+                Rows.Where(r => r != row).Select(r => r.TargetPath));
+        }
+
+        row.Url = url.Trim();
+        row.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        row.AuthUser = authUser?.Trim() ?? "";
+        row.AuthPass = authPass ?? "";
+        if (clearBrowserCapture)
+        {
+            row.BrowserCookies.Clear();
+            row.Referrer = "";
+            row.ParentUrl = "";
+        }
+        if (!string.Equals(applied, row.TargetPath, StringComparison.Ordinal))
+            row.TargetPath = applied;
+        _persist();
+        return applied;
+    }
+
+    internal static string ExtractFileName(string urlText)
+    {
+        try
+        {
+            var path = new Uri(urlText).AbsolutePath;
+            var name = Uri.UnescapeDataString(Path.GetFileName(path));
+            return string.IsNullOrWhiteSpace(name) ? "download.bin" : name;
+        }
+        catch
+        {
+            return "download.bin";
+        }
+    }
+
+    private static string MakeTargetPathNamed(string name, string directory, IEnumerable<string>? taken = null,
+        bool forceUnique = false)
+    {
+        Directory.CreateDirectory(directory);
+        bool Taken(string candidate) =>
+            File.Exists(candidate) ||
+            (taken?.Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase)) ?? false);
+        var candidate = Path.Combine(directory, name);
+        if (!forceUnique && !Taken(candidate)) return candidate;
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name);
+        var n = 1;
+        while (Taken(Path.Combine(directory, $"{stem} ({n}){ext}"))) n++;
+        return Path.Combine(directory, $"{stem} ({n}){ext}");
+    }
+}

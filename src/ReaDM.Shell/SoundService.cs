@@ -1,0 +1,79 @@
+using System.IO;
+using System.Media;
+using System.Threading.Tasks;
+using ReaDM.Core.Models;
+
+namespace ReaDM.Shell;
+
+/// <summary>
+/// Service for playing audio feedback for ReaDM events:
+/// Download complete, download failed, queue started, and queue stopped.
+/// If a custom .wav file is set and exists, it plays via SoundPlayer;
+/// otherwise falls back to standard Windows system sounds.
+/// </summary>
+public static class SoundService
+{
+    public static Action<string>? PlayHook { get; set; }
+
+    public static void Play(SoundEventSetting? setting, SystemSound fallbackSound, string eventName = "")
+    {
+        if (setting is null || !setting.Enabled) return;
+
+        if (PlayHook is { } hook)
+        {
+            hook(eventName);
+            return;
+        }
+
+        Task.Run(() =>
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(setting.SoundPath) && File.Exists(setting.SoundPath))
+                {
+                    using var player = new SoundPlayer(setting.SoundPath);
+                    player.PlaySync();
+                    return;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                fallbackSound.Play();
+            }
+            catch
+            {
+            }
+        });
+    }
+
+    public static void Preview(string? path, SystemSound fallbackSound)
+    {
+        Task.Run(() =>
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    using var player = new SoundPlayer(path);
+                    player.PlaySync();
+                    return;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                fallbackSound.Play();
+            }
+            catch
+            {
+            }
+        });
+    }
+}

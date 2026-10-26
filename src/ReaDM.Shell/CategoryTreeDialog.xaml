@@ -1,0 +1,56 @@
+<Window x:Class="ReaDM.Shell.CategoryTreeDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Categories" Width="520" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#161b22" Foreground="#e6edf3">
+    <Grid Margin="14" x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ListBox Grid.Row="0" x:Name="CategoryList" Height="140"
+                 Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d"
+                 SelectionChanged="OnCategorySelected">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Summary, Mode=OneWay}" Foreground="#e6edf3" Margin="4,2" />
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,2" HorizontalAlignment="Right">
+            <Button Content="Add" Padding="10,4" Margin="8,2,0,2" Click="OnAdd" />
+            <Button Content="Delete" Padding="10,4" Margin="8,2,4,2" Click="OnDelete" />
+        </StackPanel>
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="90" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Name:" VerticalAlignment="Center" />
+            <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" Margin="4,2" Background="#0d1117"
+                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" TextChanged="OnFieldChanged" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Folder:" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="DirBox" Margin="4,2" Background="#0d1117"
+                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6"
+                     ToolTip="Absolute folder for user categories; built-ins always sit under the default folder"
+                     TextChanged="OnFieldChanged" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Extensions:" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" x:Name="ExtBox" Margin="4,2" Background="#0d1117"
+                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6"
+                     ToolTip="Space-separated extensions without dots; matched against the file name"
+                     TextChanged="OnFieldChanged" />
+        </Grid>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="OK" Padding="16,5" Margin="0,0,8,0" IsDefault="True" Click="OnOk" />
+            <Button Content="Cancel" Padding="16,5" IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>
