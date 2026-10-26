@@ -124,6 +124,7 @@ const COOKIE_CACHE_MS = 30000;
 // stable for the lifetime of a profile, so a persisted set is the reliable
 // once-only guard; the in_progress/startTime check below only narrows it.
 const HANDLED_DOWNLOAD_KEY = "handledDownloadIds";
+const HANDLED_DOWNLOAD_SESSION_KEY = "handledDownloadSessionStart";
 const HANDLED_DOWNLOAD_CAP = 800;
 let handledDownloadIds = null;
 let handledDownloadLoad = null;
@@ -161,6 +162,50 @@ async function rememberDownloadId(id) {
   }
   return true;
 }
+
+// On the first worker start of a browser session, mark every download the
+// browser already knows about. Without this seed, the first restart after an
+// upgrade has an empty persistent set and must rely only on the state/startTime
+// heuristic. Session storage is cleared on browser shutdown but survives MV3
+// worker restarts, so it distinguishes "new browser session" from "woken
+// worker" without delaying normal captures.
+async function seedHandledDownloadIds() {
+  if (!chrome.storage || !chrome.storage.session) return;
+  let session;
+  try {
+    session = await chrome.storage.session.get(HANDLED_DOWNLOAD_SESSION_KEY);
+  } catch (_) {
+    return;
+  }
+  if (session && session[HANDLED_DOWNLOAD_SESSION_KEY]) return;
+  if (!chrome.downloads || typeof chrome.downloads.search !== "function") return;
+  const ids = await loadHandledDownloadIds();
+  let items;
+  try {
+    items = await chrome.downloads.search({});
+  } catch (_) {
+    return;
+  }
+  if (!Array.isArray(items)) return;
+  items
+    .filter((item) => item && Number.isInteger(item.id))
+    .sort((a, b) => a.id - b.id)
+    .forEach((item) => {
+      ids.add(item.id);
+      while (ids.size > HANDLED_DOWNLOAD_CAP) {
+        const oldest = ids.values().next().value;
+        ids.delete(oldest);
+      }
+    });
+  try {
+    await chrome.storage.local.set({ [HANDLED_DOWNLOAD_KEY]: Array.from(ids) });
+    await chrome.storage.session.set({ [HANDLED_DOWNLOAD_SESSION_KEY]: Date.now() });
+  } catch (_) {
+    // Retry on the next worker start; capturing is never blocked by this.
+  }
+}
+
+const handledDownloadSeed = seedHandledDownloadIds().catch(() => {});
 
 function downloadName(rawUrl) {
   try {
@@ -724,6 +769,10 @@ chrome.contextMenus.onClicked.addListener((info) => {
 // the native host acknowledges. If ReaDM is down the browser download survives.
 async function onBrowserDownload(item) {
   if (!item || typeof item.id !== "number" || item.byExtensionId) return;
+  // Wait for the browser-session seed so replayed historical items are known
+  // before the first one is examined. The promise resolves immediately when
+  // this browser session was already seeded.
+  await handledDownloadSeed;
   const seen = await loadHandledDownloadIds();
   if (seen.has(item.id)) return;
   // Historical items must be remembered even when they are filtered out, so a

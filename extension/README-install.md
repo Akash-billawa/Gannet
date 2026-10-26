@@ -96,4 +96,6 @@ The shell downloads both tracks and remuxes them into a playable MP4. DRM
 representations are refused. `blob:` and `data:` URLs are still skipped by the
 DOM pass. Detection runs in the top frame, so media inside cross-origin
 iframes is not offered. Reload the unpacked extension after updating (current
-version 0.5.3).
+version 0.5.3). If an already-open profile keeps the previous behavior,
+restart the browser: an open Edge profile can keep the old service worker
+alive even after a Reload.

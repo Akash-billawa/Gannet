@@ -1401,6 +1401,19 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   (`"com.readm.host"`) as the message, so the `readm-config` fetch incremented
   the capture counter. After the two-argument signature fix the evidence is
   exactly one host call per fresh id and zero for every replay.
+- FIX (first-start seed): a 0.5.0 profile that never ran the replay guard has
+  no persisted `handledDownloadIds`, so the first restart after upgrading
+  would fall back to the state/startTime heuristic. On the first worker start
+  of a browser session the connector now calls `chrome.downloads.search({})`
+  and marks every existing download id before examining any replayed
+  `onCreated` item. A `chrome.storage.session` marker (`handledDownloadSessionStart`)
+  survives MV3 worker restarts and is cleared on browser shutdown, so normal
+  worker wakes skip the seed and a fresh triggering download is not marked
+  historical. The seed awaits in `onBrowserDownload`, closing the startup race.
+  VM: `SEEDED=[1,2]`; a browser-restart replay with a recent `startTime`
+  produced zero host calls; a fresh post-restart download produced exactly one;
+  a worker restart reused the session and did not call `downloads.search`
+  again.
 - SETTINGS/UI: the File types tab edits the allow-list and excluded-site list,
   restores `Default` lists, and opens `AddressExceptionsDialog` for the
   excluded-address list; `AppSettings.CaptureRules` persists in settings.json.
@@ -1450,6 +1463,10 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   installed host answered `readm-config` with `fileTypes:null` against the
   restored live settings, the live store stayed at 5 rows, and the installed
   Shell was restarted at 09:17.
-- OPEN: connector 0.5.3 must be reloaded in each open Edge/Brave profile (or
-  the browser restarted) before the M35 policy and replay guard are active
-  there. Policy edits then reach a running worker within the 60 s cache TTL.
+- OPEN: connector 0.5.3 requires a full restart of each open Edge/Brave
+  profile before the M35 policy and replay guard are active there. A plain
+  Reload was not enough in Edge: the profile still served the 0.5.0 service
+  worker script cache (no `handledDownloadIds`, old `application/octet-stream`
+  capture) after the reload, and only the browser restart forces a fresh worker
+  registration. Policy edits then reach a running worker within the 60 s cache
+  TTL.
