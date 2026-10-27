@@ -10,14 +10,19 @@
     <SolidColorBrush x:Key="Surface1Brush" Color="#FF161920" />
     <SolidColorBrush x:Key="Surface2Brush" Color="#FF1E222B" />
     <SolidColorBrush x:Key="Surface3Brush" Color="#FF252A34" />
+    <SolidColorBrush x:Key="HeaderSurfaceBrush" Color="#FF111318" />
+    <SolidColorBrush x:Key="HeaderRailDividerBrush" Color="#12FFFFFF" />
     <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
     <SolidColorBrush x:Key="HairlineStrongBrush" Color="#24FFFFFF" />
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFF3F4F6" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF9CA3AF" />
     <SolidColorBrush x:Key="TextMutedBrush" Color="#FF4B5563" />
-    <SolidColorBrush x:Key="InputBrush" Color="#FF12151B" />
+    <SolidColorBrush x:Key="MetaDomainBrush" Color="#FF64748B" />
+    <SolidColorBrush x:Key="MetaCategoryBrush" Color="#FF94A3B8" />
+    <SolidColorBrush x:Key="InputBrush" Color="#FF090A0F" />
     <SolidColorBrush x:Key="HoverBrush" Color="#0DFFFFFF" />
     <SolidColorBrush x:Key="PressedBrush" Color="#1AFFFFFF" />
+    <SolidColorBrush x:Key="RowActionMutedBrush" Color="#FF6B7280" />
     <SolidColorBrush x:Key="AccentBrush" Color="#FF3B82F6" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF60A5FA" />
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF2563EB" />
@@ -26,9 +31,9 @@
     <SolidColorBrush x:Key="AccentSelectionStrongBrush" Color="#2B3B82F6" />
     <SolidColorBrush x:Key="CyanBrush" Color="#FF06B6D4" />
     <SolidColorBrush x:Key="EmeraldBrush" Color="#FF10B981" />
-    <SolidColorBrush x:Key="EmeraldMutedBrush" Color="#2210B981" />
+    <SolidColorBrush x:Key="EmeraldMutedBrush" Color="#1410B981" />
     <SolidColorBrush x:Key="AmberBrush" Color="#FFF59E0B" />
-    <SolidColorBrush x:Key="AmberMutedBrush" Color="#22F59E0B" />
+    <SolidColorBrush x:Key="AmberMutedBrush" Color="#1AF59E0B" />
     <SolidColorBrush x:Key="CrimsonBrush" Color="#FFEF4444" />
     <SolidColorBrush x:Key="CrimsonMutedBrush" Color="#22EF4444" />
     <SolidColorBrush x:Key="ScrollThumbBrush" Color="#FF4B5563" />
@@ -212,9 +217,9 @@
     </Style>
 
     <Style x:Key="RowActionButtonStyle" TargetType="{x:Type Button}">
-        <Setter Property="Width" Value="27" />
-        <Setter Property="Height" Value="27" />
-        <Setter Property="Margin" Value="1,0" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Margin" Value="2,0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         <Setter Property="BorderThickness" Value="0" />
@@ -248,6 +253,11 @@
                 <Setter Property="Foreground" Value="{DynamicResource CrimsonBrush}" />
             </Trigger>
         </Style.Triggers>
+    </Style>
+
+    <Style x:Key="MutedRowActionButtonStyle" TargetType="{x:Type Button}"
+           BasedOn="{StaticResource RowActionButtonStyle}">
+        <Setter Property="Foreground" Value="{DynamicResource RowActionMutedBrush}" />
     </Style>
 
     <Style x:Key="MicroButtonStyle" TargetType="{x:Type Button}">
@@ -284,7 +294,7 @@
          Search + segmented status pill
          ====================================================================== -->
     <Style x:Key="SearchBoxStyle" TargetType="{x:Type TextBox}">
-        <Setter Property="Height" Value="30" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="29,0,24,0" />
         <Setter Property="Background" Value="{DynamicResource InputBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
@@ -384,12 +394,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ListBoxItem}">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6"
-                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            SnapsToDevicePixels="True">
                         <Grid>
-                            <Border x:Name="SelBar" Width="2" Height="14" HorizontalAlignment="Left"
-                                    Background="{DynamicResource AccentBrush}" CornerRadius="1"
+                            <Border x:Name="SelBar" Width="3" Height="16" HorizontalAlignment="Left"
+                                    Background="{DynamicResource AccentBrush}" CornerRadius="1.5"
                                     Visibility="Collapsed" />
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <ContentPresenter VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -422,7 +433,7 @@
          Composite download rows
          ====================================================================== -->
     <Style x:Key="DownloadRowItemStyle" TargetType="{x:Type ListViewItem}">
-        <Setter Property="Height" Value="56" />
+        <Setter Property="Height" Value="64" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -437,6 +448,8 @@
                             BorderBrush="{DynamicResource HairlineBrush}"
                             BorderThickness="0,0,0,1" SnapsToDevicePixels="True">
                         <Grid>
+                            <Border x:Name="HoverLayer" Background="{DynamicResource Surface2Brush}"
+                                    Opacity="0" IsHitTestVisible="False" />
                             <Border x:Name="SelBar" Width="2" HorizontalAlignment="Left"
                                     Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -444,9 +457,30 @@
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface1Brush}" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsSelected" Value="False" />
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="1" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.EnterActions>
+                            <MultiTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="HoverLayer"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         To="0" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.ExitActions>
+                        </MultiTrigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background"
                                     Value="{DynamicResource AccentSelectionBrush}" />

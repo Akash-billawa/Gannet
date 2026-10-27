@@ -347,6 +347,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
             OnPropertyChanged(nameof(CategoryIconGeometry));
             OnPropertyChanged(nameof(CategoryColorBrush));
             OnPropertyChanged(nameof(CategoryTileBrush));
+            OnPropertyChanged(nameof(CategoryLabel));
             OnPropertyChanged(nameof(IdentityMetaText));
             OnPropertyChanged(nameof(MediaTypeBadgeText));
             OnPropertyChanged(nameof(MediaTypeBadgeBackground));
@@ -354,6 +355,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
     }
     public string CategoryText => Category;
+    public string CategoryLabel => string.IsNullOrWhiteSpace(Category) ? "General" : Category;
     private string? _description;
     public string? Description
     {
@@ -626,10 +628,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     private static readonly Brush RunningTintBrush = FrozenBrush(0x3B, 0x82, 0xF6, 0x24);
     private static readonly Brush ProbingStateBrush = FrozenBrush(0x06, 0xB6, 0xD4);
     private static readonly Brush ProbingTintBrush = FrozenBrush(0x06, 0xB6, 0xD4, 0x20);
-    private static readonly Brush PausedStateBrush = FrozenBrush(0xF5, 0x9E, 0x0B);
-    private static readonly Brush PausedTintBrush = FrozenBrush(0xF5, 0x9E, 0x0B, 0x22);
-    private static readonly Brush CompleteStateBrush = FrozenBrush(0x10, 0xB9, 0x81);
-    private static readonly Brush CompleteTintBrush = FrozenBrush(0x10, 0xB9, 0x81, 0x20);
+    private static readonly Brush PausedStateBrush = FrozenBrush(0xFB, 0xBF, 0x24);
+    private static readonly Brush PausedTintBrush = FrozenBrush(0xF5, 0x9E, 0x0B, 0x1A);
+    private static readonly Brush CompleteStateBrush = FrozenBrush(0x34, 0xD3, 0x99);
+    private static readonly Brush CompleteTintBrush = FrozenBrush(0x10, 0xB9, 0x81, 0x14);
     private static readonly Brush ErrorStateBrush = FrozenBrush(0xEF, 0x44, 0x44);
     private static readonly Brush ErrorTintBrush = FrozenBrush(0xEF, 0x44, 0x44, 0x22);
     private static readonly Brush MutedStateBrush = FrozenBrush(0x9C, 0xA3, 0xAF);
@@ -653,14 +655,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
     }
 
-    public string IdentityMetaText
-    {
-        get
-        {
-            var category = string.IsNullOrWhiteSpace(Category) ? "General" : Category;
-            return $"{HostText}  ·  {category}";
-        }
-    }
+    public string IdentityMetaText => $"{HostText}  ·  {CategoryLabel}";
 
     public Brush CategoryTileBrush
     {
@@ -674,9 +669,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
     }
 
     public bool IsRunning => State == DownloadState.Running;
+    public bool IsPaused => State == DownloadState.Paused;
+    public bool IsCompleted => State == DownloadState.Completed;
     public bool ShowPauseAction => State == DownloadState.Running;
     public bool ShowResumeAction => State is DownloadState.Paused or DownloadState.Cancelled
         or DownloadState.Error or DownloadState.Queued;
+    public bool ShowDeleteAction => State == DownloadState.Completed;
     public bool HasReferrer => !string.IsNullOrWhiteSpace(Referrer);
     public string ReferrerTooltipText => HasReferrer ? Referrer : "No referrer captured";
 
@@ -973,8 +971,11 @@ public sealed class DownloadRow : INotifyPropertyChanged
         // Composite-row projections.
         OnPropertyChanged(nameof(IdentityMetaText));
         OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(IsPaused));
+        OnPropertyChanged(nameof(IsCompleted));
         OnPropertyChanged(nameof(ShowPauseAction));
         OnPropertyChanged(nameof(ShowResumeAction));
+        OnPropertyChanged(nameof(ShowDeleteAction));
         OnPropertyChanged(nameof(StateLabel));
         OnPropertyChanged(nameof(StateBrush));
         OnPropertyChanged(nameof(StateTintBrush));
@@ -992,6 +993,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(CategoryIconGeometry));
         OnPropertyChanged(nameof(CategoryColorBrush));
         OnPropertyChanged(nameof(CategoryTileBrush));
+        OnPropertyChanged(nameof(CategoryLabel));
     }
 
     internal void SetTerminated(DownloadState state, string? error = null)

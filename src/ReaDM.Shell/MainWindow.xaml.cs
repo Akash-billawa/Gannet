@@ -904,6 +904,18 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private void OnRowMoreClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement source || RowFrom(sender) is not { } row) return;
+        Downloads.SelectedItem = row;
+        if (Downloads.ContextMenu is not { } menu) return;
+        OnRowMenuOpening(menu, new RoutedEventArgs());
+        menu.PlacementTarget = source;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
     private void OnToggleDropTargetMenu(object sender, RoutedEventArgs e)
     {
         var show = sender is MenuItem item ? item.IsChecked : !_settings.DropTargetVisible;
