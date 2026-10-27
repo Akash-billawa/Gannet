@@ -1152,6 +1152,12 @@ public partial class MainWindow : Window
 
     private void InvokeCompletedAction(DownloadRow row)
     {
+        // Restored completed rows are historical: only a completion observed in
+        // this session runs the "when a download finishes" extras (timestamp
+        // stamp, AV scan, completion sound, open-file/folder), mirroring the
+        // ShowCompleteDialog guard below. Without this, every app start
+        // replayed the completion extras - one sound per restored finished row.
+        if (row.CompletedUtc is not { } completedAt || completedAt < _runStartedUtc.AddSeconds(-1)) return;
         // M19 extras, all on the once-per-row completion edge: stamp the file
         // with the server's Last-Modified, run the configured AV command, play
         // the completion sound, then the M18 open-file/open-folder action.
@@ -3051,6 +3057,49 @@ public partial class MainWindow : Window
             $"EXPORT_SELECTED={nSelected}",
             $"SELECTED_URLS={string.Join("|", selectedLines)}"
         });
+    }
+
+    // --- Restore-sound smoke hook ----------------------------------------------
+    // Startup replay check for the completion-edge extras: completed rows that
+    // OnLoaded restored from the store are historical and must not replay the
+    // completion sound (or any other event sound) while the window is idle.
+    // SoundService.PlayHook records every event the session would have played,
+    // so the run itself stays silent. SEEN_COMPLETED proves the completion edge
+    // still fired for every restored row - a fix must silence the extras, not
+    // skip the edge (a redownload re-arms it).
+    internal void AutoSmokeRestoreSound(string report)
+    {
+        _settings.Sounds.DownloadComplete.Enabled = true;
+        _settings.Sounds.DownloadFailed.Enabled = true;
+        _settings.Sounds.QueueStarted.Enabled = true;
+        _settings.Sounds.QueueStopped.Enabled = true;
+        var events = new List<string>();
+        SoundService.PlayHook = name => events.Add(name);
+        var completedRows = _manager.Rows.Count(r => r.State == DownloadState.Completed);
+        SmokeWrite(report, new[]
+        {
+            $"ROWS={_manager.Rows.Count}",
+            $"COMPLETED_ROWS={completedRows}"
+        });
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            // 5 s spans ~20 refresh cycles: every restored row has been
+            // examined long before the verdict is written.
+            if (ticks < 5) return;
+            timer.Stop();
+            SoundService.PlayHook = null;
+            SmokeAppend(report, new[]
+            {
+                $"SOUND_EVENTS={events.Count}",
+                $"SOUND_NAMES={string.Join("|", events)}",
+                $"SEEN_COMPLETED={_completedSeen.Count}"
+            });
+        };
+        timer.Start();
     }
 
     // --- Completion-extras smoke hook (stamp + AV + sound) ---------------------

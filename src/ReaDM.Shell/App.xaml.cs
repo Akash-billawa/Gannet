@@ -63,6 +63,7 @@ public partial class App : Application
         string? delReport = null, delUrl = null, delMode = null;
         string? exportReport = null, exportPath = null, exportUrl = null;
         string? finishReport = null, finishUrl = null, finishProof = null;
+        string? restoreSoundReport = null;
         string? eagerReport = null, eagerUrl = null, eagerMode = null, eagerMoveDir = null;
         var eagerHoldMs = 0;
         string? connReport = null, connUrl = null;
@@ -163,6 +164,7 @@ public partial class App : Application
                 case "--smoke-finishers-report" when i + 1 < e.Args.Length: finishReport = e.Args[++i]; break;
                 case "--smoke-finishers-url" when i + 1 < e.Args.Length: finishUrl = e.Args[++i]; break;
                 case "--smoke-finishers-proof" when i + 1 < e.Args.Length: finishProof = e.Args[++i]; break;
+                case "--smoke-restore-sound-report" when i + 1 < e.Args.Length: restoreSoundReport = e.Args[++i]; break;
                 case "--smoke-eager-report" when i + 1 < e.Args.Length: eagerReport = e.Args[++i]; break;
                 case "--smoke-eager-url" when i + 1 < e.Args.Length: eagerUrl = e.Args[++i]; break;
                 case "--smoke-eager-hold-ms" when i + 1 < e.Args.Length:
@@ -457,6 +459,15 @@ public partial class App : Application
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeFinishers(finishReport!, finishUrl!,
                         finishProof ?? Path.Combine(Path.GetTempPath(), "readm-avproof.txt"));
+            }));
+        }
+        if (restoreSoundReport is not null)
+        {
+            // Startup-sound regression check: records every sound the restored
+            // session would play, without playing any of them.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeRestoreSound(restoreSoundReport!);
             }));
         }
         if (eagerReport is not null && eagerUrl is not null)
