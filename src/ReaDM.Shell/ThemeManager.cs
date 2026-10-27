@@ -28,8 +28,8 @@ internal static class ThemeManager
         ["HoverBrush"] = ("#0DFFFFFF", "#0A000000"),
         ["PressedBrush"] = ("#1AFFFFFF", "#14000000"),
         ["RowActionMutedBrush"] = ("#FF6B7280", "#FF64748B"),
-        ["AccentSelectionBrush"] = ("#1F3B82F6", "#143B82F6"),
-        ["AccentSelectionStrongBrush"] = ("#2B3B82F6", "#1F3B82F6"),
+        ["AccentSelectionBrush"] = ("#FF141D2B", "#FFE9EEF7"),
+        ["AccentSelectionStrongBrush"] = ("#FF19243A", "#FFDDE7F4"),
         ["ScrollThumbBrush"] = ("#FF4B5563", "#FFB0BAC7"),
         ["ToolTipBackgroundBrush"] = ("#FF1E222B", "#FFFFFFFF"),
         ["ToolTipBorderBrush"] = ("#24FFFFFF", "#24000000")
@@ -50,7 +50,10 @@ internal static class ThemeManager
         ["AmberBrush"] = "#FFF59E0B",
         ["AmberMutedBrush"] = "#1AF59E0B",
         ["CrimsonBrush"] = "#FFEF4444",
-        ["CrimsonMutedBrush"] = "#22EF4444"
+        ["CrimsonMutedBrush"] = "#22EF4444",
+        ["ErrorTextBrush"] = "#FFF87171",
+        ["ErrorHoverBrush"] = "#14EF4444",
+        ["ErrorTrackBrush"] = "#29EF4444"
     };
 
     public static bool IsDark(string? theme)

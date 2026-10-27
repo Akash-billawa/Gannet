@@ -131,31 +131,63 @@
                             </Border>
                             <TextBlock Text="{Binding PercentDisplayText}" HorizontalAlignment="Right"
                                        VerticalAlignment="Center" FontFamily="{DynamicResource MonoFontFamily}"
-                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding ShowPercentDisplay, Converter={StaticResource BoolToVisibilityConverter}}" />
                         </Grid>
-                        <controls:SegmentProgressBar Grid.Row="1" Height="4" Margin="0,6,0,6"
+                        <controls:SegmentProgressBar x:Name="RowTrack" Grid.Row="1" Height="4" Margin="0,6,0,6"
                                                      Progress="{Binding ProgressValue}"
                                                      Segments="{Binding ConnectionSegments}"
                                                      IsActive="{Binding IsRunning}"
                                                      BarBrush="{Binding ProgressBrush}"
                                                      TrackBrush="{DynamicResource Surface3Brush}" />
                         <Grid Grid.Row="2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding TelemetryPrimaryText}"
-                                       FontFamily="{DynamicResource MonoFontFamily}"
-                                       FontSize="{DynamicResource UiTelemetrySize}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="1" Text="{Binding TelemetrySecondaryText}"
-                                       Margin="12,0,0,0" MaxWidth="210"
-                                       FontFamily="{DynamicResource MonoFontFamily}"
-                                       FontSize="{DynamicResource UiTelemetrySize}"
-                                       Foreground="{DynamicResource TextMutedBrush}"
-                                       TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding TelemetrySecondaryText}" />
+                            <Grid Visibility="{Binding ShowTelemetryDetail, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding TelemetryPrimaryText}"
+                                           FontFamily="{DynamicResource MonoFontFamily}"
+                                           FontSize="{DynamicResource UiTelemetrySize}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Text="{Binding TelemetrySecondaryText}"
+                                           Margin="12,0,0,0" MaxWidth="210"
+                                           FontFamily="{DynamicResource MonoFontFamily}"
+                                           FontSize="{DynamicResource UiTelemetrySize}"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding TelemetrySecondaryText}" />
+                            </Grid>
+                            <Grid Visibility="{Binding IsError, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding TelemetryPrimaryText}"
+                                           FontFamily="{DynamicResource MonoFontFamily}"
+                                           FontSize="{DynamicResource UiTelemetrySize}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <Button Grid.Column="1" Style="{StaticResource DiagnosticPillButtonStyle}"
+                                        Margin="12,0,0,0" MaxWidth="220"
+                                        Click="OnRowCopyErrorClick"
+                                        ToolTipService.ShowDuration="60000"
+                                        AutomationProperties.Name="Copy error log">
+                                    <Button.ToolTip>
+                                        <ToolTip>
+                                            <TextBlock Text="{Binding PlacementTarget.DataContext.ErrorLogText, RelativeSource={RelativeSource AncestorType={x:Type ToolTip}}}"
+                                                       TextWrapping="Wrap" MaxWidth="404"
+                                                       FontFamily="{DynamicResource MonoFontFamily}"
+                                                       FontSize="11.5" />
+                                        </ToolTip>
+                                    </Button.ToolTip>
+                                    <TextBlock Text="{Binding ErrorLogText}"
+                                               MaxWidth="220" FontFamily="{DynamicResource MonoFontFamily}"
+                                               FontSize="11.5" FontWeight="400"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Button>
+                            </Grid>
                         </Grid>
                     </Grid>
 
@@ -205,6 +237,14 @@
                                 <Path Data="M 5,3 L 16,10 L 5,17 Z"
                                       Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                       Width="13" Height="13" Stretch="Uniform" />
+                            </Button>
+                            <Button Style="{StaticResource RowActionButtonStyle}"
+                                    Visibility="{Binding ShowRetryAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Click="OnRowRetryClick" ToolTip="Retry download"
+                                    AutomationProperties.Name="Retry download">
+                                <Path Data="M 17.65,6.35 C 16.2,4.9 14.21,4 12,4 C 7.58,4 4.01,7.58 4.01,12 C 4.01,16.42 7.58,20 12,20 C 15.73,20 18.84,17.45 19.73,14 L 17.65,14 C 16.83,16.33 14.61,18 12,18 C 8.69,18 6,15.31 6,12 C 6,8.69 8.69,6 12,6 C 13.66,6 15.14,6.69 16.22,7.78 L 13,11 L 20,11 L 20,4 Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      Width="16" Height="16" Stretch="Uniform" />
                             </Button>
                             <Button Style="{StaticResource DangerRowActionButtonStyle}"
                                     Visibility="{Binding ShowDeleteAction, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -259,6 +299,12 @@
                 <DataTrigger Binding="{Binding IsPaused}" Value="True">
                     <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
                     <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                    <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
+                    <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                    <Setter TargetName="RowTrack" Property="TrackBrush"
+                            Value="{DynamicResource ErrorTrackBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsCompleted}" Value="True">
                     <DataTrigger.EnterActions>

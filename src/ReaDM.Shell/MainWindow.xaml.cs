@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ReaDM.Core.Engine;
@@ -880,6 +881,69 @@ public partial class MainWindow : Window
         _manager.Resume(row);
         StatusLine.Text = $"Resuming {row.FileNameText}.";
         e.Handled = true;
+    }
+
+    private void OnRowRetryClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        if (_manager.RetryRow(row))
+        {
+            StatusLine.Text = $"Retrying {row.FileNameText}.";
+        }
+        e.Handled = true;
+    }
+
+    private void OnRowCopyErrorClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        try
+        {
+            Clipboard.SetText(row.ErrorLogText);
+            StatusLine.Text = "Copied error log to clipboard";
+            PulseStatusLine();
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Copy failed: " + ex.Message;
+        }
+        e.Handled = true;
+    }
+
+    // Clipboard confirmation without a modal: a short scale/opacity pulse on
+    // the footer status line. RenderTransform keeps the footer layout fixed.
+    private void PulseStatusLine()
+    {
+        var flash = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = TimeSpan.FromMilliseconds(220),
+            FillBehavior = FillBehavior.Stop
+        };
+        flash.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+        flash.KeyFrames.Add(new EasingDoubleKeyFrame(0.45, KeyTime.FromPercent(0.32),
+            new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        flash.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(1),
+            new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        StatusLine.BeginAnimation(OpacityProperty, flash);
+
+        if (StatusLine.RenderTransform is not ScaleTransform scale)
+        {
+            scale = new ScaleTransform(1, 1);
+            StatusLine.RenderTransformOrigin = new Point(0, 0.5);
+            StatusLine.RenderTransform = scale;
+        }
+
+        var bump = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = TimeSpan.FromMilliseconds(220),
+            FillBehavior = FillBehavior.Stop
+        };
+        bump.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+        bump.KeyFrames.Add(new EasingDoubleKeyFrame(1.035, KeyTime.FromPercent(0.32),
+            new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        bump.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(1),
+            new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, bump);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, bump);
     }
 
     private void OnRowOpenFolderClick(object sender, RoutedEventArgs e)

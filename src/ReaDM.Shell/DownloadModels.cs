@@ -632,8 +632,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
     private static readonly Brush PausedTintBrush = FrozenBrush(0xF5, 0x9E, 0x0B, 0x1A);
     private static readonly Brush CompleteStateBrush = FrozenBrush(0x34, 0xD3, 0x99);
     private static readonly Brush CompleteTintBrush = FrozenBrush(0x10, 0xB9, 0x81, 0x14);
-    private static readonly Brush ErrorStateBrush = FrozenBrush(0xEF, 0x44, 0x44);
-    private static readonly Brush ErrorTintBrush = FrozenBrush(0xEF, 0x44, 0x44, 0x22);
+    private static readonly Brush ErrorStateBrush = FrozenBrush(0xF8, 0x71, 0x71);
+    private static readonly Brush ErrorTintBrush = FrozenBrush(0xEF, 0x44, 0x44, 0x1F);
+    private static readonly Brush ErrorProgressBrush = FrozenBrush(0xEF, 0x44, 0x44);
     private static readonly Brush MutedStateBrush = FrozenBrush(0x9C, 0xA3, 0xAF);
     private static readonly Brush MutedTintBrush = FrozenBrush(0x9C, 0xA3, 0xAF, 0x18);
 
@@ -671,10 +672,15 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public bool IsRunning => State == DownloadState.Running;
     public bool IsPaused => State == DownloadState.Paused;
     public bool IsCompleted => State == DownloadState.Completed;
+    public bool IsError => State == DownloadState.Error;
     public bool ShowPauseAction => State == DownloadState.Running;
     public bool ShowResumeAction => State is DownloadState.Paused or DownloadState.Cancelled
-        or DownloadState.Error or DownloadState.Queued;
+        or DownloadState.Queued || (State == DownloadState.Error && CanResume);
+    public bool ShowRetryAction => State == DownloadState.Error && !CanResume;
     public bool ShowDeleteAction => State == DownloadState.Completed;
+    public bool ShowTelemetryDetail => !IsError;
+    public bool ShowPercentDisplay => State != DownloadState.Error || (Downloaded > 0 && TotalSize > 0);
+    public string ErrorLogText => string.IsNullOrWhiteSpace(_errorMessage) ? "Download failed" : _errorMessage!;
     public bool HasReferrer => !string.IsNullOrWhiteSpace(Referrer);
     public string ReferrerTooltipText => HasReferrer ? Referrer : "No referrer captured";
 
@@ -716,7 +722,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         DownloadState.Probing => ProbingStateBrush,
         DownloadState.Paused => PausedStateBrush,
         DownloadState.Completed => CompleteStateBrush,
-        DownloadState.Error => ErrorStateBrush,
+        DownloadState.Error => ErrorProgressBrush,
         DownloadState.Queued or DownloadState.Cancelled => MutedStateBrush,
         _ => RunningStateBrush
     };
@@ -973,9 +979,14 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsPaused));
         OnPropertyChanged(nameof(IsCompleted));
+        OnPropertyChanged(nameof(IsError));
         OnPropertyChanged(nameof(ShowPauseAction));
         OnPropertyChanged(nameof(ShowResumeAction));
+        OnPropertyChanged(nameof(ShowRetryAction));
         OnPropertyChanged(nameof(ShowDeleteAction));
+        OnPropertyChanged(nameof(ShowTelemetryDetail));
+        OnPropertyChanged(nameof(ShowPercentDisplay));
+        OnPropertyChanged(nameof(ErrorLogText));
         OnPropertyChanged(nameof(StateLabel));
         OnPropertyChanged(nameof(StateBrush));
         OnPropertyChanged(nameof(StateTintBrush));

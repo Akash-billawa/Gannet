@@ -27,8 +27,8 @@
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF60A5FA" />
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF2563EB" />
     <SolidColorBrush x:Key="AccentMutedBrush" Color="#263B82F6" />
-    <SolidColorBrush x:Key="AccentSelectionBrush" Color="#1F3B82F6" />
-    <SolidColorBrush x:Key="AccentSelectionStrongBrush" Color="#2B3B82F6" />
+    <SolidColorBrush x:Key="AccentSelectionBrush" Color="#FF141D2B" />
+    <SolidColorBrush x:Key="AccentSelectionStrongBrush" Color="#FF19243A" />
     <SolidColorBrush x:Key="CyanBrush" Color="#FF06B6D4" />
     <SolidColorBrush x:Key="EmeraldBrush" Color="#FF10B981" />
     <SolidColorBrush x:Key="EmeraldMutedBrush" Color="#1410B981" />
@@ -36,6 +36,9 @@
     <SolidColorBrush x:Key="AmberMutedBrush" Color="#1AF59E0B" />
     <SolidColorBrush x:Key="CrimsonBrush" Color="#FFEF4444" />
     <SolidColorBrush x:Key="CrimsonMutedBrush" Color="#22EF4444" />
+    <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFF87171" />
+    <SolidColorBrush x:Key="ErrorHoverBrush" Color="#14EF4444" />
+    <SolidColorBrush x:Key="ErrorTrackBrush" Color="#29EF4444" />
     <SolidColorBrush x:Key="ScrollThumbBrush" Color="#FF4B5563" />
     <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="#FF1E222B" />
     <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#24FFFFFF" />
@@ -239,6 +242,40 @@
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressedBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="DiagnosticPillButtonStyle" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="4,1" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="HorizontalContentAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="Pill" Background="{TemplateBinding Background}" CornerRadius="4"
+                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Pill" Property="Background"
+                                    Value="{DynamicResource ErrorHoverBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Pill" Property="Background"
+                                    Value="{DynamicResource ErrorTrackBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -450,7 +487,8 @@
                         <Grid>
                             <Border x:Name="HoverLayer" Background="{DynamicResource Surface2Brush}"
                                     Opacity="0" IsHitTestVisible="False" />
-                            <Border x:Name="SelBar" Width="2" HorizontalAlignment="Left"
+                            <Border x:Name="SelBar" Width="3" Height="32" CornerRadius="1.5"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
                                     Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
