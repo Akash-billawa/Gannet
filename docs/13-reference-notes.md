@@ -1470,3 +1470,61 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   capture) after the reload, and only the browser restart forces a fresh worker
   registration. Policy edits then reach a running worker within the 60 s cache
   TTL.
+
+## 2026-10-26 - M35a startup completion-sound replay fix
+
+- SYMPTOM: opening the app played the completion sound once for every
+  restored finished download ("if 5 downloads are there, then 5 times sound
+  comes"). The same replay applied to the other once-per-row completion
+  extras: server timestamp stamp, AV scan, and open-file/open-folder.
+- ROOT CAUSE: `MainWindow.OnLoaded` restores persisted `Completed` rows, and
+  the refresh edge's `_completedSeen.Add(row)` treated each restored row as a
+  newly observed completion. `InvokeCompletedAction` had no historical guard,
+  while the neighbouring `ShowCompleteDialog` already skipped rows whose
+  `CompletedUtc` predates `_runStartedUtc`. The M19 extras only check the
+  once-per-row set, so restore looked exactly like a live completion.
+- FIX: one guard at the top of `InvokeCompletedAction`:
+  `if (row.CompletedUtc is not { } completedAt || completedAt < _runStartedUtc.AddSeconds(-1)) return;`
+  Historical rows skip stamp, AV, sound, and the completed-file action. The
+  completion edge itself still runs and still populates `_completedSeen`, so a
+  redownload clears/re-adds the row and re-arms the extras normally. Event
+  sound triggers were not broadened or moved; only the complete, failed, queue
+  started, and queue stopped transitions call `SoundService.Play` in this
+  session.
+- SEAM: `--smoke-restore-sound-report <path>` dispatches
+  `MainWindow.AutoSmokeRestoreSound` at application idle. The seam enables all
+  four configured event sounds, installs `SoundService.PlayHook` to record
+  names without playing anything, runs the real refresh loop for five seconds,
+  then appends `SOUND_EVENTS`, `SOUND_NAMES`, and `SEEN_COMPLETED` to the
+  report (`ROWS` and `COMPLETED_ROWS` are written first). `SEEN_COMPLETED`
+  proves the edge still fired; the verdict is that no sound event fired.
+- VERIFY (red/green, `readm-restore-sound-e2e.ps1` with live-data backup and
+  restore): red run on the unfixed build produced `SOUND_EVENTS=3`,
+  `SOUND_NAMES=DownloadComplete|DownloadComplete|DownloadComplete`,
+  `SEEN_COMPLETED=3`. Green run on the fixed build produced
+  `SOUND_EVENTS=0`, `SEEN_COMPLETED=3` with the live five-row store
+  (4 Completed, 1 Paused). The same green run then enabled stamp/AV/sound,
+  downloaded a fresh 262,144-byte file, and reported `STATE_FINAL=3`,
+  `SOUND=True`, `STAMPED=2026-10-20T10:00:00Z`, `AV_RAN=True`, so the guard
+  silences restore without disabling real completions:
+  `RESTORE_SOUND_E2E=PASS`.
+- LIMIT: the current event-sound set is completion, failure, queue start, and
+  queue stop — there are no download-start, pause, or resume sounds yet.
+- BUILD: solution green, 0 errors; this working tree's only warnings are the
+  pre-existing `DashMuxer` `CA1416` set (3), with no `CS8625` remaining.
+- DEPLOY: `packaging\build-installer.ps1` produced a 256 MB
+  `dist\SetupReaDM.exe`; `--smoke-install` passed every assertion
+  (`INSTALL-OK`, 13/13 PASS lines including browser registration, shortcuts,
+  autostart, uninstall entry, and recovery guide). The installed shell then ran
+  `--smoke-restore-sound-report` against the real five-row store:
+  `ROWS=5`, `COMPLETED_ROWS=4`, `SOUND_EVENTS=0`, `SEEN_COMPLETED=4`. The full
+  fixture E2E was repeated with the installed executable rather than the dev
+  build: `RESTORE_SOUND_E2E=PASS expected=0`, 4 fixture rows, 3 completed,
+  silence on restore, and a fresh 262,144-byte completion with
+  `SOUND=True`, `STAMPED=2026-10-20T10:00:00.0000000Z`, `AV_RAN=True`
+  (the fixture's fixed Last-Modified rendered at full .NET precision).
+  Live data was restored to 5 rows (4 completed, 1 paused) and the installed
+  shell was restarted at 08:19.
+- HELD OPEN: live Edge/Brave connector 0.5.3 verification (seeded ids, zero
+  historical host calls, one call per fresh capture, File types exclusions)
+  requires a full browser restart; the user paused that verification.
