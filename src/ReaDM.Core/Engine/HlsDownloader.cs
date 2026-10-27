@@ -326,47 +326,14 @@ public sealed class HlsDownloader
         return text;
     }
 
-    private static async Task<long> ProbeAsync(HttpClient http, HlsMedia media, CancellationToken ct)
+    private static Task<long> ProbeAsync(HttpClient http, HlsMedia media, CancellationToken ct)
     {
-        long total = 0;
-        var probes = new List<(Uri Uri, long? Start, long? Length)>();
-        if (media.MapUri is { } map) probes.Add((map, media.MapRangeStart, media.MapRangeLength));
-        var sample = Math.Min(media.Segments.Count, 8);
-        for (var i = 0; i < sample; i++)
+        var probes = new List<SegmentSizeProbe.Probe>(media.Segments.Count + 1);
+        if (media.MapUri is { } map) probes.Add(new(map, media.MapRangeStart, media.MapRangeLength));
+        foreach (var segment in media.Segments)
         {
-            var segment = media.Segments[i];
-            probes.Add((segment.Uri, segment.RangeStart, segment.RangeLength));
+            probes.Add(new(segment.Uri, segment.RangeStart, segment.RangeLength));
         }
-        long sampled = 0;
-        var sampledCount = 0;
-        foreach (var probe in probes)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Head, probe.Uri);
-                if (probe.Start is { } start && probe.Length is { } length)
-                    request.Headers.Range = new RangeHeaderValue(start, start + length - 1);
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(8));
-                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                if (!response.IsSuccessStatusCode) continue;
-                var declared = probe.Length ?? response.Content.Headers.ContentLength;
-                if (declared is > 0)
-                {
-                    total += declared.Value;
-                    sampled += declared.Value;
-                    sampledCount++;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch { }
-        }
-        if (sampledCount > 0 && media.Segments.Count > sample)
-        {
-            var average = sampled / Math.Max(sampledCount, 1);
-            total += average * (media.Segments.Count - sample);
-        }
-        return total;
+        return SegmentSizeProbe.MeasureAsync(http, probes, ct);
     }
 }

@@ -315,60 +315,17 @@ public sealed class DashDownloader
     private static async Task<long> ProbeAsync(HttpClient http, DashRepresentation track, TimeSpan duration,
         CancellationToken ct)
     {
-        long total = 0;
-        if (track.InitializationUri is { } init)
+        var probes = new List<SegmentSizeProbe.Probe>(track.Segments.Count + 1);
+        if (track.InitializationUri is { } init) probes.Add(new(init, null, null));
+        foreach (var segment in track.Segments)
         {
-            var declared = await ProbeSizeAsync(http, init, null, null, ct);
-            if (declared is > 0) total += declared.Value;
+            probes.Add(new(segment.Uri, segment.RangeStart, segment.RangeLength));
         }
-
-        var sample = Math.Min(track.Segments.Count, 8);
-        long sampled = 0;
-        var sampledCount = 0;
-        for (var i = 0; i < sample; i++)
-        {
-            var segment = track.Segments[i];
-            var declared = await ProbeSizeAsync(http, segment.Uri, segment.RangeStart, segment.RangeLength, ct);
-            if (declared is not > 0) continue;
-            total += declared.Value;
-            sampled += declared.Value;
-            sampledCount++;
-        }
-        if (sampledCount > 0 && track.Segments.Count > sample)
-        {
-            var average = sampled / sampledCount;
-            total += average * (track.Segments.Count - sample);
-        }
+        var total = await SegmentSizeProbe.MeasureAsync(http, probes, ct);
         if (total <= 0 && track.Bandwidth > 0 && duration > TimeSpan.Zero)
         {
             total = (long)Math.Ceiling(track.Bandwidth * duration.TotalSeconds / 8);
         }
         return Math.Max(total, 0);
-    }
-
-    private static async Task<long?> ProbeSizeAsync(HttpClient http, Uri uri, long? rangeStart, long? rangeLength,
-        CancellationToken ct)
-    {
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Head, uri);
-            if (rangeStart is { } start && rangeLength is { } length)
-            {
-                request.Headers.Range = new RangeHeaderValue(start, start + length - 1);
-            }
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (!response.IsSuccessStatusCode) return null;
-            return rangeLength ?? response.Content.Headers.ContentLength;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return null;
-        }
     }
 }

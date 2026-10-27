@@ -253,6 +253,17 @@
     return "";
   }
 
+  function parseIsoDurationSeconds(str) {
+    if (!str) return 0;
+    const match = str.match(/P(?:([0-9]+)D)?T?(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+(?:\.[0-9]+)?)S)?/i);
+    if (!match) return 0;
+    const days = parseInt(match[1] || "0", 10);
+    const hours = parseInt(match[2] || "0", 10);
+    const mins = parseInt(match[3] || "0", 10);
+    const secs = parseFloat(match[4] || "0");
+    return days * 86400 + hours * 3600 + mins * 60 + secs;
+  }
+
   function formatSecondsDuration(sec) {
     if (!sec || isNaN(sec) || sec <= 0) return "";
     const hours = Math.floor(sec / 3600);
@@ -780,9 +791,17 @@
     const mpd = doc.documentElement;
     if (!mpd || mpd.localName !== "MPD") return null;
     const durationRaw = xmlAttr(mpd, "mediaPresentationDuration") || "";
-    const durationStr = parseIsoDuration(durationRaw);
     const period = xmlChildren(mpd, "Period")[0];
     if (!period) return null;
+    // Some providers leave mediaPresentationDuration off and put the length on
+    // the Period instead. Prefer the MPD value, then the period, never the
+    // <video> element (which may be showing a short ad while the manifest is
+    // the full episode).
+    const periodDurationRaw = xmlAttr(period, "duration") || "";
+    const mpdDurationSec = parseIsoDurationSeconds(durationRaw);
+    const periodDurationSec = parseIsoDurationSeconds(periodDurationRaw);
+    const durationSec = mpdDurationSec > 0 ? mpdDurationSec : periodDurationSec;
+    const durationStr = parseIsoDuration(mpdDurationSec > 0 ? durationRaw : periodDurationRaw);
     const periodProtected = xmlChildren(period, "ContentProtection").length > 0;
     const videos = [];
     const audios = [];
@@ -822,6 +841,7 @@
     audios.sort((a, b) => (Number(b.isMain) - Number(a.isMain)) || (b.bandwidth - a.bandwidth));
     return {
       durationStr,
+      durationSec,
       videos,
       audios,
       audio: audios.find((item) => !item.protected) || null
@@ -1034,13 +1054,19 @@
         const videos = manifest.videos.filter((rep) => !rep.protected);
         if (videos.length) {
           const audioId = manifest.audio ? manifest.audio.id : "";
-          const dur = manifest.durationStr || (videoEl && videoEl.duration > 0 ? formatSecondsDuration(videoEl.duration) : "");
+          // Manifest duration is authoritative: the page <video> may currently
+          // be playing an ad manifest while this is the full episode.
+          const rawDur = manifest.durationSec > 0
+            ? manifest.durationSec
+            : (videoEl && videoEl.duration > 0 ? videoEl.duration : 0);
+          const dur = manifest.durationStr || (rawDur > 0 ? formatSecondsDuration(rawDur) : "");
           videos.forEach((rep, index) => {
             const key = candidateKey(base.url, "dash", rep.id, audioId);
             if (found.has(key)) return;
-            const rawDur = videoEl && videoEl.duration > 0 ? videoEl.duration : 0;
+            // Manifest bandwidth is a peak, not an average: label the result as
+            // an upper bound instead of pretending it is the file size.
             const sizeBytes = (rawDur > 0 && rep.bandwidth > 0) ? Math.round((rep.bandwidth * rawDur) / 8) : 0;
-            const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+            const sizeStr = sizeBytes > 0 ? `up to ${formatBytes(sizeBytes)}` : "";
             const hasAudio = Boolean(audioId);
             const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
             const label = `${formatIdmLabel(index, rep, dur, title, sizeStr)} ${typeTag}`;
@@ -1112,7 +1138,7 @@
               if (found.has(key)) return;
               const kbps = v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "128 kbps";
               const sizeBytes = (dur > 0 && v.bandwidth > 0) ? Math.round((v.bandwidth * dur) / 8) : 0;
-              const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+              const sizeStr = sizeBytes > 0 ? `up to ${formatBytes(sizeBytes)}` : "";
               const details = [durStr, kbps, sizeStr].filter(Boolean).join(", ");
               const name = `${title} - Audio [Audio only]${details ? ", " + details : ""}`;
               const downloadFileName = safeFileName(`${title} - Audio`, "m4a");
@@ -1139,7 +1165,7 @@
             const qual = is4k ? "2160p 4K" : q > 0 ? `${q}p${isHd ? " HD" : ""}` : (v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "");
             const kbps = v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "";
             const sizeBytes = (dur > 0 && v.bandwidth > 0) ? Math.round((v.bandwidth * dur) / 8) : 0;
-            const sizeStr = sizeBytes > 0 ? formatBytes(sizeBytes) : "";
+            const sizeStr = sizeBytes > 0 ? `up to ${formatBytes(sizeBytes)}` : "";
             const key = `hls:${v.url}`;
             if (found.has(key)) return;
 

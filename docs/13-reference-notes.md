@@ -1603,3 +1603,45 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   more than three distinct real downloads within 1.5 s through an old connector
   is suppressed and must be retried after the 60 s quiet period.
 
+
+## 2026-10-27 - M35c Media size matches the file that is downloaded
+
+- BUG: the media panel offered a 1080p Hotstar episode as "1.2 GB" while the
+  actual download was 513.5 MB, and the queue built its progress total the
+  same way. The MPD advertised `bandwidth=5265192` (peak), but the VBR
+  segments averaged about 2.15 Mbps. A second error amplified it: DASH
+  variants were sized from `HTMLVideoElement.duration`, so a 35 s ad manifest
+  could be shown with the full-episode 31:25 duration. The screenshot with 12
+  variants came from the full and ad manifests being listed together.
+- FIX (Core): new `SegmentSizeProbe` measures segment headers. It uses HEAD,
+  falls back to `GET Range: bytes=0-0` and reads the total from
+  `Content-Range` when a token-protected CDN rejects HEAD with 403, and it
+  treats a 206 without `Content-Range` as unknown instead of reporting the
+  one-byte body. Tracks with up to 800 segments are enumerated exactly (8-way
+  parallel, 25 s budget, failures filled from the observed average); larger
+  tracks use a 24-point stratified sample. Byte-range HLS segments contribute
+  their declared length without a request. `DashDownloader.PrepareAsync` and
+  `HlsDownloader.PrepareAsync` both use it, so `plan.TotalBytes` is the sum of
+  the bytes that will be written. The old bandwidth x duration estimate is
+  kept only as a last resort when no header can be read.
+- FIX (connector 0.5.5): `parseIsoDurationSeconds` reads the numeric MPD
+  duration (falling back to `Period@duration`) and `parseDashManifest`
+  returns it as `durationSec`. DASH sizes now use the manifest duration, never
+  the page video element, so an ad cannot inherit the episode length. DASH and
+  HLS segment-stream sizes are labelled `up to ...` because manifest bandwidth
+  is a peak, not a promise. The panel does not send this estimate to the host;
+  ReaDM's queue total is the measured value.
+- VERIFY: `SegmentSizeProbeTests` 3/3. A synthetic 24-segment DASH track with
+  the first eight at 100 B and the last sixteen at 10,000 B asserts 160,900 B
+  (first-eight sampling would have said 2,400 B); the same manifest with HEAD
+  answered 403 proves the range-GET fallback; the HLS equivalent asserts
+  160,800 B. Core suite 91/91. A headless Edge run of the real `media.js`
+  rendered a `PT31M25.208S` MPD over a 35 s `<video>` as `up to 1.2 GB`,
+  `31 min 25 sec`, sized from 1,885.208 s; `Period duration="PT1H2M3S"`
+  rendered `1 hour(s) 2 min`. `node --check` passes `media.js`,
+  `background.js`, and `takeover.js`.
+- LIMIT: in the panel a segment-stream size remains an upper bound until the
+  download starts; the queue total is measured. Exact enumeration costs one
+  header request per segment (Hotstar 31:25 is about 472 segments, normally a
+  few seconds at 8-way concurrency). Token expiry can make probing impossible;
+  the queue then falls back to the manifest estimate.
