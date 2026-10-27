@@ -20,7 +20,7 @@
             <ComboBoxItem Content="dark" />
             <ComboBoxItem Content="light" />
         </ComboBox>
-        <TextBlock Text="Applies to the menu, category tree, task table and status line."
+        <TextBlock Text="Applies to the main window and download list."
                    Foreground="#8b949e" FontSize="11" Margin="0,12,0,16" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="OK" Width="76" Margin="0,0,8,0" Padding="8,4" Click="OnOk" IsDefault="True" />

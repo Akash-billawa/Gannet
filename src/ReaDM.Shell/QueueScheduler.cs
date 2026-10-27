@@ -262,11 +262,13 @@ public partial class MainWindow
     private string SelectedQueueLane()
     {
         if (Downloads.SelectedItem is DownloadRow row && !string.IsNullOrWhiteSpace(row.Queue)) return row.Queue;
-        if (CategoryView.SelectedItem is TreeViewItem { Tag: string tag })
+        if (QueueView.SelectedItem is NavigationItem { IsQueue: true } queue && !string.IsNullOrWhiteSpace(queue.QueueName))
         {
-            if (tag.StartsWith("Q:", StringComparison.Ordinal) && tag.Length > 2) return tag[2..];
-            if (string.Equals(tag, "Queue_Main", StringComparison.Ordinal)) return "General";
-            if (string.Equals(tag, "Queue_Sync", StringComparison.Ordinal)) return "Synchronization queue";
+            return queue.QueueName;
+        }
+        if (CategoryView.SelectedItem is NavigationItem { IsQueue: true } category && !string.IsNullOrWhiteSpace(category.QueueName))
+        {
+            return category.QueueName;
         }
         return "General";
     }

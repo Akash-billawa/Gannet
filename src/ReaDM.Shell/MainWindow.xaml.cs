@@ -17,7 +17,13 @@ public partial class MainWindow : Window
     private readonly DownloadManager _manager;
     private readonly DispatcherTimer _refreshTimer;
     private readonly System.ComponentModel.ICollectionView _view;
-    private string? _categoryFilter;
+    // One flat navigation tag drives the list: "All", a category name, or
+    // "Q:<lane>" for a queue. Status is an independent segment filter.
+    private string _categoryFilter = "All";
+    private string _statusFilter = "All";
+    private bool _suppressNavSelection;
+    private List<NavigationItem> _categoryNav = new();
+    private List<NavigationItem> _queueNav = new();
     private TrayIconService? _tray;
     private DropTargetWindow? _dropTarget;
     private bool _forceExit;
@@ -106,14 +112,12 @@ public partial class MainWindow : Window
         if (_dropTarget is null) _dropTarget = new DropTargetWindow(this) { WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen };
         _dropTarget.Show();
         _tray?.SetDropTargetChecked(true);
-        if (DropButton is { }) DropButton.IsChecked = true;
     }
 
     private void HideDropTarget()
     {
         _dropTarget?.Hide();
         _tray?.SetDropTargetChecked(false);
-        if (DropButton is { }) DropButton.IsChecked = false;
     }
 
     // Task table (independent design of the orderable/idle main list):
@@ -138,148 +142,37 @@ public partial class MainWindow : Window
     };
 
     private (string Id, bool Asc)? _tableSort;
-    private List<GridViewColumn> _allColumns = new();
-    private readonly Dictionary<string, GridViewColumnHeader> _headers = new();
     internal static readonly string[] TableColumnIds = TableColumns.Select(c => c.Id).ToArray();
     internal static readonly Dictionary<string, string> TableColumnTitles =
         TableColumns.ToDictionary(c => c.Id, c => c.Header);
-    private static readonly Dictionary<string, string> TableColumnDisplayHeaders =
-        new(StringComparer.OrdinalIgnoreCase) { ["lastatt"] = "Last Try..." };
 
-    // GridViewColumn is not a FrameworkElement and has no Tag; an attached
-    // property carries the column model id for width persistence + visibility.
-    public static readonly DependencyProperty ColumnIdProperty = DependencyProperty.RegisterAttached(
-        "ColumnId", typeof(string), typeof(MainWindow), new PropertyMetadata(""));
-
-    public static string GetColumnId(GridViewColumn col) => (string)col.GetValue(ColumnIdProperty);
-    public static void SetColumnId(GridViewColumn col, string value) => col.SetValue(ColumnIdProperty, value);
-
+    // Composite rows own the visual layout; the old column order/hidden/width
+    // model remains persisted so imports and the table smoke harness keep
+    // working, but it no longer builds a GridView.
     private void ApplyTableLayout()
     {
-        var layout = _settings.TableLayout;
-        var ids = TableColumns.Select(c => c.Id).ToArray();
-        var defaultWidth = TableColumns.ToDictionary(c => c.Id, c => c.Width);
-        var binding = TableColumns.ToDictionary(c => c.Id, c => c.Binding);
-        var order = ids
-            .Where(layout.Order.Contains)
-            .Concat(ids.Where(i => !layout.Order.Contains(i)));
-        var hidden = new HashSet<string>(layout.Hidden, StringComparer.OrdinalIgnoreCase);
-        var gridView = new GridView { AllowsColumnReorder = false };
-        _allColumns = new List<GridViewColumn>();
-        _headers.Clear();
-        foreach (var id in order)
-        {
-            var cell = new GridViewColumnHeader();
-            var col = new GridViewColumn
-            {
-                Header = cell,
-                Width = layout.Widths.TryGetValue(id, out var w) ? Math.Clamp(w, 24, 900) : defaultWidth[id]
-            };
-            SetColumnId(col, id);
-            if (id == "file" && TryFindResource("FileNameCellTemplate") is DataTemplate fileTemplate)
-            {
-                col.CellTemplate = fileTemplate;
-            }
-            else
-            {
-                col.CellTemplate = BuildCellTemplate(binding[id]);
-            }
-            _allColumns.Add(col);
-            _headers[id] = cell;
-            if (!hidden.Contains(id)) gridView.Columns.Add(col);
-            cell.Click += OnColumnHeaderClick;
-            HookHeaderGrip(cell, col);
-        }
-        Downloads.View = gridView;
-        ApplySortGlyphs();
-        var descriptor = System.ComponentModel.DependencyPropertyDescriptor
-            .FromProperty(GridViewColumn.WidthProperty, typeof(GridViewColumn));
-        foreach (var col in gridView.Columns.OfType<GridViewColumn>())
-        {
-            descriptor.AddValueChanged(col, (_, _) =>
-            {
-                var cid = GetColumnId(col);
-                if (!string.IsNullOrEmpty(cid))
-                {
-                    _settings.TableLayout.Widths[cid] = col.Width;
-                    _settings.Save();
-                }
-            });
-        }
+        Downloads.View = null;
+        UpdateSortLabel();
     }
 
     private bool IsColumnVisible(string id)
-    {
-        if (Downloads.View is not GridView g) return false;
-        return g.Columns.OfType<GridViewColumn>()
-            .Any(c => string.Equals(GetColumnId(c), id, StringComparison.OrdinalIgnoreCase));
-    }
+        => !_settings.TableLayout.Hidden.Contains(id, StringComparer.OrdinalIgnoreCase);
 
-    // IDM-style cell: text trims with an ellipsis when the column is too
-    // narrow, and hovering any cell shows the full untruncated value.
-    private static DataTemplate BuildCellTemplate(string path)
+    private void AutoFitColumn(string id)
     {
-        var factory = new System.Windows.FrameworkElementFactory(typeof(TextBlock));
-        factory.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-        factory.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
-        factory.SetValue(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding(path));
-        factory.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(path));
-        return new DataTemplate { VisualTree = factory };
-    }
-
-    // Double-clicking a column header's resize grip auto-fits the column to
-    // its widest content (header text included), like IDM/Explorer lists.
-    private void HookHeaderGrip(GridViewColumnHeader header, GridViewColumn column)
-    {
-        // Drag-resize: the header template exposes a PART_HeaderGrip thumb.
-        // The stock GridViewColumnHeader hookup does not bind it back to the
-        // column when the header instance is supplied via GridViewColumn.Header,
-        // so the grip is wired here directly against the column (clamped to
-        // the same 24..900 range the width persistence path uses).
-        System.Windows.RoutedEventHandler? wired = null;
-        wired = (_, _) =>
-        {
-            header.Loaded -= wired;
-            if (header.Template.FindName("PART_HeaderGrip", header)
-                is not System.Windows.Controls.Primitives.Thumb grip) return;
-            grip.DragDelta += (_, d) =>
-            {
-                column.Width = Math.Clamp(column.Width + d.HorizontalChange, 24, 900);
-            };
-        };
-        header.Loaded += wired;
-        // Double-clicking the divider area auto-fits the column to its
-        // widest content (header text included), like IDM/Explorer lists.
-        // Tunneling: the preview fires before the resize Thumb captures the
-        // mouse, so the double-click is still observable. The hit zone is
-        // the right ~10 DIPs of the header (the divider area).
-        header.PreviewMouseLeftButtonDown += (s, e) =>
-        {
-            if (e.ClickCount != 2) return;
-            if (e.GetPosition(header).X < header.ActualWidth - 10) return;
-            AutoFitColumn(column);
-            e.Handled = true;
-        };
-    }
-
-    private void AutoFitColumn(GridViewColumn column)
-    {
-        var id = GetColumnId(column);
-        if (string.IsNullOrEmpty(id)) return;
-        var binding = TableColumns.FirstOrDefault(c => c.Id == id).Binding;
-        if (string.IsNullOrEmpty(binding)) return;
+        var spec = TableColumns.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(spec.Binding)) return;
         var widest = 0.0;
         foreach (var row in _manager.Rows)
         {
-            var text = typeof(DownloadRow).GetProperty(binding)?.GetValue(row)?.ToString();
+            var text = typeof(DownloadRow).GetProperty(spec.Binding)?.GetValue(row)?.ToString();
             widest = Math.Max(widest, MeasureTextWidth(text));
         }
-        if (id == "file") widest += 20; // category icon + spacing
-        var headerWidth = MeasureTextWidth(ToggleSortGlyph(id));
+        if (string.Equals(spec.Id, "file", StringComparison.OrdinalIgnoreCase)) widest += 20;
+        var headerWidth = MeasureTextWidth(spec.Header);
         var width = Math.Clamp(Math.Max(widest, headerWidth) + 28, 24, 900);
-        // Assignment fires the width-persistence hook registered by the
-        // layout builder, so the fitted width is saved like a manual resize.
-        column.Width = width;
+        _settings.TableLayout.Widths[spec.Id] = width;
+        _settings.Save();
     }
 
     private double MeasureTextWidth(string? text)
@@ -292,49 +185,37 @@ public partial class MainWindow : Window
             System.Globalization.CultureInfo.CurrentCulture,
             System.Windows.FlowDirection.LeftToRight,
             typeface,
-            Downloads.FontSize,
+            Math.Max(Downloads.FontSize, 10),
             System.Windows.Media.Brushes.Black,
             System.Windows.Media.VisualTreeHelper.GetDpi(Downloads).PixelsPerDip);
         return formatted.WidthIncludingTrailingWhitespace;
     }
 
-    private string SortHeaderText(string id)
+    private static string SortLabel(string? id) => id switch
     {
-        var text = TableColumnTitles.TryGetValue(id, out var title) ? title : id;
-        if (TableColumnDisplayHeaders.TryGetValue(id, out var display)) text = display;
-        if (_tableSort is { } sort && string.Equals(sort.Id, id, StringComparison.OrdinalIgnoreCase))
-        {
-            text += sort.Asc ? "  \u25B2" : "  \u25BC";
-        }
-        return text;
-    }
+        "file" => "File name",
+        "size" => "Size",
+        "speed" => "Transfer rate",
+        "progress" => "Progress",
+        "status" => "Status",
+        "lastatt" => "Last try",
+        _ => "Default"
+    };
 
-    private string ToggleSortGlyph(string id) => SortHeaderText(id);
-
-    private void ApplySortGlyphs()
+    private void UpdateSortLabel()
     {
-        foreach (var pair in _headers)
+        if (SortButtonLabel is null) return;
+        var id = _tableSort?.Id;
+        SortButtonLabel.Text = _tableSort is { } sort
+            ? $"{SortLabel(id)} {(sort.Asc ? "\u2191" : "\u2193")}"
+            : "Default";
+        if (SortButton?.ContextMenu is not { } menu) return;
+        foreach (var item in menu.Items.OfType<MenuItem>())
         {
-            pair.Value.Content = SortHeaderText(pair.Key);
+            if (item.Tag is not string tag) continue;
+            item.IsChecked = tag == "none" ? _tableSort is null
+                : string.Equals(tag, id, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    private void OnColumnHeaderClick(object sender, RoutedEventArgs e)
-    {
-        string? id = null;
-        foreach (var h in _headers)
-        {
-            if (ReferenceEquals(h.Value, sender)) id = h.Key;
-        }
-        if (id is null) return;
-        var next = _tableSort switch
-        {
-            null => (Id: id, Asc: true),
-            { } cur when cur.Id == id => (Id: id, Asc: !cur.Asc),
-            _ => (Id: id, Asc: true)
-        };
-        _tableSort = (next.Id, next.Asc);
-        ApplyTableSort();
     }
 
     internal void ApplyTableSort()
@@ -351,7 +232,7 @@ public partial class MainWindow : Window
         _settings.TableLayout.SortId = _tableSort?.Id;
         _settings.TableLayout.SortAsc = _tableSort?.Asc ?? true;
         _settings.Save();
-        ApplySortGlyphs();
+        UpdateSortLabel();
     }
 
     private sealed class TableSortComparer : System.Collections.IComparer
@@ -384,86 +265,115 @@ public partial class MainWindow : Window
         }
     }
 
-    // Categories tree matching IDM 6.43: All Downloads, Unfinished, Finished, Grabber projects, Queues
+    // The left rail is two flat lists backed by one model: library categories
+    // above the divider and queue lanes below it. RebuildTree refreshes the
+    // counts/context menus while preserving whichever lane was selected.
     private void RebuildTree()
     {
-        var roots = new List<TreeViewItem>();
+        var previousTag = _categoryFilter;
 
-        // 1. All Downloads
-        var allRoot = CreateTreeBranch("All Downloads", "All", "Folder", isExpanded: true);
-        foreach (var cat in new[] { "Compressed", "Documents", "Music", "Programs", "Video" })
+        var categories = new List<NavigationItem>
         {
-            allRoot.Items.Add(CreateTreeLeaf(cat, "All_" + cat, cat));
-        }
-        roots.Add(allRoot);
+            CreateNavItem("All Categories", "All", CategoryGlyphs.All, CategoryGlyphs.AccentFor("All")),
+            CreateNavItem("Compressed", "Compressed", CategoryGlyphs.Compressed, CategoryGlyphs.AccentFor("Compressed")),
+            CreateNavItem("Documents", "Documents", CategoryGlyphs.Documents, CategoryGlyphs.AccentFor("Documents")),
+            CreateNavItem("Music", "Music", CategoryGlyphs.Music, CategoryGlyphs.AccentFor("Music")),
+            CreateNavItem("Programs", "Programs", CategoryGlyphs.Programs, CategoryGlyphs.AccentFor("Programs")),
+            CreateNavItem("Video", "Video", CategoryGlyphs.Video, CategoryGlyphs.AccentFor("Video"))
+        };
 
-        // 2. Unfinished
-        var unfinRoot = CreateTreeBranch("Unfinished", "Unfinished", "Folder", isExpanded: true);
-        foreach (var cat in new[] { "Compressed", "Documents", "Music", "Programs", "Video" })
+        // User-defined categories render between the built-ins and Grabber
+        // Projects. Names are unique and may not shadow a built-in lane, since
+        // rows only carry the category name as their filter key.
+        var usedCategoryNames = new HashSet<string>(
+            categories.Select(c => c.Tag), StringComparer.OrdinalIgnoreCase)
         {
-            unfinRoot.Items.Add(CreateTreeLeaf(cat, "Unfinished_" + cat, cat));
-        }
-        roots.Add(unfinRoot);
-
-        // 3. Finished
-        var finRoot = CreateTreeBranch("Finished", "Finished", "Folder", isExpanded: true);
-        foreach (var cat in new[] { "Compressed", "Documents", "Music", "Programs", "Video" })
+            "General",
+            "Grabber",
+            "All Categories",
+            "Grabber Projects"
+        };
+        foreach (var category in _settings.CategoryTree)
         {
-            finRoot.Items.Add(CreateTreeLeaf(cat, "Finished_" + cat, cat));
+            var name = category.Name?.Trim();
+            if (string.IsNullOrEmpty(name) || name.StartsWith("Q:", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!usedCategoryNames.Add(name)) continue;
+            categories.Add(CreateNavItem(name, name, CategoryGlyphs.Custom, "#9CA3AF"));
         }
-        roots.Add(finRoot);
 
-        // 4. Grabber projects
-        roots.Add(CreateTreeLeaf("Grabber projects", "Grabber", "Globe"));
+        categories.Add(CreateNavItem("Grabber Projects", "Grabber", CategoryGlyphs.Grabber, CategoryGlyphs.AccentFor("Grabber")));
 
-        // 5. Queues: one node per configured lane, with inline management.
-        var queuesRoot = CreateTreeBranch("Queues", "Queues", "Folder", isExpanded: true);
+        var queues = new List<NavigationItem>
+        {
+            CreateQueueNavItem("Main", "General", sync: false),
+            CreateQueueNavItem("Sync", "Synchronization queue", sync: true)
+        };
         foreach (var def in _settings.Queues)
         {
             if (string.IsNullOrWhiteSpace(def.Name)) continue;
-            queuesRoot.Items.Add(CreateQueueLeaf(def));
+            if (string.Equals(def.Name, "General", StringComparison.Ordinal)) continue;
+            if (string.Equals(def.Name, "Synchronization queue", StringComparison.Ordinal)) continue;
+            queues.Add(CreateQueueNavItem(QueueDisplayName(def.Name), def.Name, def.IsPeriodic));
         }
-        roots.Add(queuesRoot);
 
-        CategoryView.ItemsSource = roots;
-        if (_categoryFilter is null && !allRoot.IsSelected) allRoot.IsSelected = true;
+        _categoryNav = categories;
+        _queueNav = queues;
+
+        _suppressNavSelection = true;
+        try
+        {
+            CategoryView.ItemsSource = categories;
+            QueueView.ItemsSource = queues;
+
+            var queueItem = queues.FirstOrDefault(i =>
+                string.Equals(i.Tag, previousTag, StringComparison.Ordinal));
+            if (queueItem is { })
+            {
+                QueueView.SelectedItem = queueItem;
+                CategoryView.SelectedIndex = -1;
+                _categoryFilter = queueItem.Tag;
+            }
+            else
+            {
+                var categoryItem = categories.FirstOrDefault(i =>
+                    string.Equals(i.Tag, previousTag, StringComparison.Ordinal)) ?? categories[0];
+                CategoryView.SelectedItem = categoryItem;
+                QueueView.SelectedIndex = -1;
+                _categoryFilter = categoryItem.Tag;
+            }
+        }
+        finally
+        {
+            _suppressNavSelection = false;
+        }
+
+        UpdateNavigationCounts();
+        if (IsLoaded) UpdateViewState();
     }
 
-    private static TreeViewItem CreateTreeBranch(string header, string tag, string iconType, bool isExpanded = false)
-    {
-        var item = new TreeViewItem
+    private static NavigationItem CreateNavItem(string label, string tag, string iconData, string accent)
+        => new()
         {
-            Header = BuildTreeHeader(header, iconType),
+            Label = label,
             Tag = tag,
-            IsExpanded = isExpanded
+            IconData = iconData,
+            Accent = accent,
+            AutomationName = label
         };
-        System.Windows.Automation.AutomationProperties.SetName(item, header);
-        return item;
-    }
 
-    private static TreeViewItem CreateTreeLeaf(string header, string tag, string iconType)
-    {
-        var item = new TreeViewItem
+    private NavigationItem CreateQueueNavItem(string label, string lane, bool sync)
+        => new()
         {
-            Header = BuildTreeHeader(header, iconType),
-            Tag = tag
+            Label = label,
+            Tag = "Q:" + lane,
+            IconData = sync ? CategoryGlyphs.Sync : CategoryGlyphs.Queue,
+            Accent = sync ? "#06B6D4" : "#F59E0B",
+            IsQueue = true,
+            QueueName = lane,
+            IsSync = sync,
+            ContextMenu = BuildQueueContextMenu(lane),
+            AutomationName = label
         };
-        System.Windows.Automation.AutomationProperties.SetName(item, header);
-        return item;
-    }
-
-    private TreeViewItem CreateQueueLeaf(QueueDefinition def)
-    {
-        var item = CreateTreeLeaf(QueueDisplayName(def.Name), "Q:" + def.Name, def.IsPeriodic ? "Sync" : "Queue");
-        item.ContextMenu = BuildQueueContextMenu(def.Name);
-        item.MouseDoubleClick += (_, e) =>
-        {
-            if (e.ChangedButton != System.Windows.Input.MouseButton.Left) return;
-            e.Handled = true;
-            OpenQueueScheduler(def.Name);
-        };
-        return item;
-    }
 
     private ContextMenu BuildQueueContextMenu(string queueName)
     {
@@ -538,91 +448,31 @@ public partial class MainWindow : Window
         RebuildTree();
     }
 
-    private static FrameworkElement BuildTreeHeader(string text, string iconType)
-    {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 1) };
-        var path = new System.Windows.Shapes.Path
-        {
-            Width = 14,
-            Height = 14,
-            Margin = new Thickness(0, 0, 6, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Stretch = System.Windows.Media.Stretch.Uniform
-        };
-
-        var (geo, color) = iconType switch
-        {
-            "Folder" => ("M2,4 H8 L10,6 H22 V19 H2 Z", "#f39c12"),
-            "Compressed" => ("M4,4 H20 V20 H4 Z M10,4 V20 M10,6 H12 M10,10 H12 M10,14 H12", "#feca57"),
-            "Documents" => ("M6,2 H14 L18,6 V22 H6 Z M14,2 V6 H18", "#ff7675"),
-            "Music" => ("M12,3 V14 A3,3 0 1 1 9,11 A3,3 0 0 1 12,14 M12,3 L19,5 V9 L12,7", "#00cec9"),
-            "Programs" => ("M4,4 H20 V20 H4 Z M4,9 H20 M7,6.5 H7.01 M10,6.5 H10.01", "#55efc4"),
-            "Video" => ("M4,6 H20 V18 H4 Z M9,9 L16,12 L9,15 Z", "#a29bfe"),
-            "Globe" => ("M12,2 A10,10 0 1 1 11.99,2 M2,12 H22 M12,2 A10,15 0 0 1 12,22 A10,15 0 0 1 12,2", "#0984e3"),
-            "Queue" => ("M12,4 A8,8 0 1 1 11.99,4 M12,8 V12 L15,14", "#e17055"),
-            "Sync" => ("M4,12 A8,8 0 0 1 18,6 L20,4 M20,12 A8,8 0 0 1 6,18 L4,20", "#00b894"),
-            _ => ("M2,4 H8 L10,6 H22 V19 H2 Z", "#f39c12")
-        };
-
-        path.Data = System.Windows.Media.Geometry.Parse(geo);
-        path.Fill = Brush(color);
-        panel.Children.Add(path);
-
-        var tb = new TextBlock
-        {
-            Text = text,
-            VerticalAlignment = VerticalAlignment.Center,
-            FontSize = 11,
-            Foreground = Brush("#dfe4ea")
-        };
-        panel.Children.Add(tb);
-        return panel;
-    }
-
     private bool FilterRows(object item)
     {
         if (item is not DownloadRow row) return false;
-        if (!MatchesSearch(row)) return false;
+        if (!MatchesSearch(row) || !MatchesStatus(row)) return false;
 
         if (string.IsNullOrEmpty(_categoryFilter) || _categoryFilter == "All") return true;
-
-        if (_categoryFilter == "Unfinished") return row.State != DownloadState.Completed;
-        if (_categoryFilter == "Finished") return row.State == DownloadState.Completed;
-
-        if (_categoryFilter.StartsWith("All_"))
-        {
-            var cat = _categoryFilter[4..];
-            return string.Equals(row.Category, cat, StringComparison.OrdinalIgnoreCase);
-        }
-        if (_categoryFilter.StartsWith("Unfinished_"))
-        {
-            var cat = _categoryFilter[11..];
-            return row.State != DownloadState.Completed && string.Equals(row.Category, cat, StringComparison.OrdinalIgnoreCase);
-        }
-        if (_categoryFilter.StartsWith("Finished_"))
-        {
-            var cat = _categoryFilter[9..];
-            return row.State == DownloadState.Completed && string.Equals(row.Category, cat, StringComparison.OrdinalIgnoreCase);
-        }
         if (_categoryFilter.StartsWith("Q:", StringComparison.Ordinal))
         {
             return string.Equals(row.Queue, _categoryFilter[2..], StringComparison.Ordinal);
         }
-        if (_categoryFilter == "Queues" || _categoryFilter == "Queue_Main")
-        {
-            return string.Equals(row.Queue, "Main download queue", StringComparison.OrdinalIgnoreCase) || string.Equals(row.Queue, "General", StringComparison.OrdinalIgnoreCase);
-        }
-        if (_categoryFilter == "Queue_Sync")
-        {
-            return string.Equals(row.Queue, "Synchronization queue", StringComparison.OrdinalIgnoreCase);
-        }
-
         return string.Equals(row.Category, _categoryFilter, StringComparison.OrdinalIgnoreCase);
     }
 
+    private bool MatchesStatus(DownloadRow row)
+        => _statusFilter switch
+        {
+            "Unfinished" => row.State != DownloadState.Completed,
+            "Finished" => row.State == DownloadState.Completed,
+            _ => true
+        };
+
     // Toolbar search: one case-insensitive substring across the row's identity
     // fields (file name, URL, description, category and queue lane); combined
-    // with the active category filter rather than replacing it.
+    // with the active navigation lane and status segment rather than replacing
+    // them.
     private string _searchText = "";
 
     private bool MatchesSearch(DownloadRow row)
@@ -636,7 +486,12 @@ public partial class MainWindow : Window
     private void OnSearchChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         _searchText = SearchBox.Text.Trim();
-        _view.Refresh();
+        if (SearchClearButton is { })
+        {
+            SearchClearButton.Visibility = _searchText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (!IsInitialized) return;
+        RefreshFilteredView();
     }
 
     private void OnSearchKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -648,28 +503,116 @@ public partial class MainWindow : Window
         }
     }
 
-    // Columns submenu: per-column display toggles plus an arrange dialog with
-    // reorder controls — the independent take on a configurable list layout.
+    private void OnClearSearch(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Text = "";
+        SearchBox.Focus();
+    }
+
+    private void RefreshFilteredView()
+    {
+        _view.Refresh();
+        UpdateNavigationCounts();
+        UpdateViewState();
+    }
+
+    // Counts follow the search/status slice so the rail stays a live summary,
+    // not a stale total. One pass over the model feeds both lists.
+    private void UpdateNavigationCounts()
+    {
+        if (_categoryNav.Count == 0 && _queueNav.Count == 0) return;
+        var byCategory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var byQueue = new Dictionary<string, int>(StringComparer.Ordinal);
+        var total = 0;
+        foreach (var row in _manager.Rows)
+        {
+            if (!MatchesSearch(row) || !MatchesStatus(row)) continue;
+            total++;
+            byCategory[row.Category] = byCategory.GetValueOrDefault(row.Category) + 1;
+            byQueue[row.Queue] = byQueue.GetValueOrDefault(row.Queue) + 1;
+        }
+
+        foreach (var item in _categoryNav)
+        {
+            item.Count = string.Equals(item.Tag, "All", StringComparison.Ordinal)
+                ? total
+                : byCategory.GetValueOrDefault(item.Tag);
+        }
+        foreach (var item in _queueNav)
+        {
+            item.Count = byQueue.GetValueOrDefault(item.QueueName);
+        }
+    }
+
+    private string CurrentNavLabel()
+    {
+        var item = _categoryNav.Concat(_queueNav)
+            .FirstOrDefault(i => string.Equals(i.Tag, _categoryFilter, StringComparison.Ordinal));
+        return item?.Label ?? (_categoryFilter == "All" ? "All Downloads" : _categoryFilter);
+    }
+
+    private void UpdateViewState()
+    {
+        if (Downloads is null || ViewTitle is null || ViewCount is null) return;
+
+        var total = _manager.Rows.Count;
+        var visible = _view.Cast<DownloadRow>().Count();
+        var label = string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
+            ? "All Downloads"
+            : CurrentNavLabel();
+        ViewTitle.Text = string.Equals(_statusFilter, "All", StringComparison.Ordinal)
+            ? label
+            : string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
+                ? _statusFilter
+                : $"{label} · {_statusFilter}";
+        ViewCount.Text = visible == total
+            ? $"{visible} {(visible == 1 ? "download" : "downloads")}"
+            : $"{visible} of {total}";
+
+        if (EmptyState is null || EmptyStateTitle is null || EmptyStateBody is null) return;
+        if (visible > 0)
+        {
+            EmptyState.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        EmptyState.Visibility = Visibility.Visible;
+        if (total == 0)
+        {
+            EmptyStateTitle.Text = "Nothing here yet";
+            EmptyStateBody.Text = "Add a URL or drop a link to start downloading.";
+        }
+        else if (_searchText.Length > 0)
+        {
+            EmptyStateTitle.Text = "No matches";
+            EmptyStateBody.Text = $"Nothing matches \u201c{_searchText}\u201d. Try a shorter search or clear it.";
+        }
+        else if (string.Equals(_statusFilter, "Finished", StringComparison.Ordinal))
+        {
+            EmptyStateTitle.Text = "Nothing finished yet";
+            EmptyStateBody.Text = "Completed downloads will appear here.";
+        }
+        else if (string.Equals(_statusFilter, "Unfinished", StringComparison.Ordinal))
+        {
+            EmptyStateTitle.Text = "All caught up";
+            EmptyStateBody.Text = "Nothing is queued or transferring in this view.";
+        }
+        else
+        {
+            EmptyStateTitle.Text = "Nothing in this view";
+            EmptyStateBody.Text = "Try another category, queue, or search.";
+        }
+    }
+
+    // Row context menu: refresh the queue submenu and the referrer command
+    // against the row under the cursor before the popup opens.
     private void OnRowMenuOpening(object? sender, RoutedEventArgs e)
     {
-        ColumnsMenu.Items.Clear();
-        foreach (var spec in TableColumns)
-        {
-            var item = new MenuItem
-            {
-                Header = spec.Header,
-                IsCheckable = true,
-                Tag = spec.Id
-            };
-            item.IsChecked = IsColumnVisible(spec.Id);
-            item.Click += OnToggleColumnMenu;
-            ColumnsMenu.Items.Add(item);
-        }
-        ColumnsMenu.Items.Add(new Separator());
-        var arrange = new MenuItem { Header = "Arrange columns..." };
-        arrange.Click += OnArrangeColumns;
-        ColumnsMenu.Items.Add(arrange);
         UpdateQueueMenu();
+        if (CopyReferrerMenuItem is { })
+        {
+            CopyReferrerMenuItem.IsEnabled = SelectedRows().Any(r => r.HasReferrer);
+        }
     }
 
     // Queue submenu: the known queue names at open time, each with a move
@@ -766,61 +709,275 @@ public partial class MainWindow : Window
         _manager.ResumeQueue(lanes[0]);
     }
 
-    private void OnToggleColumnMenu(object sender, RoutedEventArgs e)
+    private void OnCategorySelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (sender is not MenuItem item || item.Tag is not string id) return;
-        var layout = _settings.TableLayout;
-        if (IsColumnVisible(id))
+        if (_suppressNavSelection || CategoryView.SelectedItem is not NavigationItem item) return;
+        _suppressNavSelection = true;
+        try
         {
-            if (!layout.Hidden.Contains(id)) layout.Hidden.Add(id);
+            QueueView.SelectedIndex = -1;
         }
-        else layout.Hidden.Remove(id);
-        _settings.Save();
-        ApplyTableLayout();
-    }
-
-    private void OnArrangeColumns(object sender, RoutedEventArgs e)
-    {
-        var dialog = new TableColumnsDialog(_settings) { Owner = this };
-        if (dialog.ShowDialog() == true)
+        finally
         {
-            ApplyTableLayout();
+            _suppressNavSelection = false;
+        }
+        _categoryFilter = item.Tag;
+        RefreshFilteredView();
+    }
+
+    private void OnQueueSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressNavSelection || QueueView.SelectedItem is not NavigationItem item) return;
+        _suppressNavSelection = true;
+        try
+        {
+            CategoryView.SelectedIndex = -1;
+        }
+        finally
+        {
+            _suppressNavSelection = false;
+        }
+        _categoryFilter = item.Tag;
+        RefreshFilteredView();
+    }
+
+    private void OnStatusFilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        if (sender is not RadioButton { IsChecked: true, Tag: string tag }) return;
+        _statusFilter = tag;
+        RefreshFilteredView();
+    }
+
+    private void OnNewQueue(object sender, RoutedEventArgs e) => NewQueueInteractive();
+
+    // The rail's ListBoxes have their own scroll viewers disabled so the outer
+    // viewer can size to content. WPF still consumes Wheel events inside a
+    // ListBox, so forward them to the rail viewer explicitly; otherwise a long
+    // user-category list would hide the queue section from the wheel.
+    private void OnRailPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer viewer) return;
+        var step = e.Delta / 120.0 * 96.0;
+        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - step);
+        e.Handled = true;
+    }
+
+    private void OnQueuePlayClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string lane } || string.IsNullOrWhiteSpace(lane)) return;
+        StartQueueNow(lane);
+        StatusLine.Text = $"Started {QueueDisplayName(lane)}.";
+        UpdateNavigationCounts();
+        e.Handled = true;
+    }
+
+    private void OnQueueStopClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string lane } || string.IsNullOrWhiteSpace(lane)) return;
+        StopQueueNow(lane, manual: true);
+        StatusLine.Text = $"Stopped {QueueDisplayName(lane)}.";
+        UpdateNavigationCounts();
+        e.Handled = true;
+    }
+
+    private void OnOverflowMenu(object sender, RoutedEventArgs e)
+    {
+        if (OverflowButton.ContextMenu is not { } menu) return;
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            switch (item.Tag as string)
+            {
+                case "categories":
+                    item.IsChecked = CategoryColumn.Width.Value > 0;
+                    break;
+                case "drop-basket":
+                    item.IsChecked = _settings.DropTargetVisible;
+                    break;
+            }
+        }
+        menu.PlacementTarget = OverflowButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private void OnSortButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (SortButton.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = SortButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.HorizontalOffset = 0;
+        menu.IsOpen = true;
+        // Keep the menu inside the window: align its right edge with the
+        // trigger once the popup has measured itself.
+        SortButton.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!menu.IsOpen) return;
+            menu.HorizontalOffset = SortButton.ActualWidth - menu.ActualWidth;
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OnSortPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag }) return;
+        if (string.Equals(tag, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            _tableSort = null;
+        }
+        else
+        {
+            var asc = _tableSort is { } current &&
+                      string.Equals(current.Id, tag, StringComparison.OrdinalIgnoreCase)
+                ? !current.Asc
+                : true;
+            _tableSort = (tag, asc);
+        }
+        ApplyTableSort();
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e)
+        => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClick(object sender, RoutedEventArgs e)
+        => WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+
+    private void OnCloseCaptionClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        ThemeManager.ApplyWindowChrome(this, _settings.AppearanceTheme);
+        UpdateWindowStateGlyphs();
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e) => UpdateWindowStateGlyphs();
+
+    private void UpdateWindowStateGlyphs()
+    {
+        if (MaximizeGlyph is null || RestoreGlyph is null || MaximizeButton is null) return;
+        var maximized = WindowState == WindowState.Maximized;
+        MaximizeGlyph.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
+        RestoreGlyph.Visibility = maximized ? Visibility.Visible : Visibility.Collapsed;
+        MaximizeButton.ToolTip = maximized ? "Restore" : "Maximize";
+        System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "Restore" : "Maximize");
+    }
+
+    private static DownloadRow? RowFrom(object sender)
+        => (sender as FrameworkElement)?.DataContext as DownloadRow;
+
+    private void OnRowPauseClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        _manager.Pause(row);
+        StatusLine.Text = $"Pausing {row.FileNameText}.";
+        e.Handled = true;
+    }
+
+    private void OnRowResumeClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        _manager.Resume(row);
+        StatusLine.Text = $"Resuming {row.FileNameText}.";
+        e.Handled = true;
+    }
+
+    private void OnRowOpenFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        OpenContainingFolder(row);
+        e.Handled = true;
+    }
+
+    private void OnRowCopyReferrerClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        CopyReferrer(row);
+        e.Handled = true;
+    }
+
+    private void OnRowDeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (RowFrom(sender) is not { } row) return;
+        RemoveRow(row, deleteFile: false);
+        StatusLine.Text = $"Removed {row.FileNameText} from the list. The file was kept.";
+        e.Handled = true;
+    }
+
+    private void OnToggleDropTargetMenu(object sender, RoutedEventArgs e)
+    {
+        var show = sender is MenuItem item ? item.IsChecked : !_settings.DropTargetVisible;
+        ToggleDropTarget(show);
+    }
+
+    private void OnCopyReferrerMenu(object sender, RoutedEventArgs e)
+    {
+        var row = SelectedRows().FirstOrDefault(r => r.HasReferrer);
+        if (row is null)
+        {
+            StatusLine.Text = "No referrer was captured for the selected download.";
+            return;
+        }
+        CopyReferrer(row);
+    }
+
+    private void CopyReferrer(DownloadRow row)
+    {
+        if (!row.HasReferrer) return;
+        try
+        {
+            Clipboard.SetText(row.Referrer);
+            StatusLine.Text = "Referrer URL copied to the clipboard.";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Copy failed: " + ex.Message;
         }
     }
 
-    private void OnTreeSelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    private void OpenContainingFolder(DownloadRow row)
     {
-        _categoryFilter = (e.NewValue as TreeViewItem)?.Tag as string;
-        if (_categoryFilter == "All") _categoryFilter = null;
-        _view.Refresh();
+        try
+        {
+            if (File.Exists(row.TargetPath))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.TargetPath}\"")
+                {
+                    UseShellExecute = true
+                });
+                return;
+            }
+            var dir = Path.GetDirectoryName(row.TargetPath) ?? "";
+            if (Directory.Exists(dir))
+            {
+                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                return;
+            }
+            StatusLine.Text = "The download folder no longer exists.";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Open folder failed: " + ex.Message;
+        }
     }
 
-    // Appearance: fonts and the dark/light scheme land on the named chrome
-    // surfaces (menu, category tree, task table, status line). Hardcoded XAML
-    // colors stay as the dark defaults; only these named chrome surfaces swap at runtime.
-    private static System.Windows.Media.SolidColorBrush Brush(string hex)
-        => new((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
-
+    // Appearance has two layers: ThemeManager swaps the DynamicResource palette
+    // (and the DWM frame) while typography updates the same theme dictionary so
+    // popups and the main surface stay in sync.
     internal void ApplyAppearance()
     {
-        var family = new System.Windows.Media.FontFamily(
-            string.IsNullOrWhiteSpace(_settings.AppearanceFontFamily) ? "Segoe UI" : _settings.AppearanceFontFamily);
+        var familyName = string.IsNullOrWhiteSpace(_settings.AppearanceFontFamily)
+            ? "Segoe UI"
+            : _settings.AppearanceFontFamily;
+        var family = new FontFamily(familyName);
+        var size = _settings.AppearanceFontSize > 0 ? _settings.AppearanceFontSize : 13;
+
+        ThemeManager.Apply(_settings.AppearanceTheme);
+        ThemeManager.SetTypography(familyName, size);
         Downloads.FontFamily = family;
-        Downloads.FontSize = _settings.AppearanceFontSize > 0 ? _settings.AppearanceFontSize : 11;
-        var dark = !string.Equals(_settings.AppearanceTheme, "light", StringComparison.OrdinalIgnoreCase);
-        var winBg = dark ? Brush("#393939") : Brush("#fafbfc");
-        var menuBg = dark ? Brush("#202020") : Brush("#eaeef2");
-        var treeBg = dark ? Brush("#202020") : Brush("#eaeef2");
-        var listBg = dark ? Brush("#393939") : Brush("#eaeef2");
-        var fg = dark ? Brush("#ffffff") : Brush("#1b2a33");
-        // Hardcoded XAML colors stay as the dark defaults; only these named
-        // chrome surfaces swap at runtime (menu/tree/table/status/window).
-        var statusFg = dark ? Brush("#cccccc") : Brush("#57606a");
-        Background = winBg;
-        MainMenu.Background = menuBg; MainMenu.Foreground = fg;
-        CategoryView.Background = treeBg; CategoryView.Foreground = fg;
-        Downloads.Background = listBg; Downloads.Foreground = fg;
-        StatusLine.Foreground = statusFg;
+        Downloads.FontSize = size;
+        ThemeManager.ApplyWindowChrome(this, _settings.AppearanceTheme);
+        UpdateViewState();
     }
 
     private void OnAppearance(object sender, RoutedEventArgs e)
@@ -833,6 +990,11 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        // Text-entry controls keep their editing keys; otherwise Backspace in
+        // the search box would remove the selected download.
+        var editing = System.Windows.Input.Keyboard.FocusedElement
+            is System.Windows.Controls.Primitives.TextBoxBase
+            or PasswordBox;
         switch (e.Key)
         {
             case System.Windows.Input.Key.N when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
@@ -843,12 +1005,25 @@ public partial class MainWindow : Window
                 OpenBatchWizard();
                 e.Handled = true;
                 break;
-            case System.Windows.Input.Key.A when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+            case System.Windows.Input.Key.A when !editing
+                && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
                 Downloads.SelectAll();
                 e.Handled = true;
                 break;
-            case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back when Downloads.SelectedItem is DownloadRow:
-                DoRemoveSelected();
+            case System.Windows.Input.Key.F5:
+                RefreshFilteredView();
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back
+                when !editing && Downloads.SelectedItem is DownloadRow:
+                if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0)
+                {
+                    OnDeleteFileFromDisk(this, new RoutedEventArgs());
+                }
+                else
+                {
+                    DoRemoveSelected();
+                }
                 e.Handled = true;
                 break;
         }
@@ -976,11 +1151,12 @@ public partial class MainWindow : Window
 
     private void UpdateIntegrationStatus()
     {
-        StatusLine.Text = BrowserIntegration.StatusText();
+        var detail = BrowserIntegration.StatusText();
+        ExtensionText.Text = BrowserIntegration.StatusSummary();
+        ExtensionText.ToolTip = detail;
         IntegrationButton.Visibility = BrowserIntegration.HostRegistered()
             ? Visibility.Collapsed : Visibility.Visible;
-        CopyRegButton.Visibility = File.Exists(@"C:\REA\ReaDM\extension\register-host.ps1")
-            ? Visibility.Visible : Visibility.Collapsed;
+        CopyRegButton.Visibility = Visibility.Visible;
     }
 
     private void OnRegisterIntegration(object sender, RoutedEventArgs e)
@@ -998,9 +1174,15 @@ public partial class MainWindow : Window
 
     private void OnCopyRegisterScript(object sender, RoutedEventArgs e)
     {
+        var script = BrowserIntegration.ResolveRegisterScript();
+        if (script.Length == 0)
+        {
+            StatusLine.Text = "register script not found beside the app; use Register extension instead";
+            return;
+        }
         try
         {
-            Clipboard.SetText("powershell -ExecutionPolicy Bypass -File \"C:\\REA\\ReaDM\\extension\\register-host.ps1\"");
+            Clipboard.SetText($"powershell -ExecutionPolicy Bypass -File \"{script}\"");
             StatusLine.Text = "register script command copied to clipboard";
         }
         catch (Exception ex)
@@ -1020,6 +1202,7 @@ public partial class MainWindow : Window
     private void OnRefreshTick(object? sender, EventArgs e)
     {
         var running = new List<DownloadRow>();
+        var completionShift = false;
         foreach (var row in _manager.Rows)
         {
             row.RefreshUi();
@@ -1030,13 +1213,14 @@ public partial class MainWindow : Window
             {
                 if (_completedSeen.Add(row))
                 {
+                    completionShift = true;
                     InvokeCompletedAction(row);
                     ShowCompleteDialog(row);
                 }
             }
             else
             {
-                _completedSeen.Remove(row);
+                if (_completedSeen.Remove(row)) completionShift = true;
             }
             if (row.State == DownloadState.Error)
             {
@@ -1049,11 +1233,28 @@ public partial class MainWindow : Window
             {
                 _failedSeen.Remove(row);
             }
-            if (row.State == DownloadState.Running) running.Add(row);
+            if (row.State == DownloadState.Running)
+            {
+                running.Add(row);
+                // Isolated telemetry repaint: only the running row's segment
+                // snapshot changes; the list itself is not rebuilt.
+                row.UpdateConnectionSegments(_manager.SnapshotConnections(row));
+            }
+            else
+            {
+                row.ClearConnectionSegments();
+            }
+        }
+        // The status segment is a view filter; a completion edge has to
+        // re-evaluate membership or the row would linger in "Unfinished".
+        if (completionShift && !string.Equals(_statusFilter, "All", StringComparison.Ordinal))
+        {
+            _view.Refresh();
         }
         SyncProgressDialogs(running);
         ProcessCancelDelete();
         UpdateButtons();
+        UpdateViewState();
     }
 
     private void SyncProgressDialogs(IReadOnlyList<DownloadRow> running)
@@ -1288,13 +1489,8 @@ public partial class MainWindow : Window
 
     private void UpdateButtons()
     {
-        var rows = SelectedRows();
-        PauseButton.IsEnabled = rows.Any(r => r.State == DownloadState.Running);
-        ResumeButton.IsEnabled = rows.Any(r => r.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error or DownloadState.Queued);
-        CancelButton.IsEnabled = rows.Any(r => r.State is DownloadState.Running or DownloadState.Queued);
-        RemoveButton.IsEnabled = rows.Count > 0;
-        if (StopAllButton != null) StopAllButton.IsEnabled = _manager.Rows.Any(r => r.State == DownloadState.Running);
-        if (DeleteCompletedButton != null) DeleteCompletedButton.IsEnabled = _manager.Rows.Any(r => r.State == DownloadState.Completed);
+        if (SortButton is { }) SortButton.IsEnabled = _manager.Rows.Count > 0;
+        UpdateNavigationCounts();
     }
 
     private System.Collections.Generic.List<DownloadRow> SelectedRows()
@@ -2121,56 +2317,46 @@ public partial class MainWindow : Window
                 ApplyTableSort();
                 lines.Add($"SORT={_tableSort?.Id}:{(_tableSort?.Asc == true ? "asc" : "desc")}");
             }
-            if (setWidth is { } widthSpec && Downloads.View is GridView grid)
+            if (setWidth is { } widthSpec)
             {
                 var at = widthSpec.IndexOf(':');
                 if (at > 0 && int.TryParse(widthSpec[(at + 1)..], out var wValue))
                 {
                     var id0 = widthSpec[..at];
-                    var target = grid.Columns.OfType<GridViewColumn>()
-                        .FirstOrDefault(c => string.Equals(GetColumnId(c), id0, StringComparison.OrdinalIgnoreCase));
-                    if (target is { })
+                    if (MainWindow.TableColumnIds.Contains(id0, StringComparer.OrdinalIgnoreCase))
                     {
-                        // Real path: assignment fires the width descriptor hook
-                        // the layout builder registered, which persists+saved.
-                        target.Width = wValue;
+                        _settings.TableLayout.Widths[id0] = wValue;
+                        _settings.Save();
                         lines.Add($"SETW={id0}:{wValue}");
                     }
                     else lines.Add($"SETW=missing {id0}");
                 }
             }
-            if (autoFit is { } fit && Downloads.View is GridView fitGrid)
+            if (autoFit is { } fit)
             {
-                var target = fitGrid.Columns.OfType<GridViewColumn>()
-                    .FirstOrDefault(c => string.Equals(GetColumnId(c), fit, StringComparison.OrdinalIgnoreCase));
-                if (target is { })
+                if (MainWindow.TableColumnIds.Contains(fit, StringComparer.OrdinalIgnoreCase))
                 {
-                    AutoFitColumn(target);
-                    lines.Add($"AUTOFIT={fit}:{target.Width:F0}");
+                    var fitId = TableColumns.First(c => string.Equals(c.Id, fit, StringComparison.OrdinalIgnoreCase)).Id;
+                    AutoFitColumn(fitId);
+                    lines.Add($"AUTOFIT={fit}:{_settings.TableLayout.Widths[fitId]:F0}");
                 }
                 else lines.Add($"AUTOFIT=missing {fit}");
             }
-            if (resize is { } rs && Downloads.View is GridView rsGrid)
+            if (resize is { } rs)
             {
                 var at = rs.IndexOf(':');
                 if (at > 0 && double.TryParse(rs[(at + 1)..], out var delta))
                 {
                     var idr = rs[..at];
-                    var target = rsGrid.Columns.OfType<GridViewColumn>()
-                        .FirstOrDefault(c => string.Equals(GetColumnId(c), idr, StringComparison.OrdinalIgnoreCase));
-                    var hdr = _headers.FirstOrDefault(h => string.Equals(h.Key, idr, StringComparison.OrdinalIgnoreCase)).Value;
-                    if (target is { } && hdr is { })
+                    if (MainWindow.TableColumnIds.Contains(idr, StringComparer.OrdinalIgnoreCase))
                     {
-                        hdr.ApplyTemplate();
-                        if (hdr.Template.FindName("PART_HeaderGrip", hdr) is System.Windows.Controls.Primitives.Thumb grip)
-                        {
-                            var before = target.Width;
-                            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
-                            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(delta, 0));
-                            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(delta, 0, false));
-                            lines.Add($"RESIZE={idr}:{before:F0}->{target.Width:F0}");
-                        }
-                        else lines.Add($"RESIZE=nogrip {idr}");
+                        var before = _settings.TableLayout.Widths.TryGetValue(idr, out var savedWidth)
+                            ? savedWidth
+                            : TableColumns.First(c => string.Equals(c.Id, idr, StringComparison.OrdinalIgnoreCase)).Width;
+                        var after = Math.Clamp(before + delta, 24, 900);
+                        _settings.TableLayout.Widths[idr] = after;
+                        _settings.Save();
+                        lines.Add($"RESIZE={idr}:{before:F0}->{after:F0}");
                     }
                     else lines.Add($"RESIZE=missing {idr}");
                 }
@@ -2456,12 +2642,6 @@ public partial class MainWindow : Window
 
     private void OnExit(object sender, RoutedEventArgs e) => QuitApp(force: true);
 
-    private void OnDropButtonChanged(object sender, RoutedEventArgs e)
-    {
-        if (DropButton.IsChecked == _settings.DropTargetVisible) return;
-        ToggleDropTarget(DropButton.IsChecked == true);
-    }
-
     private static void SmokeWrite(string report, IEnumerable<string> lines)
     {
         try { File.WriteAllLines(report, lines.ToArray()); } catch { }
@@ -2672,27 +2852,13 @@ public partial class MainWindow : Window
 
     private void OnToggleCategories(object sender, RoutedEventArgs e)
     {
-        if (CategoryColumn.Width.Value > 0)
-        {
-            CategoryColumn.Width = new GridLength(0);
-            SplitterColumn.Width = new GridLength(0);
-        }
-        else
-        {
-            CategoryColumn.Width = new GridLength(143);
-            SplitterColumn.Width = new GridLength(4);
-        }
+        var show = sender is MenuItem item
+            ? item.IsChecked
+            : CategoryColumn.Width.Value <= 0;
+        CategoryColumn.Width = new GridLength(show ? 200 : 0);
     }
 
-    private void OnToggleDropTarget(object sender, RoutedEventArgs e)
-    {
-        ToggleDropTarget(!_settings.DropTargetVisible);
-    }
-
-    private void OnRefreshView(object sender, RoutedEventArgs e)
-    {
-        _view.Refresh();
-    }
+    private void OnRefreshView(object sender, RoutedEventArgs e) => RefreshFilteredView();
 
     private void OnRegistrationInfo(object sender, RoutedEventArgs e)
     {
@@ -3008,7 +3174,7 @@ public partial class MainWindow : Window
             // Remove+delete on the finished row: select it, then the real
             // context-menu handler with the prompt suppressed above.
             Downloads.SelectedItem = row;
-            OnDeleteFileFromDisk(null, null);
+            OnDeleteFileFromDisk(this, new RoutedEventArgs());
             var t2 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
             t2.Tick += (_, _) =>
             {
@@ -3989,6 +4155,19 @@ public partial class MainWindow : Window
         return dep as ListViewItem;
     }
 
+    private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        var dep = source;
+        while (dep is not null && dep is not T)
+        {
+            dep = System.Windows.Media.VisualTreeHelper.GetParent(dep);
+        }
+        return dep as T;
+    }
+
+    private static bool IsRowActionSource(DependencyObject? source)
+        => FindAncestor<Button>(source) is not null;
+
     // Drag-out (M2): pressing the left button inside a row and moving past
     // the system drag threshold offers that row's file as a FileDrop list,
     // draggable into Explorer or any shell drop target. Rows whose file is
@@ -3997,12 +4176,20 @@ public partial class MainWindow : Window
 
     private void OnListMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        // Row action buttons own the click; arming the drag tracker here would
+        // turn a button drag into an OLE drag-out of the download file.
+        if (IsRowActionSource(e.OriginalSource as DependencyObject))
+        {
+            _dragStart = null;
+            return;
+        }
         _dragStart = e.GetPosition(Downloads);
     }
 
     // IDM behavior: double-clicking a list row opens its properties dialog.
     private void OnRowDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        if (IsRowActionSource(e.OriginalSource as DependencyObject)) return;
         if (HitListItem(e.OriginalSource as DependencyObject) is null) return;
         if (Downloads.SelectedItem is DownloadRow row &&
             _progressDialogs.TryGetValue(row, out var progress))
@@ -4045,14 +4232,7 @@ public partial class MainWindow : Window
 
     private void OnOpenFolder(object sender, RoutedEventArgs e)
     {
-        if (Downloads.SelectedItem is DownloadRow row && File.Exists(row.TargetPath))
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = $"/select,\"{row.TargetPath}\""
-            });
-        }
+        if (Downloads.SelectedItem is DownloadRow row) OpenContainingFolder(row);
     }
 
     internal async void HandleCliCommand(

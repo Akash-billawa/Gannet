@@ -23,8 +23,12 @@ public partial class App : Application
     {
         base.OnStartup(e);
         // Resolve the saved appearance before the main window is constructed so
-        // the first frame already has the right palette.
-        ThemeManager.Apply(AppSettings.Load().AppearanceTheme);
+        // the first frame already has the right palette and type scale.
+        var startupSettings = AppSettings.Load();
+        ThemeManager.Apply(startupSettings.AppearanceTheme);
+        ThemeManager.SetTypography(
+            startupSettings.AppearanceFontFamily,
+            startupSettings.AppearanceFontSize > 0 ? startupSettings.AppearanceFontSize : 13d);
         SmokeMode = HasSmokeArgs(e.Args);
         DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
         var cliArgs = IdmCliArgs.Parse(e.Args);

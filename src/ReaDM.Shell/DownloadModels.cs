@@ -616,25 +616,8 @@ public sealed class DownloadRow : INotifyPropertyChanged
             };
         }
     }
-    public string CategoryIconGeometry => Category switch
-    {
-        "Video" => "M4,6 H20 V18 H4 Z M9,9 L16,12 L9,15 Z",
-        "Music" => "M12,3 V14 A3,3 0 1 1 9,11 A3,3 0 0 1 12,14 M12,3 L19,5 V9 L12,7",
-        "Compressed" => "M4,4 H20 V20 H4 Z M10,4 V20 M10,6 H12 M10,10 H12 M10,14 H12",
-        "Documents" => "M6,2 H14 L18,6 V22 H6 Z M14,2 V6 H18",
-        "Programs" => "M4,4 H20 V20 H4 Z M4,9 H20 M7,6.5 H7.01 M10,6.5 H10.01",
-        _ => "M6,2 H14 L18,6 V22 H6 Z"
-    };
-    public string CategoryColorBrush => Category switch
-    {
-        "Video" => "#a29bfe",
-        "Music" => "#00cec9",
-        "Compressed" => "#feca57",
-        "Documents" => "#ff7675",
-        "Programs" => "#55efc4",
-        "Grabber" => "#06b6d4",
-        _ => "#74b9ff"
-    };
+    public string CategoryIconGeometry => CategoryGlyphs.For(Category);
+    public string CategoryColorBrush => CategoryGlyphs.AccentFor(Category);
 
     // ---- Obsidian row surface ------------------------------------------------
     // All of these are presentation-only projections of the existing model so

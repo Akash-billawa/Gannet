@@ -139,6 +139,44 @@ public static class BrowserIntegration
         k.SetValue(null, ManifestPath);
     }
 
+    // Locate the developer register script in both the installed layout and a
+    // dev run. Empty when the script is not shipped beside the app.
+    public static string ResolveRegisterScript()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var direct = Path.Combine(baseDir, "register-host.ps1");
+        if (File.Exists(direct)) return direct;
+        var besideExtension = Path.Combine(baseDir, "extension", "register-host.ps1");
+        if (File.Exists(besideExtension)) return besideExtension;
+        var installed = Path.GetFullPath(Path.Combine(baseDir, "..", "extension", "register-host.ps1"));
+        if (File.Exists(installed)) return installed;
+        string? dir = Path.TrimEndingDirectorySeparator(baseDir);
+        for (var i = 0; i < 6 && dir is not null; i++)
+        {
+            dir = Path.GetDirectoryName(dir);
+            if (dir is null) break;
+            var dev = Path.Combine(dir, "extension", "register-host.ps1");
+            if (File.Exists(dev)) return dev;
+        }
+        return string.Empty;
+    }
+
+    public static string StatusSummary()
+    {
+        var registered = new List<string>();
+        if (KeyIsManifest(ChromeKey)) registered.Add("Chrome");
+        if (KeyIsManifest(EdgeKey)) registered.Add("Edge");
+        if (registered.Count > 0)
+            return "Extension ready · " + string.Join(" + ", registered);
+
+        var known = new List<string>();
+        if (ChromeDetected()) known.Add("Chrome");
+        if (EdgeDetected()) known.Add("Edge");
+        return known.Count == 0
+            ? "No supported browser detected"
+            : "Extension not registered";
+    }
+
     public static string StatusText()
     {
         var parts = new List<string>();

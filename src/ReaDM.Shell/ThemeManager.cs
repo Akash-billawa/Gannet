@@ -19,7 +19,7 @@ internal static class ThemeManager
         ["HairlineStrongBrush"] = ("#24FFFFFF", "#24000000"),
         ["TextPrimaryBrush"] = ("#FFF3F4F6", "#FF0F172A"),
         ["TextSecondaryBrush"] = ("#FF9CA3AF", "#FF5B6675"),
-        ["TextMutedBrush"] = ("#FF4B5563", "#FF94A3B8"),
+        ["TextMutedBrush"] = ("#FF4B5563", "#FF64748B"),
         ["InputBrush"] = ("#FF12151B", "#FFFFFFFF"),
         ["HoverBrush"] = ("#0DFFFFFF", "#0A000000"),
         ["PressedBrush"] = ("#1AFFFFFF", "#14000000"),
@@ -71,6 +71,20 @@ internal static class ThemeManager
     public static Brush GetBrush(string key)
         => Application.Current?.TryFindResource(key) as Brush ?? Brushes.Gray;
 
+    // Typography is part of the same dynamic theme dictionary, so XAML that
+    // uses DynamicResource UiFontFamily/UiFontSize updates everywhere,
+    // including popups that do not inherit from the main window.
+    public static void SetTypography(string? family, double size)
+    {
+        EnsureLoaded();
+        if (_theme is null) return;
+        var name = string.IsNullOrWhiteSpace(family) ? "Segoe UI" : family;
+        _theme["UiFontFamily"] = new FontFamily(name);
+        _theme["UiFontSize"] = size > 0 ? size : 13d;
+        _theme["UiMetaSize"] = Math.Max(9.5, (size > 0 ? size : 13d) - 2d);
+        _theme["UiTelemetrySize"] = Math.Max(10.5, (size > 0 ? size : 13d) - 1d);
+    }
+
     public static void ApplyWindowChrome(Window window, string? theme)
     {
         var handle = new WindowInteropHelper(window).Handle;
@@ -86,6 +100,10 @@ internal static class ThemeManager
         // DWMWA_WINDOW_CORNER_PREFERENCE: 2 = round (Windows 11 only).
         var corner = 2;
         DwmSetWindowAttribute(handle, 33, ref corner, sizeof(int));
+        // DWMWA_BORDER_COLOR: DWMWA_COLOR_NONE suppresses the system's 1px
+        // frame; the app's own hairline border provides the edge instead.
+        var noBorder = unchecked((int)0xFFFFFFFE);
+        DwmSetWindowAttribute(handle, 34, ref noBorder, sizeof(int));
     }
 
     private static void EnsureLoaded()
