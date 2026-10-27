@@ -5,6 +5,7 @@
 // shell over its ReaDM.Capture named pipe, and the result is acked back to the
 // browser in the same framing. Chrome passes the extension origin as argv[1]
 // (and the parent window handle as argv[2] on Windows); neither is needed.
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
@@ -100,6 +101,10 @@ static List<CaptureItemMessage> BuildItems(NmCapture? message)
             Stream = stream,
             DashVideoId = dashVideoId,
             DashAudioId = dashAudioId,
+            Source = NormalizeSource(item.Source ?? message.Source),
+            BrowserStartedAt = SanitizeStartedAt(item.BrowserStartedAt ?? message.BrowserStartedAt),
+            BrowserDownloadId = item.BrowserDownloadId is > 0 ? item.BrowserDownloadId
+                : message.BrowserDownloadId is > 0 ? message.BrowserDownloadId : null,
             Cookies = SanitizeCookies(item.Cookies ?? message.Cookies),
             UserAgent = SanitizeUserAgent(item.UserAgent ?? message.UserAgent)
         });
@@ -145,6 +150,30 @@ static string SanitizeUserAgent(string? raw)
     if (value.Length == 0) return "";
     if (value.Length > 512 || value.Any(char.IsControl)) return "";
     return value;
+}
+
+// Connector-declared intake. Empty means a pre-0.5.4 connector; the shell
+// falls back to its burst gate for those.
+static string NormalizeSource(string? raw)
+{
+    var value = raw?.Trim().ToLowerInvariant() ?? "";
+    if (value.Length is 0 or > 32) return "";
+    foreach (var ch in value)
+    {
+        if (!char.IsLetterOrDigit(ch) && ch is not ('-' or '_')) return "";
+    }
+    return value;
+}
+
+// Browser DownloadItem.startTime. Parsed here so the shell only ever sees a
+// canonical UTC round-trip value (or null when the connector sent nonsense).
+static string? SanitizeStartedAt(string? raw)
+{
+    if (string.IsNullOrWhiteSpace(raw) || raw.Length > 64) return null;
+    return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture,
+        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var value)
+        ? value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+        : null;
 }
 
 // Null fileTypes means "no explicit list in settings.json"; the connector then
@@ -259,7 +288,12 @@ static async Task<bool> ForwardToShellAsync(IReadOnlyList<CaptureItemMessage> it
     // dialog for them. Only a media-panel list becomes a batch, and only an
     // explicit panel confirmation carries autoStart=true.
     var payload = isBatch
-        ? new CaptureBatch { Items = items.ToList(), AutoStart = autoStart }
+        ? new CaptureBatch
+        {
+            Items = items.ToList(),
+            AutoStart = autoStart,
+            Source = items[0].Source
+        }
         : new CaptureBatch
         {
             Url = items[0].Url,
@@ -270,6 +304,9 @@ static async Task<bool> ForwardToShellAsync(IReadOnlyList<CaptureItemMessage> it
             DashVideoId = items[0].DashVideoId,
             DashAudioId = items[0].DashAudioId,
             UserAgent = items[0].UserAgent,
+            Source = items[0].Source,
+            BrowserStartedAt = items[0].BrowserStartedAt,
+            BrowserDownloadId = items[0].BrowserDownloadId,
             Cookies = items[0].Cookies
         };
     for (var attempt = 0; attempt < 2; attempt++)
@@ -322,6 +359,9 @@ internal sealed class NmCapture
     public string? DashVideoId { get; set; }
     public string? DashAudioId { get; set; }
     public string? UserAgent { get; set; }
+    public string? Source { get; set; }
+    public string? BrowserStartedAt { get; set; }
+    public long? BrowserDownloadId { get; set; }
     public bool AutoStart { get; set; }
     public List<NmCookie>? Cookies { get; set; }
     public List<NmItem>? Items { get; set; }
@@ -337,6 +377,9 @@ internal sealed class NmItem
     public string? DashVideoId { get; set; }
     public string? DashAudioId { get; set; }
     public string? UserAgent { get; set; }
+    public string? Source { get; set; }
+    public string? BrowserStartedAt { get; set; }
+    public long? BrowserDownloadId { get; set; }
     public List<NmCookie>? Cookies { get; set; }
 }
 
@@ -361,6 +404,9 @@ internal sealed class CaptureItemMessage
     public string DashVideoId { get; set; } = "";
     public string DashAudioId { get; set; } = "";
     public string UserAgent { get; set; } = "";
+    public string Source { get; set; } = "";
+    public string? BrowserStartedAt { get; set; }
+    public long? BrowserDownloadId { get; set; }
     public List<NmCookie> Cookies { get; set; } = [];
 }
 
@@ -374,6 +420,9 @@ internal sealed class CaptureBatch
     public string? DashVideoId { get; set; }
     public string? DashAudioId { get; set; }
     public string? UserAgent { get; set; }
+    public string? Source { get; set; }
+    public string? BrowserStartedAt { get; set; }
+    public long? BrowserDownloadId { get; set; }
     public List<NmCookie>? Cookies { get; set; }
     public List<CaptureItemMessage>? Items { get; set; }
     public bool AutoStart { get; set; }

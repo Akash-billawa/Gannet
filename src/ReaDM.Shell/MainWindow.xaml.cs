@@ -1065,11 +1065,24 @@ public partial class MainWindow : Window
                 ParentUrl = saved.ParentUrl ?? "",
                 BrowserCookies = saved.BrowserCookies ?? new(),
                 UserAgent = saved.UserAgent ?? "",
-                State = saved.State == DownloadState.Completed ? DownloadState.Completed : DownloadState.Paused,
+                State = saved.State switch
+                {
+                    DownloadState.Completed => DownloadState.Completed,
+                    DownloadState.Cancelled => DownloadState.Cancelled,
+                    _ => DownloadState.Paused
+                },
                 IsHeld = saved.Held && saved.State != DownloadState.Completed
             };
             if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
             row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
+            if (saved.State == DownloadState.Error)
+            {
+                // Failed rows keep their Error status and message across a
+                // restart (the store already persists both); they must not
+                // replay the failure sound on the first refresh tick.
+                row.SetTerminated(DownloadState.Error, saved.Error);
+                _failedSeen.Add(row);
+            }
             if (TryReadRowSize(saved, out var total, out var done)) row.NoteProgress(done, total);
             _manager.Rows.Add(row);
             restoredCount++;
@@ -1786,6 +1799,16 @@ public partial class MainWindow : Window
             return;
         }
         CaptureUrl(url);
+    }
+
+    // A legacy connector replays the browser's whole download history when the
+    // browser starts. CaptureService recognises that burst and drops it before
+    // any dialog or row exists; this is the only user-visible signal.
+    internal void ShowCaptureReplayNotice(int dropped)
+    {
+        StatusLine.Text = dropped == 1
+            ? "Ignored an old browser download replay. Restart the browser fully to load connector 0.5.4."
+            : $"Ignored a replay of {dropped} old browser downloads. Restart the browser fully to load connector 0.5.4.";
     }
 
     internal void CaptureUrl(CaptureItem item)
@@ -3257,7 +3280,9 @@ public partial class MainWindow : Window
         SmokeWrite(report, new[]
         {
             $"ROWS={_manager.Rows.Count}",
-            $"COMPLETED_ROWS={completedRows}"
+            $"COMPLETED_ROWS={completedRows}",
+            $"ROW_STATES={string.Join("|", _manager.Rows.Select(r => $"{r.FileNameText}:{(int)r.State}"))}",
+            $"ROW_ERRORS={string.Join("|", _manager.Rows.Where(r => !string.IsNullOrEmpty(r.ErrorMessage)).Select(r => $"{r.FileNameText}:{r.ErrorMessage}"))}"
         });
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -3275,6 +3300,53 @@ public partial class MainWindow : Window
                 $"SOUND_EVENTS={events.Count}",
                 $"SOUND_NAMES={string.Join("|", events)}",
                 $"SEEN_COMPLETED={_completedSeen.Count}"
+            });
+        };
+        timer.Start();
+    }
+
+    // --- Failure-sound smoke hook ----------------------------------------------
+    // Adds a URL that cannot complete, records DownloadFailed through
+    // SoundService.PlayHook, and reports the terminal state. This proves the
+    // restored-error seed silences startup without muting real failures.
+    internal void AutoSmokeFailureSound(string report, string url)
+    {
+        _settings.Sounds.DownloadFailed.Enabled = true;
+        var events = new List<string>();
+        SoundService.PlayHook = name => events.Add(name);
+        var row = _manager.AddPendingRow(url, _settings.DefaultDirectory, null);
+        _ = _manager.RunRowAsync(row);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        var ticks = 0;
+        var terminalTicks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (row.State is DownloadState.Running or DownloadState.Probing
+                or DownloadState.Paused or DownloadState.Queued)
+            {
+                if (ticks < 160) return;
+                timer.Stop();
+                SoundService.PlayHook = null;
+                SmokeWrite(report, new[]
+                {
+                    "TIMEOUT=1",
+                    $"STATE_FINAL={(int)row.State}",
+                    $"SOUND_EVENTS={events.Count}",
+                    $"SOUND_NAMES={string.Join("|", events)}"
+                });
+                return;
+            }
+            terminalTicks++;
+            if (terminalTicks < 4) return;
+            timer.Stop();
+            SoundService.PlayHook = null;
+            SmokeWrite(report, new[]
+            {
+                $"STATE_FINAL={(int)row.State}",
+                $"SOUND_EVENTS={events.Count}",
+                $"SOUND_NAMES={string.Join("|", events)}",
+                $"ERROR={row.ErrorMessage ?? ""}"
             });
         };
         timer.Start();

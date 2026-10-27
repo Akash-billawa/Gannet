@@ -728,7 +728,7 @@ async function report(tabId, outcome) {
   console.debug("[ReaDM background]", { tabId, outcome });
 }
 
-async function sendCapture(item, tabId) {
+async function sendCapture(item, tabId, source) {
   const auth = await captureAuth(item.url);
   const payload = {
     url: item.url,
@@ -738,16 +738,22 @@ async function sendCapture(item, tabId) {
     userAgent: auth.userAgent,
     cookies: auth.cookies
   };
+  // 0.5.4 intake label: the shell only buffering-gates unlabelled captures,
+  // so an explicit action/link never waits and a browser takeover can be
+  // checked against its real DownloadItem startTime.
+  if (source) payload.source = source;
+  if (item.browserStartedAt) payload.browserStartedAt = item.browserStartedAt;
+  if (Number.isInteger(item.browserDownloadId)) payload.browserDownloadId = item.browserDownloadId;
   const reply = await chrome.runtime.sendNativeMessage("com.readm.host", payload);
   return reply || { ok: false, error: "empty host reply" };
 }
 
-async function onCapture(tabId, url, referrer) {
+async function onCapture(tabId, url, referrer, source) {
   // Explicit action/link menus may send any http(s) URL; the host rejects
   // non-absolute values, so this path does not apply the automatic filter.
   if (!url) return { ok: false, error: "no url" };
   try {
-    const reply = await sendCapture({ url, referrer: referrer || "", name: downloadName(url), kind: downloadKind(url, "") }, tabId);
+    const reply = await sendCapture({ url, referrer: referrer || "", name: downloadName(url), kind: downloadKind(url, "") }, tabId, source || "link");
     await report(tabId, "sent " + !!reply.ok);
     return reply;
   } catch (err) {
@@ -757,11 +763,11 @@ async function onCapture(tabId, url, referrer) {
   }
 }
 
-chrome.action.onClicked.addListener((tab) => onCapture(tab && tab.id, tab && tab.url, ""));
+chrome.action.onClicked.addListener((tab) => onCapture(tab && tab.id, tab && tab.url, "", "action"));
 
 chrome.contextMenus.onClicked.addListener((info) => {
   if (info.menuItemId !== "readm-download-link" || !info.linkUrl) return;
-  onCapture(info.tabId, info.linkUrl, info.frameUrl || info.pageUrl || "");
+  onCapture(info.tabId, info.linkUrl, info.frameUrl || info.pageUrl || "", "link");
 });
 
 // Browser-native download start (Content-Disposition / download attribute or a
@@ -817,8 +823,10 @@ async function onBrowserDownload(item) {
       url,
       referrer: item.referrer || "",
       name: item.filename ? item.filename.split(/[\\/]/).pop() : downloadName(url),
-      kind: downloadKind(url, item.mime)
-    }, item.tabId);
+      kind: downloadKind(url, item.mime),
+      browserStartedAt: item.startTime,
+      browserDownloadId: item.id
+    }, item.tabId, "browser");
   } catch (_) {
     return;
   }
@@ -882,7 +890,7 @@ async function onMediaBatch(sender, items) {
     // This path is only reached from the panel's explicit Download actions;
     // the flag tells the shell it may start the rows immediately. Any batch
     // without it is held paused by the shell.
-    const reply = await chrome.runtime.sendNativeMessage("com.readm.host", { items: withAuth, autoStart: true });
+    const reply = await chrome.runtime.sendNativeMessage("com.readm.host", { items: withAuth, autoStart: true, source: "panel" });
     return reply || { ok: false, error: "empty host reply" };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
@@ -969,7 +977,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         referrer,
         name: typeof message.name === "string" && message.name ? message.name : downloadName(url),
         kind: downloadKind(url, "")
-      }, sender.tab && sender.tab.id).then(sendResponse).catch((err) => {
+      }, sender.tab && sender.tab.id, "link").then(sendResponse).catch((err) => {
         sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
       });
     }).catch(() => sendResponse({ ok: false, error: "config unavailable" }));

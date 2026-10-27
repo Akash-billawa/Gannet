@@ -1528,3 +1528,78 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - HELD OPEN: live Edge/Brave connector 0.5.3 verification (seeded ids, zero
   historical host calls, one call per fresh capture, File types exclusions)
   requires a full browser restart; the user paused that verification.
+
+## 2026-10-27 - M35b browser-download history replay fix (connector 0.5.4 + shell gate)
+
+- SYMPTOM: shortly after ReaDM started, opening Edge or Brave queued and
+  downloaded a long list of files the user had downloaded days earlier (VSCode
+  setup, platform-tools, npcap, python, java, Qoder, nmap, ...). The rows
+  matched the browser's download history, not anything new. The user's screen
+  recording (`Recordings\20261027-0329-59.4102964.mp4`) showed 20+ such rows
+  arriving in one burst while ReaDM was idle.
+- ROOT CAUSE: both profiles still ran connector **0.5.0**. Their
+  `Secure Preferences` reported
+  `service_worker_registration_info.version = "0.5.0"` and no local-extension
+  storage existed, so the 0.5.1/0.5.3 `handledDownloadIds` guard was on disk but
+  never loaded. 0.5.0 had no persistent id set and no `startTime` filter, so
+  every worker start re-emitted `chrome.downloads.onCreated` for the entire
+  history and each item became a capture. A plain extension Reload is not
+  enough: an already-open Chromium profile can keep the old worker script cache
+  until every browser process exits.
+- DATA RECOVERY: the replay had grown the live store to 45 rows while the
+  interrupted downloads were still retried on each shell start. The replay
+  store was backed up to
+  `%TEMP%\readm-replay-corrupt-20261027-091627`; the live store and journals
+  were restored from the known-good five-row backup
+  `%TEMP%\readm-sound-backup-20261027-085857` (4 completed, 1 paused).
+- FIX (two independent layers):
+  - Connector 0.5.4 (`extension/background.js`, `manifest.json`) labels each
+    intake with `source`: browser takeover `"browser"` plus the real
+    `DownloadItem.startTime` and `id`, toolbar `"action"`, context menu /
+    content-script link `"link"`, media panel `"panel"`. A browser takeover can
+    therefore be judged against its actual age instead of a reconnect guess.
+  - Shell `CaptureService` owns the authoritative gate. A labelled browser
+    capture is rejected when its start time is missing or older than 120 s
+    (`browser-stale`). Explicit `link`/`action` captures and media batches
+    bypass the gate. Because a pre-0.5.4 connector sends an unlabelled single
+    capture, those are buffered for 1.5 s: more than three in that window
+    (or more than six in 15 s) drops the whole pending burst and suppresses
+    unlabelled singles for 60 s (`legacy-replay-suppressed`). Real explicit
+    link clicks stay unaffected.
+  - `ReaDM.Host` forwards `source`, `browserStartedAt`, and
+    `browserDownloadId` after validating them (source token, UTC round-trip
+    timestamp, positive id), so the pipe contract stays canonical.
+  - The shell shows one status-line notice for a dropped replay and points at
+    the connector restart; it never opens a dialog for a rejected capture.
+- DIAGNOSTICS: decisions append to `%LOCALAPPDATA%\ReaDM\capture-guard.log`
+  (`browser-accepted`, `browser-stale`, `explicit-accepted`,
+  `legacy-accepted`, `legacy-suppressed`, `legacy-replay-suppressed`) with
+  source, host, and file name only — never a full URL. The log rotates at
+  256 KB.
+- VERIFY:
+  - `node --check` passes `background.js`, `takeover.js`, `media.js`. The VM
+    connector test now asserts the fresh-browser payload carries
+    `source=browser`, the item's `startTime`, and its download id:
+    `FRESH_PAYLOAD={"source":"browser",...}`, `GUARD_TEST=PASS`.
+  - `readm-capture-replay-e2e.ps1` drives the real named pipe against the dev
+    shell: `ROWS_BEFORE=5`, `ROWS_AFTER=5`, `BURST_SUPPRESSED=True`,
+    `SUPPRESSION_HELD=True`, `STALE_REJECTED=True`, `FRESH_ACCEPTED=True`,
+    `EXPLICIT_ACCEPTED=True`, `STORE_UNCHANGED=True`,
+    `CAPTURE_REPLAY_E2E=PASS`.
+  - `readm-host-replay-e2e.ps1` drives native-messaging frames through the real
+    host: `HOST_FRESH_ACCEPTED=True`, `HOST_STALE_REJECTED=True`,
+    `HOST_LEGACY_FORWARDED=True`, `HOST_FRESH_STARTED_PRESENT=True`,
+    `HOST_REPLAY_E2E=PASS`.
+  - Regression set after the gate: Core suite 88/88; restore-sound
+    `RESTORE_SOUND_E2E=PASS expected=0` (fresh completion still sounds);
+    restore-state `RESTORE_STATE_E2E=PASS` (Error/Cancelled preserved, silence);
+    failure-sound `FAILURE_SOUND_E2E=PASS` (`DownloadFailed` exactly once).
+    Every run backs up and restores the live store and restarts the installed
+    shell.
+- LIMIT: connector 0.5.4 only becomes active after Edge/Brave fully exit
+  (including background processes). Until then the shell's legacy burst gate
+  is the protection: it drops the replay but also briefly delays genuine
+  unlabelled captures. The gate is intentionally conservative — a burst of
+  more than three distinct real downloads within 1.5 s through an old connector
+  is suppressed and must be retried after the 60 s quiet period.
+

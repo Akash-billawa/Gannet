@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -29,8 +30,12 @@ public sealed record CaptureItem(string Url, string Referrer, string Name, strin
 
 // A capture request: a single link (legacy: opens the File Info dialog) or a
 // media-panel batch. AutoStart is true only when the panel explicitly
-// confirmed the batch; otherwise the rows are held paused.
-public sealed record CaptureRequest(IReadOnlyList<CaptureItem> Items, bool IsBatch, bool AutoStart = false);
+// confirmed the batch; otherwise the rows are held paused. Source is the
+// connector-declared intake ("browser"/"link"/"action"/"panel", empty for a
+// legacy connector that predates the field). BrowserStartedAt is the browser
+// DownloadItem startTime, used to reject historical replays.
+public sealed record CaptureRequest(IReadOnlyList<CaptureItem> Items, bool IsBatch, bool AutoStart = false,
+    string Source = "", DateTimeOffset? BrowserStartedAt = null, long? BrowserDownloadId = null);
 
 // Browser-capture intake: the native messaging host (spawned by the browser)
 // hands capture requests to the running shell over a named pipe. One request
@@ -45,6 +50,30 @@ public sealed class CaptureService : IDisposable
     // Browser-side senders (the NM host, and any external tool) emit camelCase
     // JSON; parse loosely so casing never silently drops a capture request.
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+
+    // Replay gate. Connector 0.5.4+ labels a browser takeover and carries the
+    // DownloadItem startTime, so a stale item can be rejected outright. Older
+    // connectors send an unlabelled single capture, which is also how an
+    // explicit link click arrives; those are buffered briefly and dropped as a
+    // burst when the browser replays its whole download history. A real user
+    // almost never starts more than three separate downloads in 1.5 s.
+    private static readonly TimeSpan LegacyBurstWindow = TimeSpan.FromMilliseconds(1500);
+    private const int LegacyBurstMax = 3;
+    private static readonly TimeSpan LegacyRateWindow = TimeSpan.FromSeconds(15);
+    private const int LegacyRateMax = 6;
+    private static readonly TimeSpan LegacySuppression = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan BrowserCaptureMaxAge = TimeSpan.FromSeconds(120);
+    private static readonly object GuardLogSync = new();
+    private readonly object _legacySync = new();
+    private readonly List<CaptureRequest> _legacyPending = new();
+    private readonly List<DateTime> _legacyArrivals = new();
+    private DateTime _legacySuppressedUntilUtc = DateTime.MinValue;
+    private readonly Action<int>? _onReplaySuppressed;
+    private readonly Func<CaptureRequest, Task> _onCapture;
+    private readonly Dispatcher _dispatcher;
+    private readonly CliCommandHandler? _onCli;
+    private readonly CancellationTokenSource _cts = new();
+    private Task? _loop;
     public delegate void CliCommandHandler(
         string? url,
         string? savePath,
@@ -54,17 +83,13 @@ public sealed class CaptureService : IDisposable
         bool startQueue,
         bool exitOnComplete);
 
-    private readonly Dispatcher _dispatcher;
-    private readonly Func<CaptureRequest, Task> _onCapture;
-    private readonly CliCommandHandler? _onCli;
-    private readonly CancellationTokenSource _cts = new();
-    private Task? _loop;
-
-    public CaptureService(Dispatcher dispatcher, Func<CaptureRequest, Task> onCapture, CliCommandHandler? onCli = null)
+    public CaptureService(Dispatcher dispatcher, Func<CaptureRequest, Task> onCapture,
+        CliCommandHandler? onCli = null, Action<int>? onReplaySuppressed = null)
     {
         _dispatcher = dispatcher;
         _onCapture = onCapture;
         _onCli = onCli;
+        _onReplaySuppressed = onReplaySuppressed;
     }
 
     public void Start()
@@ -130,11 +155,7 @@ public sealed class CaptureService : IDisposable
                         continue;
                     }
                     if (!TryBuildRequest(message, out var request) || request is null) continue;
-                    // Fire-and-forget: the callback opens a modal dialog on the
-                    // UI thread; awaiting it here would block the listen loop
-                    // (and refuse further captures) until the dialog closes.
-                    // The dispatcher serializes overlapping captures anyway.
-                    _ = _dispatcher.InvokeAsync(() => _onCapture(request));
+                    Accept(request);
                 }
             }
             catch (OperationCanceledException)
@@ -148,6 +169,166 @@ public sealed class CaptureService : IDisposable
                 // cannot spin the loop hot.
                 try { await Task.Delay(250, ct); } catch (OperationCanceledException) { break; }
             }
+        }
+    }
+
+    // A fresh browser takeover is acted on immediately; an explicit link or
+    // action capture is always trusted; an unlabelled single capture is held
+    // for one short window so a history replay can be recognised as a burst.
+    private void Accept(CaptureRequest request)
+    {
+        if (request.IsBatch)
+        {
+            Dispatch(request);
+            return;
+        }
+        if (request.Source.Length > 0 && request.Source != "browser")
+        {
+            LogDecision("explicit-accepted", request);
+            Dispatch(request);
+            return;
+        }
+        if (request.Source == "browser")
+        {
+            var started = request.BrowserStartedAt;
+            if (started is null || DateTimeOffset.UtcNow - started.Value > BrowserCaptureMaxAge)
+            {
+                LogDecision("browser-stale", request, started);
+                return;
+            }
+            LogDecision("browser-accepted", request, started);
+            Dispatch(request);
+            return;
+        }
+        BufferLegacy(request);
+    }
+
+    private void BufferLegacy(CaptureRequest request)
+    {
+        var now = DateTime.UtcNow;
+        int suppressed = 0;
+        string reason = "";
+        var startFlush = false;
+        lock (_legacySync)
+        {
+            if (now < _legacySuppressedUntilUtc)
+            {
+                LogDecision("legacy-suppressed", request);
+                return;
+            }
+            _legacyArrivals.RemoveAll(arrival => now - arrival > LegacyRateWindow);
+            _legacyArrivals.Add(now);
+            _legacyPending.Add(request);
+            if (_legacyPending.Count > LegacyBurstMax)
+            {
+                suppressed = _legacyPending.Count;
+                reason = "burst";
+            }
+            else if (_legacyArrivals.Count > LegacyRateMax)
+            {
+                suppressed = _legacyPending.Count;
+                reason = "rate";
+            }
+            if (suppressed > 0)
+            {
+                _legacyPending.Clear();
+                _legacySuppressedUntilUtc = now + LegacySuppression;
+                LogDecision($"legacy-replay-suppressed count={suppressed} reason={reason}", request);
+            }
+            else if (_legacyPending.Count == 1)
+            {
+                startFlush = true;
+            }
+        }
+        if (suppressed > 0)
+        {
+            var dropped = suppressed;
+            _ = _dispatcher.InvokeAsync(() => _onReplaySuppressed?.Invoke(dropped));
+            return;
+        }
+        if (startFlush) _ = FlushLegacyAsync();
+    }
+
+    private async Task FlushLegacyAsync()
+    {
+        try { await Task.Delay(LegacyBurstWindow, _cts.Token); }
+        catch (OperationCanceledException) { return; }
+        List<CaptureRequest> batch;
+        lock (_legacySync)
+        {
+            if (_legacyPending.Count == 0) return;
+            if (DateTime.UtcNow < _legacySuppressedUntilUtc)
+            {
+                _legacyPending.Clear();
+                return;
+            }
+            batch = new List<CaptureRequest>(_legacyPending);
+            _legacyPending.Clear();
+        }
+        foreach (var request in batch)
+        {
+            LogDecision("legacy-accepted", request);
+            Dispatch(request);
+        }
+    }
+
+    private void Dispatch(CaptureRequest request)
+    {
+        // Fire-and-forget: the callback opens a modal dialog on the UI thread;
+        // awaiting it here would block the listen loop (and refuse further
+        // captures) until the dialog closes. The dispatcher serializes
+        // overlapping captures anyway.
+        _ = _dispatcher.InvokeAsync(() => _onCapture(request));
+    }
+
+    private static string NormalizeSource(string? raw)
+    {
+        var value = raw?.Trim().ToLowerInvariant() ?? "";
+        if (value.Length is 0 or > 32) return "";
+        foreach (var ch in value)
+        {
+            if (!char.IsLetterOrDigit(ch) && ch is not ('-' or '_')) return "";
+        }
+        return value;
+    }
+
+    private static DateTimeOffset? ParseBrowserStartedAt(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var value)
+            ? value
+            : null;
+    }
+
+    // Support diagnostics for the replay gate. Host and file name only: the
+    // full URL (which may carry a token) is never written here.
+    private static void LogDecision(string outcome, CaptureRequest request, DateTimeOffset? started = null)
+    {
+        try
+        {
+            var host = "";
+            var name = request.Items.Count > 0 ? request.Items[0].Name : "";
+            if (request.Items.Count > 0
+                && Uri.TryCreate(request.Items[0].Url, UriKind.Absolute, out var uri)) host = uri.Host;
+            name = new string(name.Where(ch => !char.IsControl(ch)).ToArray());
+            if (name.Length > 120) name = name[..120];
+            var line = $"{DateTime.UtcNow:O} pid={Environment.ProcessId} {outcome}" +
+                $" source={request.Source} host={host} name={name}" +
+                (started is { } value ? $" started={value:O}" : "");
+            var path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ReaDM", "capture-guard.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            lock (GuardLogSync)
+            {
+                if (File.Exists(path) && new FileInfo(path).Length > 256 * 1024) File.Delete(path);
+                File.AppendAllText(path, line + Environment.NewLine);
+            }
+        }
+        catch
+        {
+            // Diagnostics must never break capture intake.
         }
     }
 
@@ -192,7 +373,10 @@ public sealed class CaptureService : IDisposable
                 cookies.Count > 0 ? cookies : null, userAgent));
         }
         if (items.Count == 0) return false;
-        request = new CaptureRequest(items, isBatch, message.AutoStart ?? false);
+        request = new CaptureRequest(items, isBatch, message.AutoStart ?? false,
+            NormalizeSource(message.Source),
+            ParseBrowserStartedAt(message.BrowserStartedAt),
+            message.BrowserDownloadId is > 0 ? message.BrowserDownloadId : null);
         return true;
     }
 
@@ -263,6 +447,9 @@ public sealed class CaptureService : IDisposable
         public bool? StartQueue { get; set; }
         public bool? ExitOnComplete { get; set; }
         public bool? AutoStart { get; set; }
+        public string? Source { get; set; }
+        public string? BrowserStartedAt { get; set; }
+        public long? BrowserDownloadId { get; set; }
         public List<CaptureMessageCookie>? Cookies { get; set; }
         public List<CaptureMessageItem>? Items { get; set; }
     }

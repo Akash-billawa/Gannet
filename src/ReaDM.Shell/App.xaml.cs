@@ -68,6 +68,7 @@ public partial class App : Application
         string? exportReport = null, exportPath = null, exportUrl = null;
         string? finishReport = null, finishUrl = null, finishProof = null;
         string? restoreSoundReport = null;
+        string? failureSoundReport = null, failureSoundUrl = null;
         string? eagerReport = null, eagerUrl = null, eagerMode = null, eagerMoveDir = null;
         var eagerHoldMs = 0;
         string? connReport = null, connUrl = null;
@@ -169,6 +170,8 @@ public partial class App : Application
                 case "--smoke-finishers-url" when i + 1 < e.Args.Length: finishUrl = e.Args[++i]; break;
                 case "--smoke-finishers-proof" when i + 1 < e.Args.Length: finishProof = e.Args[++i]; break;
                 case "--smoke-restore-sound-report" when i + 1 < e.Args.Length: restoreSoundReport = e.Args[++i]; break;
+                case "--smoke-failure-sound-report" when i + 1 < e.Args.Length: failureSoundReport = e.Args[++i]; break;
+                case "--smoke-failure-sound-url" when i + 1 < e.Args.Length: failureSoundUrl = e.Args[++i]; break;
                 case "--smoke-eager-report" when i + 1 < e.Args.Length: eagerReport = e.Args[++i]; break;
                 case "--smoke-eager-url" when i + 1 < e.Args.Length: eagerUrl = e.Args[++i]; break;
                 case "--smoke-eager-hold-ms" when i + 1 < e.Args.Length:
@@ -250,6 +253,9 @@ public partial class App : Application
             {
                 window.HandleCliCommand(cliUrl, cliPath, cliName, cliSilent, cliAddQ, cliStartQ, cliExitDone);
             }
+        }, dropped =>
+        {
+            if (MainWindow is MainWindow window) window.ShowCaptureReplayNotice(dropped);
         });
         _capture.Start();
         // Clipboard intake, off during smoke runs so scripted tests never
@@ -472,6 +478,17 @@ public partial class App : Application
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 if (MainWindow is MainWindow window) window.AutoSmokeRestoreSound(restoreSoundReport!);
+            }));
+        }
+        if (failureSoundReport is not null)
+        {
+            // Proves a genuine in-session failure still reaches the failure
+            // sound after restored errors are seeded silent.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeFailureSound(failureSoundReport!,
+                        failureSoundUrl ?? "http://127.0.0.1:1/readm-fail.bin");
             }));
         }
         if (eagerReport is not null && eagerUrl is not null)

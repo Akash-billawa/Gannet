@@ -95,7 +95,10 @@ highest is checked; the best clear audio track is selected automatically).
 The shell downloads both tracks and remuxes them into a playable MP4. DRM
 representations are refused. `blob:` and `data:` URLs are still skipped by the
 DOM pass. Detection runs in the top frame, so media inside cross-origin
-iframes is not offered. Reload the unpacked extension after updating (current
-version 0.5.3). If an already-open profile keeps the previous behavior,
-restart the browser: an open Edge profile can keep the old service worker
-alive even after a Reload.
+Iframes is not offered. Reload the unpacked extension after updating (current
+version 0.5.4). If an already-open profile keeps the previous behavior, fully
+quit the browser — including its background processes — and reopen it: an open
+Chromium profile can keep the old service worker script cache even after a
+Reload, and only a full exit registers the new worker. Connector 0.5.4 labels
+captures so ReaDM can ignore historical download replays; until the new worker
+loads, ReaDM's own burst gate suppresses the replay.
