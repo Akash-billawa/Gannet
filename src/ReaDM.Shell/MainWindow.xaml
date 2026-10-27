@@ -394,6 +394,7 @@
                                        Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
                             <Button x:Name="OverflowButton" Style="{StaticResource TopIconButtonStyle}"
                                     Width="26" Height="26" Margin="7,0,0,0" Click="OnOverflowMenu"
+                                    ContextMenuOpening="OnOverflowMenuOpening"
                                     ToolTip="More actions"
                                     WindowChrome.IsHitTestVisibleInChrome="True"
                                     AutomationProperties.Name="More actions">
@@ -406,37 +407,26 @@
                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
                                 </StackPanel>
                                 <Button.ContextMenu>
-                                    <ContextMenu Placement="Bottom">
-                                        <MenuItem Header="Add batch download…" InputGestureText="Ctrl+Shift+B" Click="OnAddBatch" />
-                                        <MenuItem Header="Import from clipboard" Click="OnImportClipboard" />
+                                    <ContextMenu Placement="Bottom" RenderTransformOrigin="0,0">
+                                        <MenuItem Header="Add batch download…" InputGestureText="Ctrl+Shift+B"
+                                                  Click="OnAddBatch" />
                                         <MenuItem Header="Import URL list…" Click="OnImportFile" />
-                                        <MenuItem Header="Export URL list…" Click="OnExportFile" />
+                                        <MenuItem Header="Export URL list…" Tag="export-urls"
+                                                  Click="OnExportFile" />
                                         <Separator />
-                                        <MenuItem Header="Stop all" Click="OnStopAll" />
-                                        <MenuItem Header="Resume all" Click="OnMenuResumeAll" />
-                                        <MenuItem Header="Delete completed" Click="OnDeleteCompleted" />
+                                        <MenuItem Header="Resume all" Tag="resume-all" Click="OnMenuResumeAll" />
+                                        <MenuItem Header="Stop all" Tag="stop-all" Click="OnStopAll" />
+                                        <MenuItem Header="Clear completed" InputGestureText="Ctrl+Shift+Del"
+                                                  Tag="clear-completed" Click="OnDeleteCompleted" />
                                         <Separator />
-                                        <MenuItem Header="Scheduler…" Click="OnScheduler" />
-                                        <MenuItem Header="Start selected queue" Click="OnStartQueue" />
-                                        <MenuItem Header="Stop selected queue" Click="OnStopQueue" />
-                                        <Separator />
-                                        <MenuItem Header="Show categories rail" Tag="categories" IsCheckable="True"
-                                                  Click="OnToggleCategories" />
-                                        <MenuItem Header="Drop basket" Tag="drop-basket" IsCheckable="True"
-                                                  Click="OnToggleDropTargetMenu" />
-                                        <MenuItem Header="Refresh" InputGestureText="F5" Click="OnRefreshView" />
-                                        <Separator />
-                                        <MenuItem Header="Appearance…" Click="OnAppearance" />
-                                        <MenuItem Header="Settings…" Click="OnSettings" />
-                                        <Separator />
-                                        <MenuItem Header="Register browser integration…" Click="OnRegisterIntegration" />
-                                        <MenuItem Header="Registration info…" Click="OnRegistrationInfo" />
-                                        <Separator />
-                                        <MenuItem Header="Tip of the day…" Click="OnTipOfDay" />
+                                        <MenuItem Header="Show categories rail" Tag="categories"
+                                                  IsCheckable="True" Click="OnToggleCategories" />
+                                        <MenuItem Header="Floating drop basket" Tag="drop-basket"
+                                                  IsCheckable="True" Click="OnToggleDropTargetMenu" />
+                                        <MenuItem Header="Browser integration…" Click="OnBrowserIntegration" />
                                         <MenuItem Header="About ReaDM…" Click="OnAbout" />
-                                        <MenuItem Header="Tell a friend…" Click="OnTellAFriend" />
                                         <Separator />
-                                        <MenuItem Header="Exit" Click="OnExit" />
+                                        <MenuItem Header="Exit" InputGestureText="Alt+F4" Click="OnExit" />
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
@@ -678,23 +668,7 @@
                                   MouseMove="OnListMouseMove"
                                   ContextMenuOpening="OnRowMenuOpening">
                             <ListView.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Pause" Click="OnPause" />
-                                    <MenuItem Header="Resume" Click="OnResume" />
-                                    <MenuItem Header="Cancel" Click="OnCancel" />
-                                    <Separator />
-                                    <MenuItem Header="Redownload" Click="OnRedownload" />
-                                    <MenuItem Header="Properties…" Click="OnProperties" />
-                                    <MenuItem Header="Connections…" Click="OnShowConnections" />
-                                    <MenuItem Header="Refresh download address…" Click="OnRefreshAddress" />
-                                    <MenuItem x:Name="QueueMenu" Header="Queue" />
-                                    <Separator />
-                                    <MenuItem x:Name="CopyReferrerMenuItem" Header="Copy referrer URL" Click="OnCopyReferrerMenu" />
-                                    <MenuItem Header="Open containing folder" Click="OnOpenFolder" />
-                                    <Separator />
-                                    <MenuItem Header="Remove" InputGestureText="Del" Click="OnRemove" />
-                                    <MenuItem Header="Delete file" InputGestureText="Shift+Del" Click="OnDeleteFileFromDisk" />
-                                </ContextMenu>
+                                <ContextMenu x:Name="RowMenu" Closed="OnRowMenuClosed" />
                             </ListView.ContextMenu>
                         </ListView>
 

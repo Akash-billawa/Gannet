@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -32,6 +33,13 @@ public partial class MainWindow : Window
     private readonly Dictionary<DownloadRow, DownloadProgressDialog> _progressDialogs = new();
     private readonly Dictionary<DownloadRow, DownloadCompleteDialog> _completeDialogs = new();
     private readonly HashSet<DownloadRow> _cancelDelete = new();
+    private readonly HashSet<DownloadRow> _cancelRemove = new();
+    // The row whose ⋯ button (or right-click) opened the menu. Kept apart from
+    // SelectedItem so a multi-selection survives a right-click on a member.
+    private DownloadRow? _rowMenuRow;
+    // The ⋯ button that should anchor the next row popover. A right-click
+    // anywhere on the row still opens the menu under the row's own trigger.
+    private FrameworkElement? _rowMenuAnchor;
     private readonly DateTime _runStartedUtc = DateTime.UtcNow;
     private bool DialogUiEnabled => !App.SmokeMode || App.DialogSmoke;
 
@@ -605,45 +613,103 @@ public partial class MainWindow : Window
         }
     }
 
-    // Row context menu: refresh the queue submenu and the referrer command
-    // against the row under the cursor before the popup opens.
+    // Row context menu: rebuilt against the row under the cursor every time
+    // the menu opens, so impossible transitions (Pause on a finished row,
+    // Cancel on a completed file) never appear at all.
     private void OnRowMenuOpening(object? sender, RoutedEventArgs e)
     {
-        UpdateQueueMenu();
-        if (CopyReferrerMenuItem is { })
+        var row = _rowMenuRow is { } context && Downloads.SelectedItems.Contains(context)
+            ? context
+            : Downloads.SelectedItem as DownloadRow;
+        BuildRowMenu(row);
+        if (row is null) return;
+        var anchor = _rowMenuRow == row ? _rowMenuAnchor : null;
+        anchor ??= Downloads.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
+        if (anchor is null) return;
+        // Replace the ContextMenuService's mouse-point popup with the same
+        // clamped, right-aligned popover the ⋯ button uses.
+        e.Handled = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            CopyReferrerMenuItem.IsEnabled = SelectedRows().Any(r => r.HasReferrer);
-        }
+            if (!RowMenu.IsOpen) OpenPopover(RowMenu, anchor, alignRight: true);
+        }));
     }
 
-    // Queue submenu: the known queue names at open time, each with a move
-    // click; a single-queue selection additionally exposes queue-wide actions.
-    private void UpdateQueueMenu()
+    private void OnRowMenuClosed(object? sender, RoutedEventArgs e)
     {
-        QueueMenu.Items.Clear();
-        var selected = SelectedRows();
-        var current = selected.Select(r => r.Queue).Distinct(StringComparer.Ordinal).ToList();
-        var move = new MenuItem { Header = "_Move to" };
+        _rowMenuRow = null;
+        _rowMenuAnchor = null;
+    }
+
+    private void BuildRowMenu(DownloadRow? row)
+    {
+        RowMenu.Items.Clear();
+        if (row is null) return;
+
+        if (row.IsCompleted)
+        {
+            // Template A - re-execution, forensics, then destructive actions.
+            RowMenu.Items.Add(RowMenuItem("Redownload", OnRedownload));
+            RowMenu.Items.Add(BuildMoveToQueueMenu(row));
+            RowMenu.Items.Add(RowMenuItem("Copy download URL", OnCopyDownloadUrl));
+            RowMenu.Items.Add(RowMenuItem("Copy referrer URL", OnCopyReferrerMenu,
+                enabled: row.HasReferrer));
+            RowMenu.Items.Add(RowMenuItem("Properties…", OnProperties));
+            RowMenu.Items.Add(new Separator());
+            RowMenu.Items.Add(RowMenuItem("Remove from list", OnRemove, "Del"));
+            RowMenu.Items.Add(RowMenuItem("Delete file from disk", OnDeleteFileFromDisk,
+                "Shift+Del", destructive: true));
+            return;
+        }
+
+        // Template B - live, paused, queued, probing and error rows. Pause,
+        // Resume and Retry already live beside the trigger on the row itself.
+        RowMenu.Items.Add(RowMenuItem("Refresh download address…", OnRefreshAddress));
+        RowMenu.Items.Add(RowMenuItem("Connections…", OnShowConnections));
+        RowMenu.Items.Add(BuildMoveToQueueMenu(row));
+        RowMenu.Items.Add(RowMenuItem("Copy referrer URL", OnCopyReferrerMenu,
+            enabled: row.HasReferrer));
+        RowMenu.Items.Add(RowMenuItem("Properties…", OnProperties));
+        RowMenu.Items.Add(new Separator());
+        RowMenu.Items.Add(RowMenuItem("Cancel & remove", OnRemove, "Del"));
+        RowMenu.Items.Add(RowMenuItem("Delete partial file", OnDeleteFileFromDisk,
+            "Shift+Del", destructive: true));
+    }
+
+    private static MenuItem RowMenuItem(string header, RoutedEventHandler click,
+        string? gesture = null, bool destructive = false, bool enabled = true)
+    {
+        var item = new MenuItem
+        {
+            Header = header,
+            InputGestureText = gesture ?? string.Empty,
+            IsEnabled = enabled
+        };
+        if (destructive) item.Tag = "destructive";
+        item.Click += click;
+        return item;
+    }
+
+    private MenuItem BuildMoveToQueueMenu(DownloadRow row)
+    {
+        var move = new MenuItem { Header = "Move to queue" };
         foreach (var name in KnownQueues())
         {
-            var item = new MenuItem { Header = QueueDisplayName(name), IsCheckable = true, Tag = name };
-            item.IsChecked = current.Contains(name, StringComparer.OrdinalIgnoreCase);
+            var item = new MenuItem
+            {
+                Header = QueueDisplayName(name),
+                IsCheckable = true,
+                Tag = name,
+                IsChecked = string.Equals(row.Queue, name, StringComparison.OrdinalIgnoreCase)
+            };
             item.Click += OnQueueMove;
             move.Items.Add(item);
         }
         move.Items.Add(new Separator());
-        var neu = new MenuItem { Header = "_New queue..." };
+        var neu = new MenuItem { Header = "New queue…" };
         neu.Click += OnQueueNew;
         move.Items.Add(neu);
-        QueueMenu.Items.Add(move);
-        if (current.Count != 1) return;
-        var pause = new MenuItem { Header = "_Pause queue" };
-        pause.Click += OnQueuePause;
-        var resume = new MenuItem { Header = "Res_ume queue" };
-        resume.Click += OnQueueResume;
-        QueueMenu.Items.Add(new Separator());
-        QueueMenu.Items.Add(pause);
-        QueueMenu.Items.Add(resume);
+        return move;
     }
 
     private List<string> KnownQueues()
@@ -782,7 +848,18 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnOverflowMenu(object sender, RoutedEventArgs e)
+    private void OnOverflowMenuOpening(object? sender, RoutedEventArgs e)
+    {
+        RefreshOverflowMenuState();
+        if (OverflowButton.ContextMenu is not { } menu) return;
+        e.Handled = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (!menu.IsOpen) OpenPopover(menu, OverflowButton, alignRight: false);
+        }));
+    }
+
+    private void RefreshOverflowMenuState()
     {
         if (OverflowButton.ContextMenu is not { } menu) return;
         foreach (var item in menu.Items.OfType<MenuItem>())
@@ -795,11 +872,65 @@ public partial class MainWindow : Window
                 case "drop-basket":
                     item.IsChecked = _settings.DropTargetVisible;
                     break;
+                case "resume-all":
+                    item.IsEnabled = _manager.Rows.Any(r =>
+                        r.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error);
+                    break;
+                case "stop-all":
+                    item.IsEnabled = _manager.Rows.Any(r => r.State == DownloadState.Running);
+                    break;
+                case "clear-completed":
+                    item.IsEnabled = _manager.Rows.Any(r => r.State == DownloadState.Completed);
+                    break;
+                case "export-urls":
+                    item.IsEnabled = _manager.Rows.Count > 0;
+                    break;
             }
         }
-        menu.PlacementTarget = OverflowButton;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+    }
+
+    private void OnOverflowMenu(object sender, RoutedEventArgs e)
+    {
+        if (OverflowButton.ContextMenu is not { } menu) return;
+        RefreshOverflowMenuState();
+        OpenPopover(menu, OverflowButton, alignRight: false);
+    }
+
+    private void OpenPopover(ContextMenu menu, FrameworkElement trigger, bool alignRight)
+    {
+        ConfigurePopover(menu, trigger, alignRight);
         menu.IsOpen = true;
+    }
+
+    // Popover placement: a row trigger right-aligns its menu to the trigger
+    // and both axes are clamped to the app frame. Custom placement gets the
+    // measured popup size up front, so there is no left-aligned first frame.
+    // The same configuration serves a ContextMenuService open (right-click or
+    // Shift+F10), which would otherwise fall back to mouse-point placement.
+    private void ConfigurePopover(ContextMenu menu, FrameworkElement trigger, bool alignRight)
+    {
+        menu.PlacementTarget = trigger;
+        menu.Placement = PlacementMode.Custom;
+        menu.RenderTransformOrigin = alignRight ? new Point(1, 0) : new Point(0, 0);
+        menu.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
+        {
+            var origin = trigger.TranslatePoint(new Point(0, 0), this);
+            var x = alignRight ? targetSize.Width - popupSize.Width : 0;
+            var y = targetSize.Height + 4;
+            if (origin.X + x < 8)
+            {
+                x = 8 - origin.X;
+            }
+            if (origin.X + x + popupSize.Width > ActualWidth - 8)
+            {
+                x = ActualWidth - 8 - origin.X - popupSize.Width;
+            }
+            if (origin.Y + y + popupSize.Height > ActualHeight - 8)
+            {
+                y = Math.Max(8 - origin.Y, -popupSize.Height - 4);
+            }
+            return new[] { new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Vertical) };
+        };
     }
 
     private void OnSortButtonClick(object sender, RoutedEventArgs e)
@@ -971,12 +1102,11 @@ public partial class MainWindow : Window
     private void OnRowMoreClick(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement source || RowFrom(sender) is not { } row) return;
+        _rowMenuRow = row;
+        _rowMenuAnchor = source;
         Downloads.SelectedItem = row;
-        if (Downloads.ContextMenu is not { } menu) return;
-        OnRowMenuOpening(menu, new RoutedEventArgs());
-        menu.PlacementTarget = source;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        menu.IsOpen = true;
+        BuildRowMenu(row);
+        OpenPopover(RowMenu, source, alignRight: true);
         e.Handled = true;
     }
 
@@ -988,14 +1118,37 @@ public partial class MainWindow : Window
 
     private void OnCopyReferrerMenu(object sender, RoutedEventArgs e)
     {
-        var row = SelectedRows().FirstOrDefault(r => r.HasReferrer);
-        if (row is null)
+        var row = MenuTargetRow();
+        if (row is null || !row.HasReferrer)
         {
             StatusLine.Text = "No referrer was captured for the selected download.";
             return;
         }
         CopyReferrer(row);
     }
+
+    private void OnCopyDownloadUrl(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        try
+        {
+            Clipboard.SetText(row.Url);
+            StatusLine.Text = "Download URL copied to the clipboard.";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Copy failed: " + ex.Message;
+        }
+    }
+
+    // Menu commands that act on one task use the row that opened the menu, not
+    // whichever row happens to be SelectedItem in a multi-selection. The
+    // tracked row is cleared when the menu closes, so click ordering and the
+    // non-menu callers fall back to the selection.
+    private DownloadRow? MenuTargetRow()
+        => _rowMenuRow ?? Downloads.SelectedItem as DownloadRow;
+
+    private void OnBrowserIntegration(object sender, RoutedEventArgs e) => OnSettings(sender, e);
 
     private void CopyReferrer(DownloadRow row)
     {
@@ -1088,6 +1241,12 @@ public partial class MainWindow : Window
                 break;
             case System.Windows.Input.Key.F5:
                 RefreshFilteredView();
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back
+                when !editing
+                && System.Windows.Input.Keyboard.Modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift):
+                OnDeleteCompleted(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
             case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back
@@ -1393,38 +1552,52 @@ public partial class MainWindow : Window
         dialog.Show();
     }
 
-    internal void CancelAndDeleteRow(DownloadRow row)
+    internal void CancelAndDeleteRow(DownloadRow row) => CancelAndDisposeRow(row, deleteFile: true);
+
+    internal void CancelAndRemoveRow(DownloadRow row) => CancelAndDisposeRow(row, deleteFile: false);
+
+    // A live writer owns the target file, so destructive/remove-only actions
+    // are deferred until the run reaches a terminal state. Queued rows cancel
+    // synchronously and are disposed immediately.
+    private void CancelAndDisposeRow(DownloadRow row, bool deleteFile)
     {
-        if (row.State is DownloadState.Running or DownloadState.Queued)
+        if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued)
         {
-            _cancelDelete.Add(row);
+            if (deleteFile) _cancelDelete.Add(row); else _cancelRemove.Add(row);
             _manager.Cancel(row);
-            if (row.State == DownloadState.Cancelled)
+            if (row.State is DownloadState.Cancelled or DownloadState.Paused or DownloadState.Error)
             {
                 _cancelDelete.Remove(row);
-                RemoveRow(row, deleteFile: true);
+                _cancelRemove.Remove(row);
+                RemoveRow(row, deleteFile);
             }
             return;
         }
-        if (row.State == DownloadState.Probing) return;
-        RemoveRow(row, deleteFile: true);
+        RemoveRow(row, deleteFile);
     }
 
     private void ProcessCancelDelete()
     {
-        if (_cancelDelete.Count == 0) return;
-        foreach (var row in _cancelDelete.ToList())
+        ProcessCancelDispose(_cancelDelete, deleteFile: true);
+        ProcessCancelDispose(_cancelRemove, deleteFile: false);
+
+        void ProcessCancelDispose(HashSet<DownloadRow> pending, bool deleteFile)
         {
-            if (!_manager.Rows.Contains(row))
+            if (pending.Count == 0) return;
+            foreach (var row in pending.ToList())
             {
-                _cancelDelete.Remove(row);
-                continue;
+                if (!_manager.Rows.Contains(row))
+                {
+                    pending.Remove(row);
+                    continue;
+                }
+                if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued) continue;
+                pending.Remove(row);
+                // A cancellation that lost the race against success keeps its
+                // file and, for the destructive path, stays in the list.
+                if (deleteFile && row.State == DownloadState.Completed) continue;
+                RemoveRow(row, deleteFile);
             }
-            if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued) continue;
-            _cancelDelete.Remove(row);
-            // A cancellation that lost the race against success keeps its file.
-            if (row.State == DownloadState.Completed) continue;
-            RemoveRow(row, deleteFile: true);
         }
     }
 
@@ -1539,41 +1712,24 @@ public partial class MainWindow : Window
         }
     }
 
-    // Remove+delete: Yes deletes the completed files from disk and removes
-    // the tasks; No removes the task entries without touching files; Cancel
-    // aborts. Task-only removal (plain Remove) is never prompted.
+    // Explicit destructive action behind Shift+Del and the coral menu items.
+    // Completed rows lose their file; live/error rows lose their partial data.
+    // Neither path prompts with a remove-only middle option anymore: Del is
+    // always remove-only and Shift+Del is always delete-from-disk.
     private void OnDeleteFileFromDisk(object sender, RoutedEventArgs e)
     {
         var rows = SelectedRows();
         if (rows.Count == 0) return;
-        var eligible = rows
-            .Where(r => r.State == DownloadState.Completed && File.Exists(r.TargetPath))
-            .ToList();
-        if (eligible.Count > 0 && _settings.ConfirmDeleteFiles)
+        if (_settings.ConfirmDeleteFiles)
         {
             var ask = MessageBox.Show(this,
-                $"Delete {eligible.Count} completed file(s) from disk and remove the task(s)?\n\n" +
-                "Yes - delete files + remove tasks\nNo - remove tasks only\nCancel - do nothing",
-                "Delete File", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            if (ask == MessageBoxResult.Cancel) return;
-            if (ask == MessageBoxResult.No) eligible.Clear();
+                $"Delete the downloaded data for {rows.Count} task(s) and remove them from the list?\n\n" +
+                "This permanently deletes the file (or partial file) from disk and cannot be undone.",
+                "Delete file from disk", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (ask != MessageBoxResult.Yes) return;
         }
-        var deleted = 0;
-        foreach (var row in eligible)
-        {
-            try
-            {
-                File.Delete(row.TargetPath);
-                deleted++;
-            }
-            catch
-            {
-                StatusLine.Text = $"Could not delete {row.FileNameText} from disk.";
-            }
-        }
-        foreach (var row in rows) _manager.RemoveAt(row, allowEmptyStore: true);
-        StatusLine.Text = $"Removed {rows.Count} task(s)" +
-            (deleted > 0 ? $" and deleted {deleted} file(s) from disk." : ".");
+        foreach (var row in rows) CancelAndDisposeRow(row, deleteFile: true);
+        StatusLine.Text = $"Deleting the file data for {rows.Count} task(s) and removing them from the list.";
     }
 
     private void UpdateButtons()
@@ -2564,7 +2720,7 @@ public partial class MainWindow : Window
     // engine instance, refreshed twice a second while the dialog is open.
     private void OnShowConnections(object sender, RoutedEventArgs e)
     {
-        if (Downloads.SelectedItem is not DownloadRow row) return;
+        if (MenuTargetRow() is not { } row) return;
         var dialog = new ConnectionsDialog(row, () => _manager.SnapshotConnections(row)) { Owner = this };
         dialog.ShowDialog();
     }
@@ -2579,7 +2735,7 @@ public partial class MainWindow : Window
     // save-location edit re-probes the row from scratch on OK.
     private void OpenRowProperties(bool focusUrl)
     {
-        var row = Downloads.SelectedItem as DownloadRow;
+        var row = MenuTargetRow();
         if (row is null) return;
         var dialog = new PropertiesDialog(row) { Owner = this };
         if (focusUrl)
@@ -2652,6 +2808,9 @@ public partial class MainWindow : Window
     }
 
 
+    // Remove-only: never prompts and never touches the downloaded data.
+    // Del/Obsidian "Remove from list" on a completed row removes the record;
+    // on a live row it is "Cancel & remove" and the partial file stays.
     private void OnRemove(object sender, RoutedEventArgs e)
     {
         DoRemoveSelected();
@@ -2661,16 +2820,15 @@ public partial class MainWindow : Window
     {
         var rows = SelectedRows();
         if (rows.Count == 0) return;
-        var names = string.Join(", ", rows.Take(3).Select(r => r.FileNameText));
-        var suffix = rows.Count > 3 ? $" (+{rows.Count - 3} more)" : "";
-        var result = MessageBox.Show(this,
-            $"Remove {rows.Count} row(s): {names}{suffix}?\n\n" +
-            "Yes = also delete the files from disk.\n" +
-            "No = keep the files on disk.\n" +
-            "Cancel = do not remove.",
-            "Remove", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        if (result == MessageBoxResult.Cancel) return;
-        foreach (var row in rows) RemoveRow(row, deleteFile: result == MessageBoxResult.Yes);
+        var active = rows.Count(r => r.State != DownloadState.Completed);
+        foreach (var row in rows)
+        {
+            if (row.State == DownloadState.Completed) RemoveRow(row, deleteFile: false);
+            else CancelAndRemoveRow(row);
+        }
+        StatusLine.Text = active == 0
+            ? $"Removed {rows.Count} task(s) from the list. Files on disk were kept."
+            : $"Cancelling {active} task(s) and removing them from the list. Partial files were kept.";
     }
 
     internal void RemoveRow(DownloadRow row, bool deleteFile)
@@ -2679,16 +2837,41 @@ public partial class MainWindow : Window
         // task still owns both files; its removal is remove-only (existing).
         if (row.State != DownloadState.Running)
         {
-            if (deleteFile && File.Exists(row.TargetPath))
-            {
-                File.Delete(row.TargetPath);
-            }
+            if (deleteFile) DeleteTaskArtifacts(row.TargetPath);
             // Removing the row abandons its resume anchor — drop the journal too
             // so journal/ does not accumulate orphans.
             try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); }
             catch (IOException) { }
         }
         _manager.RemoveAt(row, allowEmptyStore: true);
+    }
+
+    // Destructive removal also takes yt-dlp/HLS part files, which are not the
+    // final target but are still data this task wrote.
+    private static void DeleteTaskArtifacts(string targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath)) return;
+        TryDeleteFile(targetPath);
+        TryDeleteFile(targetPath + ".ytdl");
+        var directory = Path.GetDirectoryName(targetPath);
+        var name = Path.GetFileName(targetPath);
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(name) || !Directory.Exists(directory)) return;
+        try
+        {
+            foreach (var part in Directory.EnumerateFiles(directory, name + ".part*"))
+            {
+                TryDeleteFile(part);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private void OnSettings(object sender, RoutedEventArgs e)
@@ -2933,7 +3116,11 @@ public partial class MainWindow : Window
     private void OnDeleteCompleted(object sender, RoutedEventArgs e)
     {
         var done = _manager.Rows.Where(r => r.State == DownloadState.Completed).ToList();
-        foreach (var r in done) _manager.RemoveAt(r, allowEmptyStore: true);
+        foreach (var r in done) RemoveRow(r, deleteFile: false);
+        if (done.Count > 0)
+        {
+            StatusLine.Text = $"Removed {done.Count} completed task(s) from the list. Files were kept.";
+        }
     }
 
     private void OnScheduler(object sender, RoutedEventArgs e) => OpenQueueScheduler();
@@ -4289,8 +4476,35 @@ public partial class MainWindow : Window
     {
         if (HitListItem(e.OriginalSource as DependencyObject) is { } item)
         {
-            item.IsSelected = true;
+            if (!item.IsSelected)
+            {
+                Downloads.SelectedItems.Clear();
+                item.IsSelected = true;
+            }
+            if (item.DataContext is DownloadRow row)
+            {
+                _rowMenuRow = row;
+                // The right-click may land anywhere on the row; the popover
+                // still hangs from the same top-right ⋯ trigger.
+                _rowMenuAnchor = (FrameworkElement?)FindDescendant<Button>(item, b =>
+                    System.Windows.Automation.AutomationProperties.GetName(b) == "More row actions")
+                    ?? item;
+            }
         }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject? root, Func<T, bool> predicate)
+        where T : DependencyObject
+    {
+        if (root is null) return null;
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T match && predicate(match)) return match;
+            if (FindDescendant<T>(child, predicate) is { } nested) return nested;
+        }
+        return null;
     }
 
     private static ListViewItem? HitListItem(DependencyObject? source)

@@ -1045,7 +1045,7 @@ public sealed class DownloadManager
             _persist();
             return;
         }
-        if (row.State != DownloadState.Running) return;
+        if (row.State != DownloadState.Running && row.State != DownloadState.Probing) return;
         row.IsPauseRequested = false;
         row.Cts.Cancel();
     }

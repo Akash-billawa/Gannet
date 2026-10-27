@@ -42,6 +42,14 @@
     <SolidColorBrush x:Key="ScrollThumbBrush" Color="#FF4B5563" />
     <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="#FF1E222B" />
     <SolidColorBrush x:Key="ToolTipBorderBrush" Color="#24FFFFFF" />
+    <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#FF181C24" />
+    <SolidColorBrush x:Key="MenuBorderBrush" Color="#1FFFFFFF" />
+    <SolidColorBrush x:Key="MenuHoverBrush" Color="#FF232936" />
+    <SolidColorBrush x:Key="MenuSeparatorBrush" Color="#12FFFFFF" />
+    <SolidColorBrush x:Key="MenuShortcutBrush" Color="#FF6B7280" />
+    <SolidColorBrush x:Key="DestructiveTextBrush" Color="#FFF87171" />
+    <SolidColorBrush x:Key="DestructiveHoverBrush" Color="#1FEF4444" />
+    <SolidColorBrush x:Key="DestructiveHoverTextBrush" Color="#FFFCA5A5" />
 
     <LinearGradientBrush x:Key="BrandGradientBrush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#FF3B82F6" Offset="0" />
@@ -623,25 +631,66 @@
          Context menus / overflow menu
          ====================================================================== -->
     <Style TargetType="{x:Type ContextMenu}">
-        <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+        <Setter Property="Background" Value="{DynamicResource MenuSurfaceBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource MenuBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="HasDropShadow" Value="False" />
+        <!-- Row menus grow leftwards from their trigger; the global menu
+             overrides this to 0,0 when it opens to the right. -->
+        <Setter Property="RenderTransformOrigin" Value="1,0" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ContextMenu}">
-                    <Border Background="{TemplateBinding Background}"
+                    <Border x:Name="MenuRoot"
+                            Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="8" Padding="4" SnapsToDevicePixels="True">
+                            CornerRadius="8" Padding="6" MinWidth="224" MaxWidth="360"
+                            RenderTransformOrigin="{TemplateBinding RenderTransformOrigin}"
+                            SnapsToDevicePixels="True" UseLayoutRounding="True">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="MenuScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270"
+                                              Color="#FF000000" Opacity="0.6"
+                                              RenderingBias="Performance" />
+                        </Border.Effect>
                         <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </ScrollViewer>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsOpen" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="MenuRoot"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.09" />
+                                        <DoubleAnimation Storyboard.TargetName="MenuScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         From="0.95" To="1" Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="MenuScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         From="0.95" To="1" Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -650,9 +699,10 @@
     <Style TargetType="{x:Type MenuItem}">
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="10,0" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type MenuItem}">
@@ -660,38 +710,49 @@
                         <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5"
                                 Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
                             <Grid>
+                                <!-- No icon/check gutter: the label owns the full
+                                     left edge and every hint lives on the right. -->
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="18" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="14" />
                                 </Grid.ColumnDefinitions>
-                                <Path x:Name="Check" Grid.Column="0" Data="M 1,5 L 4,8 L 9,1"
-                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round" Width="10" Height="8" Stretch="Uniform"
-                                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                                      Visibility="Collapsed" />
-                                <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                <ContentPresenter Grid.Column="0" ContentSource="Header"
                                                   RecognizesAccessKey="True" VerticalAlignment="Center" />
-                                <TextBlock x:Name="Gesture" Grid.Column="2"
-                                           Text="{TemplateBinding InputGestureText}"
-                                           Foreground="{DynamicResource TextMutedBrush}"
-                                           FontSize="11" Margin="24,0,6,0" VerticalAlignment="Center" />
-                                <Path x:Name="Arrow" Grid.Column="3" Data="M 1,1 L 5,5 L 1,9"
-                                      Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.2"
-                                      Width="5" Height="9" Stretch="Uniform"
-                                      HorizontalAlignment="Right" VerticalAlignment="Center"
-                                      Visibility="Collapsed" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Margin="24,0,0,0">
+                                    <Path x:Name="Check" Data="M 1,5 L 4,8 L 9,1"
+                                          Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" Width="10" Height="8" Stretch="Uniform"
+                                          Margin="8,0,0,0" VerticalAlignment="Center"
+                                          Visibility="Collapsed" />
+                                    <TextBlock x:Name="Gesture" Text="{TemplateBinding InputGestureText}"
+                                               Foreground="{DynamicResource MenuShortcutBrush}"
+                                               FontFamily="{DynamicResource MonoFontFamily}"
+                                               FontSize="11" FontWeight="Normal"
+                                               VerticalAlignment="Center" />
+                                    <Path x:Name="Arrow" Data="M 1,1 L 5,5 L 1,9"
+                                          Stroke="{DynamicResource MenuShortcutBrush}" StrokeThickness="1.2"
+                                          Width="5" Height="9" Stretch="Uniform"
+                                          HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          Margin="8,0,0,0" Visibility="Collapsed" />
+                                </StackPanel>
                             </Grid>
                         </Border>
-                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="1"
+                        <Popup x:Name="PART_Popup" Placement="Left" HorizontalOffset="-4"
                                VerticalOffset="-6" Focusable="False"
                                IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                AllowsTransparency="True" PopupAnimation="Fade">
-                            <Border Background="{DynamicResource Surface2Brush}"
-                                    BorderBrush="{DynamicResource HairlineStrongBrush}"
-                                    BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="160">
+                            <Border Background="{DynamicResource MenuSurfaceBrush}"
+                                    BorderBrush="{DynamicResource MenuBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="6" MinWidth="190"
+                                    SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270"
+                                                      Color="#FF000000" Opacity="0.6"
+                                                      RenderingBias="Performance" />
+                                </Border.Effect>
                                 <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
@@ -702,8 +763,24 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Bd" Property="Background"
-                                    Value="{DynamicResource Surface3Brush}" />
+                                    Value="{DynamicResource MenuHoverBrush}" />
                         </Trigger>
+                        <Trigger Property="Tag" Value="destructive">
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource DestructiveTextBrush}" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="Tag" Value="destructive" />
+                                <Condition Property="IsHighlighted" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Bd" Property="Background"
+                                    Value="{DynamicResource DestructiveHoverBrush}" />
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource DestructiveHoverTextBrush}" />
+                            <Setter TargetName="Gesture" Property="Foreground"
+                                    Value="{DynamicResource DestructiveHoverTextBrush}" />
+                        </MultiTrigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                         </Trigger>
@@ -711,7 +788,11 @@
                             <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.42" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                            <Setter TargetName="Gesture" Property="Foreground"
+                                    Value="{DynamicResource TextMutedBrush}" />
+                            <Setter TargetName="Arrow" Property="Stroke"
+                                    Value="{DynamicResource TextMutedBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -721,8 +802,10 @@
 
     <Style TargetType="{x:Type Separator}">
         <Setter Property="Height" Value="1" />
-        <Setter Property="Margin" Value="8,4" />
-        <Setter Property="Background" Value="{DynamicResource HairlineBrush}" />
+        <!-- The menu's 6pt outer padding supplies the horizontal inset, so
+             the hairline aligns exactly with the hover pills. -->
+        <Setter Property="Margin" Value="0,4" />
+        <Setter Property="Background" Value="{DynamicResource MenuSeparatorBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type Separator}">

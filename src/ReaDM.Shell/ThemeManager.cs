@@ -32,7 +32,17 @@ internal static class ThemeManager
         ["AccentSelectionStrongBrush"] = ("#FF19243A", "#FFDDE7F4"),
         ["ScrollThumbBrush"] = ("#FF4B5563", "#FFB0BAC7"),
         ["ToolTipBackgroundBrush"] = ("#FF1E222B", "#FFFFFFFF"),
-        ["ToolTipBorderBrush"] = ("#24FFFFFF", "#24000000")
+        ["ToolTipBorderBrush"] = ("#24FFFFFF", "#24000000"),
+        // Menus float above the canvas and header, so they get their own
+        // elevation surface rather than reusing the row/card Surface2 pair.
+        ["MenuSurfaceBrush"] = ("#FF181C24", "#FFFFFFFF"),
+        ["MenuBorderBrush"] = ("#1FFFFFFF", "#1F000000"),
+        ["MenuHoverBrush"] = ("#FF232936", "#FFEDF1F6"),
+        ["MenuSeparatorBrush"] = ("#12FFFFFF", "#12000000"),
+        ["MenuShortcutBrush"] = ("#FF6B7280", "#FF64748B"),
+        ["DestructiveTextBrush"] = ("#FFF87171", "#FFDC2626"),
+        ["DestructiveHoverBrush"] = ("#1FEF4444", "#1FEF4444"),
+        ["DestructiveHoverTextBrush"] = ("#FFFCA5A5", "#FFB91C1C")
     };
 
     private static ResourceDictionary? _theme;
