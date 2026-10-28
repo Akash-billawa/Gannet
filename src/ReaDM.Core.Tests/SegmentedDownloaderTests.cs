@@ -127,6 +127,34 @@ public class SegmentedDownloaderTests
         Assert.True(pathPlan.AcceptRanges);
     }
 
+    [Fact]
+    public async Task Download_WithHttp2Preference_FallsBackToHttp11()
+    {
+        var length = 4L << 20;
+        using var server = new LoopbackHttpServer(length, seed: 41);
+        using var client = HttpProtocol.Configure(new HttpClient());
+        var plan = await SegmentedDownloader.ProbeAsync(client, server.Url);
+        Assert.Equal(length, plan.TotalSize);
+        Assert.True(plan.AcceptRanges);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-m0-{Guid.NewGuid():N}.bin");
+        try
+        {
+            var journal = Path.ChangeExtension(target, ".json");
+            var downloader = new SegmentedDownloader(client, plan, journal,
+                new SegmentedDownloaderOptions { ConnectionCount = 4 });
+
+            var result = await downloader.RunAsync(target);
+
+            Assert.True(result.Completed);
+            Assert.Equal(TestContent.Sha256Of(length, 41), await FileSha256Async(target));
+        }
+        finally
+        {
+            TryDelete(target);
+        }
+    }
+
     private static async Task<string> FileSha256Async(string path)
     {
         await using var fs = File.OpenRead(path);

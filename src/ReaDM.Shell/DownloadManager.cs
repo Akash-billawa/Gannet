@@ -108,7 +108,7 @@ public sealed class DownloadManager
         string? referrer = null, IReadOnlyList<BrowserCookie>? cookies = null,
         string? userAgent = null, string? targetUrl = null)
     {
-        var handler = new SocketsHttpHandler();
+        var handler = HttpProtocol.Configure(new SocketsHttpHandler());
         if (p is { })
         {
             var scheme = p.Type switch
@@ -159,10 +159,10 @@ public sealed class DownloadManager
                 }
             }
         }
-        var client = new HttpClient(handler)
+        var client = HttpProtocol.Configure(new HttpClient(handler)
         {
             Timeout = Timeout.InfiniteTimeSpan
-        };
+        });
         if (!string.IsNullOrWhiteSpace(userAgent))
         {
             client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", userAgent.Trim());

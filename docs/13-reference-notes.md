@@ -1760,3 +1760,34 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   Grabber crawling, `MLSD`, and an FTP `PASV` per-server toggle are not part
   of this increment.
 
+
+## 2026-10-28 - M37 HTTP/2 preferred for range downloads
+
+- FEATURE: `ReaDM.Core.Engine.HttpProtocol` applies one HTTP version policy to
+  every production client: `DefaultRequestVersion = HttpVersion.Version20`
+  and `DefaultVersionPolicy = RequestVersionOrLower`. HTTPS origins that
+  advertise h2 over ALPN now carry the probe and the concurrent range
+  requests as multiplexed streams; HTTP/1.1-only origins, cleartext HTTP, and
+  proxies that cannot tunnel h2 fall back without an error.
+- FIX (handler): `HttpProtocol.Configure(SocketsHttpHandler)` sets
+  `EnableMultipleHttp2Connections = true`. A server that advertises a stream
+  limit below the configured connection count gets extra h2 connections rather
+  than serializing segments behind one connection.
+- FIX (call sites): `DownloadManager.BuildClient` (the probe, File Info,
+  Properties redownload, ZIP preview, downloads, HLS/DASH, and browser media
+  captures) and the native Host's `readm-measure` client both configure their
+  `HttpClient` through the helper. No request-level version branch was needed:
+  Range and Content-Range semantics are identical on h1 and h2, and FTP is
+  untouched.
+- VERIFY: `HttpProtocolTests` 3/3 - client defaults are 2.0/OrLower, the
+  handler flag is on, and a capture handler observes `Version=2.0` plus
+  `VersionPolicy=RequestVersionOrLower` on the actual request. A new 4 MiB
+  segmented-download test uses the configured client against the HTTP/1.1
+  loopback server and completes byte-exact, proving fallback. Core suite
+  106/106. Live check through `HttpProtocol.Configure` against an h2 origin:
+  `version=2.0`, HTTP 204.
+- LIMIT: no h2c (cleartext prior-knowledge h2); a plain HTTP/1.1 proxy still
+  limits its own hop, and the client intentionally has no per-site
+  HTTP-version toggle. Some CDN/edge combinations may answer on h1 even though
+  they can speak h2; that is the negotiated fallback, not a failure.
+

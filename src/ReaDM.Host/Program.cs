@@ -280,14 +280,14 @@ static async Task<MeasureReply> MeasureStreamAsync(NmCapture? message)
         return new MeasureReply { Error = "unsupported stream" };
     }
 
-    var handler = new SocketsHttpHandler
+    var handler = HttpProtocol.Configure(new SocketsHttpHandler
     {
         UseCookies = false, // the browser hands us the exact cookie jar to replay
         AutomaticDecompression = DecompressionMethods.All,
         ConnectTimeout = TimeSpan.FromSeconds(8),
         PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-    };
-    using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    });
+    using var http = HttpProtocol.Configure(new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
 
     var userAgent = SanitizeUserAgent(message.UserAgent);
     if (userAgent.Length > 0)
