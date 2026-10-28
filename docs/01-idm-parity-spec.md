@@ -191,6 +191,8 @@ Documented fully in `re\IDM-6.43-B15-Static-Analysis.md`. Key observations for b
 | 27 | MMS / RTMP legacy protocols | Deferred |
 | 28 | Torrent **listing** but no torrent engine (match IDM) | P3 |
 
+**FTP v1 status (M36, 2026-10-28):** row 4 is live for plain `ftp://` — anonymous and user/password login, passive `PASV` with `EPSV`-reply parsing, active `PORT` fallback, `SIZE`/`MDTM`, `REST`-based segmented resume, replay-prefix resume when `REST` is unavailable, and the same pause/resume/journal UI as HTTP. File Info, Properties, CLI, clipboard, batch expansion, and saved logins accept FTP; URL userinfo is moved into the row login and scrubbed from the stored URL. Not yet covered: FTPS/SFTP, FTP through a proxy (rejected explicitly), servers without `SIZE`, FTP directory listing / Site Grabber crawling, and the per-server FTP `PASV` toggle.
+
 ## 11. Where we intentionally BEAT IDM (free & forever guarantee)
 - No 30-day nags, no fake popups, no re-registration after Windows reinstall, no price wall, full feature set from day 1.
 - Open source: anyone can audit "free forever".

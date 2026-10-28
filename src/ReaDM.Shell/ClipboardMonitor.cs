@@ -5,7 +5,7 @@ using System.Windows.Threading;
 namespace ReaDM.Shell;
 
 // MVP clipboard monitor: polls text on the UI thread at a Background priority,
-// extracts the first scheme-valid http(s) URL, and offers each newly seen
+// extracts the first scheme-valid http(s)/ftp URL, and offers each newly seen
 // URL through the same File Info dialog as a manual add. Re-entrancy guard:
 // the dialog is modal and DispatcherTimer keeps ticking inside its nested
 // message loop, so _busy prevents a second dialog stacking on top. The
@@ -15,7 +15,7 @@ namespace ReaDM.Shell;
 public sealed class ClipboardMonitor : IDisposable
 {
     private static readonly Regex UrlRegex =
-        new(@"https?://[^\s""'<>]+", RegexOptions.Compiled, TimeSpan.FromMilliseconds(300));
+        new(@"(?:https?|ftp)://[^\s""'<>]+", RegexOptions.Compiled, TimeSpan.FromMilliseconds(300));
 
     private readonly Func<string, Task> _onUrl;
     private readonly DispatcherTimer _timer;
@@ -53,7 +53,7 @@ public sealed class ClipboardMonitor : IDisposable
         if (!match.Success) return;
         var url = match.Value.TrimEnd('.', ',', ';', ')', '>');
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https")) return;
+            || (uri.Scheme is not ("http" or "https") && !ReaDM.Core.Engine.FtpProtocol.IsFtp(uri))) return;
         if (uri.AbsoluteUri == _lastOffered) return;
         _lastOffered = uri.AbsoluteUri;
         _busy = true;

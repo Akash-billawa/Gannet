@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Microsoft.Win32;
+using ReaDM.Core.Engine;
 
 namespace ReaDM.Shell;
 
@@ -216,10 +217,11 @@ public partial class PropertiesDialog : Window
     {
         var url = UrlBox.Text.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps
+                && !FtpProtocol.IsFtp(uri))
             || uri.Host.Length == 0)
         {
-            MessageBox.Show(this, "Enter a valid http(s) address.", "Properties",
+            MessageBox.Show(this, "Enter a valid http(s) or ftp address.", "Properties",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

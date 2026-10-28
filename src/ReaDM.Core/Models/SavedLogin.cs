@@ -32,6 +32,7 @@ public sealed class SavedLogin
         var pattern = rawPattern;
         if (pattern.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) pattern = pattern.Substring(8);
         else if (pattern.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) pattern = pattern.Substring(7);
+        else if (pattern.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase)) pattern = pattern.Substring(6);
 
         // If pattern contains a path (e.g. "httpbin.org/basic-auth"):
         var slashIdx = pattern.IndexOf('/');

@@ -4612,13 +4612,13 @@ public partial class MainWindow : Window
         {
             var trimmedUrl = url.Trim();
             if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("http" or "https"))
+                (uri.Scheme is not ("http" or "https") && !ReaDM.Core.Engine.FtpProtocol.IsFtp(uri)))
             {
                 StatusLine.Text = $"Ignored invalid CLI URL: {url}";
                 if (!silent)
                 {
                     MessageBox.Show(this,
-                        $"The URL '{url}' is not a valid HTTP or HTTPS address.",
+                        $"The URL '{url}' is not a valid HTTP, HTTPS, or FTP address.",
                         "ReaDM", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 return;

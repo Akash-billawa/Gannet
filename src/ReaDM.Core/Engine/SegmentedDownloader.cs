@@ -42,7 +42,7 @@ public sealed class ConnectionSnapshot
 
 public sealed class SegmentedDownloader
 {
-    private readonly HttpClient _http;
+    private readonly IFileRangeSource _source;
     private readonly SegmentedDownloaderOptions _options;
     private readonly DownloadJournal _journal;
     private readonly List<SegmentState> _segments = [];
@@ -85,8 +85,13 @@ public sealed class SegmentedDownloader
     }
 
     public SegmentedDownloader(HttpClient http, DownloadJournalData data, string journalPath, SegmentedDownloaderOptions? options = null)
+        : this(new HttpFileRangeSource(http, data.Url, data.TotalSize), data, journalPath, options)
     {
-        _http = http;
+    }
+
+    public SegmentedDownloader(IFileRangeSource source, DownloadJournalData data, string journalPath, SegmentedDownloaderOptions? options = null)
+    {
+        _source = source;
         _data = data;
         _options = options ?? new SegmentedDownloaderOptions();
         _journal = new DownloadJournal(journalPath);
@@ -111,8 +116,15 @@ public sealed class SegmentedDownloader
         }
     }
 
-    public static async Task<DownloadJournalData> ProbeAsync(HttpClient http, Uri url, CancellationToken ct = default)
+    public static Task<DownloadJournalData> ProbeAsync(HttpClient http, Uri url, CancellationToken ct = default) =>
+        ProbeAsync(http, url, null, ct);
+
+    public static async Task<DownloadJournalData> ProbeAsync(HttpClient http, Uri url,
+        FtpCredentials? ftpCredentials, CancellationToken ct = default)
     {
+        if (FtpProtocol.IsFtp(url))
+            return await FtpProtocol.ProbeAsync(url, ftpCredentials, ct);
+
         long? urlClen = null;
         var urlStr = url.ToString();
         var clenMatch = System.Text.RegularExpressions.Regex.Match(urlStr, @"[?&/]clen[=/](\d+)");
@@ -128,7 +140,7 @@ public sealed class SegmentedDownloader
             if (headResponse.IsSuccessStatusCode && headResponse.Content.Headers.ContentLength is long length && length > 1)
             {
                 var accept = headResponse.Headers.AcceptRanges.Contains("bytes");
-                return Build(url, length, accept, headResponse.Headers.ETag?.ToString(), headResponse.Content.Headers.LastModified?.ToString("R"));
+                return BuildPlan(url, length, accept, headResponse.Headers.ETag?.ToString(), headResponse.Content.Headers.LastModified?.ToString("R"));
             }
         }
         catch (Exception) { /* Some media CDNs reject HEAD; fall back to Range GET */ }
@@ -142,7 +154,7 @@ public sealed class SegmentedDownloader
         }
         catch (Exception) when (urlClen is not null)
         {
-            return Build(url, urlClen.Value, true, null, null);
+            return BuildPlan(url, urlClen.Value, true, null, null);
         }
 
         using (rangeResponse)
@@ -151,7 +163,7 @@ public sealed class SegmentedDownloader
             {
                 if (urlClen is not null)
                 {
-                    return Build(url, urlClen.Value, true, null, null);
+                    return BuildPlan(url, urlClen.Value, true, null, null);
                 }
                 var code = rangeResponse is not null ? (int)rangeResponse.StatusCode : 0;
                 throw new HttpRequestException($"Probe failed: HTTP {code}");
@@ -163,14 +175,14 @@ public sealed class SegmentedDownloader
             if (total is null || total <= 0)
             {
                 if (urlClen is not null) total = urlClen;
-                else return Build(url, 0, false, rangeResponse.Headers.ETag?.ToString(), rangeResponse.Content.Headers.LastModified?.ToString("R"));
+                else return BuildPlan(url, 0, false, rangeResponse.Headers.ETag?.ToString(), rangeResponse.Content.Headers.LastModified?.ToString("R"));
             }
             var acceptRanges = (int)rangeResponse.StatusCode == 206 || (urlClen is not null);
-            return Build(url, total.Value, acceptRanges, rangeResponse.Headers.ETag?.ToString(), rangeResponse.Content.Headers.LastModified?.ToString("R"));
+            return BuildPlan(url, total.Value, acceptRanges, rangeResponse.Headers.ETag?.ToString(), rangeResponse.Content.Headers.LastModified?.ToString("R"));
         }
     }
 
-    private static DownloadJournalData Build(Uri url, long length, bool acceptRanges, string? etag, string? lastModified)
+    internal static DownloadJournalData BuildPlan(Uri url, long length, bool acceptRanges, string? etag, string? lastModified)
     {
         var data = new DownloadJournalData
         {
@@ -228,7 +240,7 @@ public sealed class SegmentedDownloader
             {
                 return;
             }
-            catch (HttpRequestException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 ReleaseSegment(segment);
                 Flush();
@@ -283,19 +295,6 @@ public sealed class SegmentedDownloader
             while (position <= segment.End)
             {
                 ct.ThrowIfCancellationRequested();
-                using var request = new HttpRequestMessage(HttpMethod.Get, _data.Url);
-                var range = $"bytes={position}-{segment.End}";
-                request.Headers.TryAddWithoutValidation("Range", range);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-                var status = (int)response.StatusCode;
-                if (status is not (200 or 206))
-                    throw new HttpRequestException($"Segment {segment.Index} HTTP {status}");
-                if (status == 200 && segment.Start + segment.Downloaded != 0)
-                    throw new HttpRequestException($"Server ignored Range for segment {segment.Index}");
-                if (status == 206 && response.Content.Headers.ContentRange is { Length: long crTotal })
-                {
-                    if (crTotal != _data.TotalSize) throw new HttpRequestException($"Content-Range total {crTotal} != {_data.TotalSize}");
-                }
 
                 if (fs is null)
                 {
@@ -305,7 +304,7 @@ public sealed class SegmentedDownloader
                     fs.Position = position;
                 }
 
-                await using var stream = await response.Content.ReadAsStreamAsync(ct);
+                await using var stream = await _source.OpenAsync(position, segment.End, ct);
                 int read;
                 while ((read = await stream.ReadAsync(buffer, ct)) > 0)
                 {

@@ -248,9 +248,9 @@ runtime reset afterwards.
 
 ## M11 - scheduler after-action / batch wizard (chunk 12: 2026-10-22)
 OBSERVED (behavioral, local IDM 6.43 technical reference - no code/assets examined this round): the local install demonstrably resolves the scheduler's after-completion action from in-app settings - when a scheduled queue drains, the app continues running with the completed list in view (a do-nothing path exists), and an option exists for the application to terminate itself once the scheduler-triggered work finishes once. The Queue/Scheduler registry subtrees stay empty across these actions on this box, so mapping remains purely in-app state (consistent with the M6/M7 findings: export/import is a user feature, runtime behavior is store-driven). On the batch side, behavior is defined by the documented feature surface (Add batch download): a url template with a literal * where the number range belongs, numeric from..to bounds, digit padding, a preview list, and intake from the clipboard and text files, enqueued as one batch.
-INFERRED (own design): the after-action must be anchored to the scheduler itself, not to the download list: a plain list full of Completed rows from manual adds must never terminate the app. Only a scheduler trigger that actually started work arms the exit decision, and it fires when the afternoon observation tick sees all rows Completed. Batch intake funnels every accession (wizard commit, clipboard import, file import) through the same AddFromUrlAsync path the Add URL button uses, so category routing, target planning and the concurrency gate behave identically; the wizard expands the template by replacing the first * with the range number (optionally zero-padded) and validates each expanded line as an http(s) URL before offering it.
+INFERRED (own design): the after-action must be anchored to the scheduler itself, not to the download list: a plain list full of Completed rows from manual adds must never terminate the app. Only a scheduler trigger that actually started work arms the exit decision, and it fires when the afternoon observation tick sees all rows Completed. Batch intake funnels every accession (wizard commit, clipboard import, file import) through the same AddFromUrlAsync path the Add URL button uses, so category routing, target planning and the concurrency gate behave identically; the wizard expands the template by replacing the first * with the range number (optionally zero-padded) and validates each expanded line as an http(s) or ftp URL before offering it.
 PLAN: settings field ScheduleAfterAction (none|exit), applied from Settings > Scheduler (combo When scheduler downloads are done: Do nothing / Exit ReaDM); MainWindow _afterActionEligible armed in TriggerSchedule and consumed in the OnScheduleTick all-Completed branch, appending AFTER_ACTION=exit to the smoke schedule report and issuing a graceful Close() for the window (through OnClosing's normal save path). BatchWizardDialog with template/range/pad inputs, live preview with count and validation, clipboard and text-file import buttons appending to the extra-URLs box; Tasks menu (Add batch download Ctrl+Shift+B wired via PreviewKeyDown, Import from clipboard, Import from text file); App smoke flags --smoke-batch-template/-template-from/-template-to/-pad (pre-filled dialog with a 1.5 s self-commit reproducing press-Add-all exactly) and --smoke-import-file (scripted walk of the real import path without the file picker). E2E readm-sched-batch-e2e.ps1 modes batch-template (port 32410), batch-import (32411), sched-after (paired ports 32412/32413), all asserting on the on-disk store States and served-payload byte equality.
-VERIFY: three E2Es green - batch-template: wizard smoke self-committed 3 rows from f*.bin (1..3), f1/f2/f3.bin all State=3 byte-equal to the served payload; batch-import: a list containing one junk line + 2 valid URLs produced exactly two rows (junk filtered by the http(s) pre-filter), one.bin/two.bin State=3 byte-equal; sched-after: two seeded Paused rows with junk journals were restored, the idle trigger fired at the 4 s override (TRIGGER idle rows=2), both rows reached State=3 byte-exact, the report shows FINAL rows=2 plus AFTER_ACTION=exit and the shell exited itself (elapsed 11 s, waited as an un-killed pass-through process). One harness-side test defect fixed during the run: the exit-watcher grabbed the shell by name and returned null if it checked too early, immediately reporting a false exit - fixed by launching with -PassThru and refreshing the exact process object. Suite 17/17 re-run after the settings field landed; runtime reset afterwards.
+VERIFY: three E2Es green - batch-template: wizard smoke self-committed 3 rows from f*.bin (1..3), f1/f2/f3.bin all State=3 byte-equal to the served payload; batch-import: a list containing one junk line + 2 valid URLs produced exactly two rows (junk filtered by the http(s)/ftp pre-filter), one.bin/two.bin State=3 byte-equal; sched-after: two seeded Paused rows with junk journals were restored, the idle trigger fired at the 4 s override (TRIGGER idle rows=2), both rows reached State=3 byte-exact, the report shows FINAL rows=2 plus AFTER_ACTION=exit and the shell exited itself (elapsed 11 s, waited as an un-killed pass-through process). One harness-side test defect fixed during the run: the exit-watcher grabbed the shell by name and returned null if it checked too early, immediately reporting a false exit - fixed by launching with -PassThru and refreshing the exact process object. Suite 17/17 re-run after the settings field landed; runtime reset afterwards.
 
 ## M12 - task table / context menu / column layout
 
@@ -982,7 +982,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   Address (URL), multiline Description, read-only Status/Size, a full editable
   "Save to" target path with Browse (folder picker preserves the file name),
   and a "Use server login" group with username/password. A validation pass
-  requires an absolute http(s) URL and a fully qualified save path with a
+  requires an absolute http(s) or ftp URL and a fully qualified save path with a
   legal file name. For `Running`/`Probing` rows the URL, save path, Browse,
   and login fields are disabled with an explanatory note, while Description
   remains editable; text/password edits and the login checkbox set
@@ -1710,3 +1710,53 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   is measured, so lower rows are bandwidth-scaled estimates and share its
   error. A probe needs the same token/cookies as playback, so a CDN that
   rejects both HEAD and a range GET leaves the row sizeless until download.
+
+
+## 2026-10-28 - M36 FTP downloads on the segmented engine
+
+- FEATURE: `ftp://` joins HTTP(S) as a first-class download protocol. The
+  engine keeps its journal, dynamic segmentation, pause/resume, retry, quota,
+  and UI behavior unchanged because the protocol dependency moved behind
+  `IFileRangeSource` in `ReaDM.Core.Engine.FileRangeSource`. `HttpFileRangeSource`
+  preserves the old Range, status, and `Content-Range` checks; the new
+  `FtpFileRangeSource` in `Engine.FtpProtocol` opens an inclusive range over a
+  fresh FTP data connection.
+- FIX (probe): `SegmentedDownloader.ProbeAsync` dispatches on scheme. FTP
+  probes with `SIZE` for the exact length, `MDTM` for the journal's
+  `LastModified`, and `REST 0` to learn whether ranged reads are available.
+  Both protocols now build the plan through the same `BuildPlan`, so a
+  no-`REST` FTP file becomes one segment and a `REST`-capable file uses the
+  normal connection-count split.
+- FIX (FTP client): `FtpControlConnection` supports anonymous and `USER`/`PASS`
+  login, binary `TYPE I`, multiline reply parsing, passive `PASV`, an `EPSV`
+  reply to `PASV` (GNU FTP answers `229 Extended Passive Mode (|||port|)`),
+  and active `PORT` fallback when passive is refused or unreachable. Each
+  segment logs in, sends `REST <offset>` when needed, opens the data channel,
+  and sends `RETR <path>`; paths are percent-decoded and any `;type=` suffix is
+  removed. When a server rejects `REST`, the resumed range replays from zero
+  and discards the already-written prefix, which is slower but byte-correct.
+  `FTP` URLs without credentials use `anonymous@`; explicit row credentials
+  win over URL userinfo.
+- FIX (shell): Add and Properties accept `ftp://`. `DownloadManager` turns
+  `ftp://user:password@host/path` into `AuthUser`/`AuthPass` and stores the
+  scrubbed URL, so credentials no longer appear in the grid, history,
+  Properties, or downloads.json. The File Info probe passes the dialog's FTP
+  credentials to the protocol client; FTP rows run through
+  `FtpFileRangeSource`; a configured proxy is refused with a clear row error
+  instead of silently bypassing it. CLI, clipboard monitoring, batch
+  expansion, and saved logins accept FTP (saved logins strip an `ftp://`
+  prefix like `http://`/`https://`). ZIP preview stays HTTP(S)-only.
+- VERIFY: `FtpTestServer` is an in-process FTP stub with PASV/PORT/EPSV,
+  `SIZE`/`MDTM`, optional `REST` refusal, and optional `SIZE` refusal.
+  `FtpDownloadTests` 8/8 covers probe plus credential scrubbing, multi-segment
+  hash equality, journal resume, no-`REST` prefix replay, active-mode
+  fallback, EPSV parsing, credential precedence, and the missing-`SIZE`
+  error; `SavedLoginTests` adds an FTP scheme/path case. Core suite 102/102.
+  Manual live validation (tests removed afterward) passed an anonymous
+  download from `ftp.gnu.org` and an authenticated probe of
+  `test.rebex.net`.
+- LIMIT: no FTPS/SFTP, no FTP-over-proxy, and no `SIZE` fallback (a server
+  that refuses `SIZE` is reported as an error). Directory listing, Site
+  Grabber crawling, `MLSD`, and an FTP `PASV` per-server toggle are not part
+  of this increment.
+

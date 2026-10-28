@@ -50,4 +50,13 @@ public sealed class SavedLoginTests
         Assert.False(login.Matches("http://localhost:3000/file.dat"));
         Assert.False(login.Matches("http://localhost/file.dat"));
     }
+
+    [Fact]
+    public void Matches_FtpSchemePrefixAndPath()
+    {
+        var login = new SavedLogin { HostPattern = "ftp://ftp.example.com/pub", Username = "u", Password = "p" };
+        Assert.True(login.Matches("ftp://ftp.example.com/pub/file.zip"));
+        Assert.False(login.Matches("ftp://ftp.example.com/private/file.zip"));
+        Assert.False(login.Matches("ftp://other.example.com/pub/file.zip"));
+    }
 }

@@ -186,13 +186,14 @@ public sealed class DownloadManager
     {
         EnsureQuotaDay(_settings());
         var settings = _settings();
+        var effectiveUrl = NormalizeFtpUrl(urlText, ref authUser, ref authPass);
         var effectiveUserAgent = userAgent?.Trim();
         if (string.IsNullOrEmpty(effectiveUserAgent))
         {
             effectiveUserAgent = settings.ManualUserAgent?.Trim() ?? "";
         }
         var fileName = string.IsNullOrWhiteSpace(fileNameOverride)
-            ? ExtractFileName(urlText)
+            ? ExtractFileName(effectiveUrl)
             : fileNameOverride.Trim();
         var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" ? streamType!.Trim().ToLowerInvariant() : "";
         var category = stream.Length > 0 && stream != "youtube"
@@ -208,13 +209,13 @@ public sealed class DownloadManager
         var saveDir = string.IsNullOrEmpty(directory)
             ? category.ResolveDir(settings.DefaultDirectory)
             : directory;
-        var (resolvedUser, resolvedPass) = settings.ResolveLoginForUrl(urlText, authUser, authPass);
+        var (resolvedUser, resolvedPass) = settings.ResolveLoginForUrl(effectiveUrl, authUser, authPass);
         var row = new DownloadRow
         {
-            Url = urlText,
+            Url = effectiveUrl,
             TargetPath = MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath), forceUniqueName),
             JournalPath = Path.Combine(JournalDir, $"{Guid.NewGuid():N}.state.json"),
-            Connections = settings.ResolveConnectionsForUrl(urlText, connections),
+            Connections = settings.ResolveConnectionsForUrl(effectiveUrl, connections),
             Category = category.Name,
             Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             ProxyProfileName = settings.DefaultProxyProfile ?? "",
@@ -493,19 +494,43 @@ public sealed class DownloadManager
             return;
         }
         UniquifyTargetForFreshRun(row);
+        var rowUri = new Uri(row.Url);
+        var isFtp = FtpProtocol.IsFtp(rowUri);
+        if (isFtp && !string.IsNullOrWhiteSpace(row.ProxyProfileName))
+        {
+            // Refuse rather than silently bypassing a proxy the operator chose.
+            row.SetTerminated(DownloadState.Error, "FTP through a proxy is not supported yet.");
+            _persist();
+            return;
+        }
         DownloadJournalData probe;
         try
         {
-            probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), new Uri(row.Url));
+            probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), rowUri,
+                isFtp ? FtpProtocol.CredentialsFor(rowUri, row.AuthUser, row.AuthPass) : null);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // FTP has no streaming fallback: report the protocol error instead
+            // of retrying the same URL through the HTTP path.
+            if (isFtp)
+            {
+                row.SetTerminated(DownloadState.Error, ex.Message);
+                _persist();
+                return;
+            }
             await RunStreamingDownloadAsync(row);
             return;
         }
 
         if (probe.TotalSize <= 0)
         {
+            if (isFtp)
+            {
+                row.SetTerminated(DownloadState.Error, "FTP server did not report the file size.");
+                _persist();
+                return;
+            }
             await RunStreamingDownloadAsync(row);
             return;
         }
@@ -953,6 +978,13 @@ public sealed class DownloadManager
             _persist();
             return;
         }
+        var dataUri = new Uri(data.Url);
+        if (FtpProtocol.IsFtp(dataUri) && !string.IsNullOrWhiteSpace(row.ProxyProfileName))
+        {
+            row.SetTerminated(DownloadState.Error, "FTP through a proxy is not supported yet.");
+            _persist();
+            return;
+        }
         if (!File.Exists(row.JournalPath))
         {
             var dir = Path.GetDirectoryName(row.JournalPath);
@@ -969,8 +1001,17 @@ public sealed class DownloadManager
         row.SetTerminated(DownloadState.Running);
         row.TouchLastAttempt();
         _persist();
-        var downloader = new SegmentedDownloader(ClientFor(row), data, row.JournalPath,
-            new SegmentedDownloaderOptions { ConnectionCount = row.Connections, RateLimiter = ResolveLimiter(_settings()) });
+        var options = new SegmentedDownloaderOptions
+        {
+            ConnectionCount = row.Connections,
+            RateLimiter = ResolveLimiter(_settings())
+        };
+        var downloader = FtpProtocol.IsFtp(dataUri)
+            ? new SegmentedDownloader(
+                FtpProtocol.CreateRangeSource(dataUri,
+                    FtpProtocol.CredentialsFor(dataUri, row.AuthUser, row.AuthPass)),
+                data, row.JournalPath, options)
+            : new SegmentedDownloader(ClientFor(row), data, row.JournalPath, options);
         downloader.Progress += p => row.NoteProgress(p.DownloadedBytes, p.TotalBytes);
         row.ActiveDownloader = downloader;
         row.Cts = new CancellationTokenSource();
@@ -1278,7 +1319,8 @@ public sealed class DownloadManager
                 Rows.Where(r => r != row).Select(r => r.TargetPath));
         }
 
-        row.Url = url.Trim();
+        var effectiveUrl = NormalizeFtpUrl(url, ref authUser, ref authPass);
+        row.Url = effectiveUrl.Trim();
         row.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         row.AuthUser = authUser?.Trim() ?? "";
         row.AuthPass = authPass ?? "";
@@ -1306,6 +1348,23 @@ public sealed class DownloadManager
         {
             return "download.bin";
         }
+    }
+
+    // FTP URLs may carry user:password@ in the authority. Move those
+    // credentials into the row's auth fields and keep them out of the URL
+    // that is persisted, logged, shown in Properties, and stored in history.
+    private static string NormalizeFtpUrl(string urlText, ref string? authUser, ref string? authPass)
+    {
+        if (!Uri.TryCreate(urlText, UriKind.Absolute, out var uri)
+            || !FtpProtocol.IsFtp(uri)
+            || uri.UserInfo.Length == 0)
+        {
+            return urlText;
+        }
+        var (user, password) = FtpCredentials.SplitUserInfo(uri.UserInfo);
+        if (string.IsNullOrWhiteSpace(authUser)) authUser = user;
+        if (string.IsNullOrWhiteSpace(authPass)) authPass = password;
+        return FtpProtocol.WithoutUserInfo(uri).ToString();
     }
 
     private static string MakeTargetPathNamed(string name, string directory, IEnumerable<string>? taken = null,

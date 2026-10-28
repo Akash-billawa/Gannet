@@ -231,7 +231,7 @@ public partial class FileInfoDialog : Window
     {
         var url = urlText?.Trim() ?? "";
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
+            || !IsSupportedUrl(uri))
         {
             return false;
         }
@@ -288,7 +288,7 @@ public partial class FileInfoDialog : Window
     {
         var urlText = UrlBox.Text.Trim();
         if (!Uri.TryCreate(urlText, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
+            || !IsSupportedUrl(uri))
         {
             return null;
         }
@@ -333,7 +333,14 @@ public partial class FileInfoDialog : Window
         var tick = ++_probeTick;
         try
         {
-            var probe = await SegmentedDownloader.ProbeAsync(ProbeClient(), new Uri(_probeTarget!), _probeCts.Token);
+            var probeUri = new Uri(_probeTarget!);
+            // FTP login is not an HttpClient credential: hand the dialog's
+            // fields to the protocol client so the probe sees the same file
+            // the confirmed transfer will request.
+            var probeCredentials = FtpProtocol.IsFtp(probeUri)
+                ? FtpProtocol.CredentialsFor(probeUri, AuthUserBox.Text.Trim(), AuthPassBox.Password)
+                : null;
+            var probe = await SegmentedDownloader.ProbeAsync(ProbeClient(), probeUri, probeCredentials, _probeCts.Token);
             _probeCts.Token.ThrowIfCancellationRequested();
             if (tick != _probeTick || _probeTarget is null) return;
             DescribeProbe(probe);
@@ -397,11 +404,17 @@ public partial class FileInfoDialog : Window
     private static readonly string[] ZipLikeExtensions =
         { ".zip", ".jar", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".apk", ".epub", ".xpi" };
 
+    private static bool IsSupportedUrl(Uri uri) => uri.Scheme is "http" or "https" or "ftp";
+
     private void UpdatePreviewState()
     {
         var name = CurrentName();
         var ext = Path.GetExtension(name).ToLowerInvariant();
-        PreviewButton.IsEnabled = _probe is { AcceptRanges: true, TotalSize: >= 22 }
+        var previewableTarget = _probeTarget is { } target
+            && Uri.TryCreate(target, UriKind.Absolute, out var uri)
+            && uri.Scheme is "http" or "https";
+        PreviewButton.IsEnabled = previewableTarget
+                                  && _probe is { AcceptRanges: true, TotalSize: >= 22 }
                                   && ZipLikeExtensions.Contains(ext);
     }
 
@@ -493,7 +506,7 @@ public partial class FileInfoDialog : Window
     {
         var rawUrl = UrlBox.Text?.Trim() ?? "";
         if (Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri)
-            && uri.Scheme is "http" or "https")
+            && IsSupportedUrl(uri))
         {
             if (string.IsNullOrWhiteSpace(_derivedName))
             {
@@ -515,7 +528,7 @@ public partial class FileInfoDialog : Window
                 return;
             }
         }
-        MessageBox.Show(this, "Enter a valid http(s) URL and file name.", "Download File Info",
+        MessageBox.Show(this, "Enter a valid http(s) or ftp URL and file name.", "Download File Info",
             MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
@@ -523,7 +536,7 @@ public partial class FileInfoDialog : Window
     {
         if (DialogResult != true
             || !Uri.TryCreate(UrlBox.Text.Trim(), UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
+            || !IsSupportedUrl(uri))
         {
             result = null!;
             return false;

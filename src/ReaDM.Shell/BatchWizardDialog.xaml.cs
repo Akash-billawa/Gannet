@@ -9,7 +9,7 @@ namespace ReaDM.Shell;
 
 public partial class BatchWizardDialog : Window
 {
-    private static readonly Regex UrlShape = new(@"^(https?://[^\s]+)$", RegexOptions.IgnoreCase);
+    private static readonly Regex UrlShape = new(@"^(?:(?:https?|ftp)://[^\s]+)$", RegexOptions.IgnoreCase);
     private string[] _committed = Array.Empty<string>();
     private DispatcherTimer? _smokeTimer;
 
