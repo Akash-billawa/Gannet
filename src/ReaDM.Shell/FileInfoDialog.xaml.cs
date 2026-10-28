@@ -171,16 +171,20 @@ public partial class FileInfoDialog : Window
     // Probe client: carries site credentials and browser-capture cookies/UA/
     // Referer through the same builder the download engine uses, so the probe
     // sees the same protected resource the confirmed transfer will see.
+    private bool UseAuth => UseAuthCheck.IsChecked == true;
+
     private HttpClient ProbeClient()
     {
-        var hasAuth = !string.IsNullOrWhiteSpace(AuthUserBox.Text);
+        var hasAuth = UseAuth && !string.IsNullOrWhiteSpace(AuthUserBox.Text);
         var userAgent = EffectiveUserAgent;
         var needsCustomClient = hasAuth
             || _browserCookies is { Count: > 0 }
             || !string.IsNullOrWhiteSpace(userAgent)
             || !string.IsNullOrWhiteSpace(_browserReferrer);
         if (!needsCustomClient) return _http;
-        var client = DownloadManager.BuildClient(null, AuthUserBox.Text.Trim(), AuthPassBox.Password,
+        var client = DownloadManager.BuildClient(null,
+            UseAuth ? AuthUserBox.Text.Trim() : "",
+            UseAuth ? AuthPassBox.Password : "",
             _browserReferrer, _browserCookies, userAgent, _probeTarget);
         _probeClients.Add(client);
         return client;
@@ -220,11 +224,39 @@ public partial class FileInfoDialog : Window
         {
             AuthUserBox.Text = forcedUser;
             AuthPassBox.Password = _smokeAuthPass ?? "";
+            UseAuthCheck.IsChecked = true;
+            SetAuthExpanded(true);
             return;
         }
         var (user, pass) = _settings.ResolveLoginForUrl(uri.AbsoluteUri);
         AuthUserBox.Text = user;
         AuthPassBox.Password = pass;
+        var hasLogin = !string.IsNullOrWhiteSpace(user) || !string.IsNullOrWhiteSpace(pass);
+        UseAuthCheck.IsChecked = hasLogin;
+        SetAuthExpanded(hasLogin);
+    }
+
+    private void OnAuthChanged(object sender, RoutedEventArgs e)
+    {
+        if (AuthFields is null) return;
+        SetAuthExpanded(UseAuthCheck.IsChecked == true);
+    }
+
+    // Progressive disclosure: the username/password block occupies no layout
+    // height until the server-login toggle is on, so anonymous downloads do not
+    // pay for credentials they will never use.
+    private void SetAuthExpanded(bool expanded)
+    {
+        if (expanded)
+        {
+            AuthFields.Visibility = Visibility.Visible;
+            AuthFields.Height = double.NaN;
+        }
+        else
+        {
+            AuthFields.Visibility = Visibility.Collapsed;
+            AuthFields.Height = 0;
+        }
     }
 
     private bool TryDeriveFromUrl(string? urlText)
@@ -278,7 +310,7 @@ public partial class FileInfoDialog : Window
         }
         ProbeText.Text = "probing...";
         ProbeText.ToolTip = null;
-        ProbeText.Foreground = new SolidColorBrush(Color.FromRgb(0x8b, 0x94, 0x9e));
+        ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
         return true;
     }
 
@@ -301,7 +333,9 @@ public partial class FileInfoDialog : Window
             : SaveDirBox.Text.Trim();
         var conns = ConnectionsBox.SelectedItem is int c ? c : _settings.DefaultConnections;
         return new Result(uri.AbsoluteUri, category, dir, conns, null, name,
-            AuthUserBox.Text.Trim(), AuthPassBox.Password, false, "General",
+            UseAuth ? AuthUserBox.Text.Trim() : "",
+            UseAuth ? AuthPassBox.Password : "",
+            false, "General",
             _browserReferrer, _browserCookies, EffectiveUserAgent);
     }
 
@@ -381,7 +415,7 @@ public partial class FileInfoDialog : Window
             if (tick != _probeTick) return;
             ProbeText.Text = "probe failed";
             ProbeText.ToolTip = ex.Message;
-            ProbeText.Foreground = new SolidColorBrush(Color.FromRgb(0xf8, 0x51, 0x49));
+            ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
         }
     }
 
@@ -396,7 +430,7 @@ public partial class FileInfoDialog : Window
         };
         ProbeText.Text = $"{size} ({(probe.AcceptRanges ? "resumable" : "no resume")})";
         ProbeText.ToolTip = null;
-        ProbeText.Foreground = new SolidColorBrush(Color.FromRgb(0x7e, 0xe7, 0x87));
+        ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
     }
 
     // ZIP-like types the reference offers a preview for: plain archives plus
@@ -516,7 +550,9 @@ public partial class FileInfoDialog : Window
             {
                 FileNameBox.Text = _derivedName;
             }
-            if (string.IsNullOrWhiteSpace(AuthUserBox.Text))
+            // Only prefill for a URL the dialog has not processed yet; a user
+            // who deliberately unchecked server login keeps it unchecked.
+            if (!string.Equals(_probeTarget, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
             {
                 PrefillSavedLogin(uri);
             }
@@ -550,10 +586,11 @@ public partial class FileInfoDialog : Window
             : SaveDirBox.Text.Trim();
         var description = string.IsNullOrWhiteSpace(DescriptionBox.Text) ? null : DescriptionBox.Text.Trim();
         var queue = (QueueBox.SelectedItem as string) ?? "General";
-        var (finalUser, finalPass) = _settings.ResolveLoginForUrl(
-            uri.AbsoluteUri, AuthUserBox.Text.Trim(), AuthPassBox.Password);
+        var (finalUser, finalPass) = UseAuth
+            ? _settings.ResolveLoginForUrl(uri.AbsoluteUri, AuthUserBox.Text.Trim(), AuthPassBox.Password)
+            : ("", "");
         result = new Result(uri.AbsoluteUri, category, dir, connections, description, name,
-            finalUser, finalPass, SaveLoginCheck.IsChecked == true, queue,
+            finalUser, finalPass, UseAuth && SaveLoginCheck.IsChecked == true, queue,
             _browserReferrer, _browserCookies, EffectiveUserAgent);
         return true;
     }

@@ -53,13 +53,21 @@
 
     <!-- Child-window / modal surfaces. ThemeManager swaps these at runtime
          alongside the main-window palette so dialogs follow dark and light. -->
-    <SolidColorBrush x:Key="ModalRailBrush" Color="#FF111317" />
-    <SolidColorBrush x:Key="ModalHeaderBrush" Color="#FF111317" />
+    <SolidColorBrush x:Key="ModalRailBrush" Color="#FF14171F" />
+    <SolidColorBrush x:Key="ModalHeaderBrush" Color="#FF14171F" />
+    <SolidColorBrush x:Key="ModalFooterBrush" Color="#FF14171F" />
+    <SolidColorBrush x:Key="ModalSurface1Brush" Color="#FF111317" />
     <SolidColorBrush x:Key="ModalCanvasBrush" Color="#FF0F1115" />
     <SolidColorBrush x:Key="ModalCardBrush" Color="#FF161920" />
     <SolidColorBrush x:Key="ModalCardBorderBrush" Color="#14FFFFFF" />
     <SolidColorBrush x:Key="ModalInputBorderBrush" Color="#1FFFFFFF" />
+    <SolidColorBrush x:Key="ModalInputHoverBorderBrush" Color="#33FFFFFF" />
     <SolidColorBrush x:Key="ModalSecondaryBorderBrush" Color="#1AFFFFFF" />
+    <SolidColorBrush x:Key="ModalSecondaryHoverBrush" Color="#FF262B36" />
+    <SolidColorBrush x:Key="ModalDisabledFillBrush" Color="#FF14171F" />
+    <SolidColorBrush x:Key="ModalDisabledBorderBrush" Color="#0DFFFFFF" />
+    <SolidColorBrush x:Key="ModalDisabledTextBrush" Color="#FF4B5563" />
+    <SolidColorBrush x:Key="ModalDimTextBrush" Color="#4DFFFFFF" />
     <SolidColorBrush x:Key="ModalDividerBrush" Color="#12FFFFFF" />
     <SolidColorBrush x:Key="ModalHelperTextBrush" Color="#FF6B7280" />
     <SolidColorBrush x:Key="ModalErrorSurfaceBrush" Color="#14EF4444" />
@@ -885,9 +893,19 @@
     <Style x:Key="DialogFieldLabelStyle" TargetType="{x:Type TextBlock}">
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+
+    <!-- Global label token: every form label resolves to the same 12.5pt
+         medium secondary text instead of falling through to OS black. -->
+    <Style TargetType="{x:Type Label}">
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Padding" Value="0" />
     </Style>
 
     <Style x:Key="DialogHelperTextStyle" TargetType="{x:Type TextBlock}">
@@ -955,7 +973,7 @@
     </Style>
 
     <Style x:Key="DialogPrimaryButtonStyle" TargetType="{x:Type Button}">
-        <Setter Property="Height" Value="32" />
+        <Setter Property="Height" Value="34" />
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Foreground" Value="#FFFFFFFF" />
@@ -996,7 +1014,7 @@
     </Style>
 
     <Style x:Key="DialogSecondaryButtonStyle" TargetType="{x:Type Button}">
-        <Setter Property="Height" Value="32" />
+        <Setter Property="Height" Value="34" />
         <Setter Property="Padding" Value="12,0" />
         <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
@@ -1023,7 +1041,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background"
-                                    Value="{DynamicResource Surface3Brush}" />
+                                    Value="{DynamicResource ModalSecondaryHoverBrush}" />
                             <Setter Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
@@ -1032,6 +1050,58 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Quiet action (Preview): no fill at rest, exact disabled tokens when the
+         action is unavailable so it never disappears into the footer. -->
+    <Style x:Key="DialogTertiaryButtonStyle" TargetType="{x:Type Button}">
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6" Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background"
+                                    Value="{DynamicResource Surface2Brush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background"
+                                    Value="{DynamicResource PressedBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Background"
+                                    Value="{DynamicResource ModalDisabledFillBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush"
+                                    Value="{DynamicResource ModalDisabledBorderBrush}" />
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource ModalDisabledTextBrush}" />
+                            <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1145,6 +1215,10 @@
                                       VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush"
+                                    Value="{DynamicResource ModalInputHoverBorderBrush}" />
+                        </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush"
                                     Value="{DynamicResource AccentBrush}" />
@@ -1163,12 +1237,13 @@
            BasedOn="{StaticResource {x:Type TextBox}}">
         <Setter Property="Height" Value="34" />
         <Setter Property="Padding" Value="10,0" />
+        <Setter Property="FontSize" Value="12.5" />
     </Style>
 
     <Style x:Key="DialogMonoInputStyle" TargetType="{x:Type TextBox}"
            BasedOn="{StaticResource DialogTextBoxStyle}">
         <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
     </Style>
 
     <Style TargetType="{x:Type PasswordBox}">
@@ -1200,6 +1275,10 @@
                                       VerticalScrollBarVisibility="Hidden" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush"
+                                    Value="{DynamicResource ModalInputHoverBorderBrush}" />
+                        </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush"
                                     Value="{DynamicResource AccentBrush}" />
@@ -1218,6 +1297,7 @@
            BasedOn="{StaticResource {x:Type PasswordBox}}">
         <Setter Property="Height" Value="34" />
         <Setter Property="Padding" Value="10,0" />
+        <Setter Property="FontSize" Value="12.5" />
     </Style>
 
     <!-- ======================================================================
@@ -1389,11 +1469,12 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush"
-                                    Value="{DynamicResource HairlineStrongBrush}" />
+                                    Value="{DynamicResource ModalInputHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush"
                                     Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Bd" Property="BorderThickness" Value="1.5" />
                         </Trigger>
                         <Trigger Property="IsDropDownOpen" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush"
@@ -1411,6 +1492,7 @@
     <Style x:Key="DialogComboBoxStyle" TargetType="{x:Type ComboBox}"
            BasedOn="{StaticResource {x:Type ComboBox}}">
         <Setter Property="Height" Value="34" />
+        <Setter Property="FontSize" Value="12.5" />
     </Style>
 
     <Style TargetType="{x:Type ComboBoxItem}">

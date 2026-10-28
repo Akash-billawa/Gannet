@@ -3369,12 +3369,7 @@ public partial class MainWindow : Window
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {
-        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
-        MessageBox.Show(this,
-            $"ReaDM {version}\n\n" +
-            "Free download manager. No nag screens, no trials, no telemetry.\n" +
-            "Segmented multi-connection HTTP(S) downloads with crash-safe resume.",
-            "About ReaDM", MessageBoxButton.OK, MessageBoxImage.Information);
+        new AboutDialog { Owner = this }.ShowDialog();
     }
 
     // --- Add-dialog smoke hook ------------------------------------------------

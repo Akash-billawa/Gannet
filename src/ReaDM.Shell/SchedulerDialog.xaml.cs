@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using ReaDM.Core.Engine;
@@ -61,7 +62,20 @@ public partial class SchedulerDialog : Window
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => RefreshFiles();
         _timer.Start();
+        ApplyPane();
         LoadSelected();
+    }
+
+    // Segment switch: two visibility-switched panes replace the legacy
+    // TabControl, so the dialog keeps the root foreground inheritance.
+    private void OnPaneChanged(object sender, RoutedEventArgs e) => ApplyPane();
+
+    private void ApplyPane()
+    {
+        if (SchedulePane is null || FilesPane is null) return;
+        var files = FilesTab?.IsChecked == true;
+        SchedulePane.Visibility = files ? Visibility.Collapsed : Visibility.Visible;
+        FilesPane.Visibility = files ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Commit(AppSettings settings)
@@ -91,14 +105,12 @@ public partial class SchedulerDialog : Window
             if (item is null)
             {
                 QueueTitle.Text = "";
-                QueueKind.Text = "";
                 return;
             }
             var def = item.Def;
+            // The title is the only queue heading in the header; the old
+            // QueueKind label duplicated "Main download queue" for General.
             QueueTitle.Text = item.DisplayName;
-            QueueKind.Text = def.Name == "General"
-                ? "Main download queue"
-                : (def.IsPeriodic ? "Custom / periodic" : "Custom queue");
             PeriodicBox.IsChecked = def.IsPeriodic;
             PeriodicBox.IsEnabled = def.Name != "General";
             StartBox.Text = def.StartTime;
@@ -205,8 +217,18 @@ public partial class SchedulerDialog : Window
     private void UpdateAfterActionEnabled()
     {
         var action = SelectedAfterAction();
-        AfterActionFileBox.IsEnabled = action == "open-file";
-        ForceBox.IsEnabled = action == "shutdown";
+        var fileEnabled = action == "open-file";
+        var forceEnabled = action == "shutdown";
+        AfterActionFileBox.IsEnabled = fileEnabled;
+        BrowseAfterActionButton.IsEnabled = fileEnabled;
+        ForceBox.IsEnabled = forceEnabled;
+
+        // The dependent rows dim to #4DFFFFFF when they cannot apply, so the
+        // disabled state reads as intentional rather than broken.
+        AfterActionFileLabel.Foreground = (Brush)FindResource(
+            fileEnabled ? "TextSecondaryBrush" : "ModalDimTextBrush");
+        ForceBox.Foreground = (Brush)FindResource(
+            forceEnabled ? "TextPrimaryBrush" : "ModalDimTextBrush");
     }
 
     private void OnAfterActionChanged(object sender, SelectionChangedEventArgs e)
