@@ -61,14 +61,33 @@ public sealed class DownloadJournal
         {
             JsonSerializer.Serialize(stream, data, JsonOptions);
         }
-        if (File.Exists(_path))
-        {
-            File.Replace(tmp, _path, null);
-        }
-        else
-        {
-            File.Move(tmp, _path);
-        }
+        Publish(tmp);
         _lastFlush = DateTime.UtcNow;
+    }
+
+    // A virus scanner, indexer, or backup agent can briefly open the journal
+    // without delete sharing, which makes File.Replace fail with "Unable to
+    // remove the file to be replaced". A checkpoint should never abort a
+    // download that is otherwise healthy, so retry the swap with a short
+    // exponential backoff before surfacing the error.
+    private void Publish(string tmp)
+    {
+        var delayMs = 25;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (File.Exists(_path)) File.Replace(tmp, _path, null);
+                else File.Move(tmp, _path);
+                return;
+            }
+            catch (IOException) when (attempt < 6)
+            {
+                // The swap may have completed before the exception surfaced.
+                if (!File.Exists(tmp)) return;
+                Thread.Sleep(delayMs);
+                delayMs = Math.Min(delayMs * 2, 400);
+            }
+        }
     }
 }

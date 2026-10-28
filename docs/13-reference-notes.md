@@ -1791,3 +1791,28 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   HTTP-version toggle. Some CDN/edge combinations may answer on h1 even though
   they can speak h2; that is the negotiated fallback, not a failure.
 
+
+## 2026-10-28 - Journal save survives a briefly locked destination
+
+- BUG: the 1 GiB hard-kill/resume closure test intermittently aborted
+  with `IOException: Unable to remove the file to be replaced` from
+  `File.Replace` in `DownloadJournal.SaveCore`. The checkpoint data was
+  intact; a real-time scanner or indexer was holding the destination
+  journal for a moment without delete sharing while the resumed worker
+  flushed its first completed segment. In the app that same race would
+  fail an otherwise healthy download.
+- FIX: `Publish` retries the `File.Replace`/`File.Move` swap only for
+  `IOException`, up to six attempts with a 25, 50, 100, 200, 400 ms
+  backoff (about 775 ms total). A missing temp file means the swap
+  already completed, so that counts as success; non-transient exceptions
+  still surface. The in-memory snapshot, write-through temp file, and
+  15 s flush cadence are unchanged.
+- VERIFY: `DownloadJournalTests.Save_Retries_WhenDestinationIsBrieflyLocked`
+  holds the destination with `FileShare.Read` for 250 ms, then asserts the
+  save completes, `Load` returns the new payload, and no `.tmp` file
+  remains. The test passed 20/20 focused runs, and the full Core suite
+  passed 107/107 (including the previously flaky hard-kill closure test).
+- LIMIT: a destination locked for longer than the retry window still
+  surfaces the error rather than silently dropping a checkpoint. The
+  journal writer remains synchronous; there is no background queue.
+
