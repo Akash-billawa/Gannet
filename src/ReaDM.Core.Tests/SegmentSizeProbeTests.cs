@@ -53,6 +53,35 @@ public class SegmentSizeProbeTests
         return text.ToString();
     }
 
+    private static string DashManifest(int segments) => $"""
+        <?xml version="1.0"?>
+        <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT{segments * 4}S">
+          <Period>
+            <AdaptationSet contentType="video" mimeType="video/mp4">
+              <SegmentTemplate timescale="1" duration="4" startNumber="1"
+                initialization="$RepresentationID$/init.mp4"
+                media="$RepresentationID$/seg-$Number$.m4s"/>
+              <Representation id="v1" bandwidth="9000000" width="1920" height="1080" codecs="avc1.640028"/>
+            </AdaptationSet>
+          </Period>
+        </MPD>
+        """;
+
+    private static string HlsMedia(int segments)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("#EXTM3U");
+        text.AppendLine("#EXT-X-VERSION:3");
+        text.AppendLine("#EXT-X-TARGETDURATION:4");
+        for (var i = 1; i <= segments; i++)
+        {
+            text.AppendLine("#EXTINF:4.0,");
+            text.AppendLine($"seg-{i}.ts");
+        }
+        text.AppendLine("#EXT-X-ENDLIST");
+        return text.ToString();
+    }
+
     [Fact]
     public async Task Dash_Probe_Sums_Every_Segment_Not_Just_The_First_Eight()
     {
@@ -103,6 +132,66 @@ public class SegmentSizeProbeTests
 
         Assert.Equal(160_800, plan.TotalBytes);
     }
+
+    [Fact]
+    public async Task Dash_Probe_Explicit_Budget_Bounds_The_Wait_And_Estimates_From_The_Sample()
+    {
+        // 200 segments + init, all 5,000 bytes. The last segment stalls for 3 s,
+        // far past the 1 s panel budget. The stratified sample always contains the
+        // last index, so the budget cuts it off: with uniform segment sizes the
+        // extrapolated total is exact while the probe finishes in ~1 s instead of 3.
+        const int segments = 200;
+        var routes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["/dash/manifest.mpd"] = DashManifest(segments)
+        };
+        var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+        sizes["/dash/v1/init.mp4"] = 5_000;
+        for (var i = 1; i <= segments; i++) sizes[$"/dash/v1/seg-{i}.m4s"] = 5_000;
+        using var server = new MultiRouteServer(routes, sizes)
+        {
+            DelayByPath = path => path.EndsWith("seg-200.m4s", StringComparison.Ordinal) ? 3_000 : 0
+        };
+        using var http = new HttpClient();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var plan = await DashDownloader.PrepareAsync(http, server.Uri("/dash/manifest.mpd"),
+            probeBudget: TimeSpan.FromSeconds(1));
+        clock.Stop();
+
+        Assert.Equal((segments + 1) * 5_000L, plan.TotalBytes);
+        Assert.True(clock.ElapsedMilliseconds < 2_500,
+            $"probe should respect the 1s budget, took {clock.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public async Task Hls_Probe_Explicit_Budget_Estimates_Unanswered_Segments_From_The_Sample_Mean()
+    {
+        // 24 segments is a full sample, so the stalled final segment is probed but
+        // never answers. The remaining 23 answered probes set the mean used for it.
+        const int segments = 24;
+        var routes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["/hls/media.m3u8"] = HlsMedia(segments)
+        };
+        var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+        for (var i = 1; i <= segments; i++) sizes[$"/hls/seg-{i}.ts"] = 5_000;
+        using var server = new MultiRouteServer(routes, sizes)
+        {
+            DelayByPath = path => path.EndsWith("seg-24.ts", StringComparison.Ordinal) ? 3_000 : 0
+        };
+        using var http = new HttpClient();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var plan = await HlsDownloader.PrepareAsync(http, server.Uri("/hls/media.m3u8"),
+            null, default, TimeSpan.FromSeconds(1));
+        clock.Stop();
+
+        // 23 answered probes (115,000) + one estimated at the 5,000 sample mean.
+        Assert.Equal(120_000, plan.TotalBytes);
+        Assert.True(clock.ElapsedMilliseconds < 2_500,
+            $"probe should respect the 1s budget, took {clock.ElapsedMilliseconds}ms");
+    }
 }
 
 /// <summary>
@@ -119,6 +208,9 @@ internal sealed class MultiRouteServer : IDisposable
     private readonly string _root;
 
     public bool RejectHead { get; init; }
+
+    /// <summary>Optional per-path response delay in ms, for exercising probe budgets.</summary>
+    public Func<string, int>? DelayByPath { get; init; }
 
     public MultiRouteServer(Dictionary<string, string> routes, Dictionary<string, long> sizes)
     {
@@ -158,6 +250,8 @@ internal sealed class MultiRouteServer : IDisposable
         try
         {
             var path = ctx.Request.Url?.AbsolutePath ?? "";
+            var delayMs = DelayByPath?.Invoke(path) ?? 0;
+            if (delayMs > 0) await Task.Delay(delayMs);
             var isHead = string.Equals(ctx.Request.HttpMethod, "HEAD", StringComparison.OrdinalIgnoreCase);
             if (isHead && RejectHead)
             {

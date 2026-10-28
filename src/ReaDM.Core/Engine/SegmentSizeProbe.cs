@@ -27,8 +27,14 @@ internal static class SegmentSizeProbe
     internal readonly record struct Probe(Uri Uri, long? Start, long? Length);
 
     /// <summary>Total bytes for the supplied segments, including an optional init/map probe.</summary>
+    /// <param name="budget">
+    /// Optional wall-clock cap. Downloads keep the default 25 s; the browser panel asks
+    /// for a short 12 s probe so the menu can answer before the user picks a variant.
+    /// A budget expiry falls back to a representative average, never to the first few
+    /// segments (early segments are often tiny and would badly understate VBR tracks).
+    /// </param>
     public static async Task<long> MeasureAsync(HttpClient http, IReadOnlyList<Probe> segments,
-        CancellationToken ct = default)
+        CancellationToken ct = default, TimeSpan? budget = null)
     {
         if (segments.Count == 0) return 0;
 
@@ -48,31 +54,63 @@ internal static class SegmentSizeProbe
         }
         if (unknown.Count == 0) return known;
 
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(ExactBudget);
+        var limit = budget is { TotalMilliseconds: > 0 } requested ? requested : ExactBudget;
+        limit = TimeSpan.FromMilliseconds(Math.Clamp(limit.TotalMilliseconds, 1_000, 120_000));
+        using var budgetCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budgetCts.CancelAfter(limit);
 
         if (unknown.Count <= ExactThreshold)
         {
-            var sizes = await ProbeManyAsync(http, unknown, ct, budget.Token);
-            long measured = 0;
-            var answered = 0;
-            foreach (var size in sizes)
+            // Probe a stratified sample first. If the budget expires halfway through
+            // a long track, the mean still spans the whole runtime instead of only
+            // the opening segments.
+            var sampleIndices = StratifiedIndices(unknown.Count, Math.Min(SampleCount, unknown.Count));
+            var sample = sampleIndices.Select(index => unknown[index]).ToList();
+            var sampled = await ProbeManyAsync(http, sample, ct, budgetCts.Token);
+
+            long sampleTotal = 0;
+            var sampleAnswered = 0;
+            foreach (var size in sampled)
             {
                 if (size is not > 0) continue;
-                measured += size.Value;
-                answered++;
+                sampleTotal += size.Value;
+                sampleAnswered++;
             }
+
+            // Then fill in the rest while budget remains. ProbeManyAsync returns
+            // immediately once the budget is gone, leaving failed samples null.
+            var sampledSet = sampleIndices.ToHashSet();
+            var restIndices = Enumerable.Range(0, unknown.Count)
+                .Where(index => !sampledSet.Contains(index))
+                .ToList();
+            long measured = sampleTotal;
+            var answered = sampleAnswered;
+            if (restIndices.Count > 0)
+            {
+                var rest = restIndices.Select(index => unknown[index]).ToList();
+                var restSizes = await ProbeManyAsync(http, rest, ct, budgetCts.Token);
+                foreach (var size in restSizes)
+                {
+                    if (size is not > 0) continue;
+                    measured += size.Value;
+                    answered++;
+                }
+            }
+
             if (answered == 0) return known;
-            // Fill probes that failed or ran out of budget with the observed average.
-            var average = measured / (double)answered;
+            // Extrapolate unanswered probes with the representative sample mean.
+            // When the sample itself failed, fall back to the overall mean.
+            var average = sampleAnswered > 0
+                ? sampleTotal / (double)sampleAnswered
+                : measured / (double)answered;
             return known + measured + (long)Math.Round(average * (unknown.Count - answered));
         }
 
-        var sample = StratifiedSample(unknown, SampleCount);
-        var sampled = await ProbeManyAsync(http, sample, ct, budget.Token);
+        var largeSample = StratifiedIndices(unknown.Count, SampleCount).Select(index => unknown[index]).ToList();
+        var sampledLarge = await ProbeManyAsync(http, largeSample, ct, budgetCts.Token);
         long sampledTotal = 0;
         var sampledCount = 0;
-        foreach (var size in sampled)
+        foreach (var size in sampledLarge)
         {
             if (size is not > 0) continue;
             sampledTotal += size.Value;
@@ -83,17 +121,19 @@ internal static class SegmentSizeProbe
         return known + (long)Math.Round(mean * unknown.Count);
     }
 
-    private static List<Probe> StratifiedSample(IReadOnlyList<Probe> all, int count)
+    private static List<int> StratifiedIndices(int count, int sampleCount)
     {
-        if (all.Count <= count) return all.ToList();
-        var picked = new List<Probe>(count);
-        var step = (all.Count - 1) / (double)(count - 1);
-        for (var i = 0; i < count; i++)
+        if (count <= 0) return [];
+        sampleCount = Math.Clamp(sampleCount, 1, count);
+        if (sampleCount == 1) return [0];
+        if (count <= sampleCount) return Enumerable.Range(0, count).ToList();
+        var picked = new List<int>(sampleCount);
+        var step = (count - 1) / (double)(sampleCount - 1);
+        for (var i = 0; i < sampleCount; i++)
         {
-            var index = Math.Clamp((int)Math.Round(i * step), 0, all.Count - 1);
-            picked.Add(all[index]);
+            picked.Add(Math.Clamp((int)Math.Round(i * step), 0, count - 1));
         }
-        return picked;
+        return picked.Distinct().ToList();
     }
 
     private static async Task<long?[]> ProbeManyAsync(HttpClient http, IReadOnlyList<Probe> probes,

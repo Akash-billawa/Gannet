@@ -27,7 +27,8 @@ public sealed class DashDownloader
     public static string ContainerExtension => ".mp4";
 
     public static async Task<DashPlan> PrepareAsync(HttpClient http, Uri manifestUri,
-        string? videoId = null, string? audioId = null, CancellationToken ct = default)
+        string? videoId = null, string? audioId = null, CancellationToken ct = default,
+        TimeSpan? probeBudget = null)
     {
         if (manifestUri.Scheme is not ("http" or "https"))
         {
@@ -39,10 +40,10 @@ public sealed class DashDownloader
         var audio = SelectAudio(manifest, audioId);
         EnsureMp4(video);
         if (audio is not null) EnsureMp4(audio);
-        var total = await ProbeAsync(http, video, manifest.Duration, ct);
+        var total = await ProbeAsync(http, video, manifest.Duration, ct, probeBudget);
         if (audio is not null)
         {
-            total += await ProbeAsync(http, audio, manifest.Duration, ct);
+            total += await ProbeAsync(http, audio, manifest.Duration, ct, probeBudget);
         }
         return new DashPlan(manifestUri, video, audio, total, video.Quality, manifest.Duration);
     }
@@ -313,7 +314,7 @@ public sealed class DashDownloader
     }
 
     private static async Task<long> ProbeAsync(HttpClient http, DashRepresentation track, TimeSpan duration,
-        CancellationToken ct)
+        CancellationToken ct, TimeSpan? probeBudget = null)
     {
         var probes = new List<SegmentSizeProbe.Probe>(track.Segments.Count + 1);
         if (track.InitializationUri is { } init) probes.Add(new(init, null, null));
@@ -321,7 +322,7 @@ public sealed class DashDownloader
         {
             probes.Add(new(segment.Uri, segment.RangeStart, segment.RangeLength));
         }
-        var total = await SegmentSizeProbe.MeasureAsync(http, probes, ct);
+        var total = await SegmentSizeProbe.MeasureAsync(http, probes, ct, probeBudget);
         if (total <= 0 && track.Bandwidth > 0 && duration > TimeSpan.Zero)
         {
             total = (long)Math.Ceiling(track.Bandwidth * duration.TotalSeconds / 8);

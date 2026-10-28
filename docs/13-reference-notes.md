@@ -1645,3 +1645,68 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   header request per segment (Hotstar 31:25 is about 472 segments, normally a
   few seconds at 8-way concurrency). Token expiry can make probing impossible;
   the queue then falls back to the manifest estimate.
+
+
+## 2026-10-28 - M35d Media panel shows the measured download size before selection
+
+- BUG: M35c made the queue total exact but left the panel showing `up to
+  1.2 GB`, so the row the user clicked still promised a size the file never
+  reached (513.5 MB). The user asked for the panel itself to show what will be
+  downloaded, not a better upper bound.
+- FIX (Core): `SegmentSizeProbe.MeasureAsync` takes an optional `budget`
+  (default 25 s for real downloads, clamped 1-120 s) and the exact-enumeration
+  path now probes a stratified sample first, then the remainder. Anything the
+  budget cuts off is filled from the sample mean instead of the early-segment
+  mean, so a 12 s panel budget still extrapolates from a representative
+  spread of the whole track. `DashDownloader.PrepareAsync`/`ProbeAsync` and
+  `HlsDownloader.PrepareAsync`/`ProbeAsync` thread `probeBudget` through;
+  the larger HLS `ProbeAsync` overload is now `async`.
+- FIX (host): new native-messaging `readm-measure` handler. It builds its own
+  `HttpClient` with the browser's cookies, user agent, and `Referer` (plus
+  `Accept: */*`, since some CDNs key the range response on it), calls
+  `DashDownloader.PrepareAsync`/`HlsDownloader.PrepareAsync` with a 12 s
+  per-track budget and a 42 s total cap, and replies
+  `{ok,totalBytes,quality,durationSec,error}`. Errors are generic and never
+  echo the manifest URL. `BuildCookieHeader` rejects names containing header
+  delimiters. The Host now references `ReaDM.Core`; it previously did not.
+- FIX (background, connector 0.5.6): `readm-measure-media` resolves the
+  request against the captured auth for that URL, dedupes in-flight requests
+  per variant, caches successes for 10 minutes (64 entries), validates
+  `url`/`stream`, and forwards to the host. Failures are not cached, so a
+  transient network error retries on the next expand.
+- FIX (media.js): expanding the menu queues a measurement for the top clear
+  video representation of each DASH manifest (plus its best audio) and the top
+  HLS video variant, at most two at a time. Rows render `size measuring...`
+  immediately (expand re-scans rather than waiting for the first reply) and
+  then `≈ 513.5 MB`; the `≈` marks a measured-but-probed value rather than an
+  exact byte count. Lower variants are derived as
+  `topBytes x rep.bandwidth / top.bandwidth` and keep the `≈`. Audio-only HLS
+  rows keep the old `up to ...` label because they are not probed. On failure
+  the size is omitted entirely rather than replaced by the manifest estimate;
+  the queue still measures exactly when the download starts. The longest DASH
+  manifest is the only one whose top row auto-checks and whose variants join
+  "Download all", so a 35 s ad manifest no longer wins the default selection
+  or the batch. Navigation clears measurement state behind an epoch guard so
+  a late reply cannot label the next page's rows.
+- VERIFY: `SegmentSizeProbeTests` 5/5, including two budget cases: a 200-segment
+  DASH track with a stalled last segment resolves to 1,005,000 B in under
+  2.5 s against a 1 s budget, and a 24-segment HLS track with a stalled last
+  segment resolves to 120,000 B (23 answered + one filled from the 5,000 B
+  sample mean). Core suite 91/91. Host stdio e2e
+  (`readm-host-measure-e2e.ps1` + local DASH/HLS origin):
+  `HOST_MEASURE_E2E=PASS` - DASH 160,900 B, duration 96, HLS 160,800 B,
+  cookie/UA/Referer forwarded, invalid URL and unknown stream rejected without
+  leaking the URL. Headless Edge run of the real `media.js`: 37/37 checks,
+  including `≈ 513.5 MB` for a measured 538,455,910 B full episode, the
+  half-bandwidth `≈ 256.8 MB` row, `≈ 2.9 MB` for the ad manifest,
+  `size measuring...` while in flight, longest-manifest-only auto-check,
+  "Download all" excluding the ad manifest, and a failed probe dropping
+  `size measuring...` without falling back to the peak-bandwidth bound.
+  Connector VM regressions still pass: `GUARD_TEST=PASS`,
+  `POLICY_TEST=PASS fails=0`, `TAKEOVER_TEST=PASS fails=0`.
+- LIMIT: the panel number is a probe of the stream's segments at menu-open
+  time, not a promise about a live edge that later grows; pauses/seek changes
+  in a live stream can still shift the final size. Only the top representation
+  is measured, so lower rows are bandwidth-scaled estimates and share its
+  error. A probe needs the same token/cookies as playback, so a CDN that
+  rejects both HEAD and a range GET leaves the row sizeless until download.

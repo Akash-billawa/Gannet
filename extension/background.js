@@ -119,6 +119,14 @@ const downloadTakeovers = new Set();
 const cookieCache = new Map();
 const COOKIE_CACHE_MS = 30000;
 
+// Media panel size measurement: the host probes real segment sizes so the menu
+// stops promising peak-bitrate totals. Successes are cached per variant; the
+// panel itself rate-limits retries, so failures are not cached here.
+const measureCache = new Map();
+const measureInflight = new Map();
+const MEASURE_CACHE_MS = 10 * 60 * 1000;
+const MEASURE_CACHE_CAP = 64;
+
 // Chromium replays historical DownloadItems through downloads.onCreated when
 // the service worker starts (browser restart, extension reload). IDs are
 // stable for the lifetime of a profile, so a persisted set is the reliable
@@ -763,6 +771,67 @@ async function onCapture(tabId, url, referrer, source) {
   }
 }
 
+// Panel size measurement. Identical requests share one host round trip, and a
+// successful answer is cached so re-opening the menu costs nothing. This is a
+// read-only probe: it never forwards a capture to the shell.
+async function measureMedia(message, sender) {
+  const url = typeof message.url === "string" ? message.url.trim() : "";
+  if (!/^https?:/i.test(url)) return { ok: false, error: "invalid url" };
+  const stream = typeof message.stream === "string" ? message.stream.trim().toLowerCase() : "";
+  if (stream !== "dash" && stream !== "hls") return { ok: false, error: "unsupported stream" };
+  const videoId = stream === "dash" && typeof message.dashVideoId === "string" ? message.dashVideoId.slice(0, 128) : "";
+  const audioId = typeof message.dashAudioId === "string" ? message.dashAudioId.slice(0, 2048) : "";
+  const key = `${url}\n${videoId}\n${audioId}`;
+
+  const cached = measureCache.get(key);
+  if (cached && Date.now() - cached.at < MEASURE_CACHE_MS) return cached.reply;
+  const inflight = measureInflight.get(key);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    try {
+      const auth = await captureAuth(url);
+      const referrer = typeof message.referrer === "string" && /^https?:/i.test(message.referrer)
+        ? message.referrer
+        : ((sender && sender.tab && sender.tab.url) || "");
+      const raw = await chrome.runtime.sendNativeMessage("com.readm.host", {
+        type: "readm-measure",
+        url,
+        stream,
+        dashVideoId: videoId,
+        dashAudioId: audioId,
+        referrer,
+        userAgent: auth.userAgent,
+        cookies: auth.cookies
+      });
+      if (raw && raw.ok && Number(raw.totalBytes) > 0) {
+        return {
+          ok: true,
+          totalBytes: Math.round(Number(raw.totalBytes)),
+          quality: typeof raw.quality === "string" ? raw.quality.slice(0, 64) : "",
+          durationSec: Number(raw.durationSec) > 0 ? Number(raw.durationSec) : 0
+        };
+      }
+      // Surface the host's short error code only; it never contains tokens.
+      return { ok: false, error: (raw && typeof raw.error === "string" && raw.error.length <= 64) ? raw.error : "measure failed" };
+    } catch (_) {
+      return { ok: false, error: "host unavailable" };
+    }
+  })();
+
+  measureInflight.set(key, task);
+  try {
+    const reply = await task;
+    if (reply.ok) {
+      measureCache.set(key, { at: Date.now(), reply });
+      while (measureCache.size > MEASURE_CACHE_CAP) measureCache.delete(measureCache.keys().next().value);
+    }
+    return reply;
+  } finally {
+    measureInflight.delete(key);
+  }
+}
+
 chrome.action.onClicked.addListener((tab) => onCapture(tab && tab.id, tab && tab.url, "", "action"));
 
 chrome.contextMenus.onClicked.addListener((info) => {
@@ -949,6 +1018,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === "readm-dash-manifest" || message.type === "readm-hls-manifest" || message.type === "readm-manifest-text") {
     fetchDashManifest(message.url, message.referrer).then(sendResponse);
+    return true; // async response
+  }
+  if (message.type === "readm-measure-media") {
+    measureMedia(message, sender)
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: "measure failed" }));
     return true; // async response
   }
   if (message.type === "readm-config-request") {

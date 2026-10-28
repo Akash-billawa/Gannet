@@ -7,8 +7,10 @@
 // (and the parent window handle as argv[2] on Windows); neither is needed.
 using System.Globalization;
 using System.IO.Pipes;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using ReaDM.Core.Engine;
 
 using var stdin = Console.OpenStandardInput();
 using var stdout = Console.OpenStandardOutput();
@@ -35,6 +37,16 @@ while (true)
     {
         await WriteMessageAsync(stdout, JsonSerializer.Serialize(
             LoadCaptureConfig(), NmJson.CamelCase));
+        continue;
+    }
+
+    // Pre-download measurement for the media panel. This never forwards a capture:
+    // it reads the manifest and probes segment headers so the panel can show the
+    // size that will actually be downloaded instead of the manifest's peak bitrate.
+    if (string.Equals(parsed?.Type, "readm-measure", StringComparison.OrdinalIgnoreCase))
+    {
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(
+            await MeasureStreamAsync(parsed), NmJson.CamelCase));
         continue;
     }
 
@@ -250,6 +262,110 @@ static bool TryProperty(JsonElement obj, string name, out JsonElement value)
     return false;
 }
 
+// Measures one already-selected DASH/HLS variant for the browser panel. The
+// budget is deliberately short (12 s per track): a hover menu must not turn into
+// a minute-long download. The queue uses the same Core probe with its longer
+// default budget, so a panel failure only costs the label, never correctness.
+static async Task<MeasureReply> MeasureStreamAsync(NmCapture? message)
+{
+    if (message?.Url is not { Length: > 0 } rawUrl
+        || !Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri)
+        || uri.Scheme is not ("http" or "https"))
+    {
+        return new MeasureReply { Error = "invalid url" };
+    }
+    var stream = message.Stream?.Trim().ToLowerInvariant() ?? "";
+    if (stream is not ("dash" or "hls"))
+    {
+        return new MeasureReply { Error = "unsupported stream" };
+    }
+
+    var handler = new SocketsHttpHandler
+    {
+        UseCookies = false, // the browser hands us the exact cookie jar to replay
+        AutomaticDecompression = DecompressionMethods.All,
+        ConnectTimeout = TimeSpan.FromSeconds(8),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    };
+    using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+
+    var userAgent = SanitizeUserAgent(message.UserAgent);
+    if (userAgent.Length > 0)
+    {
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", userAgent);
+    }
+    var referrer = message.Referrer?.Trim() ?? "";
+    if (referrer.Length > 0
+        && Uri.TryCreate(referrer, UriKind.Absolute, out var referrerUri)
+        && referrerUri.Scheme is "http" or "https")
+    {
+        http.DefaultRequestHeaders.TryAddWithoutValidation("Referer", referrer);
+    }
+    var cookieHeader = BuildCookieHeader(SanitizeCookies(message.Cookies));
+    if (cookieHeader.Length > 0)
+    {
+        http.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookieHeader);
+    }
+    // Match the browser's media fetches: some CDNs vary auth by Accept/Origin.
+    http.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "*/*");
+    http.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.9");
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(42));
+    var budget = TimeSpan.FromSeconds(12);
+    try
+    {
+        if (stream == "dash")
+        {
+            var plan = await DashDownloader.PrepareAsync(http, uri,
+                message.DashVideoId?.Trim(), message.DashAudioId?.Trim(), cts.Token, budget);
+            return new MeasureReply
+            {
+                Ok = plan.TotalBytes > 0,
+                TotalBytes = plan.TotalBytes,
+                Quality = plan.Quality,
+                DurationSec = Math.Round(plan.Duration.TotalSeconds, 1),
+                Error = plan.TotalBytes > 0 ? null : "no bytes measured"
+            };
+        }
+
+        var hls = await HlsDownloader.PrepareAsync(http, uri,
+            message.DashAudioId?.Trim(), cts.Token, budget);
+        return new MeasureReply
+        {
+            Ok = hls.TotalBytes > 0,
+            TotalBytes = hls.TotalBytes,
+            Quality = hls.Variant,
+            DurationSec = Math.Round(hls.Media.DurationSeconds, 1),
+            Error = hls.TotalBytes > 0 ? null : "no bytes measured"
+        };
+    }
+    catch (OperationCanceledException)
+    {
+        return new MeasureReply { Error = "timeout" };
+    }
+    catch
+    {
+        // Never surface exception text: manifest URLs can carry playback tokens.
+        return new MeasureReply { Error = "measure failed" };
+    }
+}
+
+static string BuildCookieHeader(IReadOnlyList<NmCookie> cookies)
+{
+    var parts = new List<string>(cookies.Count);
+    foreach (var cookie in cookies)
+    {
+        var name = cookie.Name ?? "";
+        if (name.Length == 0) continue;
+        // A cookie name is a token; refusing delimiters keeps a hostile page from
+        // injecting extra header lines through the browser's cookie jar.
+        if (name.Any(ch => ch is ';' or ',' or '=' or ' ' or '\t' or '\r' or '\n')) continue;
+        parts.Add(name + "=" + (cookie.Value ?? ""));
+        if (parts.Count >= 64) break;
+    }
+    return string.Join("; ", parts);
+}
+
 static async Task<string?> ReadMessageAsync(Stream stream)
 {
     var header = new byte[4];
@@ -432,6 +548,15 @@ internal sealed class HostReply
 {
     public bool Ok { get; set; }
     public int Count { get; set; }
+    public string? Error { get; set; }
+}
+
+internal sealed class MeasureReply
+{
+    public bool Ok { get; set; }
+    public long TotalBytes { get; set; }
+    public string? Quality { get; set; }
+    public double DurationSec { get; set; }
     public string? Error { get; set; }
 }
 

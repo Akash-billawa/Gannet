@@ -850,6 +850,8 @@
 
   function collect() {
     const found = new Map();
+    // The longest DASH manifest owns the default selection (see requestMeasurements).
+    const longestDash = longestDashManifestUrl();
 
     // YouTube rich formats handler: directly parse available video/audio streams with resolutions and sizes
     if (location.hostname.endsWith("youtube.com") || location.hostname === "youtu.be") {
@@ -1060,13 +1062,32 @@
             ? manifest.durationSec
             : (videoEl && videoEl.duration > 0 ? videoEl.duration : 0);
           const dur = manifest.durationStr || (rawDur > 0 ? formatSecondsDuration(rawDur) : "");
+          // The top clear track is measured by the native host; the rest scale by
+          // bandwidth ratio. Until the probe lands the label says so, and on
+          // failure it omits the size instead of promising the peak-bitrate bound.
+          const topRep = videos[videos.length - 1];
+          const topKey = measureKey(base.url, topRep.id, audioId);
+          const topMeasured = measuredSize(topKey);
+          const topMeasuring = measureBusy(topKey);
           videos.forEach((rep, index) => {
             const key = candidateKey(base.url, "dash", rep.id, audioId);
             if (found.has(key)) return;
-            // Manifest bandwidth is a peak, not an average: label the result as
-            // an upper bound instead of pretending it is the file size.
-            const sizeBytes = (rawDur > 0 && rep.bandwidth > 0) ? Math.round((rep.bandwidth * rawDur) / 8) : 0;
-            const sizeStr = sizeBytes > 0 ? `up to ${formatBytes(sizeBytes)}` : "";
+            const upperBound = (rawDur > 0 && rep.bandwidth > 0) ? Math.round((rep.bandwidth * rawDur) / 8) : 0;
+            let sizeBytes = upperBound;
+            let sizeStr = "";
+            if (topMeasured && topMeasured.bytes > 0) {
+              const scaled = rep === topRep
+                ? topMeasured.bytes
+                : (rep.bandwidth > 0 && topRep.bandwidth > 0)
+                  ? Math.round((topMeasured.bytes * rep.bandwidth) / topRep.bandwidth)
+                  : 0;
+              if (scaled > 0) {
+                sizeBytes = scaled;
+                sizeStr = `≈ ${formatBytes(scaled)}`;
+              }
+            } else if (topMeasuring) {
+              sizeStr = "size measuring…";
+            }
             const hasAudio = Boolean(audioId);
             const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
             const label = `${formatIdmLabel(index, rep, dur, title, sizeStr)} ${typeTag}`;
@@ -1080,7 +1101,7 @@
               size: sizeBytes,
               dashVideoId: rep.id,
               dashAudioId: audioId,
-              autoCheck: index === videos.length - 1
+              autoCheck: (!longestDash || base.url === longestDash) && index === videos.length - 1
             });
           });
           continue;
@@ -1107,6 +1128,14 @@
           const dur = (videoEl && videoEl.duration > 0) ? videoEl.duration : (variants[0].duration || 0);
           const durStr = dur > 0 ? formatSecondsDuration(dur) : "";
           const title = getMediaTitle(videoEl);
+
+          // Same policy as DASH: measure the top video variant once, scale the
+          // rest by bandwidth, show "size measuring…" while probing, and no size
+          // at all when the probe fails.
+          const topVariant = variants.find((v) => v && v.url && !v.isSubtitle && !v.isAudioOnly) || null;
+          const topKey = topVariant ? measureKey(topVariant.url, "", topVariant.audioUrl || "") : "";
+          const topMeasured = topKey ? measuredSize(topKey) : null;
+          const topMeasuring = Boolean(topKey) && measureBusy(topKey);
 
           variants.forEach((v, index) => {
             if (v.isSubtitle) {
@@ -1164,8 +1193,22 @@
             const is4k = q >= 2160;
             const qual = is4k ? "2160p 4K" : q > 0 ? `${q}p${isHd ? " HD" : ""}` : (v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "");
             const kbps = v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "";
-            const sizeBytes = (dur > 0 && v.bandwidth > 0) ? Math.round((v.bandwidth * dur) / 8) : 0;
-            const sizeStr = sizeBytes > 0 ? `up to ${formatBytes(sizeBytes)}` : "";
+            const upperBound = (dur > 0 && v.bandwidth > 0) ? Math.round((v.bandwidth * dur) / 8) : 0;
+            let sizeBytes = upperBound;
+            let sizeStr = "";
+            if (topMeasured && topMeasured.bytes > 0) {
+              const scaled = v === topVariant
+                ? topMeasured.bytes
+                : (v.bandwidth > 0 && topVariant && topVariant.bandwidth > 0)
+                  ? Math.round((topMeasured.bytes * v.bandwidth) / topVariant.bandwidth)
+                  : 0;
+              if (scaled > 0) {
+                sizeBytes = scaled;
+                sizeStr = `≈ ${formatBytes(scaled)}`;
+              }
+            } else if (topMeasuring) {
+              sizeStr = "size measuring…";
+            }
             const key = `hls:${v.url}`;
             if (found.has(key)) return;
 
@@ -1370,6 +1413,20 @@
   const hlsManifests = new Map();
   const hlsPending = new Set();
   const hlsRetry = new Map();
+
+  // Pre-download size measurement. The manifest advertises peak bandwidth, which
+  // can overstate a VBR stream by 2-3x; the native host measures the real
+  // segment sizes. Results are keyed by manifest/variant and reused for the page.
+  const MEASURE_CACHE_MS = 10 * 60 * 1000;
+  const MEASURE_RETRY_MS = 60 * 1000;
+  const MEASURE_MAX_ACTIVE = 2;
+  const measuredSizes = new Map();
+  const measureQueue = [];
+  const measureQueued = new Set();
+  const measurePending = new Set();
+  const measureRetry = new Map();
+  let measureActive = 0;
+  let measureEpoch = 0;
 
 
   // Dragging state
@@ -2074,6 +2131,139 @@
     }
   }
 
+  function measureKey(url, videoId, audioId) {
+    return `${url || ""}\n${videoId || ""}\n${audioId || ""}`;
+  }
+
+  function measuredSize(key) {
+    const hit = measuredSizes.get(key);
+    if (!hit) return null;
+    if (Date.now() - hit.at > MEASURE_CACHE_MS) {
+      measuredSizes.delete(key);
+      return null;
+    }
+    return hit;
+  }
+
+  function measureBusy(key) {
+    return measureQueued.has(key) || measurePending.has(key);
+  }
+
+  function measureBlocked(key) {
+    return (measureRetry.get(key) || 0) > Date.now();
+  }
+
+  // Longest DASH manifest wins the default selection: ad-break manifests (a 35 s
+  // spot playing over the same <video>) must never be what "Download all" grabs.
+  function longestDashManifestUrl() {
+    let bestUrl = "";
+    let bestDuration = 0;
+    for (const [url, manifest] of dashManifests.entries()) {
+      if (!manifest || !(manifest.durationSec > 0)) continue;
+      if (!networkItems.some((item) => item && item.url === url && item.stream === "dash")) continue;
+      if (manifest.durationSec > bestDuration) {
+        bestDuration = manifest.durationSec;
+        bestUrl = url;
+      }
+    }
+    return bestUrl;
+  }
+
+  // One measurement per manifest: the top clear video track. Lower variants are
+  // derived by bandwidth ratio, so a page with 12 variants costs one probe.
+  function requestMeasurements() {
+    if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    const referrer = location.href;
+    for (const [url, manifest] of dashManifests.entries()) {
+      if (!manifest || !Array.isArray(manifest.videos) || !manifest.videos.length) continue;
+      const clear = manifest.videos.filter((rep) => !rep.protected);
+      if (!clear.length) continue;
+      const top = clear[clear.length - 1];
+      if (!top || !top.id) continue;
+      const audioId = manifest.audio ? manifest.audio.id : "";
+      enqueueMeasure({ url, stream: "dash", dashVideoId: top.id, dashAudioId: audioId, referrer });
+    }
+    for (const [, variants] of hlsManifests.entries()) {
+      if (!Array.isArray(variants) || !variants.length) continue;
+      const top = variants.find((v) => v && v.url && !v.isSubtitle && !v.isAudioOnly);
+      if (!top) continue;
+      enqueueMeasure({ url: top.url, stream: "hls", dashVideoId: "", dashAudioId: top.audioUrl || "", referrer });
+    }
+  }
+
+  function enqueueMeasure(req) {
+    const key = measureKey(req.url, req.dashVideoId, req.dashAudioId);
+    req.key = key;
+    if (measuredSize(key) || measureBusy(key) || measureBlocked(key)) return;
+    measureQueued.add(key);
+    measureQueue.push(req);
+    pumpMeasure();
+  }
+
+  function pumpMeasure() {
+    if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) {
+      measureQueue.length = 0;
+      measureQueued.clear();
+      return;
+    }
+    while (measureActive < MEASURE_MAX_ACTIVE && measureQueue.length) {
+      const req = measureQueue.shift();
+      if (!req) break;
+      measureQueued.delete(req.key);
+      if (measuredSize(req.key) || measurePending.has(req.key)) continue;
+      const epoch = measureEpoch;
+      measurePending.add(req.key);
+      measureActive++;
+      let sent = true;
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "readm-measure-media",
+            url: req.url,
+            stream: req.stream,
+            dashVideoId: req.dashVideoId,
+            dashAudioId: req.dashAudioId,
+            referrer: req.referrer
+          },
+          (resp) => {
+            measureActive = Math.max(0, measureActive - 1);
+            measurePending.delete(req.key);
+            const runtimeError = chrome.runtime.lastError;
+            if (runtimeError) isContextInvalidated(runtimeError);
+            if (epoch === measureEpoch) {
+              if (resp && resp.ok && Number(resp.totalBytes) > 0) {
+                measureRetry.delete(req.key);
+                measuredSizes.set(req.key, {
+                  at: Date.now(),
+                  bytes: Math.round(Number(resp.totalBytes)),
+                  quality: typeof resp.quality === "string" ? resp.quality : "",
+                  durationSec: Number(resp.durationSec) > 0 ? Number(resp.durationSec) : 0
+                });
+                while (measuredSizes.size > 48) measuredSizes.delete(measuredSizes.keys().next().value);
+                scan();
+              } else {
+                // Re-render so the row stops saying "size measuring…" and simply
+                // omits the size until the retry window opens.
+                measureRetry.set(req.key, Date.now() + MEASURE_RETRY_MS);
+                scan();
+              }
+            }
+            pumpMeasure();
+          }
+        );
+      } catch (err) {
+        sent = false;
+        isContextInvalidated(err);
+      }
+      if (!sent) {
+        measureActive = Math.max(0, measureActive - 1);
+        measurePending.delete(req.key);
+        measureRetry.set(req.key, Date.now() + MEASURE_RETRY_MS);
+        scan();
+      }
+    }
+  }
+
   function refreshStreams() {
     if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
     try {
@@ -2107,6 +2297,15 @@
     hlsManifests.clear();
     hlsPending.clear();
     hlsRetry.clear();
+    // Navigating away invalidates in-flight probes: bump the epoch so late
+    // replies land in a dead generation instead of polluting the new page.
+    measureEpoch++;
+    measureQueue.length = 0;
+    measureQueued.clear();
+    measurePending.clear();
+    measuredSizes.clear();
+    measureRetry.clear();
+    measureActive = 0;
     knownKeys.clear();
     if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
     try {
@@ -2287,7 +2486,14 @@
         return;
       }
       expanded = !expanded;
-      render();
+      // Sizes are only worth probing once the menu is actually open. Re-scan so
+      // rows immediately show "size measuring…" instead of no size at all.
+      if (expanded) {
+        requestMeasurements();
+        scan();
+      } else {
+        render();
+      }
     });
 
     const sep1 = document.createElement("div");
@@ -2342,7 +2548,11 @@
         e.preventDefault();
         expanded = false;
         render();
-        const validItems = candidates.filter((c) => !c.isDrmProtected);
+        const longestDash = longestDashManifestUrl();
+        const validItems = candidates.filter((c) => !c.isDrmProtected
+          // Short DASH manifests are ad breaks over the same <video>; only the
+          // longest manifest's variants belong in a bulk grab.
+          && !(c.stream === "dash" && longestDash && c.url !== longestDash));
         if (validItems.length) {
           // Group by video origin/stream so we don't download redundant quality variants of the SAME video,
           // but DO download all distinct videos if multiple videos exist on the page.
@@ -2585,6 +2795,8 @@
     host.dataset.count = String(candidates.length);
     host.dataset.streams = String(networkItems.length);
     if (!candidates.length) expanded = false;
+    // A manifest can finish parsing while the menu is open; measure it too.
+    if (expanded) requestMeasurements();
     render();
     return candidates.map((c) => ({
       key: c.key,
@@ -2717,6 +2929,28 @@
   window.__readmMedia = {
     scan,
     render,
+    expandPanel: () => {
+      expanded = true;
+      requestMeasurements();
+      scan();
+    },
+    requestMeasurements,
+    setMeasuredSize: (url, videoId, audioId, bytes) => {
+      measuredSizes.set(measureKey(url, videoId, audioId), {
+        at: Date.now(),
+        bytes: Math.round(Number(bytes) || 0),
+        quality: "",
+        durationSec: 0
+      });
+      scan();
+    },
+    measuredKeys: () => Array.from(measuredSizes.keys()),
+    measureState: () => ({
+      queued: Array.from(measureQueued),
+      pending: Array.from(measurePending),
+      active: measureActive,
+      epoch: measureEpoch
+    }),
     send: (kind) => {
       if (kind === "all" || kind === "both") sendItems(candidates);
       else if (candidates.length) sendItems([candidates[candidates.length - 1]]);
@@ -2733,6 +2967,14 @@
       if (!parsed) return false;
       dashManifests.set(url, parsed);
       dashRetry.delete(url);
+      scan();
+      return true;
+    },
+    setHlsManifest: (url, text) => {
+      const parsed = parseHlsMaster(text, url);
+      if (!parsed) return false;
+      hlsManifests.set(url, parsed);
+      hlsRetry.delete(url);
       scan();
       return true;
     },

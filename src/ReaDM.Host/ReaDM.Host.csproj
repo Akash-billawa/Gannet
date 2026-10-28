@@ -9,4 +9,8 @@
     <RootNamespace>ReaDM.Host</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\ReaDM.Core\ReaDM.Core.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -21,7 +21,7 @@ public sealed class HlsDownloader
         _limiter = limiter;
     }
 
-    public static async Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, string? audioUriText = null, CancellationToken ct = default)
+    public static async Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, string? audioUriText = null, CancellationToken ct = default, TimeSpan? probeBudget = null)
     {
         if (manifestUri.Scheme is not ("http" or "https"))
             throw new InvalidOperationException("HLS URL must be http(s)");
@@ -38,7 +38,7 @@ public sealed class HlsDownloader
                 {
                     var mediaText = await FetchTextAsync(http, variant.Uri, ct);
                     var media = HlsPlaylist.ParseMedia(mediaText, variant.Uri);
-                    var total = await ProbeAsync(http, media, ct);
+                    var total = await ProbeAsync(http, media, ct, probeBudget);
                     var label = variant.Resolution.Length > 0 ? variant.Resolution : $"{variant.Bandwidth / 1000} kbps";
 
                     HlsMedia? audioMedia = null;
@@ -54,7 +54,7 @@ public sealed class HlsDownloader
                         {
                             var audioText = await FetchTextAsync(http, resolvedAudioUri, ct);
                             audioMedia = HlsPlaylist.ParseMedia(audioText, resolvedAudioUri);
-                            total += await ProbeAsync(http, audioMedia, ct);
+                            total += await ProbeAsync(http, audioMedia, ct, probeBudget);
                         }
                         catch
                         {
@@ -74,7 +74,7 @@ public sealed class HlsDownloader
         }
 
         var single = HlsPlaylist.ParseMedia(text, manifestUri);
-        var singleTotal = await ProbeAsync(http, single, ct);
+        var singleTotal = await ProbeAsync(http, single, ct, probeBudget);
         HlsMedia? singleAudio = null;
         if (!string.IsNullOrWhiteSpace(audioUriText) && Uri.TryCreate(manifestUri, audioUriText, out var singleAudioUri))
         {
@@ -82,7 +82,7 @@ public sealed class HlsDownloader
             {
                 var audioText = await FetchTextAsync(http, singleAudioUri, ct);
                 singleAudio = HlsPlaylist.ParseMedia(audioText, singleAudioUri);
-                singleTotal += await ProbeAsync(http, singleAudio, ct);
+                singleTotal += await ProbeAsync(http, singleAudio, ct, probeBudget);
             }
             catch
             {
@@ -326,7 +326,8 @@ public sealed class HlsDownloader
         return text;
     }
 
-    private static Task<long> ProbeAsync(HttpClient http, HlsMedia media, CancellationToken ct)
+    private static Task<long> ProbeAsync(HttpClient http, HlsMedia media, CancellationToken ct,
+        TimeSpan? probeBudget = null)
     {
         var probes = new List<SegmentSizeProbe.Probe>(media.Segments.Count + 1);
         if (media.MapUri is { } map) probes.Add(new(map, media.MapRangeStart, media.MapRangeLength));
@@ -334,6 +335,6 @@ public sealed class HlsDownloader
         {
             probes.Add(new(segment.Uri, segment.RangeStart, segment.RangeLength));
         }
-        return SegmentSizeProbe.MeasureAsync(http, probes, ct);
+        return SegmentSizeProbe.MeasureAsync(http, probes, ct, probeBudget);
     }
 }
