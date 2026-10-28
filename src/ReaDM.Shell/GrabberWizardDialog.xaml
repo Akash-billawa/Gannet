@@ -173,7 +173,7 @@
                                           Content="Overwrite existing files"
                                           Foreground="{DynamicResource TextPrimaryBrush}" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}" Margin="22,0,0,8"
-                                           Text="When unchecked, an existing name gets an underline and a number, for example index_2.html." />
+                                           Text="When unchecked, an existing name gets an underscore and a number, for example index_2.html." />
                                 <CheckBox x:Name="AddCheckedCheck" Margin="0,2,0,0"
                                           Content="Add checked files to the main download list when closing"
                                           Foreground="{DynamicResource TextPrimaryBrush}" />

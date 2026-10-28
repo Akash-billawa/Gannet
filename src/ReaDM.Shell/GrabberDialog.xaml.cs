@@ -279,6 +279,14 @@ public partial class GrabberDialog : Window
             return;
         }
 
+        var planner = new GrabberTargetPlanner(_project, _settings,
+            _manager.Rows.Select(row => row.TargetPath));
+        if (!planner.CanPlace)
+        {
+            StatusLine.Text = "Choose a save folder in the Grabber wizard first.";
+            return;
+        }
+
         var existing = _manager.Rows
             .Select(row => row.Url)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -296,27 +304,30 @@ public partial class GrabberDialog : Window
 
             try
             {
+                var plan = planner.Plan(row.File);
                 var request = startNow
                     ? _manager.AddFromUrlAsync(
                         urlText: row.Url,
-                        directory: TargetDirectory(),
+                        directory: plan.Directory,
                         connections: null,
                         description: row.File.Description,
                         categoryOverride: CategoryOverride(),
-                        fileNameOverride: SafeFileName(row.File),
+                        fileNameOverride: plan.FileName,
                         authUser: _project.LoginUser,
                         authPass: _project.LoginPassword,
-                        referrer: row.File.Referrer)
+                        referrer: row.File.Referrer,
+                        allowExistingTarget: plan.AllowExisting)
                     : _manager.AddFromUrlDeferredAsync(
                         urlText: row.Url,
-                        directory: TargetDirectory(),
+                        directory: plan.Directory,
                         connections: null,
                         description: row.File.Description,
                         categoryOverride: CategoryOverride(),
-                        fileNameOverride: SafeFileName(row.File),
+                        fileNameOverride: plan.FileName,
                         authUser: _project.LoginUser,
                         authPass: _project.LoginPassword,
-                        referrer: row.File.Referrer);
+                        referrer: row.File.Referrer,
+                        allowExistingTarget: plan.AllowExisting);
                 var addedRow = request.GetAwaiter().GetResult();
                 addedRow.SourceProject = _project.Id;
                 added++;
@@ -339,35 +350,11 @@ public partial class GrabberDialog : Window
         StatusLine.Text = string.Join(" · ", parts) + ".";
     }
 
-    private string? TargetDirectory()
-    {
-        if (string.Equals(_project.SaveMode, "folder", StringComparison.OrdinalIgnoreCase))
-        {
-            return string.IsNullOrWhiteSpace(_project.SaveDirectory) ? null : _project.SaveDirectory;
-        }
-        if (string.Equals(_project.SaveMode, "category", StringComparison.OrdinalIgnoreCase))
-        {
-            var wanted = _project.SaveCategory;
-            var category = CategoryTaxonomy.All.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, wanted, StringComparison.OrdinalIgnoreCase))
-                ?? CategoryTaxonomy.General;
-            return category.ResolveDir(_settings.DefaultDirectory);
-        }
-        // per-category: the manager detects each file's category folder.
-        return null;
-    }
-
     private string? CategoryOverride()
         => string.Equals(_project.SaveMode, "category", StringComparison.OrdinalIgnoreCase)
            && !string.IsNullOrWhiteSpace(_project.SaveCategory)
             ? _project.SaveCategory
             : null;
-
-    private static string SafeFileName(GrabberFile file)
-    {
-        var local = Path.GetFileName(file.LocalPath);
-        return local.Length > 0 ? local : GrabberPaths.SanitizeFileName(file.FileName);
-    }
 
     private void OnStatistics(object sender, RoutedEventArgs e)
     {

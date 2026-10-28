@@ -1932,3 +1932,39 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   collision name is `name (1).ext` rather than the wizard's `index_2.html`
   example; both are reconciled in M38c. The Grabber window is modal for now,
   and the scheduler remains M38d.
+- VERIFY (M38c, 2026-10-29): `GrabberOfflineRewriter` is the dependency-free
+  offline converter. It resolves every URL against the first `<base href>` (then
+  neutralizes the base), rewrites `a/area/link href`, `img/script/iframe/frame/
+  source/embed src`, `img data-src/data-original`, `srcset/data-srcset`,
+  `video/audio src/poster`, `object data`, GET `form action`, image-input `src`,
+  `meta refresh` URLs, and CSS `url()` values. A URL is rewritten only when its
+  fragment-free absolute form is in the downloaded-target map; mapped URLs
+  become percent-encoded paths relative to the saved page, fragments survive,
+  and unmapped links are left absolute. `RewriteFile` round-trips Latin-1 bytes
+  so UTF-8 content stays byte-identical, and inserts a `readm-offline` marker
+  into `<head>` after a conversion; a marked page is skipped on later passes
+  because generated flat-layout links would otherwise resolve against a
+  different URL and be repointed to the wrong local file. `GrabberTargetPlanner`
+  preserves the crawler's relative subfolders under the project/folder/category
+  root, applies `name_2.ext` collisions (also when the name is at the length
+  limit), and in overwrite mode keeps the exact path. `DownloadRow.AllowOverwrite`
+  is persisted and skips probe-time uniquification; `AddPendingRow`/the add APIs
+  gained `allowExistingTarget`. `GrabberOfflineService` maps completed
+  `SourceProject` rows under the project root and rewrites its HTML pages after a
+  debounced completion edge (1.5 s) in `MainWindow`. Grabber project windows use
+  `Show()` (one per project, re-open activates, close refreshes the rail).
+- VERIFY (M38c smoke): the extended `--smoke-grabber-report` run asserted
+  relative placement (`docs/guide.html` → `<root>\docs\guide.html`), `_2`
+  collision naming against a real existing file, overwrite placement, a real
+  index-page rewrite (`href="guide.html"` → `href="docs/guide.html"`, the
+  unmapped image left alone), idempotence on a second pass, and the modeless
+  open path (a modal `ShowDialog` would have blocked the smoke). All assertions
+  were true; the wizard and dialog captures remained intact. The full Core
+  suite passed 160/160 (13 rewriter tests, including the marker/idempotence
+  case, plus the long-name collision test).
+- LIMIT (M38c): only HTML pages are converted; linked `.css` files are not
+  rewritten, and JavaScript-generated URLs are untouched. A page is converted
+  once per project: the `readm-offline` marker makes later passes skip it, so
+  files downloaded after that page was converted are not linked into it. Offline
+  conversion is best-effort (a locked page is retried on the next completion).
+  The Grabber scheduler remains M38d.

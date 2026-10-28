@@ -42,6 +42,13 @@ public partial class MainWindow : Window
     // anywhere on the row still opens the menu under the row's own trigger.
     private FrameworkElement? _rowMenuAnchor;
     private readonly DateTime _runStartedUtc = DateTime.UtcNow;
+    // Grabber projects waiting for the debounced offline-link pass after a
+    // completed page download. A batch completion restarts the timer so the
+    // pages are rewritten once, after the last row settles.
+    private readonly HashSet<string> _pendingOfflineProjects = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DispatcherTimer _offlineRewriteTimer;
+    // One modeless Grabber window per project, keyed by project id.
+    private readonly Dictionary<string, GrabberDialog> _grabberWindows = new(StringComparer.OrdinalIgnoreCase);
     private bool DialogUiEnabled => !App.SmokeMode || App.DialogSmoke;
 
     public MainWindow()
@@ -65,6 +72,8 @@ public partial class MainWindow : Window
         RebuildTree();
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         _refreshTimer.Tick += OnRefreshTick;
+        _offlineRewriteTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1.5) };
+        _offlineRewriteTimer.Tick += OnOfflineRewriteTick;
         PreviewKeyDown += OnWindowKeyDown;
         InitTray();
         if (_settings.DropTargetVisible)
@@ -1361,6 +1370,7 @@ public partial class MainWindow : Window
                 Category = string.IsNullOrEmpty(saved.Category) ? "General" : saved.Category,
                 Queue = string.IsNullOrEmpty(saved.Queue) ? "General" : saved.Queue,
                 SourceProject = saved.SourceProject ?? "",
+                AllowOverwrite = saved.AllowOverwrite,
                 Description = saved.Description,
                 ProxyProfileName = saved.ProxyProfile ?? "",
                 AuthUser = saved.AuthUser ?? "",
@@ -1545,6 +1555,13 @@ public partial class MainWindow : Window
                     completionShift = true;
                     InvokeCompletedAction(row);
                     ShowCompleteDialog(row);
+                    // Only completions observed in this session trigger the
+                    // offline pass; restored history is already rewritten.
+                    if (row.CompletedUtc is { } completedAt
+                        && completedAt >= _runStartedUtc.AddSeconds(-1))
+                    {
+                        QueueGrabberOfflineRewrite(row);
+                    }
                 }
             }
             else
@@ -1584,6 +1601,44 @@ public partial class MainWindow : Window
         ProcessCancelDelete();
         UpdateButtons();
         UpdateViewState();
+    }
+
+    private void OnOfflineRewriteTick(object? sender, EventArgs e)
+    {
+        _offlineRewriteTimer.Stop();
+        if (_pendingOfflineProjects.Count == 0) return;
+
+        var pending = _pendingOfflineProjects.ToList();
+        _pendingOfflineProjects.Clear();
+        foreach (var id in pending)
+        {
+            var project = _settings.GrabberProjects.FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (project is null || !project.ConvertLinksForOffline) continue;
+            try
+            {
+                GrabberOfflineService.RewriteProject(project, _settings, _manager.Rows);
+            }
+            catch
+            {
+                // Offline conversion is best-effort; the downloaded pages stay
+                // usable even if one file is locked or malformed.
+            }
+        }
+    }
+
+    private void QueueGrabberOfflineRewrite(DownloadRow row)
+    {
+        if (string.IsNullOrWhiteSpace(row.SourceProject)) return;
+        var project = _settings.GrabberProjects.FirstOrDefault(candidate =>
+            string.Equals(candidate.Id, row.SourceProject, StringComparison.OrdinalIgnoreCase));
+        if (project is null || !project.ConvertLinksForOffline) return;
+
+        _pendingOfflineProjects.Add(project.Id);
+        // Debounce: each completion restarts the settlement window so a batch
+        // rewrites its pages once instead of after every file.
+        _offlineRewriteTimer.Stop();
+        _offlineRewriteTimer.Start();
     }
 
     private void SyncProgressDialogs(IReadOnlyList<DownloadRow> running)
@@ -2432,11 +2487,26 @@ public partial class MainWindow : Window
 
     private void OpenGrabberProject(GrabberProject project, bool startNow)
     {
+        // The main action window is modeless: several projects can stay open
+        // while the main list keeps downloading. Re-opening the same project
+        // activates its existing window instead of stacking duplicates.
+        if (_grabberWindows.TryGetValue(project.Id, out var existing))
+        {
+            existing.Activate();
+            return;
+        }
+
         var dialog = new GrabberDialog(project, _settings, _manager, Persist, startNow)
         {
             Owner = this
         };
-        dialog.ShowDialog();
+        _grabberWindows[project.Id] = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            _grabberWindows.Remove(project.Id);
+            RebuildTree();
+        };
+        dialog.Show();
         RebuildTree();
     }
 
@@ -2461,6 +2531,11 @@ public partial class MainWindow : Window
         }
 
         GrabberProjectStore.DeleteResult(project.Id);
+        if (_grabberWindows.TryGetValue(project.Id, out var openWindow))
+        {
+            openWindow.Close();
+            _grabberWindows.Remove(project.Id);
+        }
         if (string.Equals(_categoryFilter, "G:" + project.Id, StringComparison.Ordinal))
         {
             _categoryFilter = "Grabber";
@@ -4045,6 +4120,7 @@ public partial class MainWindow : Window
         var projectId = "smoke-" + Guid.NewGuid().ToString("N");
         GrabberWizardDialog? wizard = null;
         GrabberDialog? grabber = null;
+        string? placementDir = null;
         var wizardShown = false;
         var grabberShown = false;
         try
@@ -4165,6 +4241,78 @@ public partial class MainWindow : Window
             lines.Add($"RESULT_CHECKED={loaded?.Files.Count(file => file.IsChecked) ?? 0}");
             lines.Add($"RESULT_ISSUES={loaded?.Issues.Count ?? 0}");
 
+            // M38c placement: relative subfolders, underscore collisions, and
+            // overwrite intent, all against a real temporary output folder.
+            placementDir = Path.Combine(directory, "placement");
+            Directory.CreateDirectory(Path.Combine(placementDir, "docs"));
+            File.WriteAllText(Path.Combine(placementDir, "index.html"), "existing");
+            var placementProject = project.Clone();
+            placementProject.SaveDirectory = placementDir;
+
+            var guideFile = new GrabberFile
+            {
+                Url = "https://example.test/docs/guide.html",
+                FileName = "guide.html",
+                LocalPath = "docs/guide.html",
+                IsPage = true
+            };
+            var indexFile = new GrabberFile
+            {
+                Url = "https://example.test/index.html",
+                FileName = "index.html",
+                LocalPath = "index.html",
+                IsPage = true
+            };
+
+            var planner = new GrabberTargetPlanner(placementProject, _settings);
+            var guidePlan = planner.Plan(guideFile);
+            var indexPlan = planner.Plan(indexFile);
+            lines.Add($"PLAN_RELATIVE={string.Equals(guidePlan.Directory,
+                Path.Combine(placementDir, "docs"), StringComparison.OrdinalIgnoreCase)
+                && guidePlan.FileName == "guide.html"}");
+            lines.Add($"PLAN_COLLISION={indexPlan.FileName == "index_2.html"
+                && !indexPlan.AllowExisting}");
+
+            var overwriteProject = placementProject.Clone();
+            overwriteProject.OverwriteExisting = true;
+            var overwritePlan = new GrabberTargetPlanner(overwriteProject, _settings).Plan(indexFile);
+            lines.Add($"PLAN_OVERWRITE={overwritePlan.FileName == "index.html"
+                && overwritePlan.AllowExisting}");
+
+            // Real offline conversion: the page links to a URL whose saved
+            // path moved into docs/, so the href has to change.
+            var indexPath = Path.Combine(placementDir, "index.html");
+            var guidePath = Path.Combine(placementDir, "docs", "guide.html");
+            File.WriteAllText(indexPath,
+                "<html><a href=\"guide.html\">Guide</a><img src=\"logo.png\"></html>");
+            File.WriteAllText(guidePath, "<html>Guide</html>");
+            var completedRows = new List<DownloadRow>
+            {
+                new()
+                {
+                    Url = "https://example.test/",
+                    TargetPath = indexPath,
+                    State = DownloadState.Completed,
+                    SourceProject = projectId
+                },
+                new()
+                {
+                    Url = "https://example.test/guide.html",
+                    TargetPath = guidePath,
+                    State = DownloadState.Completed,
+                    SourceProject = projectId
+                }
+            };
+            var rewrittenFiles = GrabberOfflineService.RewriteProject(
+                placementProject, _settings, completedRows);
+            var rewrittenIndex = File.ReadAllText(indexPath);
+            lines.Add($"REWRITE_FILES={rewrittenFiles}");
+            lines.Add($"REWRITE_HREF={rewrittenIndex.Contains("href=\"docs/guide.html\"")}");
+            lines.Add($"REWRITE_UNMAPPED={rewrittenIndex.Contains("src=\"logo.png\"")}");
+            var secondPass = GrabberOfflineService.RewriteProject(
+                placementProject, _settings, completedRows);
+            lines.Add($"REWRITE_IDEMPOTENT={secondPass == 0}");
+
             wizard = new GrabberWizardDialog(_settings) { Owner = this };
             wizard.SmokeConfigure(project.StartUrl, project.Name);
             wizard.Show();
@@ -4180,18 +4328,23 @@ public partial class MainWindow : Window
             wizard.Close();
             wizardShown = false;
 
-            grabber = new GrabberDialog(project, _settings, _manager, Persist) { Owner = this };
-            var loadedByDialog = grabber.SmokeRowCount > 0;
-            if (!loadedByDialog) grabber.SmokeSeed(result);
-            grabber.Show();
-            grabberShown = true;
-            grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
-            grabber.UpdateLayout();
+            // Route through the real modeless open path: a modal ShowDialog
+            // here would block the smoke forever.
+            OpenGrabberProject(project, startNow: false);
+            var modeless = _grabberWindows.TryGetValue(project.Id, out var openedWindow);
+            grabber = openedWindow;
+            grabberShown = modeless;
+            lines.Add($"DIALOG_MODELESS={modeless && grabber?.IsVisible == true}");
+            var loadedByDialog = grabber?.SmokeRowCount > 0;
+            if (grabber is not null && loadedByDialog != true) grabber.SmokeSeed(result);
+            grabber?.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            grabber?.UpdateLayout();
             lines.Add($"DIALOG_LOADED_RESULT={loadedByDialog}");
-            lines.Add($"DIALOG_ROWS={grabber.SmokeRowCount}");
-            lines.Add($"DIALOG_TREE_ROOTS={grabber.SmokePageCount}");
-            CaptureDialog(grabber, Path.Combine(directory, "grabber-dialog.png"));
-            grabber.Close();
+            lines.Add($"DIALOG_ROWS={grabber?.SmokeRowCount ?? 0}");
+            lines.Add($"DIALOG_TREE_ROOTS={grabber?.SmokePageCount ?? 0}");
+            if (grabber is not null)
+                CaptureDialog(grabber, Path.Combine(directory, "grabber-dialog.png"));
+            grabber?.Close();
             grabberShown = false;
 
             GrabberProjectStore.DeleteResult(projectId);
@@ -4208,6 +4361,10 @@ public partial class MainWindow : Window
             if (wizardShown) wizard?.Close();
             if (grabberShown) grabber?.Close();
             GrabberProjectStore.DeleteResult(projectId);
+            if (placementDir is not null)
+            {
+                try { Directory.Delete(placementDir, recursive: true); } catch { }
+            }
         }
         SmokeWrite(report, lines);
     }

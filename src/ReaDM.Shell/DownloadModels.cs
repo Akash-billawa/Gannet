@@ -453,6 +453,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // One-shot redownload intent: an explicit redownload rewrites THIS target
     // path (junk replace), while a plain fresh add still collides safely.
     internal bool ForceOverwrite { get; set; }
+    // Site Grabber overwrite intent: the project planned this exact path and a
+    // fresh run must replace the old file instead of renaming around it.
+    public bool AllowOverwrite { get; init; }
     internal int RunGeneration;
 
     public string FileNameText => FileName;
@@ -1117,6 +1120,9 @@ public sealed class PersistedDownload
     public string Category { get; set; } = "General";
     public string Queue { get; set; } = "General";
     public string SourceProject { get; set; } = "";
+    // Grabber overwrite mode: the fresh run writes into TargetPath even when
+    // the file already exists. Older stores omit this field (false).
+    public bool AllowOverwrite { get; set; }
     public string? Description { get; set; }
     public string ProxyProfile { get; set; } = "";
     public string AuthUser { get; set; } = "";
@@ -1184,6 +1190,7 @@ public static class DownloadStore
                 Category = row.Category,
                 Queue = row.Queue,
                 SourceProject = row.SourceProject,
+                AllowOverwrite = row.AllowOverwrite,
                 Description = row.Description,
                 ProxyProfile = row.ProxyProfileName,
                 AuthUser = row.AuthUser,

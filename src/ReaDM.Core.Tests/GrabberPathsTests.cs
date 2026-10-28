@@ -96,6 +96,17 @@ public class GrabberPathsTests
     }
 
     [Fact]
+    public void MakeUniqueFileName_KeepsTheSuffixOnAMaximumLengthName()
+    {
+        var fileName = new string('a', GrabberPaths.MaxFileNameLength - 4) + ".html";
+        var unique = GrabberPaths.MakeUniqueFileName(fileName, candidate =>
+            string.Equals(candidate, fileName, StringComparison.OrdinalIgnoreCase));
+
+        Assert.True(unique.Length <= GrabberPaths.MaxFileNameLength);
+        Assert.EndsWith("_2.html", unique, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void MakeUniqueFileName_FollowsTheDocumentedNumbering()
     {
         var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "index.html" };

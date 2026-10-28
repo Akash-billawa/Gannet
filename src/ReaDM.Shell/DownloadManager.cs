@@ -182,7 +182,7 @@ public sealed class DownloadManager
         string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         EnsureQuotaDay(_settings());
         var settings = _settings();
@@ -213,7 +213,8 @@ public sealed class DownloadManager
         var row = new DownloadRow
         {
             Url = effectiveUrl,
-            TargetPath = MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath), forceUniqueName),
+            TargetPath = MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath),
+                forceUniqueName, allowExistingTarget),
             JournalPath = Path.Combine(JournalDir, $"{Guid.NewGuid():N}.state.json"),
             Connections = settings.ResolveConnectionsForUrl(effectiveUrl, connections),
             Category = category.Name,
@@ -229,6 +230,7 @@ public sealed class DownloadManager
             StreamType = stream,
             DashVideoId = dashVideoId?.Trim() ?? "",
             DashAudioId = dashAudioId?.Trim() ?? "",
+            AllowOverwrite = allowExistingTarget,
             State = DownloadState.Probing
         };
         Rows.Add(row);
@@ -241,11 +243,11 @@ public sealed class DownloadManager
         string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
-            browserCookies, userAgent, forceUniqueName);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget);
         row.NeedsFreshProbe = true;
         Enqueue(row);
         return Task.FromResult(row);
@@ -261,11 +263,11 @@ public sealed class DownloadManager
         string? authUser = null, string? authPass = null, string? queue = null,
         string? referrer = null, IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
-        bool forceUniqueName = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
-            browserCookies, userAgent, forceUniqueName);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget);
         row.NeedsFreshProbe = true;
         EnqueueDeferred(row);
         return Task.FromResult(row);
@@ -280,11 +282,11 @@ public sealed class DownloadManager
         string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
-            browserCookies, userAgent, forceUniqueName);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget);
         row.NeedsFreshProbe = true;
         row.IsHeld = true;
         row.SetTerminated(DownloadState.Paused);
@@ -470,6 +472,12 @@ public sealed class DownloadManager
                 // Explicit redownload writes INTO this exact path on purpose
                 // (the operator already knows the old content is the junk).
                 row.ForceOverwrite = false;
+                return;
+            }
+            if (row.AllowOverwrite)
+            {
+                // A Grabber project with overwrite enabled keeps its planned
+                // path across fresh runs; the old file is meant to be replaced.
                 return;
             }
             var dir = Path.GetDirectoryName(row.TargetPath);
@@ -1368,12 +1376,12 @@ public sealed class DownloadManager
     }
 
     private static string MakeTargetPathNamed(string name, string directory, IEnumerable<string>? taken = null,
-        bool forceUnique = false)
+        bool forceUnique = false, bool allowExisting = false)
     {
         Directory.CreateDirectory(directory);
         bool Taken(string candidate) =>
-            File.Exists(candidate) ||
-            (taken?.Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase)) ?? false);
+            (taken?.Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase)) ?? false) ||
+            (!allowExisting && File.Exists(candidate));
         var candidate = Path.Combine(directory, name);
         if (!forceUnique && !Taken(candidate)) return candidate;
         var stem = Path.GetFileNameWithoutExtension(name);

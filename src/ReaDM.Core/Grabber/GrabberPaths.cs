@@ -84,15 +84,31 @@ public static class GrabberPaths
         if (!exists(fileName)) return fileName;
 
         var extension = Path.GetExtension(fileName);
+        if (extension.Length > 20) extension = "";
         var stem = extension.Length > 0
             ? fileName[..^extension.Length]
             : fileName;
+
         for (var index = 2; index < 10_000; index++)
         {
-            var candidate = ClampFileName($"{stem}_{index}{extension}");
+            var suffix = "_" + index;
+            var candidate = WithSuffix(stem, suffix, extension);
             if (!exists(candidate)) return candidate;
         }
-        return ClampFileName($"{stem}_{Guid.NewGuid():N}{extension}");
+
+        return WithSuffix(stem, "_" + Guid.NewGuid().ToString("N"), extension);
+    }
+
+    // Clamps the stem so the numbering suffix survives; clamping the finished
+    // name instead would drop "_2" from a maximum-length file name.
+    private static string WithSuffix(string stem, string suffix, string extension)
+    {
+        var keep = Math.Max(1, MaxFileNameLength - extension.Length - suffix.Length);
+        var trimmed = stem.Length > keep
+            ? stem[..keep].TrimEnd().TrimEnd('.')
+            : stem;
+        if (trimmed.Length == 0) trimmed = "_";
+        return trimmed + suffix + extension;
     }
 
     /// <summary>Joins a relative path to the output root and rejects escapes.</summary>
