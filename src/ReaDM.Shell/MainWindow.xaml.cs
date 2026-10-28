@@ -9,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ReaDM.Core.Engine;
+using ReaDM.Core.Grabber;
 using ReaDM.Core.Models;
 
 namespace ReaDM.Shell;
@@ -310,7 +311,13 @@ public partial class MainWindow : Window
             categories.Add(CreateNavItem(name, name, CategoryGlyphs.Custom, "#9CA3AF"));
         }
 
-        categories.Add(CreateNavItem("Grabber Projects", "Grabber", CategoryGlyphs.Grabber, CategoryGlyphs.AccentFor("Grabber")));
+        categories.Add(CreateGrabberHeaderItem());
+        foreach (var project in _settings.GrabberProjects
+                     .Where(project => !string.IsNullOrWhiteSpace(project.Id))
+                     .OrderBy(project => project.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            categories.Add(CreateGrabberProjectItem(project));
+        }
 
         var queues = new List<NavigationItem>
         {
@@ -369,6 +376,56 @@ public partial class MainWindow : Window
             Accent = accent,
             AutomationName = label
         };
+
+    private NavigationItem CreateGrabberHeaderItem()
+    {
+        var menu = new ContextMenu();
+        var create = new MenuItem { Header = "New Grabber project…" };
+        create.Click += (_, _) => NewGrabberProjectInteractive();
+        menu.Items.Add(create);
+
+        return new NavigationItem
+        {
+            Label = "Grabber Projects",
+            Tag = "Grabber",
+            IconData = CategoryGlyphs.Grabber,
+            Accent = CategoryGlyphs.AccentFor("Grabber"),
+            ContextMenu = menu,
+            AutomationName = "Grabber projects"
+        };
+    }
+
+    private NavigationItem CreateGrabberProjectItem(GrabberProject project) => new()
+    {
+        Label = string.IsNullOrWhiteSpace(project.Name) ? "Grabber project" : project.Name,
+        Tag = "G:" + project.Id,
+        IconData = CategoryGlyphs.Grabber,
+        Accent = "#0891B2",
+        IsProject = true,
+        ProjectId = project.Id,
+        ItemMargin = new Thickness(18, 0, 0, 0),
+        ContextMenu = BuildGrabberProjectContextMenu(project),
+        AutomationName = $"Grabber project {project.Name}"
+    };
+
+    private ContextMenu BuildGrabberProjectContextMenu(GrabberProject project)
+    {
+        var menu = new ContextMenu();
+        var open = new MenuItem { Header = "Open" };
+        open.Click += (_, _) => OpenGrabberProject(project, startNow: false);
+        var explore = new MenuItem { Header = "Explore now" };
+        explore.Click += (_, _) => OpenGrabberProject(project, startNow: true);
+        var delete = new MenuItem { Header = "Delete project" };
+        delete.Click += (_, _) => DeleteGrabberProject(project);
+        var create = new MenuItem { Header = "New Grabber project…" };
+        create.Click += (_, _) => NewGrabberProjectInteractive();
+        menu.Items.Add(open);
+        menu.Items.Add(explore);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(create);
+        menu.Items.Add(delete);
+        return menu;
+    }
 
     private NavigationItem CreateQueueNavItem(string label, string lane, bool sync)
         => new()
@@ -467,6 +524,15 @@ public partial class MainWindow : Window
         {
             return string.Equals(row.Queue, _categoryFilter[2..], StringComparison.Ordinal);
         }
+        if (_categoryFilter.StartsWith("G:", StringComparison.Ordinal))
+        {
+            return string.Equals(row.SourceProject, _categoryFilter[2..],
+                StringComparison.OrdinalIgnoreCase);
+        }
+        if (string.Equals(_categoryFilter, "Grabber", StringComparison.Ordinal))
+        {
+            return row.SourceProject.Length > 0;
+        }
         return string.Equals(row.Category, _categoryFilter, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -532,20 +598,34 @@ public partial class MainWindow : Window
         if (_categoryNav.Count == 0 && _queueNav.Count == 0) return;
         var byCategory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var byQueue = new Dictionary<string, int>(StringComparer.Ordinal);
+        var byProject = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
+        var grabberTotal = 0;
         foreach (var row in _manager.Rows)
         {
             if (!MatchesSearch(row) || !MatchesStatus(row)) continue;
             total++;
             byCategory[row.Category] = byCategory.GetValueOrDefault(row.Category) + 1;
             byQueue[row.Queue] = byQueue.GetValueOrDefault(row.Queue) + 1;
+            if (row.SourceProject.Length > 0)
+            {
+                byProject[row.SourceProject] = byProject.GetValueOrDefault(row.SourceProject) + 1;
+                grabberTotal++;
+            }
         }
 
         foreach (var item in _categoryNav)
         {
+            if (item.IsProject)
+            {
+                item.Count = byProject.GetValueOrDefault(item.ProjectId);
+                continue;
+            }
             item.Count = string.Equals(item.Tag, "All", StringComparison.Ordinal)
                 ? total
-                : byCategory.GetValueOrDefault(item.Tag);
+                : string.Equals(item.Tag, "Grabber", StringComparison.Ordinal)
+                    ? grabberTotal
+                    : byCategory.GetValueOrDefault(item.Tag);
         }
         foreach (var item in _queueNav)
         {
@@ -1280,6 +1360,7 @@ public partial class MainWindow : Window
                 DashAudioId = saved.DashAudioId ?? "",
                 Category = string.IsNullOrEmpty(saved.Category) ? "General" : saved.Category,
                 Queue = string.IsNullOrEmpty(saved.Queue) ? "General" : saved.Queue,
+                SourceProject = saved.SourceProject ?? "",
                 Description = saved.Description,
                 ProxyProfileName = saved.ProxyProfile ?? "",
                 AuthUser = saved.AuthUser ?? "",
@@ -2337,6 +2418,71 @@ public partial class MainWindow : Window
     }
 
     private void OnAddBatch(object sender, RoutedEventArgs e) => OpenBatchWizard();
+
+    // --- Site Grabber -----------------------------------------------------
+    private void OnOpenGrabberWizard(object sender, RoutedEventArgs e) => NewGrabberProjectInteractive();
+
+    private void NewGrabberProjectInteractive()
+    {
+        var dialog = new GrabberWizardDialog(_settings) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Project is not { } project) return;
+        RebuildTree();
+        OpenGrabberProject(project, startNow: true);
+    }
+
+    private void OpenGrabberProject(GrabberProject project, bool startNow)
+    {
+        var dialog = new GrabberDialog(project, _settings, _manager, Persist, startNow)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+        RebuildTree();
+    }
+
+    private void DeleteGrabberProject(GrabberProject project)
+    {
+        var answer = MessageBox.Show(this,
+            $"Delete the Grabber project \"{project.Name}\" and its saved explore results?",
+            "Site Grabber", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+
+        _settings.GrabberProjects.RemoveAll(candidate =>
+            string.Equals(candidate.Id, project.Id, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not save the project list: {ex.Message}", "Site Grabber",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        GrabberProjectStore.DeleteResult(project.Id);
+        if (string.Equals(_categoryFilter, "G:" + project.Id, StringComparison.Ordinal))
+        {
+            _categoryFilter = "Grabber";
+        }
+        RebuildTree();
+        StatusLine.Text = $"Deleted the Grabber project \"{project.Name}\".";
+    }
+
+    private void OnCategoryDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (CategoryView.SelectedItem is NavigationItem { IsProject: true, ProjectId.Length: > 0 } item)
+        {
+            var project = _settings.GrabberProjects.FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, item.ProjectId, StringComparison.OrdinalIgnoreCase));
+            if (project is { })
+            {
+                OpenGrabberProject(project, startNow: false);
+                e.Handled = true;
+            }
+        }
+    }
+
 
     private void OnImportClipboard(object sender, RoutedEventArgs e)
     {
@@ -3885,6 +4031,183 @@ public partial class MainWindow : Window
         {
             _settings.ProgressStartView = "show";
             _settings.ShowDownloadCompleteDialog = true;
+        }
+        SmokeWrite(report, lines);
+    }
+
+    // --- Site Grabber smoke hook ---------------------------------------------
+    // Renders both Grabber surfaces without a network. The wizard is captured
+    // on all four steps; a synthetic crawl result round-trips through the
+    // project store and drives the main Grabber window's tree and file list.
+    internal void AutoSmokeGrabber(string report, string? directory)
+    {
+        var lines = new List<string>();
+        var projectId = "smoke-" + Guid.NewGuid().ToString("N");
+        GrabberWizardDialog? wizard = null;
+        GrabberDialog? grabber = null;
+        var wizardShown = false;
+        var grabberShown = false;
+        try
+        {
+            directory ??= Path.GetTempPath();
+            Directory.CreateDirectory(directory);
+
+            var project = new GrabberProject
+            {
+                Id = projectId,
+                Name = "Smoke Grabber project",
+                StartUrl = "https://example.test/",
+                Template = "whole-site",
+                SaveMode = "folder",
+                SaveDirectory = directory,
+                UseRelativeSubfolders = true,
+                ConvertLinksForOffline = true,
+                AddCheckedToMainList = false,
+                CurrentSiteLevels = 2,
+                OtherSiteLevels = 0,
+                FileInclude = ["*.html", "*.png", "*.pdf"]
+            };
+
+            var result = new GrabberCrawlResult
+            {
+                StartUrl = project.StartUrl,
+                CrawledAt = new DateTime(2026, 10, 28, 12, 0, 0, DateTimeKind.Utc),
+                Pages =
+                [
+                    new GrabberPage
+                    {
+                        Url = "https://example.test/",
+                        Depth = 0,
+                        Title = "Example home",
+                        LinkCount = 3,
+                        LocalPath = "index.html"
+                    },
+                    new GrabberPage
+                    {
+                        Url = "https://example.test/docs/",
+                        ParentUrl = "https://example.test/",
+                        Depth = 1,
+                        Title = "Documentation",
+                        LinkCount = 2,
+                        LocalPath = "docs/index.html"
+                    },
+                    new GrabberPage
+                    {
+                        Url = "https://example.test/docs/guide.html",
+                        ParentUrl = "https://example.test/docs/",
+                        Depth = 2,
+                        Title = "Guide",
+                        LinkCount = 1,
+                        LocalPath = "docs/guide.html"
+                    }
+                ],
+                Files =
+                [
+                    new GrabberFile
+                    {
+                        Url = "https://example.test/index.html",
+                        FileName = "index.html",
+                        Referrer = "https://example.test/",
+                        Description = "Example home",
+                        Size = 18_432,
+                        ContentType = "text/html",
+                        IsPage = true,
+                        LocalPath = "index.html"
+                    },
+                    new GrabberFile
+                    {
+                        Url = "https://example.test/docs/guide.html",
+                        FileName = "guide.html",
+                        Referrer = "https://example.test/docs/",
+                        Description = "Documentation guide",
+                        Size = 9_216,
+                        ContentType = "text/html",
+                        IsPage = true,
+                        LocalPath = "docs/guide.html"
+                    },
+                    new GrabberFile
+                    {
+                        Url = "https://example.test/media/diagram.png",
+                        FileName = "diagram.png",
+                        Referrer = "https://example.test/docs/guide.html",
+                        Description = "Architecture diagram",
+                        Size = 148_480,
+                        ContentType = "image/png",
+                        LocalPath = "media/diagram.png"
+                    },
+                    new GrabberFile
+                    {
+                        Url = "https://example.test/files/manual.pdf",
+                        FileName = "manual.pdf",
+                        Referrer = "https://example.test/docs/guide.html",
+                        Description = "User manual",
+                        Size = 2_411_724,
+                        ContentType = "application/pdf",
+                        IsChecked = false,
+                        LocalPath = "files/manual.pdf"
+                    }
+                ],
+                Issues =
+                [
+                    new GrabberIssue
+                    {
+                        Url = "https://example.test/missing.html",
+                        Message = "HTTP 404"
+                    }
+                ]
+            };
+
+            GrabberProjectStore.SaveResult(projectId, result);
+            var loaded = GrabberProjectStore.LoadResult(projectId);
+            lines.Add($"ROUNDTRIP={loaded is not null}");
+            lines.Add($"RESULT_PAGES={loaded?.Pages.Count ?? 0}");
+            lines.Add($"RESULT_FILES={loaded?.Files.Count ?? 0}");
+            lines.Add($"RESULT_CHECKED={loaded?.Files.Count(file => file.IsChecked) ?? 0}");
+            lines.Add($"RESULT_ISSUES={loaded?.Issues.Count ?? 0}");
+
+            wizard = new GrabberWizardDialog(_settings) { Owner = this };
+            wizard.SmokeConfigure(project.StartUrl, project.Name);
+            wizard.Show();
+            wizardShown = true;
+            for (var step = 0; step < 4; step++)
+            {
+                wizard.SmokeGoToStep(step);
+                wizard.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                wizard.UpdateLayout();
+                CaptureDialog(wizard, Path.Combine(directory, $"grabber-wizard-{step + 1}.png"));
+            }
+            lines.Add("WIZARD_STEPS=4");
+            wizard.Close();
+            wizardShown = false;
+
+            grabber = new GrabberDialog(project, _settings, _manager, Persist) { Owner = this };
+            var loadedByDialog = grabber.SmokeRowCount > 0;
+            if (!loadedByDialog) grabber.SmokeSeed(result);
+            grabber.Show();
+            grabberShown = true;
+            grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            grabber.UpdateLayout();
+            lines.Add($"DIALOG_LOADED_RESULT={loadedByDialog}");
+            lines.Add($"DIALOG_ROWS={grabber.SmokeRowCount}");
+            lines.Add($"DIALOG_TREE_ROOTS={grabber.SmokePageCount}");
+            CaptureDialog(grabber, Path.Combine(directory, "grabber-dialog.png"));
+            grabber.Close();
+            grabberShown = false;
+
+            GrabberProjectStore.DeleteResult(projectId);
+            lines.Add($"RESULT_DELETED={!File.Exists(GrabberProjectStore.ResultPath(projectId))}");
+            lines.Add("DONE=1");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.Message}");
+            lines.Add("DONE=0");
+        }
+        finally
+        {
+            if (wizardShown) wizard?.Close();
+            if (grabberShown) grabber?.Close();
+            GrabberProjectStore.DeleteResult(projectId);
         }
         SmokeWrite(report, lines);
     }

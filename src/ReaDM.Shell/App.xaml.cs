@@ -96,6 +96,7 @@ public partial class App : Application
         string? smokeAuthUser = null, smokeAuthPass = null;
         bool? smokeSaveLogin = null;
         string? catReport = null;
+        string? grabberReport = null, grabberDir = null;
         for (var i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -222,6 +223,8 @@ public partial class App : Application
                     break;
                 case "--smoke-save-login": smokeSaveLogin = true; break;
                 case "--smoke-cat-report" when i + 1 < e.Args.Length: catReport = e.Args[++i]; break;
+                case "--smoke-grabber-report" when i + 1 < e.Args.Length: grabberReport = e.Args[++i]; break;
+                case "--smoke-grabber-dir" when i + 1 < e.Args.Length: grabberDir = e.Args[++i]; break;
             }
         }
         base.OnStartup(e);
@@ -522,6 +525,14 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeDialogs(dialogsReport!, dialogsUrl!, dialogsDir);
+            }));
+        }
+        if (grabberReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeGrabber(grabberReport!, grabberDir);
             }));
         }
         if (zipReport is not null && zipUrl is not null)

@@ -23,6 +23,11 @@ public sealed class NavigationItem : INotifyPropertyChanged
     public bool IsQueue { get; init; }
     public string QueueName { get; init; } = "";
     public bool IsSync { get; init; }
+    // Saved Site Grabber projects render under their header; the id keeps the
+    // rail tag ("G:<id>") separate from category and queue tags.
+    public bool IsProject { get; init; }
+    public string ProjectId { get; init; } = "";
+    public Thickness ItemMargin { get; init; }
     public ContextMenu? ContextMenu { get; init; }
     public string AutomationName { get; init; } = "";
 

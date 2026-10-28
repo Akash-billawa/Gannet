@@ -1,0 +1,574 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using ReaDM.Core.Grabber;
+
+namespace ReaDM.Shell;
+
+/// <summary>
+/// Site Grabber main action window. It runs the Core crawler for one saved
+/// project, shows the explored site tree and the file candidates, and hands
+/// checked files to the normal DownloadManager. Check state and results are
+/// persisted per project under %LOCALAPPDATA%\ReaDM\grabber.
+///
+/// M38b keeps the download mapping flat: files are named from the crawler's
+/// sanitized local name and land in the project's folder/category. Relative
+/// subfolders and offline link rewriting are the M38c increment.
+/// </summary>
+public partial class GrabberDialog : Window
+{
+    private readonly GrabberProject _project;
+    private readonly AppSettings _settings;
+    private readonly DownloadManager _manager;
+    private readonly Action _persist;
+    private readonly bool _startOnOpen;
+
+    private GrabberCrawlResult? _result;
+    private List<GrabberFileRow> _rows = new();
+    private CancellationTokenSource? _crawlCts;
+    private bool _isExploring;
+    private bool _addedChecked;
+    private int _lastCheckIndex = -1;
+
+    public GrabberDialog(GrabberProject project, AppSettings settings, DownloadManager manager,
+        Action persist, bool startOnOpen = false)
+    {
+        InitializeComponent();
+        _project = project;
+        _settings = settings;
+        _manager = manager;
+        _persist = persist;
+        _startOnOpen = startOnOpen;
+
+        ProjectTitleText.Text = project.Name;
+        _result = GrabberProjectStore.LoadResult(project.Id);
+        BuildViews();
+        UpdateActionState();
+        if (_result is { } loaded)
+        {
+            StatusLine.Text = loaded.Pages.Count > 0
+                ? $"Loaded the saved results from {loaded.CrawledAt.ToLocalTime():g}."
+                : "Choose Start exploring to scan the site.";
+        }
+    }
+
+    protected override void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        if (_startOnOpen) _ = ExploreAsync(preserveChecks: false);
+    }
+
+    // Scripted verification builds a dialog from a deterministic result without
+    // touching the network or the live project store.
+    internal void SmokeSeed(GrabberCrawlResult result)
+    {
+        _result = result;
+        BuildViews();
+        UpdateActionState();
+        StatusLine.Text = "Seeded result for the dialog smoke.";
+    }
+
+    internal int SmokeRowCount => _rows.Count;
+    internal int SmokePageCount => PageTree.Items.Count;
+
+    private async void OnExplore(object sender, RoutedEventArgs e)
+    {
+        if (_isExploring)
+        {
+            _crawlCts?.Cancel();
+            StatusLine.Text = "Stopping exploration…";
+            return;
+        }
+        await ExploreAsync(preserveChecks: false);
+    }
+
+    private async void OnUpdateAll(object sender, RoutedEventArgs e)
+    {
+        if (_isExploring) return;
+        await ExploreAsync(preserveChecks: true);
+    }
+
+    private async Task ExploreAsync(bool preserveChecks)
+    {
+        if (_isExploring) return;
+
+        Dictionary<string, bool>? previousChecks = null;
+        if (preserveChecks && _result is { } previous)
+        {
+            previousChecks = previous.Files.ToDictionary(file => file.Url, file => file.IsChecked,
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        _isExploring = true;
+        UpdateActionState();
+        using var cts = new CancellationTokenSource();
+        _crawlCts = cts;
+
+        try
+        {
+            var progress = new Progress<GrabberProgress>(value =>
+            {
+                StatusLine.Text = $"Exploring… {value.Pages} pages, {value.Files} files · " +
+                    Shorten(value.CurrentUrl);
+            });
+
+            var crawler = new GrabberCrawler();
+            var result = await crawler.CrawlAsync(_project, progress, cts.Token);
+
+            if (previousChecks is not null)
+            {
+                foreach (var file in result.Files)
+                {
+                    if (previousChecks.TryGetValue(file.Url, out var isChecked))
+                    {
+                        file.IsChecked = isChecked;
+                    }
+                }
+            }
+
+            _result = result;
+            TrySaveResult();
+            BuildViews();
+            StatusLine.Text = result.Truncated
+                ? $"Exploration stopped at a limit: {result.Pages.Count} pages, {result.Files.Count} files."
+                : $"Exploration finished: {result.Pages.Count} pages, {result.Files.Count} files.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusLine.Text = "Exploration stopped.";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Exploration failed: " + ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_crawlCts, cts)) _crawlCts = null;
+            _isExploring = false;
+            UpdateActionState();
+            UpdateSummary();
+        }
+    }
+
+    private void BuildViews()
+    {
+        var pages = _result?.Pages ?? new List<GrabberPage>();
+        var nodes = new Dictionary<string, GrabberTreeNode>(StringComparer.OrdinalIgnoreCase);
+        var roots = new ObservableCollection<GrabberTreeNode>();
+
+        foreach (var page in pages
+                     .OrderBy(page => page.Depth)
+                     .ThenBy(page => page.Url, StringComparer.OrdinalIgnoreCase))
+        {
+            var node = new GrabberTreeNode(page);
+            if (page.ParentUrl.Length > 0 && nodes.TryGetValue(page.ParentUrl, out var parent))
+            {
+                parent.Children.Add(node);
+            }
+            else
+            {
+                roots.Add(node);
+            }
+            nodes[page.Url] = node;
+        }
+
+        PageTree.ItemsSource = roots;
+
+        var files = _result?.Files ?? new List<GrabberFile>();
+        _rows = files.Select(file => new GrabberFileRow(file, UpdateSummary)).ToList();
+        FilesList.ItemsSource = _rows;
+        _lastCheckIndex = -1;
+        UpdateSummary();
+        UpdateActionState();
+    }
+
+    private void UpdateSummary()
+    {
+        if (SummaryText is null) return;
+        if (_result is null)
+        {
+            SummaryText.Text = "";
+            return;
+        }
+
+        var pageCount = _result.Pages.Count;
+        var fileCount = _rows.Count;
+        var checkedCount = _rows.Count(row => row.IsChecked);
+        var bytes = _rows.Sum(row => row.File.Size ?? 0);
+        var issues = _result.Issues.Count;
+
+        var parts = new List<string>
+        {
+            $"{pageCount} page{(pageCount == 1 ? "" : "s")}",
+            $"{fileCount} file{(fileCount == 1 ? "" : "s")}",
+            $"{checkedCount} checked",
+            FormatSize(bytes)
+        };
+        if (issues > 0) parts.Add($"{issues} issue{(issues == 1 ? "" : "s")}");
+        if (_result.Truncated) parts.Add("limit reached");
+        SummaryText.Text = string.Join(" · ", parts);
+    }
+
+    private void UpdateActionState()
+    {
+        if (ExploreButton is null) return;
+
+        var hasRows = _rows.Count > 0;
+        var hasChecked = _rows.Any(row => row.IsChecked);
+        ExploreButton.Content = _isExploring ? "Stop exploring" : "Start exploring";
+        ExploreButton.ToolTip = _isExploring
+            ? "Stop the current exploration; already explored pages stay listed."
+            : "Explore the project's start page and collect matching files.";
+        CheckAllButton.IsEnabled = hasRows && !_isExploring;
+        UncheckAllButton.IsEnabled = hasChecked && !_isExploring;
+        UpdateAllButton.IsEnabled = _result is not null && !_isExploring;
+        AddCheckedButton.IsEnabled = hasChecked && !_isExploring;
+        DownloadCheckedButton.IsEnabled = hasChecked && !_isExploring;
+        StatisticsButton.IsEnabled = _result is not null;
+    }
+
+    private void OnCheckAll(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in _rows) row.IsChecked = true;
+        UpdateSummary();
+        UpdateActionState();
+    }
+
+    private void OnUncheckAll(object sender, RoutedEventArgs e)
+    {
+        foreach (var row in _rows) row.IsChecked = false;
+        UpdateSummary();
+        UpdateActionState();
+    }
+
+    private void OnFileCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: GrabberFileRow row }) return;
+        var index = _rows.IndexOf(row);
+        if (index < 0) return;
+
+        // The documented shift-range check: the clicked row's new state is
+        // applied to every row between the previous click and this one.
+        if (_lastCheckIndex >= 0 && index != _lastCheckIndex
+            && (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+        {
+            var state = row.IsChecked;
+            var from = Math.Min(_lastCheckIndex, index);
+            var to = Math.Max(_lastCheckIndex, index);
+            for (var i = from; i <= to; i++) _rows[i].IsChecked = state;
+        }
+
+        _lastCheckIndex = index;
+        UpdateSummary();
+        UpdateActionState();
+    }
+
+    private void OnAddChecked(object sender, RoutedEventArgs e) => AddChecked(startNow: false);
+
+    private void OnDownloadChecked(object sender, RoutedEventArgs e) => AddChecked(startNow: true);
+
+    private void AddChecked(bool startNow)
+    {
+        var checkedRows = _rows.Where(row => row.IsChecked).ToList();
+        if (checkedRows.Count == 0)
+        {
+            StatusLine.Text = "No files are checked.";
+            return;
+        }
+
+        var existing = _manager.Rows
+            .Select(row => row.Url)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = 0;
+        var skipped = 0;
+        var failed = 0;
+
+        foreach (var row in checkedRows)
+        {
+            if (!existing.Add(row.Url))
+            {
+                skipped++;
+                continue;
+            }
+
+            try
+            {
+                var request = startNow
+                    ? _manager.AddFromUrlAsync(
+                        urlText: row.Url,
+                        directory: TargetDirectory(),
+                        connections: null,
+                        description: row.File.Description,
+                        categoryOverride: CategoryOverride(),
+                        fileNameOverride: SafeFileName(row.File),
+                        authUser: _project.LoginUser,
+                        authPass: _project.LoginPassword,
+                        referrer: row.File.Referrer)
+                    : _manager.AddFromUrlDeferredAsync(
+                        urlText: row.Url,
+                        directory: TargetDirectory(),
+                        connections: null,
+                        description: row.File.Description,
+                        categoryOverride: CategoryOverride(),
+                        fileNameOverride: SafeFileName(row.File),
+                        authUser: _project.LoginUser,
+                        authPass: _project.LoginPassword,
+                        referrer: row.File.Referrer);
+                var addedRow = request.GetAwaiter().GetResult();
+                addedRow.SourceProject = _project.Id;
+                added++;
+            }
+            catch
+            {
+                failed++;
+            }
+        }
+
+        _persist();
+        _addedChecked = true;
+
+        var parts = new List<string>
+        {
+            $"{(startNow ? "Started" : "Added")} {added} checked file{(added == 1 ? "" : "s")}"
+        };
+        if (skipped > 0) parts.Add($"{skipped} already in the list");
+        if (failed > 0) parts.Add($"{failed} failed");
+        StatusLine.Text = string.Join(" · ", parts) + ".";
+    }
+
+    private string? TargetDirectory()
+    {
+        if (string.Equals(_project.SaveMode, "folder", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.IsNullOrWhiteSpace(_project.SaveDirectory) ? null : _project.SaveDirectory;
+        }
+        if (string.Equals(_project.SaveMode, "category", StringComparison.OrdinalIgnoreCase))
+        {
+            var wanted = _project.SaveCategory;
+            var category = CategoryTaxonomy.All.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, wanted, StringComparison.OrdinalIgnoreCase))
+                ?? CategoryTaxonomy.General;
+            return category.ResolveDir(_settings.DefaultDirectory);
+        }
+        // per-category: the manager detects each file's category folder.
+        return null;
+    }
+
+    private string? CategoryOverride()
+        => string.Equals(_project.SaveMode, "category", StringComparison.OrdinalIgnoreCase)
+           && !string.IsNullOrWhiteSpace(_project.SaveCategory)
+            ? _project.SaveCategory
+            : null;
+
+    private static string SafeFileName(GrabberFile file)
+    {
+        var local = Path.GetFileName(file.LocalPath);
+        return local.Length > 0 ? local : GrabberPaths.SanitizeFileName(file.FileName);
+    }
+
+    private void OnStatistics(object sender, RoutedEventArgs e)
+    {
+        if (_result is null) return;
+
+        var files = _result.Files;
+        var bytes = files.Sum(file => file.Size ?? 0);
+        var checkedCount = files.Count(file => file.IsChecked);
+        var lines = new List<string>
+        {
+            _project.Name,
+            _project.StartUrl,
+            "",
+            $"Pages explored: {_result.Pages.Count}",
+            $"Files found: {files.Count} ({checkedCount} checked)",
+            $"Total size: {FormatSize(bytes)}",
+            $"Issues: {_result.Issues.Count}",
+            $"Explored: {_result.CrawledAt.ToLocalTime():g}"
+        };
+
+        var byType = files
+            .GroupBy(file => GrabberFileRow.TypeLabel(file))
+            .OrderByDescending(group => group.Count())
+            .ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+        if (byType.Count > 0)
+        {
+            lines.Add("");
+            lines.Add("Top types:");
+            lines.AddRange(byType.Select(group => $"  {group.Key}: {group.Count()}"));
+        }
+        if (_result.Issues.Count > 0)
+        {
+            lines.Add("");
+            lines.Add("First issues:");
+            lines.AddRange(_result.Issues.Take(5).Select(issue =>
+                $"  {issue.Message} — {Shorten(issue.Url)}"));
+        }
+
+        MessageBox.Show(this, string.Join(Environment.NewLine, lines), "Grabber statistics",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void OnFileSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isExploring) return;
+        if (FilesList.SelectedItem is GrabberFileRow row)
+        {
+            StatusLine.Text = row.Url;
+        }
+    }
+
+    private void OnCopyFileUrl(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItem is GrabberFileRow row)
+        {
+            TrySetClipboard(row.Url);
+        }
+    }
+
+    private void OnCopyLocalPath(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItem is GrabberFileRow row)
+        {
+            TrySetClipboard(row.LocalPath);
+        }
+    }
+
+    private void TrySetClipboard(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            StatusLine.Text = "Copied to the clipboard.";
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Clipboard unavailable: " + ex.Message;
+        }
+    }
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        _crawlCts?.Cancel();
+        TrySaveResult();
+
+        // Step 2's "add checked files to the main list when closing" option.
+        if (_project.AddCheckedToMainList && !_addedChecked && _rows.Count > 0)
+        {
+            AddChecked(startNow: false);
+        }
+    }
+
+    private void TrySaveResult()
+    {
+        if (_result is null) return;
+        try
+        {
+            GrabberProjectStore.SaveResult(_project.Id, _result);
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Could not save the explore results: " + ex.Message;
+        }
+    }
+
+    private static string Shorten(string url)
+        => url.Length <= 90 ? url : url[..87] + "…";
+
+    internal static string FormatSize(long bytes)
+    {
+        if (bytes <= 0) return "0 B";
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        var value = (double)bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return unit == 0
+            ? $"{bytes} B"
+            : $"{value:0.#} {units[unit]}";
+    }
+}
+
+/// <summary>One checkbox row in the Grabber file list.</summary>
+public sealed class GrabberFileRow : INotifyPropertyChanged
+{
+    private readonly Action? _changed;
+    private bool _isChecked;
+
+    public GrabberFileRow(GrabberFile file, Action? changed)
+    {
+        File = file;
+        _isChecked = file.IsChecked;
+        _changed = changed;
+    }
+
+    public GrabberFile File { get; }
+
+    public bool IsChecked
+    {
+        get => _isChecked;
+        set
+        {
+            if (_isChecked == value) return;
+            _isChecked = value;
+            File.IsChecked = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChecked)));
+            _changed?.Invoke();
+        }
+    }
+
+    public string Name => File.FileName;
+    public string Url => File.Url;
+    public string LocalPath => File.LocalPath;
+    public string TypeText => TypeLabel(File);
+    public string SizeText => File.Size is { } size ? GrabberDialog.FormatSize(size) : "—";
+
+    public static string TypeLabel(GrabberFile file)
+    {
+        var extension = Path.GetExtension(file.FileName).TrimStart('.');
+        if (extension.Length > 0) return extension.ToUpperInvariant();
+
+        var contentType = file.ContentType;
+        var slash = contentType.IndexOf('/');
+        if (slash >= 0 && slash + 1 < contentType.Length) return contentType[(slash + 1)..].ToUpperInvariant();
+        return contentType.Length > 0 ? contentType.ToUpperInvariant() : "File";
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>One explored page in the Grabber's site tree.</summary>
+public sealed class GrabberTreeNode
+{
+    public GrabberTreeNode(GrabberPage page) => Page = page;
+
+    public GrabberPage Page { get; }
+    public ObservableCollection<GrabberTreeNode> Children { get; } = new();
+    public string Url => Page.Url;
+
+    public string Label
+    {
+        get
+        {
+            var title = Page.Title.Trim();
+            if (title.Length > 0) return title;
+
+            if (Uri.TryCreate(Page.Url, UriKind.Absolute, out var uri))
+            {
+                var path = uri.AbsolutePath;
+                var name = path[(path.LastIndexOf('/') + 1)..];
+                if (name.Length > 0) return Uri.UnescapeDataString(name);
+                return uri.Host + "/";
+            }
+            return Page.Url;
+        }
+    }
+}

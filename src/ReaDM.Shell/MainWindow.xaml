@@ -22,7 +22,7 @@
              Left-rail item: icon, label, count, inline queue transport.
              ================================================================== -->
         <DataTemplate x:Key="NavItemTemplate">
-            <Grid>
+            <Grid Margin="{Binding ItemMargin}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="20" />
                     <ColumnDefinition Width="*" />
@@ -408,6 +408,7 @@
                                 </StackPanel>
                                 <Button.ContextMenu>
                                     <ContextMenu Placement="Bottom" RenderTransformOrigin="0,0">
+                                        <MenuItem Header="Site Grabber…" Click="OnOpenGrabberWizard" />
                                         <MenuItem Header="Add batch download…" InputGestureText="Ctrl+Shift+B"
                                                   Click="OnAddBatch" />
                                         <MenuItem Header="Import URL list…" Click="OnImportFile" />
@@ -575,6 +576,7 @@
                                          Style="{StaticResource NavListBoxStyle}"
                                          ItemTemplate="{StaticResource NavItemTemplate}"
                                          SelectionChanged="OnCategorySelectionChanged"
+                                         MouseDoubleClick="OnCategoryDoubleClick"
                                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                          AutomationProperties.Name="Categories"
                                          AutomationProperties.AutomationId="CategoryView" />

@@ -1889,3 +1889,46 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   treated as a file only when the URL is not page-shaped; HTML detection for
   unknown types sniffs the first 1 KiB. Robots.txt parsing covers the common
   User-agent/Allow/Disallow subset with `*` and `$`.
+- ADJUST (M38b, 2026-10-29): the main action window moved into M38b so the
+  shell increment covers the whole create → explore → check → add/download
+  path. M38c keeps relative-subfolder mapping, offline link rewriting,
+  overwrite / `name_2` collision naming, and the modeless Grabber window.
+- VERIFY (M38b, 2026-10-29): `GrabberProjectStore` writes each project's crawl
+  result to `%LOCALAPPDATA%\ReaDM\grabber\<id>.json` via a temp file and move,
+  regenerates unique project names, and deletes results with the project;
+  definitions live in `AppSettings.GrabberProjects` in settings.json.
+  `GrabberWizardDialog` implements the four documented steps: start page /
+  project name / template / Basic-Digest credentials; output mode
+  (per-category, one category, one folder) plus relative, offline, overwrite,
+  and add-on-close options; current/other-site levels, subdomains, parents,
+  robots.txt, page include/exclude masks; file include/exclude masks, URL
+  masks, same-site, duplicate hiding, start-all, and a KB size range. Finish
+  validates the URL, size range, folder, and category, then persists the
+  project. The Categories rail renders a "Grabber Projects" header with
+  indented project nodes, per-project download counts, and context menus
+  (Open, Explore now, New, Delete); double-click opens a project and the
+  overflow menu opens the wizard for a new one.
+  `GrabberDialog` runs the Core crawler with Start/Stop, check/uncheck all
+  (with shift-range), Update all (keeps checks), Add checked to the main list
+  (deferred) or Download checked (starts), statistics, the explored-page tree,
+  the file list (type, size, local path), and copy URL / copy local path.
+  Results and check marks save on close/explore; the project's
+  add-checked-on-close option is honored once per session. Rows added this way
+  carry `SourceProject`, which is persisted with the download and drives the
+  "G" filter, the Grabber header count, and the per-project counts after a
+  restart.
+- VERIFY (M38b smoke): `--smoke-grabber-report` (with optional
+  `--smoke-grabber-dir`) captured all four wizard steps and the main Grabber
+  window. The synthetic result round-tripped through the store (3 pages, 4
+  files, 3 checked, 1 issue), the dialog loaded it (4 rows, 1 tree root), and
+  the temporary result was deleted. The captures exposed two layout defects —
+  the Browse button clipped on step 2 and the stock TreeViewItem foreground
+  nearly black on the dark canvas — both fixed (the folder row is now a
+  three-column grid; the item style sets the secondary text brush). The full
+  Core suite passed 146/146.
+- LIMIT (M38b): checked files are saved flat in the chosen folder (a page
+  `docs/guide.html` becomes `guide.html`; `LocalPath` subfolders are applied in
+  M38c). `OverwriteExisting` is stored but not yet honored, and the manager's
+  collision name is `name (1).ext` rather than the wizard's `index_2.html`
+  example; both are reconciled in M38c. The Grabber window is modal for now,
+  and the scheduler remains M38d.

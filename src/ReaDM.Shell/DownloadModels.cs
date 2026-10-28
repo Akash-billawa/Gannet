@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows.Media;
 using ReaDM.Core.Engine;
+using ReaDM.Core.Grabber;
 using ReaDM.Core.Models;
 
 namespace ReaDM.Shell;
@@ -217,6 +218,10 @@ public sealed class AppSettings
     public string AppearanceFontFamily { get; set; } = "Segoe UI";
     public double AppearanceFontSize { get; set; }
     public string AppearanceTheme { get; set; } = "dark";
+
+    // Saved Site Grabber projects. Definitions only; crawl results live in
+    // %LOCALAPPDATA%\ReaDM\grabber\<id>.json (GrabberProjectStore).
+    public List<GrabberProject> GrabberProjects { get; set; } = new();
 
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "settings.json");
@@ -478,6 +483,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
         "Synchronization queue" => "Sync Queue",
         _ => Queue
     };
+    // Empty for ordinary adds; the Grabber project id for rows that came from
+    // a checked Grabber file. Persisted with the row so the rail keeps grouping
+    // downloads after a restart.
+    public string SourceProject { get; set; } = "";
     internal void RaiseQueueChanged()
     {
         OnPropertyChanged(nameof(Queue));
@@ -1107,6 +1116,7 @@ public sealed class PersistedDownload
     public int Connections { get; set; }
     public string Category { get; set; } = "General";
     public string Queue { get; set; } = "General";
+    public string SourceProject { get; set; } = "";
     public string? Description { get; set; }
     public string ProxyProfile { get; set; } = "";
     public string AuthUser { get; set; } = "";
@@ -1173,6 +1183,7 @@ public static class DownloadStore
                 Connections = row.Connections,
                 Category = row.Category,
                 Queue = row.Queue,
+                SourceProject = row.SourceProject,
                 Description = row.Description,
                 ProxyProfile = row.ProxyProfileName,
                 AuthUser = row.AuthUser,
