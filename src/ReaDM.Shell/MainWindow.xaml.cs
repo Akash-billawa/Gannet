@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         ApplyTableLayout();
         ApplyTableSort();
         InitializeQueueScheduler();
+        InitializeGrabberScheduler();
         RebuildTree();
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         _refreshTimer.Tick += OnRefreshTick;
@@ -424,12 +425,18 @@ public partial class MainWindow : Window
         open.Click += (_, _) => OpenGrabberProject(project, startNow: false);
         var explore = new MenuItem { Header = "Explore now" };
         explore.Click += (_, _) => OpenGrabberProject(project, startNow: true);
+        var schedule = new MenuItem { Header = "Schedule…" };
+        schedule.Click += (_, _) => ScheduleGrabberProject(project);
+        var stopSchedule = new MenuItem { Header = "Stop scheduled run" };
+        stopSchedule.Click += (_, _) => StopGrabberSchedule(project);
         var delete = new MenuItem { Header = "Delete project" };
         delete.Click += (_, _) => DeleteGrabberProject(project);
         var create = new MenuItem { Header = "New Grabber project…" };
         create.Click += (_, _) => NewGrabberProjectInteractive();
         menu.Items.Add(open);
         menu.Items.Add(explore);
+        menu.Items.Add(schedule);
+        menu.Items.Add(stopSchedule);
         menu.Items.Add(new Separator());
         menu.Items.Add(create);
         menu.Items.Add(delete);
@@ -2501,6 +2508,11 @@ public partial class MainWindow : Window
             Owner = this
         };
         _grabberWindows[project.Id] = dialog;
+        if (_grabberRuntime.TryGetValue(project.Id, out var runtime) && runtime.Active)
+        {
+            dialog.SetScheduledBusy(true);
+            if (runtime.LastStatus.Length > 0) dialog.ShowScheduledStatus(runtime.LastStatus);
+        }
         dialog.Closed += (_, _) =>
         {
             _grabberWindows.Remove(project.Id);
@@ -2508,6 +2520,41 @@ public partial class MainWindow : Window
         };
         dialog.Show();
         RebuildTree();
+    }
+
+    private void ScheduleGrabberProject(GrabberProject project)
+    {
+        var dialog = new GrabberScheduleDialog(project) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            _settings.Save();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not save the schedule: {ex.Message}", "Site Grabber",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        if (GrabberSchedule.ParseMode(project.ScheduleMode) == GrabberScheduleMode.None
+            && _grabberRuntime.TryGetValue(project.Id, out var runtime) && runtime.Active)
+        {
+            StopGrabberRun(project, runtime, "the schedule was cleared", manual: true);
+        }
+        StatusLine.Text = $"{project.Name}: {GrabberSchedule.Describe(project)}";
+        RebuildTree();
+    }
+
+    private void StopGrabberSchedule(GrabberProject project)
+    {
+        if (_grabberRuntime.TryGetValue(project.Id, out var runtime) && runtime.Active)
+        {
+            StopGrabberRun(project, runtime, "stopped from the project menu", manual: true);
+            StatusLine.Text = $"{project.Name}: scheduled run stopped.";
+            return;
+        }
+        StatusLine.Text = $"{project.Name}: no scheduled run is active.";
     }
 
     private void DeleteGrabberProject(GrabberProject project)
@@ -2531,6 +2578,15 @@ public partial class MainWindow : Window
         }
 
         GrabberProjectStore.DeleteResult(project.Id);
+        GrabberProjectStore.DeleteSync(project.Id);
+        if (_grabberRuntime.TryGetValue(project.Id, out var runtime))
+        {
+            if (runtime.Active)
+            {
+                StopGrabberRun(project, runtime, "the project was deleted", manual: true);
+            }
+            _grabberRuntime.Remove(project.Id);
+        }
         if (_grabberWindows.TryGetValue(project.Id, out var openWindow))
         {
             openWindow.Close();
@@ -4313,6 +4369,123 @@ public partial class MainWindow : Window
                 placementProject, _settings, completedRows);
             lines.Add($"REWRITE_IDEMPOTENT={secondPass == 0}");
 
+            // M38d schedule dialog: a real window, deterministic values, and
+            // the same TryCommit path the OK button uses.
+            var onceProject = project.Clone();
+            var scheduleDialog = new GrabberScheduleDialog(onceProject) { Owner = this };
+            scheduleDialog.SmokeConfigure("once", "2026-10-30 09:30", "18:00", "",
+                60, GrabberScheduleAction.DownloadChecked, "none");
+            scheduleDialog.Show();
+            scheduleDialog.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            scheduleDialog.UpdateLayout();
+            CaptureDialog(scheduleDialog, Path.Combine(directory, "grabber-schedule.png"));
+            var onceCommitted = scheduleDialog.TryCommit();
+            scheduleDialog.Close();
+            var onceValid = onceCommitted
+                && onceProject.ScheduleMode == "once"
+                && onceProject.ScheduleStart == "2026-10-30 09:30"
+                && onceProject.ScheduleStop == "18:00"
+                && onceProject.ScheduleDownloadChecked
+                && !onceProject.OverwriteExisting;
+            lines.Add($"SCHEDULE_ONCE={onceValid}");
+
+            var periodicProject = project.Clone();
+            var periodicDialog = new GrabberScheduleDialog(periodicProject) { Owner = this };
+            periodicDialog.SmokeConfigure("periodic", "08:00", "18:00", "1,3", 30,
+                GrabberScheduleAction.DownloadChecked, "none");
+            periodicDialog.Show();
+            periodicDialog.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            periodicDialog.UpdateLayout();
+            CaptureDialog(periodicDialog, Path.Combine(directory, "grabber-schedule-periodic.png"));
+            var periodicCommitted = periodicDialog.TryCommit();
+            periodicDialog.Close();
+            var periodicValid = periodicCommitted
+                && periodicProject.ScheduleMode == "periodic"
+                && periodicProject.ScheduleStart == "08:00"
+                && periodicProject.ScheduleStop == "18:00"
+                && periodicProject.ScheduleDays == "1,3"
+                && periodicProject.SchedulePeriodMinutes == 30
+                && periodicProject.ScheduleDownloadChecked
+                && periodicProject.OverwriteExisting;
+            lines.Add($"SCHEDULE_PERIODIC={periodicValid}");
+            var scheduleNow = new DateTime(2026, 10, 28, 9, 0, 0, DateTimeKind.Local);
+            var due = GrabberSchedule.Evaluate(periodicProject, scheduleNow);
+            var afterWindow = GrabberSchedule.Evaluate(periodicProject, scheduleNow.Date.AddHours(19));
+            var dueValid = due.Due && due.OverwriteExisting
+                && due.Action == GrabberScheduleAction.DownloadChecked;
+            lines.Add($"SCHEDULE_DUE={dueValid}");
+            lines.Add($"SCHEDULE_NOT_DUE={!afterWindow.Due}");
+
+            // M38d periodic change detection against real local files.
+            var syncDir = Path.Combine(placementDir, "sync");
+            Directory.CreateDirectory(Path.Combine(syncDir, "media"));
+            var syncPath = Path.Combine(syncDir, "media", "diagram.png");
+            File.WriteAllBytes(syncPath, new byte[148_480]);
+            var syncProject = project.Clone();
+            syncProject.SaveDirectory = syncDir;
+            syncProject.UseRelativeSubfolders = true;
+            syncProject.OverwriteExisting = true;
+            var syncFile = new GrabberFile
+            {
+                Url = "https://example.test/media/diagram.png",
+                FileName = "diagram.png",
+                LocalPath = "media/diagram.png",
+                Size = 148_480,
+                LastModified = "Thu, 29 Oct 2026 09:00:00 GMT",
+                ETag = "abc"
+            };
+            var syncManifest = new GrabberSyncManifest();
+            syncManifest.Set(syncFile.Url, new GrabberFileStamp(148_480,
+                "Thu, 29 Oct 2026 09:00:00 GMT", "abc", syncPath));
+            var unchanged = SelectSyncFiles(syncProject, _settings, Array.Empty<DownloadRow>(),
+                new[] { syncFile }, syncManifest, GrabberScheduleAction.ExploreAndDownload);
+            lines.Add($"SYNC_UNCHANGED={unchanged.Count == 0}");
+
+            // First pass without a stamp: an already listed row at the exact
+            // path must be reused, not pushed to name_2 by path reservation.
+            var freshManifest = new GrabberSyncManifest();
+            var existingSyncRow = new DownloadRow
+            {
+                Url = syncFile.Url,
+                TargetPath = syncPath,
+                State = DownloadState.Completed,
+                SourceProject = projectId
+            };
+            var fresh = SelectSyncFiles(syncProject, _settings, new[] { existingSyncRow },
+                new[] { syncFile }, freshManifest, GrabberScheduleAction.ExploreAndDownload);
+            var freshSeeded = freshManifest.Find(syncFile.Url) is not null;
+            lines.Add($"SYNC_ROW_PATH={fresh.Count == 0 && freshSeeded}");
+
+            syncFile.Size = 148_481;
+            var freshChanged = SelectSyncFiles(syncProject, _settings, new[] { existingSyncRow },
+                new[] { syncFile }, freshManifest, GrabberScheduleAction.ExploreAndDownload);
+            var freshChangedPath = freshChanged.Count == 1
+                && string.Equals(freshChanged[0].TargetPath, syncPath, StringComparison.OrdinalIgnoreCase);
+            lines.Add($"SYNC_ROW_CHANGED={freshChangedPath}");
+            syncFile.Size = 148_480;
+
+            GrabberProjectStore.SaveSync(projectId, syncManifest);
+            var loadedSync = GrabberProjectStore.LoadSync(projectId);
+            lines.Add($"SYNC_ROUNDTRIP={loadedSync.Find(syncFile.Url)?.ETag == "abc"}");
+
+            syncFile.Size = 148_481;
+            var changed = SelectSyncFiles(syncProject, _settings, Array.Empty<DownloadRow>(),
+                new[] { syncFile }, syncManifest, GrabberScheduleAction.ExploreAndDownload);
+            var changedValid = changed.Count == 1
+                && string.Equals(changed[0].TargetPath, syncPath, StringComparison.OrdinalIgnoreCase);
+            lines.Add($"SYNC_CHANGED={changedValid}");
+
+            syncFile.IsChecked = false;
+            var uncheckedFiles = SelectSyncFiles(syncProject, _settings, Array.Empty<DownloadRow>(),
+                new[] { syncFile }, syncManifest, GrabberScheduleAction.DownloadChecked);
+            lines.Add($"SYNC_CHECKED_FILTER={uncheckedFiles.Count == 0}");
+
+            File.Delete(syncPath);
+            syncFile.Size = 148_480;
+            var missing = SelectSyncFiles(syncProject, _settings, Array.Empty<DownloadRow>(),
+                new[] { syncFile }, syncManifest, GrabberScheduleAction.ExploreAndDownload);
+            lines.Add($"SYNC_MISSING={missing.Count == 1}");
+
             wizard = new GrabberWizardDialog(_settings) { Owner = this };
             wizard.SmokeConfigure(project.StartUrl, project.Name);
             wizard.Show();
@@ -4348,7 +4521,9 @@ public partial class MainWindow : Window
             grabberShown = false;
 
             GrabberProjectStore.DeleteResult(projectId);
+            GrabberProjectStore.DeleteSync(projectId);
             lines.Add($"RESULT_DELETED={!File.Exists(GrabberProjectStore.ResultPath(projectId))}");
+            lines.Add($"SYNC_DELETED={!File.Exists(GrabberProjectStore.SyncPath(projectId))}");
             lines.Add("DONE=1");
         }
         catch (Exception ex)
@@ -4361,6 +4536,7 @@ public partial class MainWindow : Window
             if (wizardShown) wizard?.Close();
             if (grabberShown) grabber?.Close();
             GrabberProjectStore.DeleteResult(projectId);
+            GrabberProjectStore.DeleteSync(projectId);
             if (placementDir is not null)
             {
                 try { Directory.Delete(placementDir, recursive: true); } catch { }

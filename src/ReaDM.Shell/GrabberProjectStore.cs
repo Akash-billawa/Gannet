@@ -24,6 +24,52 @@ public static class GrabberProjectStore
 
     public static string ResultPath(string id) => Path.Combine(Root, id + ".json");
 
+    public static string SyncPath(string id) => Path.Combine(Root, id + ".sync.json");
+
+    public static GrabberSyncManifest LoadSync(string id)
+    {
+        try
+        {
+            var path = SyncPath(id);
+            if (!File.Exists(path)) return new GrabberSyncManifest();
+            return JsonSerializer.Deserialize<GrabberSyncManifest>(
+                File.ReadAllText(path), JsonOptions) ?? new GrabberSyncManifest();
+        }
+        catch
+        {
+            return new GrabberSyncManifest();
+        }
+    }
+
+    public static void SaveSync(string id, GrabberSyncManifest manifest)
+    {
+        Directory.CreateDirectory(Root);
+        var path = SyncPath(id);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(manifest, JsonOptions));
+        try
+        {
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch { }
+            throw;
+        }
+    }
+
+    public static void DeleteSync(string id)
+    {
+        try
+        {
+            var path = SyncPath(id);
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch
+        {
+        }
+    }
+
     public static GrabberCrawlResult? LoadResult(string id)
     {
         try

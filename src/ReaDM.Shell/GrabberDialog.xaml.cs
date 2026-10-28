@@ -30,6 +30,7 @@ public partial class GrabberDialog : Window
     private List<GrabberFileRow> _rows = new();
     private CancellationTokenSource? _crawlCts;
     private bool _isExploring;
+    private bool _scheduledBusy;
     private bool _addedChecked;
     private int _lastCheckIndex = -1;
 
@@ -58,7 +59,7 @@ public partial class GrabberDialog : Window
     protected override void OnContentRendered(EventArgs e)
     {
         base.OnContentRendered(e);
-        if (_startOnOpen) _ = ExploreAsync(preserveChecks: false);
+        if (_startOnOpen && !_scheduledBusy) _ = ExploreAsync(preserveChecks: false);
     }
 
     // Scripted verification builds a dialog from a deterministic result without
@@ -73,6 +74,34 @@ public partial class GrabberDialog : Window
 
     internal int SmokeRowCount => _rows.Count;
     internal int SmokePageCount => PageTree.Items.Count;
+
+    internal bool IsExploring => _isExploring;
+
+    /// <summary>The result currently shown, including unsaved check edits.</summary>
+    internal GrabberCrawlResult? CurrentResult => _result;
+
+    /// <summary>
+    /// Marks the window as driven by the scheduler. The user-facing action
+    /// buttons stay disabled until the scheduled run ends, but closing the
+    /// window remains safe: the run continues without it.
+    /// </summary>
+    internal void SetScheduledBusy(bool busy)
+    {
+        _scheduledBusy = busy;
+        UpdateActionState();
+    }
+
+    internal void ShowScheduledStatus(string status)
+    {
+        StatusLine.Text = status;
+    }
+
+    internal void ApplyScheduledResult(GrabberCrawlResult result, string status)
+    {
+        _result = result;
+        BuildViews();
+        StatusLine.Text = status;
+    }
 
     private async void OnExplore(object sender, RoutedEventArgs e)
     {
@@ -93,7 +122,7 @@ public partial class GrabberDialog : Window
 
     private async Task ExploreAsync(bool preserveChecks)
     {
-        if (_isExploring) return;
+        if (_isExploring || _scheduledBusy) return;
 
         Dictionary<string, bool>? previousChecks = null;
         if (preserveChecks && _result is { } previous)
@@ -218,15 +247,17 @@ public partial class GrabberDialog : Window
 
         var hasRows = _rows.Count > 0;
         var hasChecked = _rows.Any(row => row.IsChecked);
+        var idle = !_isExploring && !_scheduledBusy;
         ExploreButton.Content = _isExploring ? "Stop exploring" : "Start exploring";
         ExploreButton.ToolTip = _isExploring
             ? "Stop the current exploration; already explored pages stay listed."
             : "Explore the project's start page and collect matching files.";
-        CheckAllButton.IsEnabled = hasRows && !_isExploring;
-        UncheckAllButton.IsEnabled = hasChecked && !_isExploring;
-        UpdateAllButton.IsEnabled = _result is not null && !_isExploring;
-        AddCheckedButton.IsEnabled = hasChecked && !_isExploring;
-        DownloadCheckedButton.IsEnabled = hasChecked && !_isExploring;
+        ExploreButton.IsEnabled = !_scheduledBusy;
+        CheckAllButton.IsEnabled = hasRows && idle;
+        UncheckAllButton.IsEnabled = hasChecked && idle;
+        UpdateAllButton.IsEnabled = _result is not null && idle;
+        AddCheckedButton.IsEnabled = hasChecked && idle;
+        DownloadCheckedButton.IsEnabled = hasChecked && idle;
         StatisticsButton.IsEnabled = _result is not null;
     }
 
@@ -439,13 +470,29 @@ public partial class GrabberDialog : Window
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
+    private void OnSchedule(object sender, RoutedEventArgs e)
+    {
+        var dialog = new GrabberScheduleDialog(_project) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            _settings.Save();
+            StatusLine.Text = GrabberSchedule.Describe(_project);
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Could not save the schedule: " + ex.Message;
+        }
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         _crawlCts?.Cancel();
         TrySaveResult();
 
         // Step 2's "add checked files to the main list when closing" option.
-        if (_project.AddCheckedToMainList && !_addedChecked && _rows.Count > 0)
+        if (_project.AddCheckedToMainList && !_addedChecked && _rows.Count > 0
+            && !_scheduledBusy)
         {
             AddChecked(startNow: false);
         }

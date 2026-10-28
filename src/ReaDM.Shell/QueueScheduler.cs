@@ -444,44 +444,51 @@ public partial class MainWindow
         LogQueueScheduler($"AFTER_ACTION={action} queue={def.Name}");
         try
         {
-            switch (action)
-            {
-                case "exit":
-                    Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Close());
-                    break;
-                case "shutdown":
-                    Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0" + (def.ForceClose ? " /f" : ""))
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
-                    break;
-                case "sleep":
-                    Process.Start(new ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
-                    break;
-                case "hibernate":
-                    Process.Start(new ProcessStartInfo("shutdown.exe", "/h")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
-                    break;
-                case "open-file":
-                    if (!string.IsNullOrWhiteSpace(def.AfterActionFile)) OpenAfterActionFile(def.AfterActionFile);
-                    break;
-                case "hangup":
-                    // The reference exposes this action; ReaDM has no dial-up
-                    // connection to hang up, so it is intentionally a no-op.
-                    break;
-            }
+            RunAfterActionCore(action, def.AfterActionFile, def.ForceClose);
         }
         catch (Exception ex)
         {
             LogQueueScheduler($"AFTER_ACTION_ERROR={ex.Message}");
+        }
+    }
+
+    // Shared by the queue scheduler and the Site Grabber scheduler. A manual
+    // Stop never reaches this method; only a run that completed on its own.
+    private void RunAfterActionCore(string action, string? file, bool forceClose = false)
+    {
+        switch (action)
+        {
+            case "exit":
+                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Close());
+                break;
+            case "shutdown":
+                Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0" + (forceClose ? " /f" : ""))
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                break;
+            case "sleep":
+                Process.Start(new ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                break;
+            case "hibernate":
+                Process.Start(new ProcessStartInfo("shutdown.exe", "/h")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                break;
+            case "open-file":
+                if (!string.IsNullOrWhiteSpace(file)) OpenAfterActionFile(file);
+                break;
+            case "hangup":
+                // The reference exposes this action; ReaDM has no dial-up
+                // connection to hang up, so it is intentionally a no-op.
+                break;
         }
     }
 

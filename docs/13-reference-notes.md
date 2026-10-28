@@ -1968,3 +1968,49 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   files downloaded after that page was converted are not linked into it. Offline
   conversion is best-effort (a locked page is retried on the next completion).
   The Grabber scheduler remains M38d.
+- VERIFY (M38d, 2026-10-29): `GrabberSchedule` stores a one-time local
+  `yyyy-MM-dd HH:mm` start or a periodic `HH:mm` start, optional stop, weekday
+  mask, and repeat period. A periodic stop earlier than the start crosses
+  midnight; without a stop the run ends at midnight. A periodic action is
+  always explore+download (explore-only is promoted), and periodic runs report
+  `OverwriteExisting = true`. `ScheduleLastRun` persists across restarts and
+  guards both modes (one-time never repeats; periodic waits out its period).
+  `GrabberSync` records per-URL remote size, ETag, and Last-Modified in
+  `%LOCALAPPDATA%\ReaDM\grabber\<id>.sync.json`. A periodic pass always
+  downloads a missing local file or a file with unknown remote size, compares
+  size/ETag/Last-Modified when a stamp exists, and otherwise compares the local
+  size and seeds the stamp. `GrabberScheduler` is a 1-second dispatcher loop:
+  it skips a project while its dialog is exploring or its rows are
+  probing/running/queued, crawls headlessly through the Core crawler, hands
+  checked files to `DownloadManager`, reuses an open stopped project window,
+  and disables that window's action buttons until the run ends. A run settles,
+  waits 10 seconds, then runs the after-action through the same
+  `RunAfterActionCore` as queue scheduling; a manual "Stop scheduled run"
+  suppresses the after-action, while a stop-time stop does not. The schedule
+  dialog exposes one-time vs periodic, the three actions, start date/time, stop
+  time, weekday mask, repeat period, and after-action (hangup stays
+  unsupported). The one-time start date is a validated `yyyy-MM-dd` mono input
+  instead of a stock calendar control, matching the app's dark theme; the
+  dialog sizes to its content up to the work area, so periodic options do not
+  hide below the fold. Rail context menus gained Schedule and Stop scheduled
+  run; the project window gained Schedule. Statistics was already delivered
+  with the M38b dialog.
+- VERIFY (M38d smoke): the extended `--smoke-grabber-report` run asserted the
+  dialog commit paths for one-time and periodic schedules (including forced
+  overwrite), due/not-due evaluation, unchanged/changed/missing change
+  detection, first-pass row-path reuse without a stamp (no `name_2` duplicate),
+  `DownloadChecked` filtering, manifest round-trip, and manifest deletion with
+  the project. It also captured the schedule dialog. No live network scheduled
+  run is attempted. The full Core suite passed 180/180 (19 focused schedule and
+  sync tests).
+- LIMIT (M38d): scheduled projects run only while ReaDM is running; there is no
+  Windows service, and a one-time start missed while the app was closed runs
+  late (until its stop window passes) rather than being replayed at boot.
+  Grabber downloads use `DownloadManager`, so they inherit its retry policy
+  instead of the reference's fixed two attempts per file. Change detection
+  trusts the crawler's probe metadata; a server without ETag/Last-Modified and
+  an unchanged size is treated as unchanged. A cross-midnight periodic window
+  is not newly started after midnight when the weekday mask excludes the new
+  day (an already active run still stops at its stop time). Schedule times are
+  local wall-clock values; a daylight-saving or manual clock change can delay
+  or skip a start. Modem hangup remains a no-op.

@@ -72,6 +72,12 @@ public sealed class GrabberProject
     public string ScheduleStart { get; set; } = "";
     public string ScheduleStop { get; set; } = "";
     public int SchedulePeriodMinutes { get; set; } = 60;
+    // 0 = Sunday through 6 = Saturday, comma separated. Empty = every day.
+    public string ScheduleDays { get; set; } = "";
+    // Local time of the last scheduled start (yyyy-MM-dd HH:mm:ss). It keeps a
+    // one-time project from firing twice and throttles periodic runs across
+    // application restarts.
+    public string ScheduleLastRun { get; set; } = "";
     public bool ScheduleExploreOnly { get; set; }
     public bool ScheduleDownloadAll { get; set; }
     public bool ScheduleDownloadChecked { get; set; }
@@ -168,6 +174,8 @@ public sealed class GrabberProject
         ScheduleStart = ScheduleStart,
         ScheduleStop = ScheduleStop,
         SchedulePeriodMinutes = SchedulePeriodMinutes,
+        ScheduleDays = ScheduleDays,
+        ScheduleLastRun = ScheduleLastRun,
         ScheduleExploreOnly = ScheduleExploreOnly,
         ScheduleDownloadAll = ScheduleDownloadAll,
         ScheduleDownloadChecked = ScheduleDownloadChecked,

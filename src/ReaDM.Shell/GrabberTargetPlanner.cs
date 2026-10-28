@@ -20,13 +20,15 @@ public sealed class GrabberTargetPlanner
 {
     private readonly GrabberProject _project;
     private readonly AppSettings _settings;
+    private readonly bool _overwrite;
     private readonly HashSet<string> _reserved = new(StringComparer.OrdinalIgnoreCase);
 
     public GrabberTargetPlanner(GrabberProject project, AppSettings settings,
-        IEnumerable<string>? alreadyClaimed = null)
+        IEnumerable<string>? alreadyClaimed = null, bool? overwriteOverride = null)
     {
         _project = project;
         _settings = settings;
+        _overwrite = overwriteOverride ?? project.OverwriteExisting;
         foreach (var path in alreadyClaimed ?? [])
         {
             if (!string.IsNullOrWhiteSpace(path)) _reserved.Add(Path.GetFullPath(path));
@@ -57,7 +59,7 @@ public sealed class GrabberTargetPlanner
 
         var directory = Path.GetDirectoryName(fullPath) ?? Path.GetFullPath(root);
         var fileName = Path.GetFileName(fullPath);
-        var allowExisting = _project.OverwriteExisting;
+        var allowExisting = _overwrite;
 
         if (!allowExisting)
         {
@@ -79,6 +81,42 @@ public sealed class GrabberTargetPlanner
         var plan = new GrabberTargetPlan(directory, fileName, allowExisting);
         _reserved.Add(Path.GetFullPath(plan.FullPath));
         return plan;
+    }
+
+    /// <summary>True when a previously recorded target still belongs to this
+    /// project's output folder. A moved project must not overwrite a file that
+    /// now lives outside the current root.</summary>
+    public bool IsUnderRoot(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var root = RootForMode();
+            var rootFull = Path.GetFullPath(root);
+            if (!rootFull.EndsWith(Path.DirectorySeparatorChar))
+                rootFull += Path.DirectorySeparatorChar;
+            var targetFull = Path.GetFullPath(path);
+            return targetFull.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private string RootForMode()
+    {
+        if (string.Equals(_project.SaveMode, "folder", StringComparison.OrdinalIgnoreCase))
+        {
+            return !string.IsNullOrWhiteSpace(_project.SaveDirectory)
+                ? _project.SaveDirectory
+                : _settings.DefaultDirectory;
+        }
+        if (string.Equals(_project.SaveMode, "category", StringComparison.OrdinalIgnoreCase))
+        {
+            return FindCategory(_project.SaveCategory).ResolveDir(_settings.DefaultDirectory);
+        }
+        return _settings.DefaultDirectory;
     }
 
     private string RootFor(GrabberFile file)

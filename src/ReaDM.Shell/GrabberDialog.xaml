@@ -61,6 +61,10 @@
                 <Button x:Name="StatisticsButton" Content="Statistics…" Margin="8,0,0,0" MinWidth="86"
                         Style="{StaticResource DialogSecondaryButtonStyle}"
                         Click="OnStatistics" AutomationProperties.Name="Grabber statistics" />
+                <Button x:Name="ScheduleButton" Content="Schedule…" Margin="8,0,0,0" MinWidth="86"
+                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                        Click="OnSchedule" AutomationProperties.Name="Grabber schedule"
+                        ToolTip="Choose a one-time or periodic synchronization schedule for this project." />
             </WrapPanel>
         </Border>
 
