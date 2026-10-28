@@ -1816,3 +1816,76 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   surfaces the error rather than silently dropping a checkpoint. The
   journal writer remains synchronous; there is no background queue.
 
+
+## 2026-10-28 - M38 research: Site Grabber (planned in four chunks)
+
+- OBSERVED (official IDM Grabber documentation, 2026): the Grabber is a
+  four-step wizard. Step 1 sets the start page (http assumed when no scheme),
+  project name, login, optional manual-login page and logout pages, and a
+  project template. Step 2 sets the output folder (per-category, one category,
+  or one folder), "use original relative subfolders", "convert links for
+  offline browsing", overwrite vs `name_2`, and "add checked files to IDM".
+  Step 3 filters explored pages: current-site levels and other-site levels,
+  ignore popups, don't explore parent directories, explore all sites within
+  the main domain, JavaScript evaluation, and include/exclude domain/path
+  wildcards. Step 4 filters downloaded files: include/exclude masks
+  (comma-separated, `*` wildcard, `<start page>` expression), this-site-only,
+  hide duplicate name+size, download all matched immediately, path/domain
+  include/exclude, and min/max size.
+- OBSERVED (main dialog): toolbar Start/Stop Exploring, Check/Uncheck All,
+  Start/Stop Downloading, Add checked files to the main list and queue,
+  Update all, Schedule, Statistics; a site-structure tree plus a file list;
+  per-file open/open-folder/properties/copy URL/referrer; shift-range checks.
+  Saved projects appear under "Grabber projects" in the Categories tree with
+  open/schedule/delete. The Grabber scheduler supports one-time
+  explore / explore+download / download-checked, periodic synchronization with
+  start/stop times and overwrite, after-actions, and only two download
+  attempts per file. Grabber settings control explore/download concurrency,
+  description-from-link-text, and IE-cache lookup.
+- INFERRED (our design): the crawler is UI-neutral in `ReaDM.Core.Grabber`,
+  uses the same HTTP client policy as downloads, explores only HTTP(S) pages,
+  treats `ftp://` links as files, and never writes payloads itself. HTML links
+  are extracted by a small tolerant tokenizer (`href`, `src`, `srcset`,
+  `poster`, `action`, `<base>`, CSS `url()`, entity decoding), because the
+  project ships no third-party parser. Depth 0 means the start page itself;
+  other-site pages use their own level counter. Robots.txt is honored by
+  default for `ReaDM-Grabber`, with an option to disable it. Files are probed
+  with HEAD (Range-GET fallback) for size/type/time, deduped by canonical URL
+  and optionally by name+size, and filtered by masks and size. Projects store
+  definitions in settings.json and crawl results under
+  `%LOCALAPPDATA%\ReaDM\grabber\<id>.json`; checked files enter the normal
+  `DownloadManager`, so segmentation, resume, queues, and duplicate policy
+  stay identical.
+- PLAN: M38a = Core project model, HTML link extractor, polite crawler,
+  path mapping, and tests against an in-process multi-page site. M38b = wizard,
+  project store, and Categories-rail project nodes. M38c = main action dialog,
+  check/add/download, relative folders, and offline link rewriting.
+  M38d = Grabber scheduler, statistics, and periodic synchronization.
+- LIMIT (deferred from v1): JavaScript evaluation on pages, manual browser
+  login capture, IE-cache lookup, custom templates, and thumbnail previews.
+- VERIFY (M38a, 2026-10-28): the Core increment is implemented and the full
+  suite passes 146/146 (107 prior + 39 new). `GrabberModels` holds the project
+  definition, template presets, page/file/issue/result types; `GrabberPaths`
+  maps site paths to safe relative names (original subfolders, reserved-name
+  escaping, traversal neutralization, length clamp with extension kept, a
+  stable eight-hex query suffix, `name_2` collision naming, and a
+  `GetSafeFullPath` escape guard); `HtmlLinkExtractor` handles `href`, `src`,
+  `srcset`, `poster`, `data`, form `action`, `<base>`, meta refresh, CSS
+  `url()`, `<a download>`, entities, and drops script/data/mail/blob links.
+  `GrabberCrawler` explores breadth first with separate current-site and
+  other-site level counters (0 = start page only; other-site 0 = none),
+  honours page include/exclude wildcards, `<start page>`, download URL masks,
+  file include/exclude masks, min/max size, same-site filtering, optional
+  name+size duplicate hiding (disabled with relative subfolders, as documented),
+  robots.txt with longest-match Allow/Disallow, HEAD probing with a Range-GET
+  fallback, content-disposition names, redirects, FTP links as unprobed files,
+  cancellation, and page/file/issue progress. Tests use a raw TcpListener
+  server bound to every IPv4 interface so 127.0.0.1 and 127.0.0.2 are
+  distinct sites without DNS; the focused Grabber suite passed three
+  consecutive runs and the full Core suite passed 146/146.
+- LIMIT (M38a): pages are fetched sequentially (the concurrency setting bounds
+  parallel file probes); form-login automation, proxy selection, and the Shell
+  intake/store are M38b-d. A site that omits Content-Type on a probed file is
+  treated as a file only when the URL is not page-shaped; HTML detection for
+  unknown types sniffs the first 1 KiB. Robots.txt parsing covers the common
+  User-agent/Allow/Disallow subset with `*` and `$`.
