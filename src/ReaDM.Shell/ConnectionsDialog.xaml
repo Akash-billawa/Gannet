@@ -3,20 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Connections" Height="430" Width="700" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="#161b22" Foreground="#e6edf3">
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TextBlock x:Name="HeaderText" Grid.Row="0" Foreground="#e6edf3"
+        <TextBlock x:Name="HeaderText" Grid.Row="0" Foreground="{DynamicResource TextPrimaryBrush}"
                    FontWeight="SemiBold" Margin="0,0,0,8" Text="Connections" />
         <DataGrid x:Name="Grid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
                   CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="None"
-                  Background="#0d1117" Foreground="#e6edf3" RowBackground="#0d1117"
-                  AlternatingRowBackground="#161b22" BorderBrush="#30363d"
-                  HorizontalGridLinesBrush="#21262d" VerticalGridLinesBrush="#21262d">
+                  Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" RowBackground="{DynamicResource InputBrush}"
+                  AlternatingRowBackground="{DynamicResource ModalCanvasBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}"
+                  HorizontalGridLinesBrush="{DynamicResource Surface2Brush}" VerticalGridLinesBrush="{DynamicResource Surface2Brush}">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Connection" Binding="{Binding Connection}" Width="90" />
                 <DataGridTextColumn Header="Segment" Binding="{Binding Segment}" Width="70" />

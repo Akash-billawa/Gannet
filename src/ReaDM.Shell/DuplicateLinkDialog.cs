@@ -16,9 +16,9 @@ internal sealed class DuplicateLinkDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        Background = Brush("#161b22");
-        Foreground = Brush("#e6edf3");
-        FontFamily = new FontFamily("Segoe UI");
+        Background = ThemeBrush("ModalCanvasBrush");
+        Foreground = ThemeBrush("TextPrimaryBrush");
+        FontFamily = ThemeFont();
         FontSize = 13;
 
         var root = new Grid { Margin = new Thickness(22, 20, 22, 18) };
@@ -32,14 +32,14 @@ internal sealed class DuplicateLinkDialog : Window
             Text = "This link is already in the download list.",
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#e6edf3")
+            Foreground = ThemeBrush("TextPrimaryBrush")
         };
         root.Children.Add(title);
 
         var detail = new Border
         {
-            Background = Brush("#0d1117"),
-            BorderBrush = Brush("#30363d"),
+            Background = ThemeBrush("InputBrush"),
+            BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(10, 8, 10, 8),
@@ -50,12 +50,12 @@ internal sealed class DuplicateLinkDialog : Window
         {
             Text = duplicate.FileNameText,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("#e6edf3")
+            Foreground = ThemeBrush("TextPrimaryBrush")
         });
         detailText.Children.Add(new TextBlock
         {
             Text = duplicate.Url,
-            Foreground = Brush("#8b949e"),
+            Foreground = ThemeBrush("TextSecondaryBrush"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0)
         });
@@ -66,7 +66,7 @@ internal sealed class DuplicateLinkDialog : Window
         var prompt = new TextBlock
         {
             Text = "What should ReaDM do with the new link?",
-            Foreground = Brush("#c9d1d9"),
+            Foreground = ThemeBrush("TextPrimaryBrush"),
             Margin = new Thickness(0, 14, 0, 0)
         };
         Grid.SetRow(prompt, 2);
@@ -99,9 +99,9 @@ internal sealed class DuplicateLinkDialog : Window
             MinWidth = 88,
             Padding = new Thickness(14, 6, 14, 6),
             Margin = new Thickness(8, 0, 0, 0),
-            Background = Brush(primary ? "#1f6feb" : "#21262d"),
-            Foreground = Brush("#e6edf3"),
-            BorderBrush = Brush("#30363d"),
+            Background = primary ? ThemeBrush("AccentBrush") : ThemeBrush("Surface2Brush"),
+            Foreground = primary ? Brushes.White : ThemeBrush("TextPrimaryBrush"),
+            BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
             IsDefault = primary
         };
@@ -113,6 +113,8 @@ internal sealed class DuplicateLinkDialog : Window
         return button;
     }
 
-    private static SolidColorBrush Brush(string hex) =>
-        new((Color)ColorConverter.ConvertFromString(hex));
+    private static Brush ThemeBrush(string key) => ThemeManager.GetBrush(key);
+
+    private static FontFamily ThemeFont() =>
+        Application.Current?.TryFindResource("UiFontFamily") as FontFamily ?? new FontFamily("Segoe UI");
 }

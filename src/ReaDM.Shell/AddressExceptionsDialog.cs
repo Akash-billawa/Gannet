@@ -30,9 +30,9 @@ internal sealed class AddressExceptionsDialog : Window
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Background = Brush("#161b22");
-        Foreground = Brush("#e6edf3");
-        FontFamily = new FontFamily("Segoe UI");
+        Background = ThemeBrush("ModalCanvasBrush");
+        Foreground = ThemeBrush("TextPrimaryBrush");
+        FontFamily = ThemeFont();
         FontSize = 13;
 
         var root = new Grid { Margin = new Thickness(18, 16, 18, 16) };
@@ -44,7 +44,7 @@ internal sealed class AddressExceptionsDialog : Window
         var hint = new TextBlock
         {
             Text = "URLs containing these fragments are left to the browser. Wildcards: * and ?",
-            Foreground = Brush("#8b949e"),
+            Foreground = ThemeBrush("TextSecondaryBrush"),
             Margin = new Thickness(0, 0, 0, 10),
             TextWrapping = TextWrapping.Wrap
         };
@@ -52,15 +52,15 @@ internal sealed class AddressExceptionsDialog : Window
 
         var listBorder = new Border
         {
-            Background = Brush("#0d1117"),
-            BorderBrush = Brush("#30363d"),
+            Background = ThemeBrush("InputBrush"),
+            BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(1)
         };
         _list.Background = Brushes.Transparent;
         _list.BorderThickness = new Thickness(0);
-        _list.Foreground = Brush("#e6edf3");
+        _list.Foreground = ThemeBrush("TextPrimaryBrush");
         _list.SelectionChanged += (_, _) =>
         {
             if (_list.SelectedItem is string selected) _input.Text = selected;
@@ -75,9 +75,9 @@ internal sealed class AddressExceptionsDialog : Window
         editor.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         editor.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         editor.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _input.Background = Brush("#0d1117");
-        _input.Foreground = Brush("#e6edf3");
-        _input.BorderBrush = Brush("#30363d");
+        _input.Background = ThemeBrush("InputBrush");
+        _input.Foreground = ThemeBrush("TextPrimaryBrush");
+        _input.BorderBrush = ThemeBrush("ModalSecondaryBorderBrush");
         _input.BorderThickness = new Thickness(1);
         _input.Padding = new Thickness(6, 4, 6, 4);
         _input.ToolTip = "Address pattern, for example https://example.com/private/*";
@@ -182,15 +182,17 @@ internal sealed class AddressExceptionsDialog : Window
             Content = text,
             MinWidth = 88,
             Padding = new Thickness(14, 6, 14, 6),
-            Background = Brush(primary ? "#1f6feb" : "#21262d"),
-            Foreground = Brush("#e6edf3"),
-            BorderBrush = Brush("#30363d"),
+            Background = primary ? ThemeBrush("AccentBrush") : ThemeBrush("Surface2Brush"),
+            Foreground = primary ? Brushes.White : ThemeBrush("TextPrimaryBrush"),
+            BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
             Margin = new Thickness(0, 0, 0, 0)
         };
         return button;
     }
 
-    private static SolidColorBrush Brush(string hex) =>
-        new((Color)ColorConverter.ConvertFromString(hex));
+    private static Brush ThemeBrush(string key) => ThemeManager.GetBrush(key);
+
+    private static FontFamily ThemeFont() =>
+        Application.Current?.TryFindResource("UiFontFamily") as FontFamily ?? new FontFamily("Segoe UI");
 }

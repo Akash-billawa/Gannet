@@ -3,11 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Download File Info" Width="600" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
-        Background="#161b22" Foreground="#e6edf3" Loaded="OnLoaded">
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" Loaded="OnLoaded">
     <Window.Resources>
         <Style TargetType="ComboBoxItem">
-            <Setter Property="Background" Value="#0d1117" />
-            <Setter Property="Foreground" Value="#e6edf3" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="Padding" Value="6,3" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Template">
@@ -20,10 +20,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#1f6feb" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#30363d" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ModalSecondaryBorderBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -32,9 +32,9 @@
         </Style>
 
         <Style x:Key="DarkComboBox" TargetType="ComboBox">
-            <Setter Property="Background" Value="#0d1117" />
-            <Setter Property="Foreground" Value="#e6edf3" />
-            <Setter Property="BorderBrush" Value="#30363d" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModalSecondaryBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="6,3" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -59,13 +59,13 @@
                                                     <ColumnDefinition Width="20" />
                                                 </Grid.ColumnDefinitions>
                                                 <Path Grid.Column="1" Data="M 0 0 L 4 4 L 8 0 Z"
-                                                      Fill="#8b949e" HorizontalAlignment="Center"
+                                                      Fill="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"
                                                       VerticalAlignment="Center" />
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="#21262d" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -81,8 +81,8 @@
                                    IsOpen="{TemplateBinding IsDropDownOpen}"
                                    AllowsTransparency="True" Focusable="False"
                                    PopupAnimation="Slide">
-                                <Border x:Name="DropDownBorder" Background="#161b22"
-                                        BorderBrush="#30363d" BorderThickness="1" CornerRadius="3"
+                                <Border x:Name="DropDownBorder" Background="{DynamicResource ModalCanvasBrush}"
+                                        BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" BorderThickness="1" CornerRadius="3"
                                         MinWidth="{TemplateBinding ActualWidth}"
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}">
                                     <ScrollViewer SnapsToDevicePixels="True">
@@ -102,9 +102,9 @@
         </Style>
 
         <Style x:Key="DarkEditableComboBox" TargetType="ComboBox">
-            <Setter Property="Background" Value="#0d1117" />
-            <Setter Property="Foreground" Value="#e6edf3" />
-            <Setter Property="BorderBrush" Value="#30363d" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModalSecondaryBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="6,6,0,6" />
             <Setter Property="FontFamily" Value="Consolas" />
@@ -130,13 +130,13 @@
                                                     <ColumnDefinition Width="20" />
                                                 </Grid.ColumnDefinitions>
                                                 <Path Grid.Column="1" Data="M 0 0 L 4 4 L 8 0 Z"
-                                                      Fill="#8b949e" HorizontalAlignment="Center"
+                                                      Fill="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"
                                                       VerticalAlignment="Center" />
                                             </Grid>
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="#21262d" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -146,7 +146,7 @@
                                      Background="Transparent" Foreground="{TemplateBinding Foreground}"
                                      BorderThickness="0" Padding="0" VerticalContentAlignment="Center"
                                      CaretBrush="{TemplateBinding Foreground}"
-                                     SelectionBrush="#1f6feb"
+                                     SelectionBrush="{DynamicResource AccentBrush}"
                                      IsReadOnly="{TemplateBinding IsReadOnly}"
                                      FontFamily="{TemplateBinding FontFamily}"
                                      FontSize="{TemplateBinding FontSize}" />
@@ -154,8 +154,8 @@
                                    IsOpen="{TemplateBinding IsDropDownOpen}"
                                    AllowsTransparency="True" Focusable="False"
                                    PopupAnimation="Slide">
-                                <Border x:Name="DropDownBorder" Background="#161b22"
-                                        BorderBrush="#30363d" BorderThickness="1" CornerRadius="3"
+                                <Border x:Name="DropDownBorder" Background="{DynamicResource ModalCanvasBrush}"
+                                        BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" BorderThickness="1" CornerRadius="3"
                                         MinWidth="{TemplateBinding ActualWidth}"
                                         MaxHeight="{TemplateBinding MaxDropDownHeight}">
                                     <ScrollViewer SnapsToDevicePixels="True">
@@ -195,28 +195,28 @@
 
         <TextBlock Grid.Row="0" Grid.Column="0" Text="URL:" VerticalAlignment="Center" />
         <ComboBox Grid.Row="0" Grid.Column="1" x:Name="UrlBox" Margin="0,6" IsEditable="True" Style="{StaticResource DarkEditableComboBox}"
-                  Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d" Padding="6,6,0,6"
+                  Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6,6,0,6"
                   FontFamily="Consolas" FontSize="12" LostFocus="OnUrlLostFocus"
                   AutomationProperties.Name="URL" />
         <TextBlock Grid.Row="0" Grid.Column="2" x:Name="ProbeText" FontFamily="Consolas" FontSize="12"
-                   Margin="8,6,0,6" Foreground="#8b949e" VerticalAlignment="Center" />
+                   Margin="8,6,0,6" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
 
         <TextBlock Grid.Row="1" Grid.Column="0" Text="File:" VerticalAlignment="Center" />
-        <TextBox Grid.Row="1" Grid.Column="1" x:Name="FileNameBox" Margin="0,4" AutomationProperties.Name="File name" Background="#0d1117"
-                 Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" />
+        <TextBox Grid.Row="1" Grid.Column="1" x:Name="FileNameBox" Margin="0,4" AutomationProperties.Name="File name" Background="{DynamicResource InputBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
 
         <TextBlock Grid.Row="2" Grid.Column="0" Text="Description:" VerticalAlignment="Top" Margin="0,10,0,0" />
         <TextBox Grid.Row="2" Grid.Column="1" x:Name="DescriptionBox" Margin="0,10,0,0" Height="46" AutomationProperties.Name="Description"
                  TextWrapping="Wrap" AcceptsReturn="False" VerticalContentAlignment="Top"
-                 Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" />
+                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
 
         <TextBlock Grid.Row="3" Grid.Column="0" Text="Category:" VerticalAlignment="Center" Margin="0,8" />
         <ComboBox Grid.Row="3" Grid.Column="1" x:Name="CategoryBox" Margin="0,8" Width="160" AutomationProperties.Name="Category" Style="{StaticResource DarkComboBox}"
                   HorizontalAlignment="Left" />
 
         <TextBlock Grid.Row="4" Grid.Column="0" Text="Save to:" VerticalAlignment="Center" />
-        <TextBox Grid.Row="4" Grid.Column="1" x:Name="SaveDirBox" Margin="0,4" AutomationProperties.Name="Save to" Background="#0d1117"
-                 Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" />
+        <TextBox Grid.Row="4" Grid.Column="1" x:Name="SaveDirBox" Margin="0,4" AutomationProperties.Name="Save to" Background="{DynamicResource InputBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
         <Button Grid.Row="4" Grid.Column="2" x:Name="BrowseButton" Content="Browse..." Margin="8,4,0,4"
                 Padding="8,4" Click="OnBrowse" />
 
@@ -229,15 +229,15 @@
                   HorizontalAlignment="Left" />
 
         <TextBlock Grid.Row="7" Grid.Column="0" Text="Username:" VerticalAlignment="Center" Margin="0,8" />
-        <TextBox Grid.Row="7" Grid.Column="1" x:Name="AuthUserBox" Margin="0,4" AutomationProperties.Name="Username" Background="#0d1117"
-                 Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" ToolTip="HTTP auth: user (leave empty for anonymous)" />
+        <TextBox Grid.Row="7" Grid.Column="1" x:Name="AuthUserBox" Margin="0,4" AutomationProperties.Name="Username" Background="{DynamicResource InputBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" ToolTip="HTTP auth: user (leave empty for anonymous)" />
         <TextBlock Grid.Row="7" Grid.Column="2" VerticalAlignment="Center" Margin="8,8,0,0">
-            <CheckBox x:Name="SaveLoginCheck" Content="Save login" Foreground="#e6edf3" />
+            <CheckBox x:Name="SaveLoginCheck" Content="Save login" Foreground="{DynamicResource TextPrimaryBrush}" />
         </TextBlock>
 
         <TextBlock Grid.Row="8" Grid.Column="0" Text="Password:" VerticalAlignment="Center" Margin="0,8" />
-        <PasswordBox Grid.Row="8" Grid.Column="1" x:Name="AuthPassBox" Margin="0,4" AutomationProperties.Name="Password" Background="#0d1117"
-                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" ToolTip="HTTP auth: password" />
+        <PasswordBox Grid.Row="8" Grid.Column="1" x:Name="AuthPassBox" Margin="0,4" AutomationProperties.Name="Password" Background="{DynamicResource InputBrush}"
+                     Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" ToolTip="HTTP auth: password" />
 
         <StackPanel Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal"
                     HorizontalAlignment="Right" Margin="0,14,0,0">

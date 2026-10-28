@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Categories" Width="520" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
-        Background="#161b22" Foreground="#e6edf3">
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid Margin="14" x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -12,11 +12,11 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ListBox Grid.Row="0" x:Name="CategoryList" Height="140"
-                 Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d"
+                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}"
                  SelectionChanged="OnCategorySelected">
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <TextBlock Text="{Binding Summary, Mode=OneWay}" Foreground="#e6edf3" Margin="4,2" />
+                    <TextBlock Text="{Binding Summary, Mode=OneWay}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="4,2" />
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
@@ -35,16 +35,16 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Name:" VerticalAlignment="Center" />
-            <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" Margin="4,2" Background="#0d1117"
-                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" TextChanged="OnFieldChanged" />
+            <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" Margin="4,2" Background="{DynamicResource InputBrush}"
+                     Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" TextChanged="OnFieldChanged" />
             <TextBlock Grid.Row="1" Grid.Column="0" Text="Folder:" VerticalAlignment="Center" />
-            <TextBox Grid.Row="1" Grid.Column="1" x:Name="DirBox" Margin="4,2" Background="#0d1117"
-                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6"
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="DirBox" Margin="4,2" Background="{DynamicResource InputBrush}"
+                     Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6"
                      ToolTip="Absolute folder for user categories; built-ins always sit under the default folder"
                      TextChanged="OnFieldChanged" />
             <TextBlock Grid.Row="2" Grid.Column="0" Text="Extensions:" VerticalAlignment="Center" />
-            <TextBox Grid.Row="2" Grid.Column="1" x:Name="ExtBox" Margin="4,2" Background="#0d1117"
-                     Foreground="#e6edf3" BorderBrush="#30363d" Padding="6"
+            <TextBox Grid.Row="2" Grid.Column="1" x:Name="ExtBox" Margin="4,2" Background="{DynamicResource InputBrush}"
+                     Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6"
                      ToolTip="Space-separated extensions without dots; matched against the file name"
                      TextChanged="OnFieldChanged" />
         </Grid>

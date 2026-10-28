@@ -42,7 +42,20 @@ internal static class ThemeManager
         ["MenuShortcutBrush"] = ("#FF6B7280", "#FF64748B"),
         ["DestructiveTextBrush"] = ("#FFF87171", "#FFDC2626"),
         ["DestructiveHoverBrush"] = ("#1FEF4444", "#1FEF4444"),
-        ["DestructiveHoverTextBrush"] = ("#FFFCA5A5", "#FFB91C1C")
+        ["DestructiveHoverTextBrush"] = ("#FFFCA5A5", "#FFB91C1C"),
+        // Child-window / modal surfaces. The rail/header pair doubles as the
+        // custom 40pt dialog chrome; error tints stay constant in both themes.
+        ["ModalRailBrush"] = ("#FF111317", "#FFF1F3F7"),
+        ["ModalHeaderBrush"] = ("#FF111317", "#FFFFFFFF"),
+        ["ModalCanvasBrush"] = ("#FF0F1115", "#FFF6F7F9"),
+        ["ModalCardBrush"] = ("#FF161920", "#FFFFFFFF"),
+        ["ModalCardBorderBrush"] = ("#14FFFFFF", "#14000000"),
+        ["ModalInputBorderBrush"] = ("#1FFFFFFF", "#1F000000"),
+        ["ModalSecondaryBorderBrush"] = ("#1AFFFFFF", "#1A000000"),
+        ["ModalDividerBrush"] = ("#12FFFFFF", "#12000000"),
+        ["ModalHelperTextBrush"] = ("#FF6B7280", "#FF64748B"),
+        ["ModalErrorSurfaceBrush"] = ("#14EF4444", "#14EF4444"),
+        ["ModalErrorBorderBrush"] = ("#33EF4444", "#33EF4444")
     };
 
     private static ResourceDictionary? _theme;
@@ -69,11 +82,16 @@ internal static class ThemeManager
     public static bool IsDark(string? theme)
         => !string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase);
 
+    // Last theme handed to Apply, so windows opened later (child dialogs) can
+    // request the same DWM frame treatment without re-reading settings.json.
+    public static string CurrentTheme { get; private set; } = "dark";
+
     public static void Apply(string? theme)
     {
         EnsureLoaded();
         if (_theme is null) return;
 
+        CurrentTheme = IsDark(theme) ? "dark" : "light";
         var dark = IsDark(theme);
         foreach (var pair in Palette)
         {
@@ -115,6 +133,14 @@ internal static class ThemeManager
         {
             DwmSetWindowAttribute(handle, 19, ref useDark, sizeof(int));
         }
+        // Windows 11 22H2+ honors an explicit caption color even when the user
+        // has "accent color on title bars" turned on. Immersive dark mode alone
+        // is a no-op on 26H2, which otherwise leaves a mustard native caption
+        // on every dialog that keeps the system frame.
+        var caption = dark ? 0x00171311 : 0x00FFFFFF;   // ModalHeaderBrush
+        var captionText = dark ? 0x00F6F4F3 : 0x002A170F; // TextPrimaryBrush
+        DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));     // DWMWA_CAPTION_COLOR
+        DwmSetWindowAttribute(handle, 36, ref captionText, sizeof(int)); // DWMWA_TEXT_COLOR
         // DWMWA_WINDOW_CORNER_PREFERENCE: 2 = round (Windows 11 only).
         var corner = 2;
         DwmSetWindowAttribute(handle, 33, ref corner, sizeof(int));

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Scheduler" Height="560" Width="840"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="#161b22" Foreground="#dfe4ea"
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="Segoe UI" FontSize="12">
     <Grid Margin="14">
         <Grid.RowDefinitions>
@@ -23,13 +23,13 @@
                 <Button Content="Duplicate" Width="72" Padding="2" Margin="6,0,0,0" Click="OnDuplicateQueue" />
                 <Button Content="Delete" Width="62" Padding="2" Margin="6,0,0,0" Click="OnDeleteQueue" />
             </StackPanel>
-            <ListBox x:Name="QueueList" Background="#20262e" Foreground="#dfe4ea"
-                     BorderBrush="#30363d" SelectionChanged="OnQueueSelectionChanged">
+            <ListBox x:Name="QueueList" Background="{DynamicResource Surface2Brush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                     BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" SelectionChanged="OnQueueSelectionChanged">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Margin="2,3">
                             <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding Detail}" Foreground="#8b949e" FontSize="11" />
+                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" />
                         </StackPanel>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -37,7 +37,7 @@
         </DockPanel>
 
         <GridSplitter Grid.Row="0" Grid.Column="1" Width="4" HorizontalAlignment="Center"
-                      Background="#30363d" ResizeBehavior="PreviousAndNext" />
+                      Background="{DynamicResource ModalSecondaryBorderBrush}" ResizeBehavior="PreviousAndNext" />
 
         <Grid Grid.Row="0" Grid.Column="2">
             <Grid.RowDefinitions>
@@ -46,10 +46,10 @@
             </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
                 <TextBlock x:Name="QueueTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <TextBlock x:Name="QueueKind" Foreground="#8b949e" Margin="10,0,0,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="QueueKind" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
-            <TabControl Grid.Row="1" x:Name="Tabs" Background="#161b22" Foreground="#dfe4ea"
-                        BorderBrush="#30363d">
+            <TabControl Grid.Row="1" x:Name="Tabs" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                        BorderBrush="{DynamicResource ModalSecondaryBorderBrush}">
                 <TabItem Header="Schedule">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <Grid Margin="14">
@@ -89,7 +89,7 @@
                             <TextBlock Grid.Row="4" Grid.Column="0" Text="Retry failed files" Margin="0,4,10,8" />
                             <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,2,0,8">
                                 <TextBox x:Name="RetryBox" Width="60" />
-                                <TextBlock Text="times (0 = unlimited)" Foreground="#8b949e" Margin="8,3,0,0" />
+                                <TextBlock Text="times (0 = unlimited)" Foreground="{DynamicResource TextSecondaryBrush}" Margin="8,3,0,0" />
                             </StackPanel>
 
                             <TextBlock Grid.Row="5" Grid.Column="0" Text="When queue finishes" Margin="0,4,10,8" />
@@ -116,7 +116,7 @@
                             <CheckBox Grid.Row="8" Grid.Column="1" x:Name="WakeBox"
                                       Content="Wake computer from sleep/hibernate to start" Margin="0,4,0,8" />
 
-                            <TextBlock Grid.Row="9" Grid.Column="1" Foreground="#8b949e" TextWrapping="Wrap"
+                            <TextBlock Grid.Row="9" Grid.Column="1" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
                                        Text="Only custom queues can synchronize periodically. The main download queue runs only when started manually or at its one-time start time." />
                         </Grid>
                     </ScrollViewer>
@@ -129,8 +129,8 @@
                             <Button Content="Move down" Width="76" Margin="6,0,0,0" Click="OnMoveDown" />
                             <Button Content="Remove from queue" Width="122" Margin="6,0,0,0" Click="OnRemoveFromQueue" />
                         </StackPanel>
-                        <ListView x:Name="FilesList" Background="#20262e" Foreground="#dfe4ea"
-                                  BorderBrush="#30363d">
+                        <ListView x:Name="FilesList" Background="{DynamicResource Surface2Brush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                  BorderBrush="{DynamicResource ModalSecondaryBorderBrush}">
                             <ListView.View>
                                 <GridView>
                                     <GridViewColumn Header="File" Width="330" DisplayMemberBinding="{Binding FileNameText}" />
@@ -149,7 +149,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="StatusLine" Grid.Column="0" Foreground="#8b949e" VerticalAlignment="Center" />
+            <TextBlock x:Name="StatusLine" Grid.Column="0" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button Content="Start now" Width="88" Margin="0,0,8,0" Click="OnStartNow" />
                 <Button Content="Stop" Width="70" Margin="0,0,8,0" Click="OnStop" />

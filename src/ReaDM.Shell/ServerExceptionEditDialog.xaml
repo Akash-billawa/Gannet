@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Connection Exception" Width="380" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
-        Background="#161b22" Foreground="#e6edf3">
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -13,9 +13,9 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="Server address / pattern:" Foreground="#8b949e" Margin="0,0,0,4" />
-            <TextBox x:Name="ServerBox" Background="#0d1117" Foreground="#e6edf3"
-                     BorderBrush="#30363d" Padding="6"
+            <TextBlock Text="Server address / pattern:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+            <TextBox x:Name="ServerBox" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                     BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6"
                      ToolTip="e.g. *.example.com, rapidgator.net, or *speedtest*" />
         </StackPanel>
 
@@ -26,9 +26,9 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0">
-                <TextBlock Text="Protocol:" Foreground="#8b949e" Margin="0,0,0,4" />
-                <ComboBox x:Name="ProtocolCombo" Background="#0d1117" Foreground="#e6edf3"
-                          BorderBrush="#30363d" Height="28">
+                <TextBlock Text="Protocol:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <ComboBox x:Name="ProtocolCombo" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                          BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Height="28">
                     <ComboBoxItem Content="ANY" IsSelected="True" />
                     <ComboBoxItem Content="HTTP" />
                     <ComboBoxItem Content="HTTPS" />
@@ -36,9 +36,9 @@
                 </ComboBox>
             </StackPanel>
             <StackPanel Grid.Column="2">
-                <TextBlock Text="Max connections:" Foreground="#8b949e" Margin="0,0,0,4" />
-                <ComboBox x:Name="ConnsCombo" Background="#0d1117" Foreground="#e6edf3"
-                          BorderBrush="#30363d" Height="28">
+                <TextBlock Text="Max connections:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <ComboBox x:Name="ConnsCombo" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                          BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Height="28">
                     <ComboBoxItem Content="1" />
                     <ComboBoxItem Content="2" IsSelected="True" />
                     <ComboBoxItem Content="4" />
@@ -51,7 +51,7 @@
         </Grid>
 
         <TextBlock Grid.Row="2" Text="Specify maximum simultaneous connections for this server or domain."
-                   Foreground="#8b949e" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16" />
+                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16" />
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="OK" Width="76" Height="26" IsDefault="True" Click="OnOk" />

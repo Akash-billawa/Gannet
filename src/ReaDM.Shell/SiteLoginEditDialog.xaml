@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Site Login" Width="400" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
-        Background="#161b22" Foreground="#e6edf3">
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -14,26 +14,26 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="Site/path or host pattern:" Foreground="#8b949e" Margin="0,0,0,4" />
-            <TextBox x:Name="HostBox" Background="#0d1117" Foreground="#e6edf3"
-                     BorderBrush="#30363d" Padding="6"
+            <TextBlock Text="Site/path or host pattern:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+            <TextBox x:Name="HostBox" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                     BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6"
                      ToolTip="e.g. httpbin.org, *.example.com, or server.com/path" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Margin="0,0,0,10">
-            <TextBlock Text="User / login name:" Foreground="#8b949e" Margin="0,0,0,4" />
-            <TextBox x:Name="UserBox" Background="#0d1117" Foreground="#e6edf3"
-                     BorderBrush="#30363d" Padding="6" />
+            <TextBlock Text="User / login name:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+            <TextBox x:Name="UserBox" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                     BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
         </StackPanel>
 
         <StackPanel Grid.Row="2" Margin="0,0,0,10">
-            <TextBlock Text="Password:" Foreground="#8b949e" Margin="0,0,0,4" />
-            <PasswordBox x:Name="PassBox" Background="#0d1117" Foreground="#e6edf3"
-                         BorderBrush="#30363d" Padding="6" />
+            <TextBlock Text="Password:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+            <PasswordBox x:Name="PassBox" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                         BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
         </StackPanel>
 
         <TextBlock Grid.Row="3" Text="Saved logins are matched by host or path pattern and sent via HTTP Basic / Digest authentication."
-                   Foreground="#8b949e" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16" />
+                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16" />
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="OK" Width="76" Height="26" IsDefault="True" Click="OnOk" />

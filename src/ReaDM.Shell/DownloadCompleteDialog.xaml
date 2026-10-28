@@ -4,7 +4,7 @@
         Title="Download Complete" Height="316" Width="540"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         ShowInTaskbar="False"
-        Background="#161b22" Foreground="#e6edf3"
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="Segoe UI" FontSize="12">
     <Grid Margin="18">
         <Grid.RowDefinitions>
@@ -18,13 +18,13 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Border Width="44" Height="44" CornerRadius="22" Background="#238636">
+            <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource EmeraldBrush}">
                 <TextBlock Text="OK" Foreground="White" FontWeight="Bold" FontSize="13"
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="Download complete" FontSize="16" FontWeight="SemiBold" />
-                <TextBlock x:Name="FileText" Foreground="#8b949e" Margin="0,2,0,0"
+                <TextBlock x:Name="FileText" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"
                            TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </Grid>
@@ -43,25 +43,25 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Text="Saved to:" Foreground="#8b949e" />
-            <TextBlock x:Name="PathValue" Grid.Row="0" Grid.Column="1" Foreground="#e6edf3"
+            <TextBlock Grid.Row="0" Text="Saved to:" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <TextBlock x:Name="PathValue" Grid.Row="0" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}"
                        TextWrapping="Wrap" MaxHeight="48" />
 
-            <TextBlock Grid.Row="1" Text="Category:" Foreground="#8b949e" Margin="0,8,0,0" />
-            <TextBlock x:Name="CategoryValue" Grid.Row="1" Grid.Column="1" Foreground="#e6edf3" Margin="0,8,0,0" />
+            <TextBlock Grid.Row="1" Text="Category:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
+            <TextBlock x:Name="CategoryValue" Grid.Row="1" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,0" />
 
-            <TextBlock Grid.Row="2" Text="Size:" Foreground="#8b949e" Margin="0,8,0,0" />
-            <TextBlock x:Name="SizeValue" Grid.Row="2" Grid.Column="1" Foreground="#e6edf3" Margin="0,8,0,0" />
+            <TextBlock Grid.Row="2" Text="Size:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
+            <TextBlock x:Name="SizeValue" Grid.Row="2" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,0" />
 
-            <TextBlock Grid.Row="3" Text="Average speed:" Foreground="#8b949e" Margin="0,8,0,0" />
-            <TextBlock x:Name="AverageValue" Grid.Row="3" Grid.Column="1" Foreground="#e6edf3" Margin="0,8,0,0" />
+            <TextBlock Grid.Row="3" Text="Average speed:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
+            <TextBlock x:Name="AverageValue" Grid.Row="3" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,0" />
 
-            <TextBlock Grid.Row="4" Text="Transfer time:" Foreground="#8b949e" Margin="0,8,0,0" />
-            <TextBlock x:Name="TimeValue" Grid.Row="4" Grid.Column="1" Foreground="#e6edf3" Margin="0,8,0,0" />
+            <TextBlock Grid.Row="4" Text="Transfer time:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0" />
+            <TextBlock x:Name="TimeValue" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,8,0,0" />
         </Grid>
 
         <Grid Grid.Row="2" Margin="0,16,0,0">
-            <TextBlock x:Name="StatusText" Foreground="#8b949e" VerticalAlignment="Center" />
+            <TextBlock x:Name="StatusText" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="OpenButton" Content="Open" Width="88" Padding="6,4"
                         Click="OnOpen" />

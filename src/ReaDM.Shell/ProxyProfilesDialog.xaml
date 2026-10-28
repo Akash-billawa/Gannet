@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Proxy profiles" Height="420" Width="600" WindowStartupLocation="CenterOwner"
-        Background="#0d1117" ResizeMode="NoResize" ShowInTaskbar="False">
+        Background="{DynamicResource InputBrush}" ResizeMode="NoResize" ShowInTaskbar="False">
     <Grid Margin="16">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="200" />
@@ -11,7 +11,7 @@
 
         <StackPanel Grid.Column="0" Margin="0,0,12,0">
             <ListBox x:Name="ProfileList" Height="280" SelectionChanged="OnProfileSelected"
-                     Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
+                     Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                 <Button Content="Add" Padding="10,4" Click="OnAdd" />
                 <Button Content="Delete" Padding="10,4" Margin="6,0,0,0" Click="OnDelete" />
@@ -19,22 +19,22 @@
         </StackPanel>
 
         <StackPanel Grid.Column="1">
-            <TextBlock Foreground="#8b949e" Text="Profile name" Margin="0,0,0,4" />
-            <TextBox x:Name="NameBox" Padding="6,4" Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Profile name" Margin="0,0,0,4" />
+            <TextBox x:Name="NameBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
 
-            <TextBlock Foreground="#8b949e" Text="Type" Margin="0,10,0,4" />
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Type" Margin="0,10,0,4" />
             <ComboBox x:Name="TypeCombo" Width="160" HorizontalAlignment="Left"
-                      Background="#161b22" Foreground="#e6edf3" SelectionChanged="OnTypeChanged" />
+                      Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" SelectionChanged="OnTypeChanged" />
 
-            <TextBlock Foreground="#8b949e" Text="Address (host)" Margin="0,10,0,4" />
-            <TextBox x:Name="AddressBox" Padding="6,4" Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
-            <TextBlock Foreground="#8b949e" Text="Port (1-65535)" Margin="0,10,0,4" />
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Address (host)" Margin="0,10,0,4" />
+            <TextBox x:Name="AddressBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Port (1-65535)" Margin="0,10,0,4" />
             <TextBox x:Name="PortBox" Width="90" HorizontalAlignment="Left" Padding="6,4"
-                     Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
-            <TextBlock Foreground="#8b949e" Text="Username (optional)" Margin="0,10,0,4" />
-            <TextBox x:Name="UserBox" Padding="6,4" Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
-            <TextBlock Foreground="#8b949e" Text="Password (optional)" Margin="0,10,0,4" />
-            <TextBox x:Name="PassBox" Padding="6,4" Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
+                     Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Username (optional)" Margin="0,10,0,4" />
+            <TextBox x:Name="UserBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Password (optional)" Margin="0,10,0,4" />
+            <TextBox x:Name="PassBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
         </StackPanel>
 
         <StackPanel Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Microsoft.Win32;
 using ReaDM.Core.Models;
 
@@ -40,6 +41,13 @@ public sealed class SoundEventRow : INotifyPropertyChanged
 public partial class SettingsDialog : Window
 {
     private const string NoProxyName = "(No proxy)";
+
+    // The exclusions field unifies site patterns and URL-fragment address
+    // patterns. Original membership is remembered so an existing address
+    // pattern that happens to look like a bare host is never silently
+    // re-filed (or dropped) when the combined text is committed.
+    private HashSet<string> _knownSites = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _knownAddresses = new(StringComparer.OrdinalIgnoreCase);
 
     public int DefaultConnections =>
         ConnsCombo.SelectedItem is string text && int.TryParse(text, out var c) ? Math.Clamp(c, 1, 32) : 8;
@@ -142,18 +150,16 @@ public partial class SettingsDialog : Window
 
     public List<UserCategory> WorkingCategories { get; private set; } = new();
 
-    public List<string> WorkingExcludedAddresses { get; private set; } = new();
-
-    public CaptureRuleSet GetCaptureRuleSet() => new()
+    public CaptureRuleSet GetCaptureRuleSet()
     {
-        FileTypes = CaptureRuleSet.ParseTypes(FileTypesBox.Text),
-        ExcludedSites = CaptureRuleSet.ParsePatterns(ExcludedSitesBox.Text),
-        ExcludedAddresses = WorkingExcludedAddresses
-            .Where(a => !string.IsNullOrWhiteSpace(a))
-            .Select(a => a.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList()
-    };
+        var (sites, addresses) = SplitExclusions();
+        return new CaptureRuleSet
+        {
+            FileTypes = CaptureRuleSet.ParseTypes(FileTypesBox.Text),
+            ExcludedSites = sites,
+            ExcludedAddresses = addresses
+        };
+    }
 
     public int SpeedLimitKbPerSec => int.TryParse(SpeedBox.Text, out var s) ? Math.Clamp(s, 0, 100000) : 0;
 
@@ -242,22 +248,98 @@ public partial class SettingsDialog : Window
             .ToList();
         RefreshCategories();
 
+        // Extensions are displayed (and parsed) as bare tokens: "mp4 webm", so
+        // a wrapped line never tears a leading dot away from its extension.
         FileTypesBox.Text = string.Join("   ", (settings.CaptureRules?.FileTypes ?? new List<string>())
-            .Select(t => "." + t));
-        ExcludedSitesBox.Text = string.Join("   ", settings.CaptureRules?.ExcludedSites ?? new List<string>());
-        WorkingExcludedAddresses = (settings.CaptureRules?.ExcludedAddresses ?? new List<string>())
-            .Where(a => !string.IsNullOrWhiteSpace(a))
-            .Select(a => a.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        UpdateExcludedAddressesStatus();
+            .Select(CaptureRuleSet.NormalizeType)
+            .Where(t => t.Length > 0));
+        LoadExclusions(
+            CaptureRuleSet.ParsePatterns(string.Join(" ", settings.CaptureRules?.ExcludedSites ?? new List<string>())),
+            CaptureRuleSet.ParsePatterns(string.Join(" ", settings.CaptureRules?.ExcludedAddresses ?? new List<string>())));
 
-        BrowserStatusText.Text = BrowserIntegration.StatusText();
-        ChromeCheck.IsChecked = BrowserIntegration.ChromeDetected();
-        EdgeCheck.IsChecked = BrowserIntegration.EdgeDetected();
+        RefreshBrowserStatus();
         TempDirBox.Text = Path.Combine(BrowserIntegration.DataRoot, "journal");
 
-        Tabs.SelectedIndex = 0;
+        SectionsList.SelectedIndex = 0;
+    }
+
+    // ---- section rail ------------------------------------------------------
+    public int SelectedSectionIndex => SectionsList.SelectedIndex;
+
+    public void SelectSection(int index)
+    {
+        if (index >= 0 && index < SectionsList.Items.Count) SectionsList.SelectedIndex = index;
+    }
+
+    private void OnSectionChanged(object sender, SelectionChangedEventArgs e) => ShowSection(SectionsList.SelectedIndex);
+
+    private void ShowSection(int index)
+    {
+        if (GeneralPane is null) return;
+        var panes = new[] { GeneralPane, BrowserPane, FileTypesPane, DownloadsPane, NetworkPane };
+        for (var i = 0; i < panes.Length; i++)
+        {
+            panes[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (index >= 0 && index < panes.Length)
+        {
+            panes[index].ScrollToTop();
+        }
+    }
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    // ---- combined exclusions ------------------------------------------------
+    private void LoadExclusions(List<string> sites, List<string> addresses)
+    {
+        _knownSites = new HashSet<string>(sites, StringComparer.OrdinalIgnoreCase);
+        _knownAddresses = new HashSet<string>(addresses, StringComparer.OrdinalIgnoreCase);
+        ExclusionsBox.Text = string.Join("   ",
+            sites.Concat(addresses).Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private (List<string> Sites, List<string> Addresses) SplitExclusions()
+    {
+        var sites = new List<string>();
+        var addresses = new List<string>();
+        foreach (var token in CaptureRuleSet.ParsePatterns(ExclusionsBox.Text))
+        {
+            var knownSite = _knownSites.Contains(token);
+            var knownAddress = _knownAddresses.Contains(token);
+            // New tokens that carry URL structure become address patterns;
+            // bare hosts and wildcards stay site patterns.
+            var looksLikeAddress = token.Contains("://", StringComparison.Ordinal)
+                || token.Contains('/') || token.Contains('?');
+            if (knownAddress || (!knownSite && looksLikeAddress)) addresses.Add(token);
+            if (knownSite || !looksLikeAddress) sites.Add(token);
+        }
+        return (
+            sites.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            addresses.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+        );
+    }
+
+    // ---- browser integration ------------------------------------------------
+    private void RefreshBrowserStatus(string? detail = null)
+    {
+        var registered = BrowserIntegration.HostRegistered();
+        BrowserStatusDot.Fill = (Brush)FindResource(registered ? "EmeraldBrush" : "AmberBrush");
+        BrowserStatusHeadline.Text = registered
+            ? "Native Messaging Host: Registered"
+            : "Native Messaging Host: Not Registered";
+        var status = PolishStatus(BrowserIntegration.StatusText());
+        BrowserStatusText.Text = string.IsNullOrWhiteSpace(detail) ? status : detail + "  ·  " + status;
+    }
+
+    // StatusText() is shared with the main-window status line, so the dialog
+    // only adjusts presentation: sentence case on the lead clause and an em
+    // dash instead of the ASCII separator.
+    private static string PolishStatus(string status)
+    {
+        const string lead = "browser integration:";
+        if (status.StartsWith(lead, StringComparison.OrdinalIgnoreCase))
+            status = "Browser integration:" + status[lead.Length..];
+        return status.Replace(" - ", " — ");
     }
 
     private static void SelectTag(ComboBox combo, string value)
@@ -416,7 +498,7 @@ public partial class SettingsDialog : Window
 
         CategoryTypesBox.Text = category.Extensions.Length == 0
             ? "(all other file types)"
-            : string.Join("  ", category.Extensions.Select(e => "." + e));
+            : string.Join("  ", category.Extensions);
 
         var root = DirBox.Text.Trim();
         CategoryDirBox.Text = string.IsNullOrWhiteSpace(root)
@@ -434,27 +516,12 @@ public partial class SettingsDialog : Window
 
     private void OnDefaultFileTypes(object sender, RoutedEventArgs e)
     {
-        FileTypesBox.Text = string.Join("   ", CaptureRuleSet.DefaultFileTypes.Select(t => "." + t));
+        FileTypesBox.Text = string.Join("   ", CaptureRuleSet.DefaultFileTypes);
     }
 
-    private void OnDefaultExcludedSites(object sender, RoutedEventArgs e)
+    private void OnDefaultExclusions(object sender, RoutedEventArgs e)
     {
-        ExcludedSitesBox.Text = "";
-    }
-
-    private void OnEditExcludedAddresses(object sender, RoutedEventArgs e)
-    {
-        var dialog = new AddressExceptionsDialog(WorkingExcludedAddresses) { Owner = this };
-        if (dialog.ShowDialog() != true) return;
-        WorkingExcludedAddresses = dialog.Patterns;
-        UpdateExcludedAddressesStatus();
-    }
-
-    private void UpdateExcludedAddressesStatus()
-    {
-        ExcludedAddressesStatus.Text = WorkingExcludedAddresses.Count == 0
-            ? "No excluded addresses."
-            : $"{WorkingExcludedAddresses.Count} excluded address pattern(s).";
+        LoadExclusions(new List<string>(), new List<string>());
     }
 
     private void OnRegisterIntegration(object sender, RoutedEventArgs e)
@@ -462,13 +529,11 @@ public partial class SettingsDialog : Window
         try
         {
             var result = BrowserIntegration.RegisterAll();
-            BrowserStatusText.Text = result + "\n" + BrowserIntegration.StatusText();
-            ChromeCheck.IsChecked = BrowserIntegration.ChromeDetected();
-            EdgeCheck.IsChecked = BrowserIntegration.EdgeDetected();
+            RefreshBrowserStatus(result);
         }
         catch (Exception ex)
         {
-            BrowserStatusText.Text = "Registration failed: " + ex.Message;
+            RefreshBrowserStatus("Registration failed: " + ex.Message);
         }
     }
 
@@ -519,15 +584,17 @@ public partial class SettingsDialog : Window
         if (queueOnly.HasValue) QueueOnlyCheck.IsChecked = queueOnly.Value;
         if (captureTypes is not null)
         {
-            FileTypesBox.Text = string.Join("   ",
-                CaptureRuleSet.ParseTypes(captureTypes).Select(t => "." + t));
+            FileTypesBox.Text = string.Join("   ", CaptureRuleSet.ParseTypes(captureTypes));
         }
-        if (excludedSites is not null) ExcludedSitesBox.Text = excludedSites;
-        if (excludedAddresses is not null)
+        if (excludedSites is not null || excludedAddresses is not null)
         {
-            WorkingExcludedAddresses = CaptureRuleSet.ParsePatterns(
-                excludedAddresses.Replace('|', ' '));
-            UpdateExcludedAddressesStatus();
+            var sites = excludedSites is null
+                ? _knownSites.ToList()
+                : CaptureRuleSet.ParsePatterns(excludedSites);
+            var addresses = excludedAddresses is null
+                ? _knownAddresses.ToList()
+                : CaptureRuleSet.ParsePatterns(excludedAddresses.Replace('|', ' '));
+            LoadExclusions(sites, addresses);
         }
     }
 

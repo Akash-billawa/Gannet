@@ -29,6 +29,15 @@ public partial class App : Application
         ThemeManager.SetTypography(
             startupSettings.AppearanceFontFamily,
             startupSettings.AppearanceFontSize > 0 ? startupSettings.AppearanceFontSize : 13d);
+        // Every window born after this point (main shell, child dialogs,
+        // popout harnesses) inherits the same DWM frame treatment, so no
+        // dialog ever shows the OS mustard title bar again.
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) =>
+            {
+                if (sender is Window window)
+                    ThemeManager.ApplyWindowChrome(window, ThemeManager.CurrentTheme);
+            }));
         SmokeMode = HasSmokeArgs(e.Args);
         DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
         var cliArgs = IdmCliArgs.Parse(e.Args);

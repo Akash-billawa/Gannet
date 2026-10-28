@@ -3191,9 +3191,9 @@ public partial class MainWindow : Window
         dialog.SmokeFill(autoStart ?? dialog.AutoStartWithWindows, clipboard ?? dialog.ClipboardMonitoring,
             showStart, queueOnly, captureTypes, excludedSites, excludedAddresses);
         // M35 evidence: when file-type policy fields are exercised, capture the
-        // File types tab rather than the General tab.
+        // File Types & Rules section rather than General & Startup.
         if (captureTypes is not null || excludedSites is not null || excludedAddresses is not null)
-            dialog.Tabs.SelectedIndex = 1;
+            dialog.SelectSection(2);
         dialog.UpdateLayout();
 
         var shot = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(), "settings.png");
@@ -3203,7 +3203,7 @@ public partial class MainWindow : Window
         var rules = dialog.GetCaptureRuleSet();
         var lines = new List<string>
         {
-            $"SETTINGS_DIALOG=width={dialog.ActualWidth:0} height={dialog.ActualHeight:0} tab={dialog.Tabs.SelectedIndex}",
+            $"SETTINGS_DIALOG=width={dialog.ActualWidth:0} height={dialog.ActualHeight:0} section={dialog.SelectedSectionIndex}",
             $"AUTOSTART_BEFORE={before}",
             $"AUTOSTART_UI={dialog.AutoStartWithWindows}",
             $"CLIPBOARD_UI={dialog.ClipboardMonitoring}",

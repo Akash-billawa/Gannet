@@ -1,102 +1,150 @@
 <Window x:Class="ReaDM.Shell.PropertiesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Download properties" Width="680" SizeToContent="Height"
-        WindowStartupLocation="CenterOwner" Background="#0d1117" ShowInTaskbar="False">
-    <Grid Margin="16">
+        Title="Download properties" Width="520" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Download properties">
+    <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="56" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Foreground="#8b949e" Text="Address (URL)" />
-            <TextBox x:Name="UrlBox" Padding="6,4" Margin="0,2,0,0"
-                     AutomationProperties.Name="Address URL"
-                     Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
-        </StackPanel>
+        <!-- Obsidian modal chrome: single × caption, no min/max on a modal. -->
+        <Border Grid.Row="0" Background="{DynamicResource ModalHeaderBrush}"
+                BorderBrush="{DynamicResource ModalDividerBrush}"
+                BorderThickness="0,0,0,1" SnapsToDevicePixels="True">
+            <Grid>
+                <TextBlock Text="Download properties" Style="{StaticResource DialogTitleTextStyle}"
+                           Margin="16,0,0,0" />
+                <Button x:Name="CloseButton" Style="{StaticResource ModalCloseButtonStyle}"
+                        HorizontalAlignment="Right" Margin="0,0,8,0"
+                        Click="OnClose" ToolTip="Close" AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.1" Width="11" Height="11" Stretch="Uniform" />
+                </Button>
+            </Grid>
+        </Border>
 
-        <StackPanel Grid.Row="1" Margin="0,0,0,12">
-            <TextBlock Foreground="#8b949e" Text="Description" />
-            <TextBox x:Name="DescriptionBox" Padding="6,4" Margin="0,2,0,0" Height="54"
-                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                     AutomationProperties.Name="Description"
-                     Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
-        </StackPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Margin="16">
 
-        <Grid Grid.Row="2" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Foreground="#8b949e" Text="Status" />
-                <TextBox x:Name="StatusBox" Padding="6,4" Margin="0,2,0,0" IsReadOnly="True"
-                         AutomationProperties.Name="Status"
-                         Background="#0d1117" Foreground="#8b949e" BorderBrush="#30363d" />
+                <!-- Read-only telemetry: elevated card, never an editable box. -->
+                <Border x:Name="TelemetryCard" Style="{StaticResource DialogCardStyle}" Padding="12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="StatusBadge" CornerRadius="4" Padding="7,2"
+                                    VerticalAlignment="Center" SnapsToDevicePixels="True">
+                                <TextBlock x:Name="StatusBadgeText" FontSize="11" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock x:Name="SizeText" Grid.Column="1" Margin="8,0,0,0"
+                                       Style="{StaticResource DialogMonoTextStyle}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       AutomationProperties.Name="Size" />
+                            <Button x:Name="CopyErrorButton" Grid.Column="2"
+                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                    Content="Copy error" Click="OnCopyError"
+                                    VerticalAlignment="Center" Visibility="Collapsed"
+                                    AutomationProperties.Name="Copy error" />
+                        </Grid>
+                        <TextBlock x:Name="DiagnosticText" Grid.Row="1" Margin="0,8,0,0"
+                                   Style="{StaticResource DialogMonoTextStyle}"
+                                   TextWrapping="Wrap" AutomationProperties.Name="Status detail" />
+                    </Grid>
+                </Border>
+
+                <!-- Editable form stack: 16pt vertical rhythm. -->
+                <StackPanel Margin="0,16,0,0">
+                    <TextBlock Text="Address (URL)" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <TextBox x:Name="UrlBox" Style="{StaticResource DialogMonoInputStyle}"
+                             AutomationProperties.Name="Address URL" />
+                </StackPanel>
+
+                <StackPanel Margin="0,16,0,0">
+                    <TextBlock Text="Save to" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="SavePathBox" Style="{StaticResource DialogMonoInputStyle}"
+                                 AutomationProperties.Name="Save path" />
+                        <Button x:Name="BrowseButton" Grid.Column="1"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Content="Browse..." Margin="8,0,0,0" Click="OnBrowse"
+                                AutomationProperties.Name="Browse" />
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel Margin="0,16,0,0">
+                    <TextBlock Text="Description" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <TextBox x:Name="DescriptionBox" Style="{StaticResource DialogTextBoxStyle}"
+                             AutomationProperties.Name="Description" />
+                </StackPanel>
+
+                <!-- Progressive disclosure: auth fields collapse to 0pt. -->
+                <CheckBox x:Name="UseAuthCheck" Margin="0,16,0,0"
+                          Content="Require server authentication (HTTP/FTP)"
+                          AutomationProperties.Name="Use server login"
+                          Checked="OnAuthChanged" Unchecked="OnAuthChanged" />
+                <Border x:Name="AuthFields" Height="0" Visibility="Collapsed" ClipToBounds="True">
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Username" Style="{StaticResource DialogFieldLabelStyle}" />
+                            <TextBox x:Name="AuthUserBox" Style="{StaticResource DialogMonoInputStyle}"
+                                     AutomationProperties.Name="Username" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Password" Style="{StaticResource DialogFieldLabelStyle}" />
+                            <PasswordBox x:Name="AuthPassBox" Style="{StaticResource DialogPasswordBoxStyle}"
+                                         AutomationProperties.Name="Password" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
             </StackPanel>
-            <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                <TextBlock Foreground="#8b949e" Text="Size" />
-                <TextBox x:Name="SizeBox" Padding="6,4" Margin="0,2,0,0" IsReadOnly="True"
-                         AutomationProperties.Name="Size"
-                         Background="#0d1117" Foreground="#8b949e" BorderBrush="#30363d" />
-            </StackPanel>
-        </Grid>
+        </ScrollViewer>
 
-        <StackPanel Grid.Row="3" Margin="0,0,0,12">
-            <TextBlock Foreground="#8b949e" Text="Save to" />
-            <Grid Margin="0,2,0,0">
+        <Border Grid.Row="2" Background="{DynamicResource ModalCanvasBrush}"
+                BorderBrush="{DynamicResource ModalDividerBrush}"
+                BorderThickness="0,1,0,0" SnapsToDevicePixels="True">
+            <Grid Margin="16,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="SavePathBox" Padding="6,4"
-                         AutomationProperties.Name="Save path"
-                         Background="#161b22" Foreground="#e6edf3" BorderBrush="#30363d" />
-                <Button x:Name="BrowseButton" Grid.Column="1" Content="Browse..." Padding="14,4"
-                        Margin="8,0,0,0" Click="OnBrowse"
-                        Background="#21262d" Foreground="#e6edf3" BorderBrush="#30363d" />
+                <TextBlock x:Name="NoteLabel" Grid.Column="0" Style="{StaticResource DialogHelperTextStyle}"
+                           FontSize="11" VerticalAlignment="Center" Margin="0,0,12,0"
+                           TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="Cancel" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            IsCancel="True" MinWidth="88" AutomationProperties.Name="Cancel" />
+                    <Button Content="Save" Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Margin="8,0,0,0" IsDefault="True" Click="OnOk" MinWidth="88"
+                            AutomationProperties.Name="Save" />
+                </StackPanel>
             </Grid>
-        </StackPanel>
-
-        <Border Grid.Row="4" Background="#161b22" BorderBrush="#30363d" BorderThickness="1"
-                CornerRadius="4" Padding="10" Margin="0,0,0,12">
-            <StackPanel>
-                <CheckBox x:Name="UseAuthCheck" Content="Use server login" Foreground="#e6edf3"
-                          AutomationProperties.Name="Use server login"
-                          Checked="OnAuthChanged" Unchecked="OnAuthChanged" />
-                <Grid Margin="0,8,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock Foreground="#8b949e" Text="Username" />
-                        <TextBox x:Name="AuthUserBox" Padding="6,4" Margin="0,2,0,0"
-                                 AutomationProperties.Name="Username"
-                                 Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                        <TextBlock Foreground="#8b949e" Text="Password" />
-                        <PasswordBox x:Name="AuthPassBox" Padding="6,4" Margin="0,2,0,0"
-                                     AutomationProperties.Name="Password"
-                                     Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d" />
-                    </StackPanel>
-                </Grid>
-            </StackPanel>
         </Border>
-
-        <TextBlock Grid.Row="5" x:Name="NoteLabel" Foreground="#8b949e" TextWrapping="Wrap"
-                   Margin="0,0,0,14" Text="Changing the address or save location restarts this download from scratch." />
-
-        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="OK" Padding="16,6" Margin="0,0,8,0" IsDefault="True" Click="OnOk" />
-            <Button Content="Cancel" Padding="16,6" IsCancel="True" />
-        </StackPanel>
     </Grid>
 </Window>

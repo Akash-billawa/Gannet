@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Site Logins" Width="440" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
-        Background="#161b22" Foreground="#e6edf3">
+        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid Margin="14" x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -11,14 +11,14 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ListBox Grid.Row="0" x:Name="LoginList" Height="130"
-                 Background="#0d1117" Foreground="#e6edf3" BorderBrush="#30363d"
+                 Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}"
                  SelectionChanged="OnLoginSelected">
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <TextBlock Foreground="#e6edf3" Margin="4,2">
+                    <TextBlock Foreground="{DynamicResource TextPrimaryBrush}" Margin="4,2">
                         <Run Text="{Binding HostPattern, Mode=OneWay}" />
-                        <Run Text=" - " Foreground="#8b949e" />
-                        <Run Text="{Binding Username, Mode=OneWay}" Foreground="#8b949e" />
+                        <Run Text=" - " Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Run Text="{Binding Username, Mode=OneWay}" Foreground="{DynamicResource TextSecondaryBrush}" />
                     </TextBlock>
                 </DataTemplate>
             </ListBox.ItemTemplate>
@@ -30,8 +30,8 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="Host:" VerticalAlignment="Center" />
-                <TextBox Grid.Column="1" x:Name="HostBox" Margin="4,2" Background="#0d1117"
-                         Foreground="#e6edf3" BorderBrush="#30363d" Padding="6"
+                <TextBox Grid.Column="1" x:Name="HostBox" Margin="4,2" Background="{DynamicResource InputBrush}"
+                         Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6"
                          ToolTip="e.g. server.com (matches the URL host)" />
             </Grid>
             <Grid>
@@ -40,8 +40,8 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="User:" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <TextBox Grid.Column="1" x:Name="UserBox" Margin="4,2" Background="#0d1117"
-                         Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" />
+                <TextBox Grid.Column="1" x:Name="UserBox" Margin="4,2" Background="{DynamicResource InputBrush}"
+                         Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
             </Grid>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -49,8 +49,8 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="Password:" VerticalAlignment="Center" />
-                <PasswordBox Grid.Column="1" x:Name="PassBox" Margin="4,2" Background="#0d1117"
-                             Foreground="#e6edf3" BorderBrush="#30363d" Padding="6" />
+                <PasswordBox Grid.Column="1" x:Name="PassBox" Margin="4,2" Background="{DynamicResource InputBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" Padding="6" />
             </Grid>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
                 <Button Content="Add" Padding="10,4" Margin="8,2,0,2" Click="OnAdd" />
