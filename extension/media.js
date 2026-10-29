@@ -283,7 +283,6 @@
   }
 
   function formatIdmLabel(index, rep, durationStr, pageTitle, sizeStr) {
-    const num = index + 1;
     const title = cleanTitle(pageTitle);
     const kbps = rep.bandwidth > 0 ? `${Math.floor(rep.bandwidth / 1024)} kbps` : "";
     const q = Math.min(rep.width || rep.height, rep.height || rep.width) || rep.height || 0;
@@ -296,7 +295,7 @@
       qual = `quality ${q}p${isHd ? " HD" : ""}`;
     }
     const details = [durationStr, qual, kbps, sizeStr].filter(Boolean).join(", ");
-    return `${num}. ${title} MP4 file${details ? ", " + details : ""}`;
+    return `${title} MP4 file${details ? ", " + details : ""}`;
   }
 
   function formatDownloadFileName(rep, pageTitle) {
@@ -866,7 +865,9 @@
             mediaType: item.mediaType || (item.kind === "music" ? "audio" : "both"),
             stream: isOverride ? "" : "youtube",
             size: item.size,
-            name: `${index + 1}. ${item.name}`,
+            quality: item.quality || "",
+            format: item.format || "",
+            name: item.name,
             downloadFileName: item.downloadFileName,
             dashVideoId: isOverride ? "" : item.targetQuality,
             dashAudioId: "",
@@ -987,6 +988,8 @@
                 mediaType,
                 stream: "",
                 name: `${cleanBase} ${ext ? ext.toUpperCase() : "FILE"} ${tag}`,
+                quality: "",
+                format: (ext || "file").toUpperCase(),
                 downloadFileName: safeFileName(cleanBase, ext || "bin"),
                 size: 0,
                 key,
@@ -1009,6 +1012,8 @@
           kind: "video",
           mediaType: "both",
           size: 0,
+          quality: "Best",
+          format: "MP4",
           name: `${title} - Best Quality (MP4) [Video + Audio]`,
           downloadFileName: safeFileName(title, "mp4"),
           dashVideoId: "best",
@@ -1092,10 +1097,19 @@
             const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
             const label = `${formatIdmLabel(index, rep, dur, title, sizeStr)} ${typeTag}`;
             const downloadFileName = formatDownloadFileName(rep, title);
+            const q = Math.min(rep.width || rep.height, rep.height || rep.width) || rep.height || rep.width || 0;
+            const qualText = q >= 4320 ? "4320p 8K"
+              : q >= 2160 ? "2160p 4K"
+              : q >= 1440 ? "1440p 2K"
+              : q > 0 ? `${q}p`
+              : rep.bandwidth > 0 ? `${Math.round(rep.bandwidth / 1000)} kbps` : "";
             found.set(key, {
               ...base,
               key,
               name: label,
+              quality: qualText,
+              format: "MP4",
+              height: q,
               downloadFileName,
               mediaType: hasAudio ? "both" : "video",
               size: sizeBytes,
@@ -1112,6 +1126,8 @@
             found.set(key, {
               ...base,
               key,
+              quality: "DRM",
+              format: "MP4",
               name: `🔒 ${title} (Protected DRM Stream)`,
               isDrmProtected: true,
               autoCheck: false
@@ -1152,6 +1168,8 @@
                 kind: "sub",
                 mediaType: "sub",
                 name,
+                quality: subLabel,
+                format: subExt.toUpperCase(),
                 downloadFileName,
                 size: 0,
                 stream: "hls",
@@ -1178,6 +1196,8 @@
                 kind: "music",
                 mediaType: "audio",
                 name,
+                quality: kbps,
+                format: "M4A",
                 downloadFileName,
                 size: sizeBytes,
                 stream: "hls",
@@ -1223,6 +1243,9 @@
               url: v.url,
               key,
               name,
+              quality: qual,
+              format: "MP4",
+              height: q,
               downloadFileName,
               size: sizeBytes,
               stream: "hls",
@@ -1247,7 +1270,6 @@
       const mKey = mediaKey(base.url, base.stream);
       if (found.has(mKey)) continue;
 
-      const num = found.size + 1;
       const title = getMediaTitle(document.querySelector("video"));
       let name = "";
       let downloadFileName = "";
@@ -1269,13 +1291,15 @@
           typeTag = "[Video (no audio)]";
         }
         const sizeStr = sizeVal > 0 ? formatBytes(sizeVal) : "";
-        name = `${num}. ${title} - ${ytInfo.quality} (${ytInfo.format}) ${typeTag}${sizeStr ? ", " + sizeStr : ""}`;
+        name = `${title} - ${ytInfo.quality} (${ytInfo.format}) ${typeTag}${sizeStr ? ", " + sizeStr : ""}`;
         downloadFileName = safeFileName(`${title} - ${ytInfo.quality}${mediaType === "video" ? " (no audio)" : ""}`, ytInfo.ext);
 
         found.set(mKey, {
           ...base,
           key: mKey,
           name,
+          quality: ytInfo.quality,
+          format: ytInfo.format,
           downloadFileName,
           mediaType,
           autoCheck: true
@@ -1314,13 +1338,20 @@
         const itemTitle = (isDoc || isArchive || isProgram || isSub)
           ? (decodeURIComponent(base.url.split("/").pop()?.split(/[?#]/)[0] || "").replace(/\.[a-z0-9]+$/i, "") || title)
           : title;
-        name = `${num}. ${itemTitle} ${formatExt} file ${typeTag}${sizeStr ? ", " + sizeStr : ""}`;
+        const pageVideo = document.querySelector("video");
+        const reportedHeight = pageVideo && pageVideo.videoHeight ? pageVideo.videoHeight : 0;
+        const qualityLabel = isAudio
+          ? "Audio"
+          : (mediaType === "both" && reportedHeight > 0 ? `${reportedHeight}p${reportedHeight >= 720 ? " HD" : ""}` : "");
+        name = `${itemTitle} ${formatExt} file ${typeTag}${sizeStr ? ", " + sizeStr : ""}`;
         downloadFileName = safeFileName(itemTitle, ext);
 
         found.set(mKey, {
           ...base,
           key: mKey,
           name,
+          quality: qualityLabel,
+          format: formatExt,
           downloadFileName,
           mediaType,
           autoCheck: !isSub && !isDoc && !isArchive && !isProgram
@@ -1347,13 +1378,15 @@
           const height = v.videoHeight || 720;
           const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
           const details = [dur, qual].filter(Boolean).join(", ");
-          const name = `1. ${title} ${ext.toUpperCase()} file [Video + Audio]${details ? ", " + details : ""}`;
+          const name = `${title} ${ext.toUpperCase()} file [Video + Audio]${details ? ", " + details : ""}`;
           found.set(directSrc, {
             url: directSrc,
             kind: "video",
             mediaType: "both",
             stream: "",
             name,
+            quality: height > 0 ? `${height}p${height >= 720 ? " HD" : ""}` : "",
+            format: ext.toUpperCase(),
             downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
             key: directSrc,
             autoCheck: true
@@ -1384,21 +1417,16 @@
       return 0;
     });
 
-    result.forEach((item, idx) => {
-      const cleanLabel = item.name.replace(/^[0-9]+\.\s*/, "");
-      item.name = `${idx + 1}. ${cleanLabel}`;
-    });
     return result;
   }
 
   const host = document.createElement("div");
   host.setAttribute("data-readm-panel", "1");
-  host.style.cssText = "all: initial; display: block; position: fixed; right: 16px; top: 16px; z-index: 2147483647;";
+  host.style.cssText = "all: initial; display: block; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none; transform: translate3d(0px, 0px, 0); will-change: transform;";
   const shadow = host.attachShadow({ mode: "open" });
 
   let expanded = false;
   let dismissed = false;
-  let helpDialogVisible = false;
   let toastMessage = "";
   let toastTimer = null;
   let lastUrl = location.href;
@@ -1428,415 +1456,392 @@
   let measureActive = 0;
   let measureEpoch = 0;
 
-
-  // Dragging state
-  let isDragging = false;
-  let dragStartX = 0;
-  let dragStartY = 0;
-  let dragStartLeft = 0;
-  let dragStartTop = 0;
-  let hasDragged = false;
-  let customPosition = null;
   let hoveredVideo = null;
   let hoverHideTimer = null;
+  let hoveringHost = false;
+  let overNativeControls = false;
+  let lastPointerAt = Date.now();
+  let positionFrame = 0;
+  let observedVideo = null;
+  let lastRenderSignature = "";
+  const resizeObserver = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => schedulePosition())
+    : null;
 
   const CSS = `
     :host {
       all: initial;
       display: block;
       position: fixed;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
       z-index: 2147483647;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 11px;
-      line-height: 1.2;
+      pointer-events: none;
     }
-    * { box-sizing: border-box; }
 
-    .idm-bar {
+    .rea-root {
+      all: initial;
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: block;
+      width: max-content;
+      max-width: 100vw;
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      line-height: 1.2;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 160ms ease;
+      will-change: opacity;
+    }
+    .rea-root.is-dim { opacity: 0.4; }
+    .rea-root * { box-sizing: border-box; }
+
+    .rea-pill {
+      pointer-events: auto;
       display: inline-flex;
       align-items: stretch;
-      background: linear-gradient(to bottom, #fbfcfd 0%, #edf1f5 45%, #d8e2ec 52%, #cad7e6 100%);
-      border: 1px solid #7a98b5;
-      border-radius: 3px;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-      height: 22px;
-      padding: 0;
-      user-select: none;
-      position: relative;
-      cursor: grab;
-    }
-    .idm-bar.dragging {
-      cursor: grabbing;
-      opacity: 0.92;
-    }
-
-    .idm-main-btn {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      background: transparent;
-      border: none;
-      padding: 1px 7px 1px 6px;
-      cursor: pointer;
-      font: inherit;
-    }
-    .idm-main-btn:hover {
-      background: linear-gradient(to bottom, #ffffff 0%, #f4f7fa 45%, #e2ecf7 52%, #d2e0f0 100%);
-    }
-    .idm-main-btn:active {
-      background: linear-gradient(to bottom, #cad7e6 0%, #d8e2ec 50%, #edf1f5 100%);
-    }
-
-    .idm-icon {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      line-height: 0;
-      pointer-events: none;
-    }
-    .idm-icon svg {
-      filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
-    }
-
-    .idm-text {
-      color: #d82b00;
-      font-weight: 700;
-      font-size: 11px;
-      letter-spacing: -0.1px;
-      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
-      white-space: nowrap;
-      pointer-events: none;
-    }
-
-    .idm-sep {
-      width: 1px;
-      background: #9fb3c8;
-      box-shadow: 1px 0 0 rgba(255, 255, 255, 0.6);
-      flex: none;
-      pointer-events: none;
-    }
-
-    .idm-help-btn, .idm-close-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: transparent;
-      border: none;
-      padding: 0 5px;
-      cursor: pointer;
-      font: inherit;
-    }
-    .idm-help-btn {
-      color: #2b579a;
-      font-weight: 700;
-      font-size: 11px;
-    }
-    .idm-close-btn {
-      color: #374151;
-      font-weight: 700;
-      font-size: 10px;
-    }
-    .idm-help-btn:hover, .idm-close-btn:hover {
-      background: rgba(255, 255, 255, 0.5);
-    }
-    .idm-help-btn:active, .idm-close-btn:active {
-      background: rgba(0, 0, 0, 0.1);
-    }
-
-    .idm-menu {
-      position: absolute;
-      top: 24px;
-      right: 0;
-      background: #1e1e1e;
-      border: 1px solid #333333;
-      border-radius: 4px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
-      padding: 4px 0;
-      min-width: 420px;
-      max-width: min(780px, 92vw);
-      max-height: min(420px, 68vh);
-      overflow-y: auto;
-      overflow-x: hidden;
-      overscroll-behavior: contain;
-      scrollbar-width: thin;
-      scrollbar-color: #555555 #1e1e1e;
-      z-index: 2147483647;
-      display: flex;
-      flex-direction: column;
-      cursor: default;
-    }
-    .idm-menu::-webkit-scrollbar {
-      width: 7px;
-    }
-    .idm-menu::-webkit-scrollbar-track {
-      background: #1e1e1e;
-      border-radius: 4px;
-    }
-    .idm-menu::-webkit-scrollbar-thumb {
-      background: #555555;
-      border-radius: 4px;
-    }
-    .idm-menu::-webkit-scrollbar-thumb:hover {
-      background: #777777;
-    }
-
-    .idm-menu-item {
-      display: flex;
-      align-items: center;
-      padding: 6px 14px;
-      font-size: 12px;
-      line-height: 1.35;
-      color: #ffffff;
-      cursor: pointer;
-      white-space: nowrap;
+      height: 32px;
+      border-radius: 8px;
+      background: rgba(15, 17, 21, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
       overflow: hidden;
-      text-overflow: ellipsis;
       user-select: none;
+      -webkit-user-select: none;
     }
-    .idm-menu-item:hover {
-      background: #333333;
-    }
-    .idm-type-badge {
+
+    .rea-trigger {
       display: inline-flex;
       align-items: center;
-      padding: 1px 6px;
-      margin-right: 8px;
-      border-radius: 3px;
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .idm-badge-both {
-      background: rgba(16, 185, 129, 0.2);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.4);
-    }
-    .idm-badge-no-audio {
-      background: rgba(245, 158, 11, 0.2);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.4);
-    }
-    .idm-badge-audio {
-      background: rgba(139, 92, 246, 0.2);
-      color: #a78bfa;
-      border: 1px solid rgba(139, 92, 246, 0.4);
-    }
-    .idm-badge-sub {
-      background: rgba(6, 182, 212, 0.2);
-      color: #22d3ee;
-      border: 1px solid rgba(6, 182, 212, 0.4);
-    }
-    .idm-badge-doc {
-      background: rgba(59, 130, 246, 0.2);
-      color: #60a5fa;
-      border: 1px solid rgba(59, 130, 246, 0.4);
-    }
-    .idm-badge-archive {
-      background: rgba(148, 163, 184, 0.2);
-      color: #cbd5e1;
-      border: 1px solid rgba(148, 163, 184, 0.4);
-    }
-    .idm-badge-file {
-      background: rgba(100, 116, 139, 0.2);
-      color: #94a3b8;
-      border: 1px solid rgba(100, 116, 139, 0.4);
-    }
-    .idm-item-label {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex-grow: 1;
-    }
-    .idm-download-all {
-      font-weight: 500;
-      padding-top: 6px;
-      padding-bottom: 6px;
-    }
-    .idm-menu-divider {
-      height: 1px;
-      background: #333333;
-      margin: 3px 0;
-    }
-
-    .idm-toast {
-      position: absolute;
-      top: 26px;
-      right: 0;
-      background: #0f172a;
-      border: 1px solid #334155;
-      color: #60a5fa;
-      padding: 4px 8px;
-      border-radius: 4px;
-      font-size: 11px;
-      white-space: nowrap;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-      pointer-events: none;
-      animation: idmFade 2.5s forwards;
-    }
-    @keyframes idmFade {
-      0% { opacity: 0; transform: translateY(-4px); }
-      15% { opacity: 1; transform: translateY(0); }
-      80% { opacity: 1; }
-      100% { opacity: 0; }
-    }
-
-    /* Modal Backdrop */
-    .idm-modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.35);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 2147483647;
-      cursor: default;
-    }
-
-    /* Modal Dialog Window (IDM Parity) */
-    .idm-dialog {
-      width: 401px;
-      background: #ffffff;
-      border: 1px solid #707070;
-      border-radius: 6px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-      overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      animation: idmDialogFadeIn 0.12s ease-out;
-    }
-
-    @keyframes idmDialogFadeIn {
-      from { opacity: 0; transform: scale(0.97); }
-      to { opacity: 1; transform: scale(1); }
-    }
-
-    /* Dialog Titlebar */
-    .idm-dialog-titlebar {
-      height: 30px;
-      background: #cfaf6e;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 0 0 10px;
-      user-select: none;
-      border-bottom: 1px solid #b89855;
-    }
-
-    .idm-dialog-title {
-      font-size: 12px;
-      font-weight: 500;
-      color: #1a1a1a;
-      letter-spacing: 0.1px;
-    }
-
-    .idm-dialog-close {
-      width: 34px;
-      height: 30px;
-      background: transparent;
-      border: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      color: #3a3528;
-      font-size: 13px;
-      line-height: 1;
-      padding: 0;
-      transition: background 0.1s, color 0.1s;
-    }
-    .idm-dialog-close:hover {
-      background: #e81123;
-      color: #ffffff;
-    }
-
-    /* Dialog Body */
-    .idm-dialog-body {
-      background: #ffffff;
-      padding: 18px 20px 20px 18px;
-      display: flex;
-      align-items: flex-start;
-      gap: 15px;
-    }
-
-    .idm-info-circle {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: #0f8cdb;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #ffffff;
-      font-family: "Segoe UI", Georgia, serif;
-      font-weight: 700;
-      font-size: 21px;
-      font-style: italic;
-      flex-shrink: 0;
-      user-select: none;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-    }
-
-    .idm-dialog-text {
-      font-size: 12px;
-      line-height: 1.4;
-      color: #000000;
-      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-    }
-
-    .idm-dialog-p {
-      margin: 0 0 12px 0;
-    }
-    .idm-dialog-p:last-child {
+      height: 100%;
       margin: 0;
+      padding: 0 10px;
+      border: 0;
+      background: transparent;
+      color: #F3F4F6;
+      font: inherit;
+      cursor: pointer;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      white-space: nowrap;
     }
+    .rea-trigger:hover { background: rgba(255, 255, 255, 0.04); }
+    .rea-trigger:active { background: rgba(255, 255, 255, 0.07); }
+    .rea-trigger:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
 
-    /* Dialog Footer */
-    .idm-dialog-footer {
-      height: 44px;
-      background: #f0f0f0;
-      border-top: 1px solid #e2e2e2;
-      display: flex;
+    .rea-badge {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      background: #3B82F6;
+      display: inline-flex;
       align-items: center;
-      justify-content: flex-end;
-      padding: 0 16px;
+      justify-content: center;
+      flex: 0 0 auto;
+      margin-right: 8px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    .rea-badge svg { display: block; width: 10px; height: 10px; }
+
+    .rea-label {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.1px;
+      color: #F3F4F6;
     }
 
-    .idm-dialog-ok-btn {
-      width: 74px;
-      height: 23px;
-      background: #fdfdfd;
-      border: 1px solid #0078d7;
-      border-radius: 3px;
+    .rea-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-left: 6px;
+      padding: 2px 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.035);
+      color: #9CA3AF;
+      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .rea-chev { display: block; width: 7px; height: 7px; opacity: 0.8; }
+
+    .rea-divider {
+      width: 1px;
+      flex: 0 0 auto;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .rea-dismiss {
+      width: 28px;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #9CA3AF;
       font-family: inherit;
-      font-size: 11.5px;
-      color: #000000;
+      font-size: 15px;
+      line-height: 1;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       outline: none;
+      -webkit-appearance: none;
+      appearance: none;
     }
-    .idm-dialog-ok-btn:hover {
-      background: #e5f1fb;
-      border-color: #0078d7;
+    .rea-dismiss:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
+    .rea-dismiss:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+
+    .rea-popover {
+      pointer-events: auto;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      width: 300px;
+      max-height: min(360px, calc(100vh - 24px));
+      display: flex;
+      flex-direction: column;
+      border-radius: 10px;
+      background: rgba(15, 17, 21, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), 0 16px 48px rgba(0, 0, 0, 0.45);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      overflow: hidden;
+      transform-origin: top left;
+      animation: rea-pop 120ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 2;
     }
-    .idm-dialog-ok-btn:active {
-      background: #cce4f7;
+    .rea-popover.rea-up {
+      top: auto;
+      bottom: calc(100% + 4px);
+      transform-origin: bottom left;
     }
-    .idm-dialog-ok-btn:focus-visible {
-      box-shadow: 0 0 0 1px #0078d7;
+    @keyframes rea-pop {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .rea-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+      min-width: 0;
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .rea-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      color: #F3F4F6;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rea-all {
+      flex: 0 0 auto;
+      height: 22px;
+      margin: 0;
+      padding: 0 8px;
+      border: 1px solid rgba(59, 130, 246, 0.28);
+      border-radius: 4px;
+      background: rgba(59, 130, 246, 0.1);
+      color: #3B82F6;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: -0.05px;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .rea-all:hover { background: rgba(59, 130, 246, 0.18); color: #60A5FA; border-color: rgba(59, 130, 246, 0.45); }
+    .rea-all:focus-visible { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.7); }
+
+    .rea-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 6px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    }
+    .rea-list::-webkit-scrollbar { width: 6px; }
+    .rea-list::-webkit-scrollbar-track { background: transparent; }
+    .rea-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+    .rea-list::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.22); }
+
+    .rea-row {
+      display: grid;
+      grid-template-columns: 40% 35% 25%;
+      align-items: center;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      outline: none;
+    }
+    .rea-row:hover, .rea-row:focus-visible { background: #1E222B; }
+    .rea-row:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.55); }
+
+    .rea-q {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      padding-right: 6px;
+    }
+    .rea-qtext {
+      min-width: 0;
+      color: #F3F4F6;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rea-hd {
+      flex: 0 0 auto;
+      height: 12px;
+      padding: 0 3px;
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      border-radius: 3px;
+      background: rgba(59, 130, 246, 0.12);
+      color: #3B82F6;
+      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1;
+    }
+
+    .rea-muxwrap { display: flex; align-items: center; min-width: 0; }
+    .rea-mux {
+      height: 20px;
+      padding: 0 6px;
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rea-mux.av {
+      background: rgba(16, 185, 129, 0.08);
+      border-color: rgba(16, 185, 129, 0.16);
+      color: #34D399;
+    }
+    .rea-mux.audio {
+      background: rgba(139, 92, 246, 0.1);
+      border-color: rgba(139, 92, 246, 0.2);
+      color: #A78BFA;
+    }
+    .rea-mux.neutral {
+      background: rgba(156, 163, 175, 0.08);
+      border-color: rgba(156, 163, 175, 0.16);
+      color: #9CA3AF;
+    }
+
+    .rea-tail {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      min-width: 0;
+    }
+    .rea-fmt {
+      color: #9CA3AF;
+      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .rea-arrow {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 12px;
+      height: 12px;
+      color: #6B7280;
+      transition: color 120ms ease, transform 120ms ease;
+    }
+    .rea-row:hover .rea-arrow, .rea-row:focus-visible .rea-arrow {
+      color: #3B82F6;
+      transform: translateY(1px);
+    }
+
+    .rea-row.is-disabled { cursor: not-allowed; opacity: 0.55; }
+    .rea-row.is-disabled:hover { background: transparent; }
+    .rea-row.is-disabled .rea-qtext { color: #F87171; }
+    .rea-row.is-disabled .rea-arrow { display: none; }
+
+    .rea-toast {
+      pointer-events: none;
+      width: max-content;
+      max-width: 300px;
+      margin-top: 8px;
+      padding: 8px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      background: #1E222B;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      color: #F3F4F6;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.35;
+    }
+    .rea-toast.rea-toast-inline {
+      width: auto;
+      margin: 6px 6px 0;
+      background: rgba(239, 68, 68, 0.08);
+      border-color: rgba(239, 68, 68, 0.24);
+      color: #FCA5A5;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .rea-root { transition: none; }
+      .rea-popover { animation: none; }
+      .rea-arrow { transition: none; }
     }
   `;
 
-  function showToast(msg) {
+  function showToast(msg, duration = 2400) {
     toastMessage = msg;
     if (toastTimer) clearTimeout(toastTimer);
     render();
     toastTimer = setTimeout(() => {
       toastMessage = "";
       render();
-    }, 2400);
+    }, duration);
   }
 
   let contextInvalidated = false;
@@ -2315,74 +2320,362 @@
     }
   }
 
+  const NATIVE_CONTROL_SELECTOR = [
+    ".ytp-chrome-bottom",
+    ".ytp-chrome-top",
+    ".ytp-chrome-controls",
+    ".ytp-gradient-bottom",
+    ".ytp-gradient-top",
+    ".vp-controls",
+    ".vjs-control-bar",
+    ".plyr__controls",
+    ".jw-controls",
+    ".shaka-controls-container"
+  ].join(",");
+
+  function isNativeControlsTarget(target) {
+    if (!target || typeof target.closest !== "function") return false;
+    try {
+      return Boolean(target.closest(NATIVE_CONTROL_SELECTOR));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  const PLAYER_CONTAINER_SELECTOR = "#movie_player, .html5-video-player, ytd-player, ytd-reel-video-renderer";
+
+  function playerContainerFor(video) {
+    if (!video || !video.closest) return null;
+    const container = video.closest(PLAYER_CONTAINER_SELECTOR);
+    if (!container) return null;
+    const rect = container.getBoundingClientRect();
+    if (rect.width < 80 || rect.height < 45) return null;
+    return container;
+  }
+
+  function anchorRectFor(video) {
+    const container = playerContainerFor(video);
+    if (container) {
+      const rect = container.getBoundingClientRect();
+      // YouTube parks the <video> outside a zero-height wrapper (e.g.
+      // `top: -495px`), so the player container is what the viewer sees.
+      if (rect.bottom > 0 && rect.top < window.innerHeight
+        && rect.right > 0 && rect.left < window.innerWidth) {
+        return rect;
+      }
+    }
+    return video.getBoundingClientRect();
+  }
+
+  function visibleRectFor(video) {
+    const rect = anchorRectFor(video);
+    const left = Math.max(rect.left, 0);
+    const top = Math.max(rect.top, 0);
+    const right = Math.min(rect.right, window.innerWidth);
+    const bottom = Math.min(rect.bottom, window.innerHeight);
+    return {
+      left,
+      top,
+      right,
+      bottom,
+      width: Math.max(0, right - left),
+      height: Math.max(0, bottom - top)
+    };
+  }
+
+  function pickActiveVideo() {
+    const videos = Array.from(document.querySelectorAll("video")).filter((video) => {
+      const visible = visibleRectFor(video);
+      return visible.width >= 80 && visible.height >= 45;
+    });
+    if (!videos.length) return null;
+
+    const isMainPlayer = (video) => Boolean(
+      video.closest("#movie_player, .html5-video-player, ytd-player, ytd-reel-video-renderer")
+    );
+    const visibleArea = (video) => {
+      const visible = visibleRectFor(video);
+      return visible.width * visible.height;
+    };
+    const playing = videos
+      .filter((video) => !video.paused && video.currentTime > 0)
+      .sort((a, b) => visibleArea(b) - visibleArea(a));
+    const mainPlaying = playing.find(isMainPlayer);
+    const mainVisible = videos
+      .filter(isMainPlayer)
+      .sort((a, b) => visibleArea(b) - visibleArea(a))[0];
+
+    if (isPlatformPermalink()) {
+      return mainPlaying || playing[0] || mainVisible || videos[0] || null;
+    }
+    return mainPlaying || playing[0]
+      || (hoveredVideo && videos.includes(hoveredVideo) ? hoveredVideo : null);
+  }
+
+  function qualityRank(label) {
+    const text = String(label || "");
+    const resolution = text.match(/(\d{3,4})p/i);
+    if (resolution) return Number(resolution[1]);
+    const rate = text.match(/(\d+(?:\.\d+)?)\s*kbps/i);
+    if (rate) return Number(rate[1]) / 1000;
+    return 0;
+  }
+
+  function deriveQuality(item) {
+    if (item && item.quality) return String(item.quality);
+    const name = String((item && item.name) || "");
+    const resolution = name.match(/\b(\d{3,4}p(?:\s*(?:HD|4K|2K|8K))?)\b/i);
+    if (resolution) return resolution[1].replace(/\s+/g, " ");
+    const rate = name.match(/\b(\d+(?:\.\d+)?\s*kbps)\b/i);
+    if (rate) return rate[1];
+    if (!item) return "Stream";
+    if (item.mediaType === "sub" || item.kind === "sub") return "Subtitles";
+    if (item.mediaType === "audio" || item.kind === "music") return "Audio";
+    if (item.isDrmProtected) return "DRM";
+    if (item.kind === "doc") return "Document";
+    if (item.kind === "archive") return "Archive";
+    if (item.kind === "file") return "File";
+    return "Stream";
+  }
+
+  function bestQuality(items) {
+    let best = "";
+    let bestRank = -1;
+    for (const item of items) {
+      if (!item) continue;
+      if (item.mediaType === "sub" || item.kind === "sub"
+        || item.mediaType === "doc" || item.kind === "doc"
+        || item.kind === "archive" || item.kind === "file") continue;
+      const quality = deriveQuality(item);
+      const rank = qualityRank(quality);
+      if (rank > bestRank || (rank === bestRank && !best)) {
+        bestRank = rank;
+        best = quality;
+      }
+    }
+    return best;
+  }
+
+  function qualityHint(items) {
+    const best = bestQuality(items);
+    if (!best) return "Streams";
+    return best.replace(/\s+(?:HD|4K|2K|8K)$/i, "");
+  }
+
+  function itemFormat(item) {
+    if (item && item.format) return String(item.format).toUpperCase();
+    const ext = extOf((item && (item.url || item.downloadFileName)) || "");
+    if (ext) return ext.toUpperCase();
+    const match = String((item && item.name) || "").match(/\b(MP4|WEBM|MKV|M4A|MP3|SRT|VTT|PDF|ZIP|EXE)\b/i);
+    return match ? match[1].toUpperCase() : "FILE";
+  }
+
+  function itemBadge(item) {
+    const name = String((item && item.name) || "");
+    const kind = item && item.kind;
+    const mediaType = item && item.mediaType;
+    if (mediaType === "sub" || kind === "sub" || /\[(?:Subtitle|SRT|VTT)/i.test(name)) {
+      return { label: "Subtitle", cls: "neutral" };
+    }
+    if (mediaType === "doc" || kind === "doc" || /\[Document\]/i.test(name)) {
+      return { label: "Document", cls: "neutral" };
+    }
+    if (mediaType === "archive" || kind === "archive" || /\[Archive\]/i.test(name)) {
+      return { label: "Archive", cls: "neutral" };
+    }
+    if (mediaType === "file" || kind === "file" || /\[(?:Program|File)\]/i.test(name)) {
+      return { label: "File", cls: "neutral" };
+    }
+    if (mediaType === "audio" || kind === "music" || kind === "audio" || /\[Audio only\]/i.test(name)) {
+      return { label: "Audio Only", cls: "audio" };
+    }
+    if (mediaType === "video" || /\[Video \(no audio\)\]/i.test(name)) {
+      return { label: "Video", cls: "neutral" };
+    }
+    return { label: "Video + Audio", cls: "av" };
+  }
+
+  function isHdQuality(label) {
+    return /\b(?:720|1080)p\b/i.test(label || "");
+  }
+
+  function overlayTitle() {
+    try {
+      const hostName = location.hostname.toLowerCase();
+      if ((hostName.endsWith("youtube.com") || hostName === "youtu.be") && cachedYtData && cachedYtData.title) {
+        const title = String(cachedYtData.title).trim();
+        if (title && title !== "video") return title;
+      }
+      const raw = String(document.title || "").trim();
+      if (raw) {
+        return raw.replace(/\s*[--|]\s*(YouTube|Vimeo|Dailymotion|Twitch|Netflix|Hotstar).*$/i, "").trim() || raw;
+      }
+    } catch (_) {}
+    return getMediaTitle(document.querySelector("video")) || "video";
+  }
+
+  function bulkItems() {
+    const longestDash = longestDashManifestUrl();
+    const validItems = candidates.filter((c) => !c.isDrmProtected
+      // Short DASH manifests are ad breaks over the same <video>; only the
+      // longest manifest's variants belong in a bulk grab.
+      && !(c.stream === "dash" && longestDash && c.url !== longestDash));
+    if (!validItems.length) return [];
+
+    // Group by video origin/stream so we don't download redundant quality
+    // variants of the SAME video, but DO download distinct videos on the page.
+    const groups = new Map();
+    for (const item of validItems) {
+      let groupKey = "default";
+      if (item.stream === "youtube") {
+        groupKey = "youtube";
+      } else if (item.stream === "hls" || item.stream === "dash") {
+        try {
+          const url = new URL(item.url);
+          groupKey = `${item.stream}:${url.origin}${url.pathname.replace(/\/(avc1|vid|segments?|[0-9x]+|manifest|\.m3u8).*/, "")}`;
+        } catch (_) {
+          groupKey = `${item.stream}:${item.name.split("-")[0]}`;
+        }
+      } else {
+        groupKey = item.url;
+      }
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push(item);
+    }
+
+    const toDownload = [];
+    for (const groupList of groups.values()) {
+      if (groupList.length === 1) {
+        toDownload.push(groupList[0]);
+        continue;
+      }
+      const bestVideo = groupList.find((v) => v.kind === "video") || groupList[0];
+      toDownload.push(bestVideo);
+      const audio = groupList.find((v) => (v.kind === "music" || v.kind === "audio") && v !== bestVideo);
+      if (audio) toDownload.push(audio);
+      groupList
+        .filter((v) => (v.kind === "sub" || v.mediaType === "sub") && v !== bestVideo && v !== audio)
+        .forEach((sub) => toDownload.push(sub));
+    }
+    return toDownload;
+  }
+
+  function downloadAll() {
+    expanded = false;
+    render();
+    const items = bulkItems();
+    if (!items.length) {
+      showToast("Streams are protected by DRM and cannot be downloaded.", 4000);
+      return;
+    }
+    sendItems(items);
+  }
+
+  function schedulePosition() {
+    if (positionFrame) return;
+    positionFrame = requestAnimationFrame(() => {
+      positionFrame = 0;
+      updatePosition();
+      updateDim();
+    });
+  }
+
+  function updateDim() {
+    const root = shadow.querySelector(".rea-root");
+    if (!root) return;
+    const idle = Date.now() - lastPointerAt > 2600;
+    const dim = !expanded && !hoveringHost && (idle || overNativeControls);
+    root.classList.toggle("is-dim", dim);
+  }
+
   function updatePosition() {
     if (dismissed || !candidates.length) {
       host.style.display = "none";
       return;
     }
 
-    // Keep panel visible while menu is expanded or help dialog is open
-    if (expanded || helpDialogVisible) {
-      host.style.display = "block";
+    const video = pickActiveVideo();
+    if (!video) {
+      host.style.display = "none";
       return;
     }
-
-    // If user dragged the panel, keep it at their custom position
-    if (customPosition) {
-      host.style.display = "block";
-      host.style.position = "fixed";
-      host.style.top = customPosition.top + "px";
-      host.style.left = customPosition.left + "px";
-      host.style.right = "auto";
+    const rect = anchorRectFor(video);
+    if (rect.width < 80 || rect.height < 45) {
+      host.style.display = "none";
       return;
     }
-
-    const videos = Array.from(document.querySelectorAll("video"))
-      .filter((v) => {
-        const r = v.getBoundingClientRect();
-        return (r.width >= 120 && r.height >= 70) || !v.paused || v.duration > 0;
-      });
-
-    // 1. Dedicated video platforms (YouTube, Vimeo, Twitch, Netflix, Hotstar, Dailymotion)
-    if (isPlatformPermalink()) {
-      const video = videos.find((v) => !v.paused) || videos[0];
-      if (video) {
-        const rect = video.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
-          host.style.display = "block";
-          host.style.position = "fixed";
-          host.style.top = Math.max(10, Math.round(rect.top + 10)) + "px";
-          host.style.right = Math.max(10, Math.round(window.innerWidth - rect.right + 10)) + "px";
-          host.style.left = "auto";
-          return;
-        }
-      }
+    // Anchor to the part of the player that is actually on screen so a
+    // partially scrolled player never sends the overlay off-viewport.
+    const visible = visibleRectFor(video);
+    if (visible.width < 80 || visible.height < 45) {
       host.style.display = "none";
       return;
     }
 
-    // 2. General websites and search engines:
-    // Only show if there is an active video in the viewport (actively playing or currently hovered)
-    const activeVideo = videos.find((v) => !v.paused && v.currentTime > 0)
-      || (hoveredVideo && videos.includes(hoveredVideo) ? hoveredVideo : null);
-
-    if (activeVideo) {
-      const rect = activeVideo.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
-        host.style.display = "block";
-        host.style.position = "fixed";
-        host.style.top = Math.max(10, Math.round(rect.top + 10)) + "px";
-        host.style.right = Math.max(10, Math.round(window.innerWidth - rect.right + 10)) + "px";
-        host.style.left = "auto";
-        return;
+    if (resizeObserver) {
+      const anchor = playerContainerFor(video) || video;
+      if (observedVideo !== anchor) {
+        try {
+          resizeObserver.disconnect();
+          resizeObserver.observe(video);
+          if (anchor !== video) resizeObserver.observe(anchor);
+        } catch (_) {}
+        observedVideo = anchor;
       }
     }
 
-    // No active playing or hovered video in viewport -> HIDE panel completely
-    host.style.display = "none";
+    host.style.display = "block";
+    const pill = shadow.querySelector(".rea-pill");
+    const popover = shadow.querySelector(".rea-popover");
+    const pillW = pill ? pill.offsetWidth : 160;
+    const pillH = pill ? pill.offsetHeight : 32;
+    const popH = popover ? popover.offsetHeight : 0;
+    const margin = 8;
+    const pad = 12;
+
+    let x = visible.left + pad;
+    let y = visible.top + pad;
+    const overlayWidth = expanded && popover ? Math.max(300, pillW) : pillW;
+    const maxX = Math.max(margin, window.innerWidth - margin - overlayWidth);
+    x = Math.min(Math.max(margin, x), maxX);
+
+    if (popover) {
+      const below = y + pillH + 4 + popH;
+      const fitsAbove = y - 4 - popH >= margin;
+      const up = Boolean(expanded) && below > window.innerHeight - margin && fitsAbove;
+      popover.classList.toggle("rea-up", up);
+      if (!up && expanded && below > window.innerHeight - margin) {
+        y = window.innerHeight - margin - pillH - 4 - popH;
+      }
+    }
+    y = Math.max(margin, y);
+    y = Math.min(y, Math.max(margin, window.innerHeight - margin - pillH));
+
+    host.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   }
 
   function render() {
+    const signature = [
+      dismissed ? "1" : "0",
+      expanded ? "1" : "0",
+      toastMessage,
+      overlayTitle(),
+      candidates.map((c) => [
+        c.key,
+        c.quality || "",
+        c.format || "",
+        c.isDrmProtected ? 1 : 0,
+        c.mediaType || "",
+        c.kind || ""
+      ].join("~")).join("|")
+    ].join("||");
+
+    if (signature === lastRenderSignature && shadow.querySelector(".rea-root")) {
+      updatePosition();
+      return;
+    }
+    lastRenderSignature = signature;
+
     shadow.replaceChildren();
     const style = document.createElement("style");
     style.textContent = CSS;
@@ -2393,101 +2686,48 @@
       return;
     }
 
-    const bar = document.createElement("div");
-    bar.className = "idm-bar" + (isDragging ? " dragging" : "");
+    const root = document.createElement("div");
+    root.className = "rea-root";
 
-    // Drag handling on the bar
-    bar.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
-      if (e.target.closest(".idm-close-btn") || e.target.closest(".idm-help-btn") || e.target.closest(".idm-menu")) {
-        return;
-      }
-      isDragging = true;
-      hasDragged = false;
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
+    const pill = document.createElement("div");
+    pill.className = "rea-pill";
 
-      const rect = host.getBoundingClientRect();
-      dragStartLeft = rect.left;
-      dragStartTop = rect.top;
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "rea-trigger";
+    trigger.title = expanded ? "Hide ReaDM streams" : "Show ReaDM streams";
+    trigger.setAttribute("aria-expanded", expanded ? "true" : "false");
+    trigger.setAttribute("aria-label", "Download with ReaDM");
 
-      const onMouseMove = (moveEvent) => {
-        const dx = moveEvent.clientX - dragStartX;
-        const dy = moveEvent.clientY - dragStartY;
-        if (!hasDragged && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
-          hasDragged = true;
-          bar.classList.add("dragging");
-        }
-        if (hasDragged) {
-          const maxLeft = Math.max(0, window.innerWidth - (host.offsetWidth || 150));
-          const maxTop = Math.max(0, window.innerHeight - (host.offsetHeight || 30));
-          const newLeft = Math.max(0, Math.min(maxLeft, dragStartLeft + dx));
-          const newTop = Math.max(0, Math.min(maxTop, dragStartTop + dy));
-          customPosition = { top: newTop, left: newLeft };
-          host.style.position = "fixed";
-          host.style.top = newTop + "px";
-          host.style.left = newLeft + "px";
-          host.style.right = "auto";
-        }
-      };
+    const badge = document.createElement("span");
+    badge.className = "rea-badge";
+    badge.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v5.6M3.4 4.9 6 7.5l2.6-2.6" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.4 9.9h7.2" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/></svg>';
 
-      const onMouseUp = () => {
-        isDragging = false;
-        bar.classList.remove("dragging");
-        window.removeEventListener("mousemove", onMouseMove, true);
-        window.removeEventListener("mouseup", onMouseUp, true);
-        if (hasDragged) {
-          setTimeout(() => { hasDragged = false; }, 100);
-        }
-      };
+    const label = document.createElement("span");
+    label.className = "rea-label";
+    label.textContent = "Download";
 
-      window.addEventListener("mousemove", onMouseMove, true);
-      window.addEventListener("mouseup", onMouseUp, true);
-    });
+    const hint = document.createElement("span");
+    hint.className = "rea-hint";
+    const hintText = document.createElement("span");
+    hintText.textContent = qualityHint(candidates);
+    const chevron = document.createElement("span");
+    chevron.className = "rea-chev";
+    chevron.innerHTML = '<svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M1.5 2.75 4 5.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    hint.append(hintText, chevron);
 
-    // Double-click on panel restores initial position (IDM feature)
-    bar.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-      customPosition = null;
-      updatePosition();
-    });
-
-    // Main button: Green play triangle + "Download this video"
-    const mainBtn = document.createElement("button");
-    mainBtn.className = "idm-main-btn";
-    mainBtn.type = "button";
-    mainBtn.title = "Download this video with ReaDM";
-
-    const icon = document.createElement("span");
-    icon.className = "idm-icon";
-    icon.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13"><polygon points="3,1 14,8 3,15" fill="#00a651"/></svg>`;
-
-    const text = document.createElement("span");
-    text.className = "idm-text";
-    text.textContent = "Download this video";
-
-    mainBtn.append(icon, text);
-    mainBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (hasDragged) {
-        hasDragged = false;
-        return;
-      }
+    trigger.append(badge, label, hint);
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
       if (isContextInvalidated()) {
-        toastMessage = "ReaDM was updated. Please refresh this page (F5) to reconnect.";
-        render();
-        setTimeout(() => { toastMessage = ""; render(); }, 4000);
+        showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.", 4000);
         return;
       }
       if (!candidates.length) {
-        toastMessage = "Play the video to capture download link.";
-        render();
-        setTimeout(() => { toastMessage = ""; render(); }, 3500);
+        showToast("Play the video to capture download link.", 3500);
         return;
       }
       expanded = !expanded;
-      // Sizes are only worth probing once the menu is actually open. Re-scan so
-      // rows immediately show "size measuring…" instead of no size at all.
       if (expanded) {
         requestMeasurements();
         scan();
@@ -2496,293 +2736,137 @@
       }
     });
 
-    const sep1 = document.createElement("div");
-    sep1.className = "idm-sep";
+    const divider = document.createElement("div");
+    divider.className = "rea-divider";
 
-    // Help button: "?"
-    const helpBtn = document.createElement("button");
-    helpBtn.className = "idm-help-btn";
-    helpBtn.type = "button";
-    helpBtn.title = "ReaDM Download Panel Info";
-    helpBtn.textContent = "?";
-    helpBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      helpDialogVisible = true;
-      expanded = false;
-      render();
-    });
-
-    const sep2 = document.createElement("div");
-    sep2.className = "idm-sep";
-
-    // Close button: "✕"
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "idm-close-btn";
-    closeBtn.type = "button";
-    closeBtn.title = "Hide Download Panel";
-    closeBtn.textContent = "✕";
-    closeBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "rea-dismiss";
+    dismiss.title = "Hide ReaDM";
+    dismiss.setAttribute("aria-label", "Hide ReaDM");
+    dismiss.textContent = "\u00D7";
+    dismiss.addEventListener("click", (event) => {
+      event.stopPropagation();
       dismissed = true;
       expanded = false;
       render();
     });
 
-    bar.append(mainBtn, sep1, helpBtn, sep2, closeBtn);
+    pill.append(trigger, divider, dismiss);
+    root.appendChild(pill);
 
-    // Dropdown menu if expanded
     if (expanded) {
-      const menu = document.createElement("div");
-      menu.className = "idm-menu";
+      const popover = document.createElement("div");
+      popover.className = "rea-popover";
+      popover.setAttribute("role", "dialog");
+      popover.setAttribute("aria-label", "ReaDM streams");
 
-      // Stop clicks/drags/wheels inside menu from triggering parent drag or page scroll
-      menu.addEventListener("mousedown", (e) => e.stopPropagation());
-      menu.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
-
-      // Item: "Download all"
-      const allItem = document.createElement("div");
-      allItem.className = "idm-menu-item idm-download-all";
-      allItem.textContent = "Download all";
-      allItem.addEventListener("click", (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        expanded = false;
-        render();
-        const longestDash = longestDashManifestUrl();
-        const validItems = candidates.filter((c) => !c.isDrmProtected
-          // Short DASH manifests are ad breaks over the same <video>; only the
-          // longest manifest's variants belong in a bulk grab.
-          && !(c.stream === "dash" && longestDash && c.url !== longestDash));
-        if (validItems.length) {
-          // Group by video origin/stream so we don't download redundant quality variants of the SAME video,
-          // but DO download all distinct videos if multiple videos exist on the page.
-          const groups = new Map();
-          for (const it of validItems) {
-            let groupKey = "default";
-            if (it.stream === "youtube") {
-              groupKey = "youtube";
-            } else if (it.stream === "hls" || it.stream === "dash") {
-              try {
-                const u = new URL(it.url);
-                groupKey = `${it.stream}:${u.origin}${u.pathname.replace(/\/(avc1|vid|segments?|[0-9x]+|manifest|\.m3u8).*/, "")}`;
-              } catch (_) {
-                groupKey = `${it.stream}:${it.name.split("-")[0]}`;
-              }
-            } else {
-              groupKey = it.url;
-            }
-            if (!groups.has(groupKey)) groups.set(groupKey, []);
-            groups.get(groupKey).push(it);
-          }
-          const toDownload = [];
-          for (const [_, groupList] of groups.entries()) {
-            if (groupList.length === 1) {
-              toDownload.push(groupList[0]);
-            } else {
-              const bestVideo = groupList.find((v) => v.kind === "video") || groupList[0];
-              toDownload.push(bestVideo);
-              const audio = groupList.find((v) => (v.kind === "music" || v.kind === "audio") && v !== bestVideo);
-              if (audio) toDownload.push(audio);
-              const subs = groupList.filter((v) => (v.kind === "sub" || v.mediaType === "sub") && v !== bestVideo && v !== audio);
-              subs.forEach((s) => toDownload.push(s));
-            }
-          }
-          sendItems(toDownload);
-        } else {
-          toastMessage = "Streams are protected by DRM and cannot be downloaded.";
-          render();
-          setTimeout(() => { toastMessage = ""; render(); }, 4000);
-        }
+      const head = document.createElement("div");
+      head.className = "rea-head";
+      const title = document.createElement("div");
+      title.className = "rea-title";
+      const titleText = overlayTitle();
+      title.textContent = titleText;
+      title.title = titleText;
+      const allButton = document.createElement("button");
+      allButton.type = "button";
+      allButton.className = "rea-all";
+      allButton.textContent = "Download all";
+      allButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        downloadAll();
       });
-      menu.appendChild(allItem);
+      head.append(title, allButton);
+      popover.appendChild(head);
 
-      const divider = document.createElement("div");
-      divider.className = "idm-menu-divider";
-      menu.appendChild(divider);
+      if (toastMessage) {
+        const toast = document.createElement("div");
+        toast.className = "rea-toast rea-toast-inline";
+        toast.textContent = toastMessage;
+        popover.appendChild(toast);
+      }
 
-      // Track items 1..N
+      const list = document.createElement("div");
+      list.className = "rea-list";
+
       candidates.forEach((item) => {
+        const badgeInfo = itemBadge(item);
+        const quality = deriveQuality(item);
+        const format = itemFormat(item);
+
         const row = document.createElement("div");
-        row.className = "idm-menu-item" + (item.isDrmProtected ? " idm-item-disabled" : "");
-
-        const badge = document.createElement("span");
-        badge.className = "idm-type-badge";
-        const isSub = item.mediaType === "sub" || item.kind === "sub" || item.name.includes("Subtitle") || item.name.includes("SRT");
-        const isDoc = item.mediaType === "doc" || item.kind === "doc" || item.name.includes("[Document]");
-        const isArchive = item.mediaType === "archive" || item.kind === "archive" || item.name.includes("[Archive]");
-        const isFile = item.mediaType === "file" || item.kind === "file" || item.name.includes("[File]") || item.name.includes("[Program]");
-        const isAudio = (item.mediaType === "audio" || item.kind === "music" || item.name.includes("[Audio only]")) && !isSub && !isDoc && !isArchive && !isFile;
-        const isNoAudio = (item.mediaType === "video" || item.name.includes("no audio")) && !isSub && !isDoc && !isArchive && !isFile;
-
-        if (isSub) {
-          badge.classList.add("idm-badge-sub");
-          const subExt = extOf(item.url || item.downloadFileName || "") || "srt";
-          badge.textContent = subExt.toLowerCase() === "srt" ? "SRT" : "Subtitle";
-        } else if (isDoc) {
-          badge.classList.add("idm-badge-doc");
-          badge.textContent = "Document";
-        } else if (isArchive) {
-          badge.classList.add("idm-badge-archive");
-          badge.textContent = "Archive";
-        } else if (isFile) {
-          badge.classList.add("idm-badge-file");
-          badge.textContent = "File";
-        } else if (isAudio) {
-          badge.classList.add("idm-badge-audio");
-          badge.textContent = "Audio only";
-        } else if (isNoAudio) {
-          badge.classList.add("idm-badge-no-audio");
-          badge.textContent = "No audio";
-        } else {
-          badge.classList.add("idm-badge-both");
-          badge.textContent = "Video + Audio";
-        }
-
-        const label = document.createElement("span");
-        label.className = "idm-item-label";
-        const cleanItemLabel = item.name
-          .replace(/\s*\[(Video \+ Audio|Video \(no audio\)|No audio|Audio only|Subtitle(?:\/[A-Z]+)?|SRT|VTT|Document|Archive|Program|File)\]/gi, "")
-          .replace(/\s+(MP4|WEBM|MKV|M4A|MP3|SRT|VTT)\s+file\b/gi, " ($1)")
-          .replace(/\s{2,}/g, " ")
-          .trim();
-        label.textContent = cleanItemLabel || item.name;
-
-        row.append(badge, label);
+        row.className = "rea-row" + (item.isDrmProtected ? " is-disabled" : "");
+        row.setAttribute("role", "button");
+        row.tabIndex = item.isDrmProtected ? -1 : 0;
+        row.setAttribute("aria-label", `${quality}, ${badgeInfo.label}, ${format}`);
         row.title = item.isDrmProtected
           ? "This stream is protected by DRM (Digital Rights Management) encryption and cannot be downloaded."
           : item.name;
-        if (item.isDrmProtected) {
-          row.style.opacity = "0.7";
-          row.style.cursor = "not-allowed";
-          row.style.color = "#ff7675";
+
+        const qualityZone = document.createElement("div");
+        qualityZone.className = "rea-q";
+        const qualityText = document.createElement("span");
+        qualityText.className = "rea-qtext";
+        qualityText.textContent = quality;
+        qualityZone.appendChild(qualityText);
+        if (isHdQuality(quality)) {
+          const hd = document.createElement("span");
+          hd.className = "rea-hd";
+          hd.textContent = "HD";
+          qualityZone.appendChild(hd);
         }
-        row.addEventListener("mousedown", (e) => e.stopPropagation());
-        row.addEventListener("click", (e) => {
-          e.stopPropagation();
-          e.preventDefault();
+
+        const muxZone = document.createElement("div");
+        muxZone.className = "rea-muxwrap";
+        const mux = document.createElement("span");
+        mux.className = `rea-mux ${badgeInfo.cls}`;
+        mux.textContent = badgeInfo.label;
+        muxZone.appendChild(mux);
+
+        const tailZone = document.createElement("div");
+        tailZone.className = "rea-tail";
+        const formatText = document.createElement("span");
+        formatText.className = "rea-fmt";
+        formatText.textContent = format;
+        const arrow = document.createElement("span");
+        arrow.className = "rea-arrow";
+        arrow.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1.5v7.1M3.2 6.2 6 9l2.8-2.8M2 10.5h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        tailZone.append(formatText, arrow);
+
+        row.append(qualityZone, muxZone, tailZone);
+        row.addEventListener("click", (event) => {
+          event.stopPropagation();
+          event.preventDefault();
           if (item.isDrmProtected) {
-            toastMessage = "Protected by DRM (Digital Rights Management). Cannot be downloaded.";
-            render();
-            setTimeout(() => { toastMessage = ""; render(); }, 4000);
+            showToast("Protected by DRM (Digital Rights Management). Cannot be downloaded.", 4000);
             return;
           }
           expanded = false;
           render();
           sendItems([item]);
         });
-        menu.appendChild(row);
+        row.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            row.click();
+          }
+        });
+        list.appendChild(row);
       });
 
-      bar.appendChild(menu);
-
-      // Keep menu inside viewport boundaries
-      requestAnimationFrame(() => {
-        try {
-          const rect = menu.getBoundingClientRect();
-          if (rect.left < 8) {
-            menu.style.left = "0";
-            menu.style.right = "auto";
-          }
-          if (rect.right > window.innerWidth - 8) {
-            menu.style.right = "0";
-            menu.style.left = "auto";
-          }
-          if (rect.bottom > window.innerHeight - 8) {
-            const barRect = bar.getBoundingClientRect();
-            if (barRect.top > 320) {
-              menu.style.top = "auto";
-              menu.style.bottom = "24px";
-            }
-          }
-        } catch (_) {}
-      });
-    }
-
-    if (toastMessage) {
+      popover.appendChild(list);
+      root.appendChild(popover);
+    } else if (toastMessage) {
       const toast = document.createElement("div");
-      toast.className = "idm-toast";
+      toast.className = "rea-toast";
       toast.textContent = toastMessage;
-      bar.appendChild(toast);
+      root.appendChild(toast);
     }
 
-    shadow.appendChild(bar);
-
-    // IDM Info / Help Modal Dialog
-    if (helpDialogVisible) {
-      const backdrop = document.createElement("div");
-      backdrop.className = "idm-modal-backdrop";
-      backdrop.addEventListener("click", (e) => {
-        if (e.target === backdrop) {
-          helpDialogVisible = false;
-          render();
-        }
-      });
-
-      const dialog = document.createElement("div");
-      dialog.className = "idm-dialog";
-      dialog.addEventListener("click", (e) => e.stopPropagation());
-
-      // Title bar: #cfaf6e with "ReaDM Download Panel" and close button
-      const titlebar = document.createElement("div");
-      titlebar.className = "idm-dialog-titlebar";
-
-      const title = document.createElement("div");
-      title.className = "idm-dialog-title";
-      title.textContent = "ReaDM Download Panel";
-
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "idm-dialog-close";
-      close.textContent = "✕";
-      close.title = "Close";
-      close.addEventListener("click", () => {
-        helpDialogVisible = false;
-        render();
-      });
-      titlebar.append(title, close);
-
-      // Body: blue circle "i" icon + exact text from ReaDM / IDM screenshot
-      const body = document.createElement("div");
-      body.className = "idm-dialog-body";
-
-      const icon = document.createElement("div");
-      icon.className = "idm-info-circle";
-      icon.textContent = "i";
-
-      const textWrap = document.createElement("div");
-      textWrap.className = "idm-dialog-text";
-
-      const p1 = document.createElement("div");
-      p1.className = "idm-dialog-p";
-      p1.innerHTML = "This is ReaDM download panel.<br>It can be customized or turned off on 'ReaDM-&gt; Options dialog-&gt; General tab'";
-
-      const p2 = document.createElement("div");
-      p2.className = "idm-dialog-p";
-      p2.textContent = "This panel can be moved around by dragging it with the mouse pointer, and double click on its surface restores the initial position.";
-
-      textWrap.append(p1, p2);
-      body.append(icon, textWrap);
-
-      // Footer: light-grey with standard blue-bordered "OK" button
-      const footer = document.createElement("div");
-      footer.className = "idm-dialog-footer";
-
-      const okBtn = document.createElement("button");
-      okBtn.type = "button";
-      okBtn.className = "idm-dialog-ok-btn";
-      okBtn.textContent = "OK";
-      okBtn.addEventListener("click", () => {
-        helpDialogVisible = false;
-        render();
-      });
-      footer.appendChild(okBtn);
-
-      dialog.append(titlebar, body, footer);
-      backdrop.appendChild(dialog);
-      shadow.appendChild(backdrop);
-    }
-
+    shadow.appendChild(root);
     updatePosition();
+    requestAnimationFrame(updatePosition);
   }
 
   function scan() {
@@ -2825,8 +2909,30 @@
     attributeFilter: ["src", "content", "href"]
   });
 
-  window.addEventListener("scroll", updatePosition, { passive: true });
-  window.addEventListener("resize", updatePosition, { passive: true });
+  document.addEventListener("scroll", schedulePosition, { passive: true, capture: true });
+  window.addEventListener("resize", schedulePosition, { passive: true });
+
+  // Dim the pill when the pointer is idle or resting on the host player's
+  // native controls; restore it when the pointer approaches the overlay.
+  document.addEventListener("pointermove", (event) => {
+    lastPointerAt = Date.now();
+    overNativeControls = isNativeControlsTarget(event.target);
+    updateDim();
+  }, { passive: true, capture: true });
+
+  shadow.addEventListener("pointerover", () => {
+    hoveringHost = true;
+    updateDim();
+  });
+  shadow.addEventListener("pointerout", (event) => {
+    const to = event.relatedTarget;
+    if (!to || (to instanceof Node && !shadow.contains(to))) {
+      hoveringHost = false;
+      lastPointerAt = Date.now();
+      updateDim();
+    }
+  });
+  setInterval(updateDim, 700);
 
   // Track hover over video elements and containers
   document.addEventListener("mouseover", (e) => {
@@ -2842,7 +2948,7 @@
       if (vidEl) {
         hoveredVideo = vidEl;
         if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-        updatePosition();
+        schedulePosition();
       }
     }
   }, { passive: true });
@@ -2852,20 +2958,16 @@
       if (hoverHideTimer) clearTimeout(hoverHideTimer);
       hoverHideTimer = setTimeout(() => {
         hoveredVideo = null;
-        updatePosition();
+        schedulePosition();
       }, 2000);
     }
   }, { passive: true });
 
-  host.addEventListener("mouseenter", () => {
-    if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-  });
+  document.addEventListener("play", () => schedulePosition(), true);
+  document.addEventListener("pause", () => schedulePosition(), true);
+  document.addEventListener("ended", () => schedulePosition(), true);
 
-  document.addEventListener("play", () => updatePosition(), true);
-  document.addEventListener("pause", () => updatePosition(), true);
-  document.addEventListener("ended", () => updatePosition(), true);
-
-  // Normal bubbling phase click listener on document to close dropdown menu when clicking outside
+  // Normal bubbling phase click listener on document to close the popover.
   document.addEventListener("click", (e) => {
     if (!expanded) return;
     const path = typeof e.composedPath === "function" ? e.composedPath() : [];
@@ -2876,14 +2978,9 @@
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (helpDialogVisible) {
-        helpDialogVisible = false;
-        render();
-      } else if (expanded) {
-        expanded = false;
-        render();
-      }
+    if (e.key === "Escape" && expanded) {
+      expanded = false;
+      render();
     }
   });
 

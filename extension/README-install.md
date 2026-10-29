@@ -65,11 +65,16 @@ handoff, and a 15 s fallback window keeps redirects from re-capturing it.
 Right-click any link -> "Download with ReaDM" also opens the URL in the
 shell's File Info dialog.
 
-On a page with media, a pill appears at the bottom-right ("ReaDM � N video �
-N music"). Click it, untick anything you do not want, then pick **Video (n)**,
-**Music (n)** or **Both (n)**. The batch is queued straight into the shell
-(no dialog) with the page URL as Referer, so hot-link protected hosts accept
-it. Order Online and queue actions apply as usual.
+On a page with media, a compact glass **Download** pill appears at the video's
+top-left corner with the best available quality beside it. Click the pill to
+open a 300 px stream popover: the page title is shown once in the header, and
+each row carries only its own quality, mux type (Video + Audio or Audio Only)
+and container (MP4/M4A). Click a row to queue that stream, or **Download all**
+to queue the best video plus its audio track. The pill stays clear of the
+player's native bottom controls and dims to 40% while the pointer is idle or
+resting on those controls. The batch is queued straight into the shell (no
+dialog) with the page URL as Referer, so hot-link protected hosts accept it.
+Order Online and queue actions apply as usual.
 
 Captures read cookies with `chrome.cookies.getAll({url})` and forward them
 with the page UA/Referer; ReaDM scopes those cookies to the captured URL and
