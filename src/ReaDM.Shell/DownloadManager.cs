@@ -21,6 +21,11 @@ public sealed class DownloadManager
 {
     private static readonly string JournalDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "journal");
+    // Stable scratch space for resumable HLS/DASH runs (completed parts and a
+    // plan signature). Unlike the old per-run temp directory it survives a
+    // pause or a restart, and is deleted when the row completes or is removed.
+    private static readonly string StreamWorkRoot = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "streams");
 
     private readonly HttpClient _http = BuildClient(null, "", "", null);
     // Per-proxy-profile clients, cached by profile name: journal-resumed runs
@@ -553,6 +558,7 @@ public sealed class DownloadManager
         row.SetTerminated(DownloadState.Probing);
         row.Cts = new CancellationTokenSource();
         var token = row.Cts.Token;
+        var work = StreamWorkDirectoryFor(row);
         _persist();
         try
         {
@@ -569,7 +575,7 @@ public sealed class DownloadManager
 
                 var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()));
                 var draft = await dashDownloader.RunAsync(dashPlan, row.TargetPath,
-                    (done, total) => row.NoteProgress(done, total), token);
+                    (done, total) => row.NoteProgress(done, total), work, token);
                 if (row.RunGeneration != generation) return;
                 row.NoteProgress(draft, draft);
                 row.SetTerminated(DownloadState.Completed);
@@ -587,7 +593,7 @@ public sealed class DownloadManager
 
             var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()));
             var written = await downloader.RunAsync(plan, row.TargetPath,
-                (done, total) => row.NoteProgress(done, total), token);
+                (done, total) => row.NoteProgress(done, total), work, token);
             if (row.RunGeneration != generation) return;
             row.NoteProgress(written, written);
             row.SetTerminated(DownloadState.Completed);
@@ -597,6 +603,8 @@ public sealed class DownloadManager
         {
             if (row.RunGeneration != generation) return;
             row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+            // Pause keeps the completed parts for Resume; Cancel abandons them.
+            if (!row.IsPauseRequested) DiscardStreamWork(row);
         }
         catch (Exception ex) when (ex is HlsDrmException or DashDrmException)
         {
@@ -610,8 +618,34 @@ public sealed class DownloadManager
         }
         finally
         {
+            if (row.DiscardStreamWorkOnFinish)
+            {
+                row.DiscardStreamWorkOnFinish = false;
+                DiscardStreamWork(row);
+            }
             _persist();
         }
+    }
+
+    internal static string StreamWorkDirectoryFor(DownloadRow row)
+    {
+        // The per-row journal name is the stable identity across restarts.
+        var stamp = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(row.JournalPath));
+        if (string.IsNullOrWhiteSpace(stamp))
+        {
+            stamp = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(row.Url + "|" + row.TargetPath)))
+                .ToLowerInvariant();
+        }
+        return Path.Combine(StreamWorkRoot, "stream-" + stamp);
+    }
+
+    // A stream work directory belongs to one row and is never shared. Callers
+    // remove it when the row is removed or explicitly cancelled; a pause keeps
+    // it so the next Resume can skip completed segments.
+    internal static void DiscardStreamWork(DownloadRow row)
+    {
+        if (row.StreamType is not ("hls" or "dash")) return;
+        StreamWorkStore.DeleteDirectory(StreamWorkDirectoryFor(row));
     }
 
     private static bool IsYouTubeWatchUrl(string url)
@@ -1091,6 +1125,7 @@ public sealed class DownloadManager
         {
             lock (_gate) _queue.Remove(row);
             row.SetTerminated(DownloadState.Cancelled);
+            DiscardStreamWork(row);
             _persist();
             return;
         }
@@ -1261,7 +1296,25 @@ public sealed class DownloadManager
     public void RemoveAt(DownloadRow row, bool allowEmptyStore = false)
     {
         lock (_gate) _queue.Remove(row);
-        if (row.State == DownloadState.Running) Pause(row);
+        if (row.State is DownloadState.Running or DownloadState.Probing)
+        {
+            // The active stream run still owns its work directory; ask it to
+            // delete the directory when it settles instead of racing it now.
+            row.DiscardStreamWorkOnFinish = true;
+            if (row.State == DownloadState.Running)
+            {
+                Pause(row);
+            }
+            else
+            {
+                row.IsPauseRequested = false;
+                row.Cts.Cancel();
+            }
+        }
+        else
+        {
+            DiscardStreamWork(row);
+        }
         Rows.Remove(row);
         if (allowEmptyStore && _persistAllowEmpty is not null) _persistAllowEmpty(true);
         else _persist();
@@ -1281,6 +1334,8 @@ public sealed class DownloadManager
         }
         lock (_gate) _queue.Remove(row);
         try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); } catch { }
+        DiscardStreamWork(row);
+        row.DiscardStreamWorkOnFinish = false;
         row.ResetTiming();
         row.NeedsFreshProbe = true;
         row.ForceOverwrite = true;

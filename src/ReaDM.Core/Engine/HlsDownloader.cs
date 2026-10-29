@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace ReaDM.Core.Engine;
 
@@ -95,15 +96,28 @@ public sealed class HlsDownloader
     public static Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, CancellationToken ct)
         => PrepareAsync(http, manifestUri, null, ct);
 
-    public async Task<long> RunAsync(HlsPlan plan, string targetPath, Action<long, long>? progress,
+    public Task<long> RunAsync(HlsPlan plan, string targetPath, Action<long, long>? progress,
         CancellationToken ct = default)
+        => RunAsync(plan, targetPath, progress, null, ct);
+
+    // A caller-supplied work directory makes the run resumable: completed
+    // segments are written atomically and survive a pause or an app restart,
+    // so a later run against the same directory reuses them. Without one the
+    // run keeps the original throwaway-temp behaviour.
+    public async Task<long> RunAsync(HlsPlan plan, string targetPath, Action<long, long>? progress,
+        string? workDirectory, CancellationToken ct = default)
     {
         var directory = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        var work = Path.Combine(Path.GetTempPath(), "readm-hls-" + Guid.NewGuid().ToString("N"));
+        var ownsWork = string.IsNullOrWhiteSpace(workDirectory);
+        var work = ownsWork
+            ? Path.Combine(Path.GetTempPath(), "readm-hls-" + Guid.NewGuid().ToString("N"))
+            : workDirectory!;
         Directory.CreateDirectory(work);
+        var store = new StreamWorkStore(work);
+        store.Prepare(Signature(plan));
         var tempTarget = targetPath + ".part";
-        long downloaded = 0;
+        long downloaded = store.Seed(PartPaths(plan, work));
         var total = plan.TotalBytes;
         var reportGate = 0L;
         void Report()
@@ -116,6 +130,8 @@ public sealed class HlsDownloader
             progress(Interlocked.Read(ref downloaded), total);
         }
 
+        Report();
+        var succeeded = false;
         try
         {
             using var gate = new SemaphoreSlim(_connections);
@@ -142,16 +158,19 @@ public sealed class HlsDownloader
             var written = new FileInfo(tempTarget).Length;
             File.Move(tempTarget, targetPath, overwrite: true);
             progress?.Invoke(written, written);
+            succeeded = true;
             return written;
         }
         catch
         {
-            try { File.Delete(tempTarget); } catch { }
+            StreamWorkStore.DeleteFile(tempTarget);
             throw;
         }
         finally
         {
-            try { Directory.Delete(work, recursive: true); } catch { }
+            // A caller-owned directory is kept on failure so the next run can
+            // resume from the completed parts; a throwaway directory never is.
+            if (ownsWork || succeeded) StreamWorkStore.DeleteDirectory(work);
         }
     }
 
@@ -162,15 +181,19 @@ public sealed class HlsDownloader
         if (media.MapUri is { } mapUri)
         {
             var mapPath = Path.Combine(work, $"{prefix}_000000.init");
-            var firstSequence = media.Segments.Count > 0 ? media.Segments[0].Sequence : 0;
-            tasks.Add(DownloadPartAsync(mapUri, mapPath, media.MapRangeStart, media.MapRangeLength,
-                media.MapKey, firstSequence, onBytes, ct));
+            if (!StreamWorkStore.IsUsablePart(mapPath))
+            {
+                var firstSequence = media.Segments.Count > 0 ? media.Segments[0].Sequence : 0;
+                tasks.Add(DownloadPartAsync(mapUri, mapPath, media.MapRangeStart, media.MapRangeLength,
+                    media.MapKey, firstSequence, onBytes, ct));
+            }
         }
         for (var i = 0; i < media.Segments.Count; i++)
         {
             var index = i;
             var segment = media.Segments[i];
             var partPath = Path.Combine(work, $"{prefix}_{index + 1:D6}.seg");
+            if (StreamWorkStore.IsUsablePart(partPath)) continue;
             tasks.Add(Task.Run(async () =>
             {
                 await gate.WaitAsync(ct);
@@ -204,6 +227,55 @@ public sealed class HlsDownloader
 
     public static string ContainerExtension(HlsMedia media, bool hasAudio = false) => (media.IsFmp4 || hasAudio) ? ".mp4" : ".ts";
 
+    private static List<string> PartPaths(HlsPlan plan, string work)
+    {
+        var parts = new List<string>();
+        AddTrackParts(plan.Media, "v", work, parts);
+        if (plan.Audio is not null) AddTrackParts(plan.Audio, "a", work, parts);
+        return parts;
+    }
+
+    private static void AddTrackParts(HlsMedia media, string prefix, string work, List<string> parts)
+    {
+        if (media.MapUri is not null) parts.Add(Path.Combine(work, $"{prefix}_000000.init"));
+        for (var i = 0; i < media.Segments.Count; i++)
+        {
+            parts.Add(Path.Combine(work, $"{prefix}_{i + 1:D6}.seg"));
+        }
+    }
+
+    // The signature ignores query strings because signed segment URLs rotate
+    // while the underlying media stays the same. Any change in track shape or
+    // in the first/last segment path invalidates the saved parts.
+    private static string Signature(HlsPlan plan)
+    {
+        var builder = new StringBuilder("hls1|");
+        builder.Append(plan.MediaUri.GetLeftPart(UriPartial.Path)).Append('|')
+            .Append(plan.Media.Segments.Count).Append('|')
+            .Append(plan.Media.MapUri?.GetLeftPart(UriPartial.Path) ?? "-");
+        AppendEdges(builder, plan.Media);
+        if (plan.Audio is null)
+        {
+            builder.Append("|a0");
+        }
+        else
+        {
+            builder.Append("|a1|").Append(plan.Audio.Segments.Count).Append('|')
+                .Append(plan.Audio.MapUri?.GetLeftPart(UriPartial.Path) ?? "-");
+            AppendEdges(builder, plan.Audio);
+        }
+        return builder.ToString();
+    }
+
+    private static void AppendEdges(StringBuilder builder, HlsMedia media)
+    {
+        if (media.Segments.Count == 0) return;
+        var first = media.Segments[0];
+        var last = media.Segments[^1];
+        builder.Append('|').Append(first.Sequence).Append('|').Append(first.Uri.GetLeftPart(UriPartial.Path))
+            .Append('|').Append(last.Sequence).Append('|').Append(last.Uri.GetLeftPart(UriPartial.Path));
+    }
+
     private async Task DownloadPartWithRetryAsync(HlsSegment segment, string path, Action<long> add, CancellationToken ct)
     {
         Exception? last = null;
@@ -221,7 +293,8 @@ public sealed class HlsDownloader
             catch (Exception ex)
             {
                 last = ex;
-                try { File.Delete(path); } catch { }
+                StreamWorkStore.DeleteFile(path);
+                StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
                 await Task.Delay(250 * (attempt + 1), ct);
             }
         }
@@ -256,7 +329,7 @@ public sealed class HlsDownloader
                 var keyBytes = await ResolveKeyAsync(key, ct);
                 payload = Decrypt(payload, keyBytes, key.Iv ?? SequenceIv(sequence));
             }
-            await File.WriteAllBytesAsync(path, payload, ct);
+            await StreamWorkStore.WritePartAsync(path, payload, ct);
         }
         catch
         {

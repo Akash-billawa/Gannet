@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 
 namespace ReaDM.Core.Engine;
 
@@ -48,15 +49,29 @@ public sealed class DashDownloader
         return new DashPlan(manifestUri, video, audio, total, video.Quality, manifest.Duration);
     }
 
-    public async Task<long> RunAsync(DashPlan plan, string targetPath, Action<long, long>? progress,
+    public Task<long> RunAsync(DashPlan plan, string targetPath, Action<long, long>? progress,
         CancellationToken ct = default)
+        => RunAsync(plan, targetPath, progress, null, ct);
+
+    // A caller-supplied work directory makes the run resumable: completed
+    // init/segment parts are written atomically and survive a pause or an app
+    // restart, so a later run against the same directory reuses them.
+    public async Task<long> RunAsync(DashPlan plan, string targetPath, Action<long, long>? progress,
+        string? workDirectory, CancellationToken ct = default)
     {
         var directory = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        var work = Path.Combine(Path.GetTempPath(), "readm-dash-" + Guid.NewGuid().ToString("N"));
+        var ownsWork = string.IsNullOrWhiteSpace(workDirectory);
+        var work = ownsWork
+            ? Path.Combine(Path.GetTempPath(), "readm-dash-" + Guid.NewGuid().ToString("N"))
+            : workDirectory!;
         Directory.CreateDirectory(work);
+        var store = new StreamWorkStore(work);
+        store.Prepare(Signature(plan));
         var tempTarget = Path.Combine(work, "output.mp4");
-        long downloaded = 0;
+        var videoPartPaths = PartPaths(plan.Video, "v", work);
+        var audioPartPaths = plan.Audio is null ? new List<string>() : PartPaths(plan.Audio, "a", work);
+        long downloaded = store.Seed(videoPartPaths.Concat(audioPartPaths));
         var reportGate = 0L;
         var total = plan.TotalBytes;
 
@@ -73,6 +88,8 @@ public sealed class DashDownloader
             progress(current, effectiveTotal);
         }
 
+        Report();
+        var succeeded = false;
         try
         {
             var videoPath = Path.Combine(work, "video.mp4");
@@ -94,28 +111,19 @@ public sealed class DashDownloader
             var written = new FileInfo(tempTarget).Length;
             File.Move(tempTarget, targetPath, overwrite: true);
             progress?.Invoke(written, written);
+            succeeded = true;
             return written;
         }
         catch
         {
-            try
-            {
-                File.Delete(tempTarget);
-            }
-            catch
-            {
-            }
+            StreamWorkStore.DeleteFile(tempTarget);
             throw;
         }
         finally
         {
-            try
-            {
-                Directory.Delete(work, recursive: true);
-            }
-            catch
-            {
-            }
+            // A caller-owned directory is kept on failure so the next run can
+            // resume from the completed parts; a throwaway directory never is.
+            if (ownsWork || succeeded) StreamWorkStore.DeleteDirectory(work);
         }
     }
 
@@ -130,18 +138,21 @@ public sealed class DashDownloader
         {
             var initPath = Path.Combine(partDirectory, "000000.init");
             parts.Add(initPath);
-            tasks.Add(Task.Run(async () =>
+            if (!StreamWorkStore.IsUsablePart(initPath))
             {
-                await gate.WaitAsync(ct);
-                try
+                tasks.Add(Task.Run(async () =>
                 {
-                    await DownloadPartWithRetryAsync(track.InitializationUri, null, null, initPath, add, report, ct);
-                }
-                finally
-                {
-                    gate.Release();
-                }
-            }, ct));
+                    await gate.WaitAsync(ct);
+                    try
+                    {
+                        await DownloadPartWithRetryAsync(track.InitializationUri, null, null, initPath, add, report, ct);
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                }, ct));
+            }
         }
         for (var i = 0; i < track.Segments.Count; i++)
         {
@@ -149,6 +160,7 @@ public sealed class DashDownloader
             var segment = track.Segments[index];
             var partPath = Path.Combine(partDirectory, $"{index + 1:D6}.seg");
             parts.Add(partPath);
+            if (StreamWorkStore.IsUsablePart(partPath)) continue;
             tasks.Add(Task.Run(async () =>
             {
                 await gate.WaitAsync(ct);
@@ -189,13 +201,8 @@ public sealed class DashDownloader
             catch (Exception ex)
             {
                 last = ex;
-                try
-                {
-                    File.Delete(path);
-                }
-                catch
-                {
-                }
+                StreamWorkStore.DeleteFile(path);
+                StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
                 await Task.Delay(250 * (attempt + 1), ct);
             }
         }
@@ -212,15 +219,27 @@ public sealed class DashDownloader
                 $"DASH request failed with {(int)response.StatusCode} for {uri.GetLeftPart(UriPartial.Path)}");
         }
         await using var source = await response.Content.ReadAsStreamAsync(ct);
-        await using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        var chunk = new byte[81920];
-        while (true)
+        var temp = StreamWorkStore.TempPath(path);
+        try
         {
-            var read = await source.ReadAsync(chunk, ct);
-            if (read <= 0) break;
-            add(read);
-            report();
-            await output.WriteAsync(chunk.AsMemory(0, read), ct);
+            await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var chunk = new byte[81920];
+                while (true)
+                {
+                    var read = await source.ReadAsync(chunk, ct);
+                    if (read <= 0) break;
+                    add(read);
+                    report();
+                    await output.WriteAsync(chunk.AsMemory(0, read), ct);
+                }
+            }
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            StreamWorkStore.DeleteFile(temp);
+            throw;
         }
     }
 
@@ -252,6 +271,42 @@ public sealed class DashDownloader
             using var input = File.OpenRead(part);
             input.CopyTo(output);
         }
+    }
+
+    private static List<string> PartPaths(DashRepresentation track, string prefix, string work)
+    {
+        var partDirectory = Path.Combine(work, prefix + "-parts");
+        var parts = new List<string>();
+        if (track.InitializationUri is not null)
+        {
+            parts.Add(Path.Combine(partDirectory, "000000.init"));
+        }
+        for (var i = 0; i < track.Segments.Count; i++)
+        {
+            parts.Add(Path.Combine(partDirectory, $"{i + 1:D6}.seg"));
+        }
+        return parts;
+    }
+
+    // Signed segment URLs rotate their query strings while the media behind
+    // them stays the same, so the signature uses paths only. Any change in
+    // representation, segment count, init or boundary segments invalidates
+    // the saved parts.
+    private static string Signature(DashPlan plan)
+    {
+        var builder = new StringBuilder("dash1|");
+        builder.Append(plan.ManifestUri.GetLeftPart(UriPartial.Path)).Append('|')
+            .Append(TrackSignature(plan.Video)).Append('|')
+            .Append(plan.Audio is null ? "-" : TrackSignature(plan.Audio));
+        return builder.ToString();
+    }
+
+    private static string TrackSignature(DashRepresentation track)
+    {
+        var first = track.Segments.Count > 0 ? track.Segments[0].Uri.GetLeftPart(UriPartial.Path) : "-";
+        var last = track.Segments.Count > 0 ? track.Segments[^1].Uri.GetLeftPart(UriPartial.Path) : "-";
+        var init = track.InitializationUri?.GetLeftPart(UriPartial.Path) ?? "-";
+        return $"{track.Id}:{track.Segments.Count}:{init}:{first}:{last}";
     }
 
     private static DashRepresentation SelectVideo(DashManifest manifest, string? videoId)

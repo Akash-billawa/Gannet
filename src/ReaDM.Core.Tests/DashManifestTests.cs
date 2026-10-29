@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using ReaDM.Core.Engine;
@@ -313,26 +314,7 @@ public class DashManifestTests
     public async Task Run_Downloads_Streams_And_Muxes_Mp4()
     {
         var assetDirectory = Path.Combine(AppContext.BaseDirectory, "Assets", "Dash");
-        var mpd = """
-            <?xml version="1.0"?>
-            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT8S">
-              <Period>
-                <BaseURL>./</BaseURL>
-                <AdaptationSet contentType="video" mimeType="video/mp4">
-                  <Representation id="video" bandwidth="254320" width="320" height="180" codecs="avc1.64000d">
-                    <SegmentTemplate timescale="30" duration="120" startNumber="1"
-                      initialization="video-init.m4v" media="video-$Number$.m4v"/>
-                  </Representation>
-                </AdaptationSet>
-                <AdaptationSet contentType="audio" mimeType="audio/mp4">
-                  <Representation id="audio" bandwidth="67071" codecs="mp4a.40.5">
-                    <SegmentTemplate timescale="48000" duration="192512" startNumber="1"
-                      initialization="audio-init.m4a" media="audio-$Number$.m4a"/>
-                  </Representation>
-                </AdaptationSet>
-              </Period>
-            </MPD>
-            """;
+        var mpd = FragmentedMpd();
         var routes = new Dictionary<string, byte[]>
         {
             ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
@@ -361,6 +343,121 @@ public class DashManifestTests
             try { File.Delete(target); } catch { }
         }
     }
+
+    [Fact]
+    public async Task Interrupted_Run_Resumes_From_Completed_Dash_Parts()
+    {
+        var assetDirectory = Path.Combine(AppContext.BaseDirectory, "Assets", "Dash");
+        var routes = new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(FragmentedMpd()),
+            ["/video-init.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-init.m4v")),
+            ["/video-1.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-1.m4v")),
+            ["/video-2.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-2.m4v")),
+            ["/audio-init.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-init.m4a")),
+            ["/audio-1.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-1.m4a")),
+            ["/audio-2.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-2.m4a"))
+        };
+        using var server = new RouteServer(routes);
+        foreach (var path in routes.Keys.Where(path => path != "/manifest.mpd"))
+        {
+            server.SetDelay(path, TimeSpan.FromMilliseconds(500));
+        }
+
+        using var client = new HttpClient();
+        var plan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"));
+        var target = Path.Combine(Path.GetTempPath(), $"readm-dash-resume-{Guid.NewGuid():N}.mp4");
+        var work = Path.Combine(Path.GetTempPath(), $"readm-dash-resume-work-{Guid.NewGuid():N}");
+        try
+        {
+            using (var cts = new CancellationTokenSource())
+            {
+                var run = new DashDownloader(client, connections: 1)
+                    .RunAsync(plan, target, null, work, cts.Token);
+                await WaitUntilAsync(
+                    () => Directory.Exists(work) &&
+                          (Directory.EnumerateFiles(work, "*.init", SearchOption.AllDirectories).Any() ||
+                           Directory.EnumerateFiles(work, "*.seg", SearchOption.AllDirectories).Any()),
+                    "no DASH part completed before cancel");
+                cts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+            }
+
+            Assert.False(File.Exists(target));
+            var partRoutes = new (string Part, string Route)[]
+            {
+                (Path.Combine(work, "v-parts", "000000.init"), "/video-init.m4v"),
+                (Path.Combine(work, "v-parts", "000001.seg"), "/video-1.m4v"),
+                (Path.Combine(work, "v-parts", "000002.seg"), "/video-2.m4v"),
+                (Path.Combine(work, "a-parts", "000000.init"), "/audio-init.m4a"),
+                (Path.Combine(work, "a-parts", "000001.seg"), "/audio-1.m4a"),
+                (Path.Combine(work, "a-parts", "000002.seg"), "/audio-2.m4a")
+            };
+            var completed = partRoutes.Where(part => File.Exists(part.Part)).ToList();
+            Assert.NotEmpty(completed);
+            Assert.True(completed.Count < partRoutes.Length);
+            var hitsAfterCancel = completed.ToDictionary(
+                part => part.Route, part => server.Hits(part.Route), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var path in routes.Keys.Where(path => path != "/manifest.mpd"))
+            {
+                server.SetDelay(path, TimeSpan.Zero);
+            }
+            // Re-prepare like an app restart would; the identical plan must
+            // keep the saved parts instead of invalidating them.
+            var resumedPlan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"));
+            var written = await new DashDownloader(client, connections: 1)
+                .RunAsync(resumedPlan, target, null, work);
+
+            Assert.True(written > 200000);
+            Assert.True(File.Exists(target));
+            foreach (var pair in hitsAfterCancel)
+            {
+                Assert.Equal(pair.Value, server.Hits(pair.Key));
+            }
+            foreach (var part in partRoutes)
+            {
+                Assert.True(server.Hits(part.Route) >= 1);
+            }
+            Assert.False(Directory.Exists(work));
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+            try { Directory.Delete(work, true); } catch { }
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string message)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, message);
+            await Task.Delay(20);
+        }
+    }
+
+    private static string FragmentedMpd() => """
+        <?xml version="1.0"?>
+        <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT8S">
+          <Period>
+            <BaseURL>./</BaseURL>
+            <AdaptationSet contentType="video" mimeType="video/mp4">
+              <Representation id="video" bandwidth="254320" width="320" height="180" codecs="avc1.64000d">
+                <SegmentTemplate timescale="30" duration="120" startNumber="1"
+                  initialization="video-init.m4v" media="video-$Number$.m4v"/>
+              </Representation>
+            </AdaptationSet>
+            <AdaptationSet contentType="audio" mimeType="audio/mp4">
+              <Representation id="audio" bandwidth="67071" codecs="mp4a.40.5">
+                <SegmentTemplate timescale="48000" duration="192512" startNumber="1"
+                  initialization="audio-init.m4a" media="audio-$Number$.m4a"/>
+              </Representation>
+            </AdaptationSet>
+          </Period>
+        </MPD>
+        """;
 
     [Fact]
     public void DashMuxer_Muxes_Fragmented_Audio_And_Video()
@@ -398,6 +495,8 @@ public class DashManifestTests
     {
         private readonly HttpListener _listener = new();
         private readonly Dictionary<string, byte[]> _routes;
+        private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, TimeSpan> _delays = new(StringComparer.OrdinalIgnoreCase);
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
         private readonly string _prefix;
@@ -417,6 +516,10 @@ public class DashManifestTests
 
         public Uri Uri(string path) => new(_prefix + path.TrimStart('/'));
 
+        public int Hits(string path) => _hits.TryGetValue(path, out var hits) ? hits : 0;
+
+        public void SetDelay(string path, TimeSpan delay) => _delays[path] = delay;
+
         private async Task LoopAsync()
         {
             while (!_cts.IsCancellationRequested)
@@ -424,31 +527,42 @@ public class DashManifestTests
                 HttpListenerContext ctx;
                 try { ctx = await _listener.GetContextAsync(); }
                 catch { return; }
-                _ = Task.Run(() =>
+                _ = Task.Run(() => HandleAsync(ctx));
+            }
+        }
+
+        private async Task HandleAsync(HttpListenerContext ctx)
+        {
+            try
+            {
+                var path = ctx.Request.Url!.AbsolutePath;
+                var isHead = ctx.Request.HttpMethod == "HEAD";
+                if (!isHead)
                 {
-                    try
+                    _hits.AddOrUpdate(path, 1, (_, current) => current + 1);
+                    if (_delays.TryGetValue(path, out var delay) && delay > TimeSpan.Zero)
                     {
-                        var path = ctx.Request.Url!.AbsolutePath;
-                        if (!_routes.TryGetValue(path, out var body))
-                        {
-                            ctx.Response.StatusCode = 404;
-                            ctx.Response.Close();
-                            return;
-                        }
-                        ctx.Response.StatusCode = 200;
-                        ctx.Response.ContentType = path.EndsWith(".mpd") ? "application/dash+xml"
-                            : path.EndsWith(".mp4") || path.EndsWith(".m4s") || path.EndsWith(".m4a")
-                                ? "video/mp4"
-                                : "application/octet-stream";
-                        ctx.Response.ContentLength64 = body.Length;
-                        if (ctx.Request.HttpMethod != "HEAD") ctx.Response.OutputStream.Write(body, 0, body.Length);
-                        ctx.Response.Close();
+                        await Task.Delay(delay);
                     }
-                    catch
-                    {
-                        try { ctx.Response.Abort(); } catch { }
-                    }
-                });
+                }
+                if (!_routes.TryGetValue(path, out var body))
+                {
+                    ctx.Response.StatusCode = 404;
+                    ctx.Response.Close();
+                    return;
+                }
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = path.EndsWith(".mpd") ? "application/dash+xml"
+                    : path.EndsWith(".mp4") || path.EndsWith(".m4s") || path.EndsWith(".m4a")
+                        ? "video/mp4"
+                        : "application/octet-stream";
+                ctx.Response.ContentLength64 = body.Length;
+                if (!isHead) ctx.Response.OutputStream.Write(body, 0, body.Length);
+                ctx.Response.Close();
+            }
+            catch
+            {
+                try { ctx.Response.Abort(); } catch { }
             }
         }
 

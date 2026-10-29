@@ -85,6 +85,7 @@ public partial class App : Application
         string? zipReport = null, zipUrl = null;
         string? mediaReport = null, mediaVideo = null, mediaAudio = null, mediaReferrer = null, mediaBad = null;
         string? hlsReport = null, hlsUrl = null, hlsReferrer = null, hlsDrm = null, hlsDir = null, hlsRestoreReport = null;
+        string? streamReport = null, streamUrl = null, streamDir = null, streamMode = null;
         string? dashReport = null, dashUrl = null, dashReferrer = null, dashVideo = null, dashAudio = null, dashDrm = null, dashDir = null;
         string? dashRestoreReport = null;
         var appearanceSize = 0.0;
@@ -206,6 +207,10 @@ public partial class App : Application
                 case "--smoke-hls-drm" when i + 1 < e.Args.Length: hlsDrm = e.Args[++i]; break;
                 case "--smoke-hls-dir" when i + 1 < e.Args.Length: hlsDir = e.Args[++i]; break;
                 case "--smoke-hls-restore-report" when i + 1 < e.Args.Length: hlsRestoreReport = e.Args[++i]; break;
+                case "--smoke-stream-report" when i + 1 < e.Args.Length: streamReport = e.Args[++i]; break;
+                case "--smoke-stream-url" when i + 1 < e.Args.Length: streamUrl = e.Args[++i]; break;
+                case "--smoke-stream-dir" when i + 1 < e.Args.Length: streamDir = e.Args[++i]; break;
+                case "--smoke-stream-mode" when i + 1 < e.Args.Length: streamMode = e.Args[++i]; break;
                 case "--smoke-dash-report" when i + 1 < e.Args.Length: dashReport = e.Args[++i]; break;
                 case "--smoke-dash-url" when i + 1 < e.Args.Length: dashUrl = e.Args[++i]; break;
                 case "--smoke-dash-referrer" when i + 1 < e.Args.Length: dashReferrer = e.Args[++i]; break;
@@ -565,6 +570,14 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeHls(hlsReport!, hlsUrl!, hlsReferrer ?? "", hlsDrm, hlsDir);
+            }));
+        }
+        if (streamReport is not null && streamUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeStreamResume(streamReport!, streamUrl!, streamDir, streamMode ?? "pause");
             }));
         }
         if (dashReport is not null && dashUrl is not null && dashVideo is not null)

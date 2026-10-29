@@ -2014,3 +2014,43 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   day (an already active run still stops at its stop time). Schedule times are
   local wall-clock values; a daylight-saving or manual clock change can delay
   or skip a start. Modem hangup remains a no-op.
+
+## 2026-10-29 - M39: resumable HLS/DASH streams
+
+- VERIFY (M39): a caller-supplied work directory makes HLS/DASH runs resumable.
+  `StreamWorkStore` writes every init/segment part through a `.tmp` file and an
+  atomic move, so an existing part is always complete; `signature.txt` pins the
+  directory to one parsed plan (media/MPD path, representation ids, segment
+  counts, init and first/last segment paths; query strings are excluded so
+  signed CDN URLs can rotate). A changed signature clears stale parts. Both
+  downloaders seed their progress from the surviving parts and skip every part
+  that already exists. `DownloadManager` derives one stable directory per row
+  (`%LOCALAPPDATA%\ReaDM\streams\stream-<journal-guid>`) and passes it to both
+  downloaders. Pause and transient failures keep the directory; completion,
+  Cancel, Remove, and Redownload delete it. Removing a running/probing row sets
+  `DiscardStreamWorkOnFinish`, so the active run deletes its own directory when
+  it settles instead of racing the cleanup. HLS/DASH rows now report
+  `CanResume = true`; youtube/ytdl stay non-resumable because yt-dlp owns its
+  own partial files.
+- VERIFY (M39 tests): Core 182/182. New interrupt-and-resume tests use a route
+  server with GET hit counts and a per-path delay: an HLS run is cancelled after
+  one part, re-prepared like a restart, then resumed; an equivalent DASH run
+  uses the real fMP4 fixtures. Both assert byte-identical output, unchanged hit
+  counts for parts that existed, and a deleted work directory after success.
+  Shell smoke (`--smoke-stream-report ... --smoke-stream-mode
+  pause|resume|cancel|remove`, harness `--serve-hls --slow-ms`) on 24 x 64 KiB
+  segments: pause retained 8 parts (524,288 B) and left the target absent; after
+  killing the process, a fresh process restored state Paused and resumed to
+  1,572,864 B with a matching SHA-256, while the server log showed exactly one
+  GET per segment (two HEAD probes each); cancel and remove both left zero
+  `streams\stream-*` directories and no target.
+- LIMIT (M39): resume trusts the parts already on disk; there is no checksum or
+  ETag/If-Range revalidation, so a segment whose bytes changed under the same
+  URL and plan shape would be reused. The signature compares shape and the
+  first/last segment paths, not every segment URL, so an interior URL rewrite
+  with an unchanged count and boundaries is not detected. A killed process
+  intentionally leaves its work directory for the next start; if the row is
+  lost from downloads.json, that directory has no janitor. Work directories are
+  plain files (no encryption), and DRM-protected streams still fail before any
+  parts are written. Only completed parts of a paused run are retained; the
+  in-flight segment's temp file is discarded on cancellation and re-fetched.

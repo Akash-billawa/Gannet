@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -188,6 +189,99 @@ public class HlsPlaylistTests
         }
     }
 
+    [Fact]
+    public async Task Interrupted_Run_Resumes_Without_Refetching_Completed_Segments()
+    {
+        var segments = new[]
+        {
+            Encoding.UTF8.GetBytes("HLS-SEGMENT-ONE-0123456789"),
+            Encoding.UTF8.GetBytes("HLS-SEGMENT-TWO-0123456789"),
+            Encoding.UTF8.GetBytes("HLS-SEGMENT-THREE-0123456789"),
+            Encoding.UTF8.GetBytes("HLS-SEGMENT-FOUR-0123456789")
+        };
+        var playlist = new StringBuilder()
+            .AppendLine("#EXTM3U")
+            .AppendLine("#EXT-X-VERSION:3")
+            .AppendLine("#EXT-X-TARGETDURATION:4");
+        for (var i = 0; i < segments.Length; i++)
+        {
+            playlist.AppendLine("#EXTINF:4,").AppendLine($"seg{i + 1}.ts");
+        }
+        playlist.AppendLine("#EXT-X-ENDLIST");
+
+        var routes = new Dictionary<string, byte[]>
+        {
+            ["/media.m3u8"] = Encoding.UTF8.GetBytes(playlist.ToString())
+        };
+        for (var i = 0; i < segments.Length; i++) routes[$"/seg{i + 1}.ts"] = segments[i];
+        using var server = new RouteServer(routes);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            // Every media GET is slow enough that the run can be cancelled
+            // while a later segment is still in flight.
+            server.SetDelay($"/seg{i + 1}.ts", TimeSpan.FromMilliseconds(500));
+        }
+
+        using var client = new HttpClient();
+        var plan = await HlsDownloader.PrepareAsync(client, server.Uri("/media.m3u8"));
+        var target = Path.Combine(Path.GetTempPath(), $"readm-hls-resume-{Guid.NewGuid():N}.ts");
+        var work = Path.Combine(Path.GetTempPath(), $"readm-hls-resume-work-{Guid.NewGuid():N}");
+        try
+        {
+            using (var cts = new CancellationTokenSource())
+            {
+                var run = new HlsDownloader(client, connections: 1)
+                    .RunAsync(plan, target, null, work, cts.Token);
+                await WaitUntilAsync(
+                    () => Directory.Exists(work) && Directory.EnumerateFiles(work, "v_*.seg").Any(),
+                    "no HLS segment completed before cancel");
+                cts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+            }
+
+            Assert.False(File.Exists(target));
+            var completed = Enumerable.Range(0, segments.Length)
+                .Where(i => File.Exists(Path.Combine(work, $"v_{i + 1:D6}.seg")))
+                .ToList();
+            Assert.NotEmpty(completed);
+            Assert.True(completed.Count < segments.Length);
+            var hitsAfterCancel = completed.ToDictionary(
+                i => $"/seg{i + 1}.ts",
+                i => server.Hits($"/seg{i + 1}.ts"),
+                StringComparer.OrdinalIgnoreCase);
+
+            for (var i = 0; i < segments.Length; i++) server.SetDelay($"/seg{i + 1}.ts", TimeSpan.Zero);
+            // Re-prepare like an app restart would; the identical plan must
+            // keep the saved parts instead of invalidating them.
+            var resumedPlan = await HlsDownloader.PrepareAsync(client, server.Uri("/media.m3u8"));
+            var written = await new HlsDownloader(client, connections: 1)
+                .RunAsync(resumedPlan, target, null, work);
+
+            Assert.Equal(segments.Sum(segment => (long)segment.Length), written);
+            Assert.Equal(segments.SelectMany(segment => segment).ToArray(), await File.ReadAllBytesAsync(target));
+            foreach (var pair in hitsAfterCancel)
+            {
+                Assert.Equal(pair.Value, server.Hits(pair.Key));
+            }
+            Assert.False(Directory.Exists(work));
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+            try { Directory.Delete(work, true); } catch { }
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string message)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, message);
+            await Task.Delay(20);
+        }
+    }
+
     private static byte[] Encrypt(byte[] plain, byte[] key, byte[] iv)
     {
         using var aes = Aes.Create();
@@ -203,6 +297,8 @@ public class HlsPlaylistTests
     {
         private readonly HttpListener _listener = new();
         private readonly Dictionary<string, byte[]> _routes;
+        private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, TimeSpan> _delays = new(StringComparer.OrdinalIgnoreCase);
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
         private readonly string _prefix;
@@ -222,6 +318,10 @@ public class HlsPlaylistTests
 
         public Uri Uri(string path) => new(_prefix + path.TrimStart('/'));
 
+        public int Hits(string path) => _hits.TryGetValue(path, out var hits) ? hits : 0;
+
+        public void SetDelay(string path, TimeSpan delay) => _delays[path] = delay;
+
         private async Task LoopAsync()
         {
             while (!_cts.IsCancellationRequested)
@@ -229,29 +329,40 @@ public class HlsPlaylistTests
                 HttpListenerContext ctx;
                 try { ctx = await _listener.GetContextAsync(); }
                 catch { return; }
-                _ = Task.Run(() =>
+                _ = Task.Run(() => HandleAsync(ctx));
+            }
+        }
+
+        private async Task HandleAsync(HttpListenerContext ctx)
+        {
+            try
+            {
+                var path = ctx.Request.Url!.AbsolutePath;
+                var isHead = ctx.Request.HttpMethod == "HEAD";
+                if (!isHead)
                 {
-                    try
+                    _hits.AddOrUpdate(path, 1, (_, current) => current + 1);
+                    if (_delays.TryGetValue(path, out var delay) && delay > TimeSpan.Zero)
                     {
-                        var path = ctx.Request.Url!.AbsolutePath;
-                        if (!_routes.TryGetValue(path, out var body))
-                        {
-                            ctx.Response.StatusCode = 404;
-                            ctx.Response.Close();
-                            return;
-                        }
-                        ctx.Response.StatusCode = 200;
-                        ctx.Response.ContentType = path.EndsWith(".m3u8") ? "application/vnd.apple.mpegurl"
-                            : path.EndsWith(".mp4") || path.EndsWith(".m4s") ? "video/mp4" : "application/octet-stream";
-                        ctx.Response.ContentLength64 = body.Length;
-                        if (ctx.Request.HttpMethod != "HEAD") ctx.Response.OutputStream.Write(body, 0, body.Length);
-                        ctx.Response.Close();
+                        await Task.Delay(delay);
                     }
-                    catch
-                    {
-                        try { ctx.Response.Abort(); } catch { }
-                    }
-                });
+                }
+                if (!_routes.TryGetValue(path, out var body))
+                {
+                    ctx.Response.StatusCode = 404;
+                    ctx.Response.Close();
+                    return;
+                }
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = path.EndsWith(".m3u8") ? "application/vnd.apple.mpegurl"
+                    : path.EndsWith(".mp4") || path.EndsWith(".m4s") ? "video/mp4" : "application/octet-stream";
+                ctx.Response.ContentLength64 = body.Length;
+                if (!isHead) ctx.Response.OutputStream.Write(body, 0, body.Length);
+                ctx.Response.Close();
+            }
+            catch
+            {
+                try { ctx.Response.Abort(); } catch { }
             }
         }
 

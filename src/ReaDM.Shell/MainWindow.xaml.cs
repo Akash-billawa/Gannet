@@ -2352,6 +2352,138 @@ public partial class MainWindow : Window
         timer.Start();
     }
 
+    // --- Stream pause/resume smoke hook ----------------------------------------
+    // Drives the real DownloadManager through the resumable-stream lifecycle.
+    // mode=pause  : start a stream row, wait for a completed part, pause, report
+    //               the work directory (a later app restart resumes from it).
+    // mode=resume : resume the restored HLS row after a restart.
+    // mode=cancel : start, wait for a part, cancel; the work directory must go.
+    // mode=remove : start, wait for a part, remove the row; the work directory
+    //               must go once the active run settles.
+    internal void AutoSmokeStreamResume(string report, string url, string? directory, string mode)
+    {
+        mode = string.IsNullOrWhiteSpace(mode) ? "pause" : mode.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(directory)) _settings.DefaultDirectory = directory;
+
+        DownloadRow row;
+        if (mode == "resume")
+        {
+            var restored = _manager.Rows.FirstOrDefault(r => r.StreamType == "hls" && r.State == DownloadState.Paused)
+                           ?? _manager.Rows.FirstOrDefault(r => r.StreamType == "hls");
+            if (restored is null)
+            {
+                SmokeWrite(report, new[] { "MODE=resume", "ROW_PRESENT=0", "ERROR=no restored HLS row" });
+                return;
+            }
+            row = restored;
+        }
+        else
+        {
+            var before = _manager.Rows.Count;
+            CaptureMedia(new List<CaptureItem> { new(url, "", "stream-resume", "video", "hls") }, startNow: true);
+            var added = _manager.Rows.Skip(before).FirstOrDefault();
+            if (added is null)
+            {
+                SmokeWrite(report, new[] { $"MODE={mode}", "ROW_PRESENT=0", "ERROR=no new row was added" });
+                return;
+            }
+            row = added;
+        }
+
+        var work = DownloadManager.StreamWorkDirectoryFor(row);
+        var partsAtStart = CountStreamParts(work);
+        var bytesAtStart = CountStreamPartBytes(work);
+        var canResume = row.CanResume;
+        var triggered = false;
+        if (mode == "resume")
+        {
+            triggered = true;
+            _manager.Resume(row);
+        }
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        var ticks = 0;
+        timer.Tick += (_, _) =>
+        {
+            ticks++;
+            if (!triggered)
+            {
+                var hasPart = CountStreamParts(work) > 0;
+                var terminal = row.State is DownloadState.Completed or DownloadState.Error;
+                if (!hasPart && !terminal && ticks < 300) return;
+                triggered = true;
+                switch (mode)
+                {
+                    case "pause": _manager.Pause(row); break;
+                    case "cancel": _manager.Cancel(row); break;
+                    case "remove": RemoveRow(row, deleteFile: false); break;
+                }
+            }
+
+            var workExists = Directory.Exists(work);
+            var settled = mode switch
+            {
+                "pause" => row.State == DownloadState.Paused,
+                "cancel" => (row.State is DownloadState.Cancelled or DownloadState.Error) && !workExists,
+                "remove" => !workExists && !_manager.Rows.Contains(row),
+                _ => row.State is DownloadState.Completed or DownloadState.Error
+            };
+            if (!settled && ticks < 300) return;
+
+            timer.Stop();
+            var targetExists = File.Exists(row.TargetPath);
+            SmokeWrite(report, new[]
+            {
+                $"MODE={mode}",
+                $"STATE={(int)row.State}",
+                $"STATE_LABEL={row.State}",
+                $"CAN_RESUME={(canResume ? 1 : 0)}",
+                $"PARTS_AT_START={partsAtStart}",
+                $"BYTES_AT_START={bytesAtStart}",
+                $"PARTS={CountStreamParts(work)}",
+                $"PART_BYTES={CountStreamPartBytes(work)}",
+                $"WORK={work}",
+                $"WORK_EXISTS={(Directory.Exists(work) ? 1 : 0)}",
+                $"TARGET={row.TargetPath}",
+                $"TARGET_EXISTS={(targetExists ? 1 : 0)}",
+                $"TARGET_BYTES={(targetExists ? new FileInfo(row.TargetPath).Length : 0)}",
+                $"ROW_PRESENT={(_manager.Rows.Contains(row) ? 1 : 0)}",
+                $"ROWS={_manager.Rows.Count}",
+                $"ERROR={row.ErrorMessage ?? ""}"
+            });
+        };
+        timer.Start();
+    }
+
+    private static int CountStreamParts(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory)) return 0;
+            return Directory.EnumerateFiles(directory, "*.init", SearchOption.AllDirectories).Count()
+                   + Directory.EnumerateFiles(directory, "*.seg", SearchOption.AllDirectories).Count();
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static long CountStreamPartBytes(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory)) return 0;
+            return Directory.EnumerateFiles(directory, "*.init", SearchOption.AllDirectories)
+                .Concat(Directory.EnumerateFiles(directory, "*.seg", SearchOption.AllDirectories))
+                .Sum(file => new FileInfo(file).Length);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
     // Restore check for DASH rows: like HLS they carry no crash journal, so
     // OnLoaded must keep them from the store alone, retaining the chosen
     // representation ids as well as the stream type.

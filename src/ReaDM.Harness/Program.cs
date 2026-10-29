@@ -37,7 +37,8 @@ if (hlsIdx >= 0)
     var nextHls = hlsIdx + 1 < args.Length ? args[hlsIdx + 1] : null;
     if (nextHls is null || nextHls.StartsWith("--")) throw new ArgumentException("serve-hls mode needs a directory");
     var hlsPort = int.TryParse(GetArg(args, "--port"), out var hpr) ? hpr : 8793;
-    await ServeHlsAsync(nextHls, hlsPort, GetArg(args, "--require-referer"));
+    var hlsSlowMs = int.TryParse(GetArg(args, "--slow-ms"), out var hsl) ? hsl : 0;
+    await ServeHlsAsync(nextHls, hlsPort, GetArg(args, "--require-referer"), hlsSlowMs);
     return;
 }
 
@@ -306,17 +307,17 @@ static async Task HandleSocks5Async(TcpClient client, string? reportPath)
     }
 }
 
-static async Task ServeHlsAsync(string directory, int port, string? requireReferer)
+static async Task ServeHlsAsync(string directory, int port, string? requireReferer, int slowMs = 0)
 {
     var root = Path.GetFullPath(directory);
     var listener = new HttpListener();
     listener.Prefixes.Add($"http://127.0.0.1:{port}/hls/");
     listener.Start();
-    Console.WriteLine($"HLS_SERVING root={root} port={port} referer={requireReferer ?? "-"}");
+    Console.WriteLine($"HLS_SERVING root={root} port={port} referer={requireReferer ?? "-"} slowMs={slowMs}");
     while (true)
     {
         var ctx = await listener.GetContextAsync();
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
@@ -375,6 +376,12 @@ static async Task ServeHlsAsync(string directory, int port, string? requireRefer
                 ctx.Response.Headers[HttpResponseHeader.AcceptRanges] = "bytes";
                 if (partial)
                     ctx.Response.Headers[HttpResponseHeader.ContentRange] = $"bytes {start}-{end}/{bytes.Length}";
+                if (!isHead && slowMs > 0)
+                {
+                    // Test-only throttle: spreads segment delivery so a run can
+                    // be paused (and its parts inspected) mid-stream.
+                    await Task.Delay(slowMs);
+                }
                 if (!isHead && length > 0)
                 {
                     ctx.Response.OutputStream.Write(bytes, (int)start, (int)length);

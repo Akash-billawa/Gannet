@@ -453,6 +453,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // One-shot redownload intent: an explicit redownload rewrites THIS target
     // path (junk replace), while a plain fresh add still collides safely.
     internal bool ForceOverwrite { get; set; }
+    // Set when a stream row is removed while its run is still winding down:
+    // the run deletes its resumable work directory when it settles.
+    internal bool DiscardStreamWorkOnFinish { get; set; }
     // Site Grabber overwrite intent: the project planned this exact path and a
     // fresh run must replace the old file instead of renaming around it.
     public bool AllowOverwrite { get; init; }
@@ -898,7 +901,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     }
 
     public string ElapsedText => FormatSpan(ActiveSeconds);
-    public bool CanResume => StreamType is not ("hls" or "dash" or "youtube" or "ytdl");
+    // HLS/DASH keep completed parts in a stable work directory, so pause and
+    // restart-resume are supported for them too. yt-dlp owns its own partial
+    // files and is restarted from scratch by this app.
+    public bool CanResume => StreamType is not ("youtube" or "ytdl");
     public string ResumeText => CanResume ? "Resume supported" : "Resume not supported";
 
     // Estimated time remaining from the same tick history the speed readout
