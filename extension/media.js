@@ -1429,6 +1429,9 @@
   let dismissed = false;
   let toastMessage = "";
   let toastTimer = null;
+  let helpOpen = false;
+  let helpHost = null;
+  let helpShadow = null;
   let lastUrl = location.href;
   let lastVideoId = "";
   let candidates = [];
@@ -1605,6 +1608,31 @@
     }
     .rea-dismiss:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
     .rea-dismiss:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+
+    .rea-helpbtn {
+      width: 24px;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #9CA3AF;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      transition: color 120ms ease, background 120ms ease;
+    }
+    .rea-helpbtn:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
+    .rea-helpbtn:active { background: rgba(255, 255, 255, 0.09); }
+    .rea-helpbtn:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
 
     .rea-popover {
       pointer-events: auto;
@@ -1831,6 +1859,160 @@
       .rea-root { transition: none; }
       .rea-popover { animation: none; }
       .rea-arrow { transition: none; }
+    }
+  `;
+
+  const HELP_CSS = `
+    .rea-help-layer {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      pointer-events: auto;
+      background: rgba(0, 0, 0, 0.45);
+      -webkit-backdrop-filter: blur(2px);
+      backdrop-filter: blur(2px);
+      color-scheme: dark;
+      font-family: Inter, "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    .rea-help-layer * { box-sizing: border-box; }
+
+    .rea-help-dialog {
+      display: flex;
+      flex-direction: column;
+      width: min(360px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      border-radius: 12px;
+      background: rgba(15, 17, 21, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      overflow: hidden;
+      animation: rea-help-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes rea-help-in {
+      from { opacity: 0; transform: scale(0.96) translateY(2px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .rea-help-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+      padding: 10px 10px 10px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.025);
+    }
+    .rea-help-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      color: #F3F4F6;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rea-help-close {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      margin: 0 -2px 0 0;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: #9CA3AF;
+      font-family: inherit;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .rea-help-close:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
+    .rea-help-close:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+
+    .rea-help-body {
+      display: flex;
+      gap: 12px;
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 16px 14px;
+      overflow-y: auto;
+    }
+    .rea-help-icon {
+      flex: 0 0 auto;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #3B82F6;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    .rea-help-icon svg { display: block; width: 16px; height: 16px; }
+    .rea-help-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      color: #D1D5DB;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .rea-help-copy p { margin: 0; }
+    .rea-help-copy strong { color: #F3F4F6; font-weight: 600; }
+
+    .rea-help-foot {
+      display: flex;
+      justify-content: flex-end;
+      flex: 0 0 auto;
+      padding: 10px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .rea-help-ok {
+      height: 28px;
+      min-width: 64px;
+      margin: 0;
+      padding: 0 16px;
+      border: 1px solid #3B82F6;
+      border-radius: 5px;
+      background: #3B82F6;
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      cursor: pointer;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .rea-help-ok:hover { background: #2F74E8; border-color: #2F74E8; }
+    .rea-help-ok:active { background: #2563EB; border-color: #2563EB; }
+    .rea-help-ok:focus-visible { box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .rea-help-dialog { animation: none; }
     }
   `;
 
@@ -2654,6 +2836,134 @@
     host.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   }
 
+  function ensureHelpHost() {
+    if (helpHost) return;
+    helpHost = document.createElement("div");
+    helpHost.setAttribute("data-readm-help", "");
+    helpHost.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none; pointer-events: none;";
+    helpShadow = helpHost.attachShadow({ mode: "open" });
+    helpShadow.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeHelp();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusables = Array.from(helpShadow.querySelectorAll("button"));
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && helpShadow.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && helpShadow.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    (document.documentElement || document.body).appendChild(helpHost);
+  }
+
+  function buildHelpDialog() {
+    const style = document.createElement("style");
+    style.textContent = HELP_CSS;
+
+    const layer = document.createElement("div");
+    layer.className = "rea-help-layer";
+    layer.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (event.target === layer) closeHelp();
+    });
+
+    const dialog = document.createElement("div");
+    dialog.className = "rea-help-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "rea-help-title");
+    dialog.setAttribute("aria-describedby", "rea-help-copy");
+
+    const head = document.createElement("div");
+    head.className = "rea-help-head";
+    const title = document.createElement("div");
+    title.className = "rea-help-title";
+    title.id = "rea-help-title";
+    title.textContent = "ReaDM Download Panel";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "rea-help-close";
+    close.title = "Close help";
+    close.setAttribute("aria-label", "Close help");
+    close.textContent = "\u00D7";
+    close.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeHelp();
+    });
+    head.append(title, close);
+
+    const body = document.createElement("div");
+    body.className = "rea-help-body";
+    body.id = "rea-help-copy";
+    const icon = document.createElement("span");
+    icon.className = "rea-help-icon";
+    icon.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 7.2v4.2" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="4.75" r="1" fill="#FFFFFF"/></svg>';
+    const copy = document.createElement("div");
+    copy.className = "rea-help-copy";
+    [
+      "This is the ReaDM download panel. It appears automatically when the page exposes video or audio streams.",
+      "Click <strong>Download</strong> to list every captured quality, then choose a stream. <strong>Download all</strong> grabs the best video with its audio track.",
+      "The panel follows the player, stays clear of the native controls, and dims while you use them. Press <strong>\u00D7</strong> to hide it for this page; it returns after a reload."
+    ].forEach((html) => {
+      const paragraph = document.createElement("p");
+      paragraph.innerHTML = html;
+      copy.appendChild(paragraph);
+    });
+    body.append(icon, copy);
+
+    const foot = document.createElement("div");
+    foot.className = "rea-help-foot";
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "rea-help-ok";
+    ok.textContent = "OK";
+    ok.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeHelp();
+    });
+    foot.appendChild(ok);
+
+    dialog.append(head, body, foot);
+    layer.appendChild(dialog);
+    return { style, layer };
+  }
+
+  function openHelp() {
+    if (expanded) {
+      expanded = false;
+      render();
+    }
+    ensureHelpHost();
+    const { style, layer } = buildHelpDialog();
+    helpShadow.replaceChildren(style, layer);
+    helpHost.style.display = "block";
+    helpOpen = true;
+    const ok = helpShadow.querySelector(".rea-help-ok");
+    if (ok) {
+      try { ok.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+
+  function closeHelp() {
+    if (!helpOpen) return;
+    helpOpen = false;
+    if (helpHost) helpHost.style.display = "none";
+    if (helpShadow) helpShadow.replaceChildren();
+    const button = shadow.querySelector(".rea-helpbtn");
+    if (button) {
+      try { button.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+
   function render() {
     const signature = [
       dismissed ? "1" : "0",
@@ -2739,6 +3049,19 @@
     const divider = document.createElement("div");
     divider.className = "rea-divider";
 
+    const helpButton = document.createElement("button");
+    helpButton.type = "button";
+    helpButton.className = "rea-helpbtn";
+    helpButton.title = "About the ReaDM download panel";
+    helpButton.setAttribute("aria-label", "About the ReaDM download panel");
+    helpButton.setAttribute("aria-haspopup", "dialog");
+    helpButton.textContent = "?";
+    helpButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      openHelp();
+    });
+
     const dismiss = document.createElement("button");
     dismiss.type = "button";
     dismiss.className = "rea-dismiss";
@@ -2752,7 +3075,7 @@
       render();
     });
 
-    pill.append(trigger, divider, dismiss);
+    pill.append(trigger, divider, helpButton, dismiss);
     root.appendChild(pill);
 
     if (expanded) {
@@ -2969,7 +3292,7 @@
 
   // Normal bubbling phase click listener on document to close the popover.
   document.addEventListener("click", (e) => {
-    if (!expanded) return;
+    if (helpOpen || !expanded) return;
     const path = typeof e.composedPath === "function" ? e.composedPath() : [];
     if (!path.includes(host)) {
       expanded = false;
@@ -2978,6 +3301,10 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && helpOpen) {
+      closeHelp();
+      return;
+    }
     if (e.key === "Escape" && expanded) {
       expanded = false;
       render();
@@ -2990,6 +3317,7 @@
     if (curUrl === lastUrl && (!curVid || curVid === lastVideoId)) return;
     lastUrl = curUrl;
     lastVideoId = curVid;
+    if (helpOpen) closeHelp();
     expanded = false;
     dismissed = false;
     cachedYtData = null;
@@ -3026,6 +3354,9 @@
   window.__readmMedia = {
     scan,
     render,
+    openHelp,
+    closeHelp,
+    helpOpen: () => helpOpen,
     expandPanel: () => {
       expanded = true;
       requestMeasurements();
