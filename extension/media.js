@@ -882,7 +882,10 @@
     let directIndex = 0;
     const add = (raw, hint) => {
       const item = normalize(raw, hint);
-      if (item && !found.has(item.url)) found.set(item.url, item);
+      if (!item) return;
+      const key = mediaKey(item.url, item.stream || "");
+      if (found.has(key)) return;
+      found.set(key, { ...item, key });
     };
 
     document.querySelectorAll("video, audio").forEach((el) => {
@@ -893,7 +896,8 @@
       const src = el.currentSrc || el.getAttribute("src");
       if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
         const item = normalize(src, hint);
-        if (item && !found.has(item.url)) {
+        const directKey = item ? mediaKey(item.url, item.stream || "") : "";
+        if (item && !found.has(directKey)) {
           const dur = formatSecondsDuration(el.duration);
           const height = el.videoHeight || 0;
           const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
@@ -906,8 +910,9 @@
           const details = [dur, qual].filter(Boolean).join(", ");
           const name = `${title} ${formatExt} file ${typeTag}${details ? ", " + details : ""}`;
           directIndex++;
-          found.set(item.url, {
+          found.set(directKey, {
             ...item,
+            key: directKey,
             name,
             mediaType,
             downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
@@ -1379,7 +1384,8 @@
           const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
           const details = [dur, qual].filter(Boolean).join(", ");
           const name = `${title} ${ext.toUpperCase()} file [Video + Audio]${details ? ", " + details : ""}`;
-          found.set(directSrc, {
+          const directKey = mediaKey(directSrc, "");
+          found.set(directKey, {
             url: directSrc,
             kind: "video",
             mediaType: "both",
@@ -1388,7 +1394,7 @@
             quality: height > 0 ? `${height}p${height >= 720 ? " HD" : ""}` : "",
             format: ext.toUpperCase(),
             downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
-            key: directSrc,
+            key: directKey,
             autoCheck: true
           });
         }
@@ -1654,8 +1660,8 @@
       position: absolute;
       top: calc(100% + 4px);
       left: 0;
-      width: 300px;
-      max-height: min(360px, calc(100vh - 24px));
+      width: min(360px, calc(100vw - 16px));
+      max-height: min(460px, calc(100vh - 24px));
       display: flex;
       flex-direction: column;
       border-radius: 10px;
@@ -1741,10 +1747,13 @@
 
     .rea-row {
       display: grid;
-      grid-template-columns: 40% 35% 25%;
+      grid-template-columns: 18px minmax(0, 1fr) 12px;
+      grid-template-rows: auto auto;
+      column-gap: 8px;
+      row-gap: 2px;
       align-items: center;
-      height: 34px;
-      padding: 0 10px;
+      min-height: 50px;
+      padding: 6px 8px 6px 6px;
       border-radius: 6px;
       cursor: pointer;
       outline: none;
@@ -1752,48 +1761,74 @@
     .rea-row:hover, .rea-row:focus-visible { background: #1E222B; }
     .rea-row:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.55); }
 
-    .rea-q {
+    .rea-num {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      align-self: center;
+      color: #6B7280;
+      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      text-align: right;
+    }
+
+    .rea-main {
+      grid-column: 2;
+      grid-row: 1;
       display: flex;
       align-items: center;
       gap: 6px;
       min-width: 0;
-      padding-right: 6px;
     }
     .rea-qtext {
       min-width: 0;
       color: #F3F4F6;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .rea-hd {
-      flex: 0 0 auto;
-      height: 12px;
-      padding: 0 3px;
-      display: inline-flex;
+
+    .rea-meta {
+      grid-column: 2;
+      grid-row: 2;
+      display: flex;
       align-items: center;
-      border: 1px solid rgba(59, 130, 246, 0.45);
-      border-radius: 3px;
-      background: rgba(59, 130, 246, 0.12);
-      color: #3B82F6;
-      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
-      font-size: 8px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
+      gap: 5px;
+      min-width: 0;
+      color: #9CA3AF;
+      font-size: 10.5px;
       line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .rea-fmt {
+      flex: 0 0 auto;
+      color: #9CA3AF;
+      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 10px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .rea-dot { flex: 0 0 auto; color: #4B5563; }
+    .rea-qual {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #9CA3AF;
     }
 
-    .rea-muxwrap { display: flex; align-items: center; min-width: 0; }
     .rea-mux {
-      height: 20px;
-      padding: 0 6px;
+      flex: 0 0 auto;
+      height: 19px;
+      padding: 0 5px;
       display: inline-flex;
       align-items: center;
       border: 1px solid transparent;
       border-radius: 4px;
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 500;
       line-height: 1;
       white-space: nowrap;
@@ -1817,19 +1852,12 @@
     }
 
     .rea-tail {
+      grid-column: 3;
+      grid-row: 1 / span 2;
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 6px;
-      min-width: 0;
-    }
-    .rea-fmt {
-      color: #9CA3AF;
-      font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
-      font-size: 11.5px;
-      font-weight: 500;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+      color: #6B7280;
     }
     .rea-arrow {
       flex: 0 0 auto;
@@ -2671,6 +2699,51 @@
     return match ? match[1].toUpperCase() : "FILE";
   }
 
+  function itemTitleText(item) {
+    const name = String((item && item.name) || "").trim();
+    if (!name) return overlayTitle();
+    const quality = String((item && item.quality) || "").trim();
+    if (quality) {
+      const escaped = quality.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = name.match(new RegExp(`^(.*?)\\s+-\\s+${escaped}\\s*(?:\\([^)]*\\))?\\s*\\[[^\\]]*\\]`, "i"));
+      if (match && match[1]) return match[1].trim();
+    }
+    const patterns = [
+      /^(.*?)\s+-\s+.*?\[[^\]]*(?:Subtitle|Audio only)[^\]]*\]/i,
+      /^(.*?)\s+(?:MP4|M4A|MP3|WEBM|MKV|MOV|FLV|TS|TTML|VTT|SRT|ASS|DFXP|LRC|PDF|ZIP|EXE|FILE)\s+(?:file\s+)?\[/i,
+      /^(.*?)\s*\(Protected DRM Stream\)/i
+    ];
+    for (const pattern of patterns) {
+      const match = name.match(pattern);
+      if (match && match[1]) return match[1].replace(/^🔒\s*/, "").trim();
+    }
+    return name.replace(/^🔒\s*/, "").trim() || overlayTitle();
+  }
+
+  function itemDetails(item) {
+    const format = `${itemFormat(item)} file`;
+    const badge = itemBadge(item);
+    const quality = deriveQuality(item);
+    if (item && item.isDrmProtected) return { format, qualifier: "DRM protected" };
+    if (badge.label === "Subtitle") {
+      let language = quality && !/^subtitles?$/i.test(quality) ? quality : "";
+      if (!language) {
+        const match = String((item && item.name) || "").match(/\s-\s([^\[]+?)\s*\[[^\]]*Subtitle[^\]]*\]/i);
+        if (match) language = match[1].trim();
+      }
+      return { format, qualifier: language ? `${language} subtitles` : "subtitles" };
+    }
+    if (badge.label === "Audio Only") {
+      const rate = quality && !/^(?:audio|stream|file)$/i.test(quality) ? quality : "";
+      return { format, qualifier: rate ? `${rate} audio` : "audio" };
+    }
+    if (badge.label === "Document" || badge.label === "Archive" || badge.label === "File") {
+      return { format, qualifier: "" };
+    }
+    const valid = quality && !/^(?:stream|file|drm)$/i.test(quality);
+    return { format, qualifier: valid ? `quality ${quality}` : "" };
+  }
+
   function itemBadge(item) {
     const name = String((item && item.name) || "");
     const kind = item && item.kind;
@@ -2694,10 +2767,6 @@
       return { label: "Video", cls: "neutral" };
     }
     return { label: "Video + Audio", cls: "av" };
-  }
-
-  function isHdQuality(label) {
-    return /\b(?:720|1080)p\b/i.test(label || "");
   }
 
   function overlayTitle() {
@@ -2797,7 +2866,7 @@
     const pillH = pill ? pill.offsetHeight : 32;
     const popH = popover ? popover.offsetHeight : 0;
     const margin = 8;
-    const overlayWidth = expanded && popover ? Math.max(300, pillW) : pillW;
+    const overlayWidth = expanded && popover ? Math.max(popover.offsetWidth || 0, pillW) : pillW;
     const maxX = Math.max(margin, window.innerWidth - margin - overlayWidth);
     x = Math.min(Math.max(margin, x), maxX);
 
@@ -3001,7 +3070,7 @@
     copy.className = "rea-help-copy";
     [
       "This is the ReaDM download panel. It appears automatically when the page exposes video or audio streams.",
-      "Click <strong>Download</strong> to list every captured quality, then choose a stream. <strong>Download all</strong> grabs the best video with its audio track.",
+      "Click <strong>Download</strong> to list every captured stream with its title, file type, and quality. Choose a row to queue it; <strong>Download all</strong> grabs the best video with its audio track.",
       "Drag the panel anywhere with the mouse pointer. Double-click its surface to restore the initial position.",
       "The panel stays clear of the native controls and dims while you use them. Press <strong>\u00D7</strong> to hide it for this page; it returns after a reload."
     ].forEach((html) => {
@@ -3231,51 +3300,62 @@
       const list = document.createElement("div");
       list.className = "rea-list";
 
-      candidates.forEach((item) => {
+      candidates.forEach((item, index) => {
         const badgeInfo = itemBadge(item);
-        const quality = deriveQuality(item);
-        const format = itemFormat(item);
+        const titleText = itemTitleText(item);
+        const details = itemDetails(item);
 
         const row = document.createElement("div");
         row.className = "rea-row" + (item.isDrmProtected ? " is-disabled" : "");
         row.setAttribute("role", "button");
         row.tabIndex = item.isDrmProtected ? -1 : 0;
-        row.setAttribute("aria-label", `${quality}, ${badgeInfo.label}, ${format}`);
+        row.setAttribute(
+          "aria-label",
+          `${index + 1}. ${titleText}, ${details.format}${details.qualifier ? ", " + details.qualifier : ""}, ${badgeInfo.label}`
+        );
         row.title = item.isDrmProtected
           ? "This stream is protected by DRM (Digital Rights Management) encryption and cannot be downloaded."
           : item.name;
 
-        const qualityZone = document.createElement("div");
-        qualityZone.className = "rea-q";
-        const qualityText = document.createElement("span");
-        qualityText.className = "rea-qtext";
-        qualityText.textContent = quality;
-        qualityZone.appendChild(qualityText);
-        if (isHdQuality(quality)) {
-          const hd = document.createElement("span");
-          hd.className = "rea-hd";
-          hd.textContent = "HD";
-          qualityZone.appendChild(hd);
-        }
+        const number = document.createElement("span");
+        number.className = "rea-num";
+        number.textContent = `${index + 1}.`;
 
-        const muxZone = document.createElement("div");
-        muxZone.className = "rea-muxwrap";
+        const main = document.createElement("div");
+        main.className = "rea-main";
+        const nameText = document.createElement("span");
+        nameText.className = "rea-qtext";
+        nameText.textContent = titleText;
+        main.appendChild(nameText);
+
+        const meta = document.createElement("div");
+        meta.className = "rea-meta";
+        const formatText = document.createElement("span");
+        formatText.className = "rea-fmt";
+        formatText.textContent = details.format;
+        meta.appendChild(formatText);
+        if (details.qualifier) {
+          const dot = document.createElement("span");
+          dot.className = "rea-dot";
+          dot.textContent = "\u00B7";
+          const qualifier = document.createElement("span");
+          qualifier.className = "rea-qual";
+          qualifier.textContent = details.qualifier;
+          meta.append(dot, qualifier);
+        }
         const mux = document.createElement("span");
         mux.className = `rea-mux ${badgeInfo.cls}`;
         mux.textContent = badgeInfo.label;
-        muxZone.appendChild(mux);
+        meta.appendChild(mux);
 
         const tailZone = document.createElement("div");
         tailZone.className = "rea-tail";
-        const formatText = document.createElement("span");
-        formatText.className = "rea-fmt";
-        formatText.textContent = format;
         const arrow = document.createElement("span");
         arrow.className = "rea-arrow";
         arrow.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1.5v7.1M3.2 6.2 6 9l2.8-2.8M2 10.5h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        tailZone.append(formatText, arrow);
+        tailZone.appendChild(arrow);
 
-        row.append(qualityZone, muxZone, tailZone);
+        row.append(number, main, meta, tailZone);
         row.addEventListener("click", (event) => {
           event.stopPropagation();
           event.preventDefault();

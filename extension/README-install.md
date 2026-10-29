@@ -67,18 +67,19 @@ shell's File Info dialog.
 
 On a page with media, a compact glass **Download** pill appears at the video's
 top-left corner with the best available quality beside it. Click the pill to
-open a 300 px stream popover: the page title is shown once in the header, and
-each row carries only its own quality, mux type (Video + Audio or Audio Only)
-and container (MP4/M4A). Click a row to queue that stream, or **Download all**
-to queue the best video plus its audio track. The pill stays clear of the
-player's native bottom controls and dims to 40% while the pointer is idle or
-resting on those controls. Drag the pill or the popover header to move the panel
-anywhere on screen; a dragged panel keeps its viewport position while the page
-scrolls, and double-clicking its surface restores the anchored position. The
-**?** button beside **×** opens a short help dialog covering capture, streams,
-dragging, and dismissal. The batch is queued straight into the shell (no
-dialog) with the page URL as Referer, so hot-link protected hosts accept it.
-Order Online and queue actions apply as usual.
+open a 360 px stream popover: the page title is shown in the header, and each
+numbered row carries the stream's own title plus a details line such as
+`MP4 file · quality 1080p HD` or `TTML file · English subtitles`, alongside its
+mux type (Video + Audio, Audio Only, Subtitle, and so on). Click a row to queue
+that stream, or **Download all** to queue the best video plus its audio track.
+The pill stays clear of the player's native bottom controls and dims to 40%
+while the pointer is idle or resting on those controls. Drag the pill or the
+popover header to move the panel anywhere on screen; a dragged panel keeps its
+viewport position while the page scrolls, and double-clicking its surface
+restores the anchored position. The **?** button beside **×** opens a short help
+dialog covering capture, streams, dragging, and dismissal. The batch is queued
+straight into the shell (no dialog) with the page URL as Referer, so hot-link
+protected hosts accept it. Order Online and queue actions apply as usual.
 
 Captures read cookies with `chrome.cookies.getAll({url})` and forward them
 with the page UA/Referer; ReaDM scopes those cookies to the captured URL and
