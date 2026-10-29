@@ -72,7 +72,11 @@ each row carries only its own quality, mux type (Video + Audio or Audio Only)
 and container (MP4/M4A). Click a row to queue that stream, or **Download all**
 to queue the best video plus its audio track. The pill stays clear of the
 player's native bottom controls and dims to 40% while the pointer is idle or
-resting on those controls. The batch is queued straight into the shell (no
+resting on those controls. Drag the pill or the popover header to move the panel
+anywhere on screen; a dragged panel keeps its viewport position while the page
+scrolls, and double-clicking its surface restores the anchored position. The
+**?** button beside **×** opens a short help dialog covering capture, streams,
+dragging, and dismissal. The batch is queued straight into the shell (no
 dialog) with the page URL as Referer, so hot-link protected hosts accept it.
 Order Online and queue actions apply as usual.
 

@@ -1432,6 +1432,13 @@
   let helpOpen = false;
   let helpHost = null;
   let helpShadow = null;
+  let customPosition = null;
+  let isDragging = false;
+  let hasDragged = false;
+  let suppressClickUntil = 0;
+  let triggerClickExpanded = null;
+  let panelX = 0;
+  let panelY = 0;
   let lastUrl = location.href;
   let lastVideoId = "";
   let candidates = [];
@@ -1504,6 +1511,12 @@
       will-change: opacity;
     }
     .rea-root.is-dim { opacity: 0.4; }
+    .rea-root.is-dragging { cursor: grabbing !important; }
+    .rea-root.is-dragging * { cursor: grabbing !important; }
+    .rea-root.is-dragging .rea-pill,
+    .rea-root.is-dragging .rea-popover {
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 16px 48px rgba(0, 0, 0, 0.45);
+    }
     .rea-root * { box-sizing: border-box; }
 
     .rea-pill {
@@ -1520,6 +1533,8 @@
       overflow: hidden;
       user-select: none;
       -webkit-user-select: none;
+      cursor: grab;
+      touch-action: none;
     }
 
     .rea-trigger {
@@ -1672,6 +1687,10 @@
       min-width: 0;
       padding: 10px 12px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
     }
     .rea-title {
       flex: 1 1 auto;
@@ -2766,13 +2785,49 @@
     const root = shadow.querySelector(".rea-root");
     if (!root) return;
     const idle = Date.now() - lastPointerAt > 2600;
-    const dim = !expanded && !hoveringHost && (idle || overNativeControls);
+    const dim = !expanded && !hoveringHost && !isDragging && (idle || overNativeControls);
     root.classList.toggle("is-dim", dim);
+  }
+
+  function placePanel(x, y) {
+    host.style.display = "block";
+    const pill = shadow.querySelector(".rea-pill");
+    const popover = shadow.querySelector(".rea-popover");
+    const pillW = pill ? pill.offsetWidth : 160;
+    const pillH = pill ? pill.offsetHeight : 32;
+    const popH = popover ? popover.offsetHeight : 0;
+    const margin = 8;
+    const overlayWidth = expanded && popover ? Math.max(300, pillW) : pillW;
+    const maxX = Math.max(margin, window.innerWidth - margin - overlayWidth);
+    x = Math.min(Math.max(margin, x), maxX);
+
+    if (popover) {
+      const below = y + pillH + 4 + popH;
+      const fitsAbove = y - 4 - popH >= margin;
+      const up = Boolean(expanded) && below > window.innerHeight - margin && fitsAbove;
+      popover.classList.toggle("rea-up", up);
+      if (!up && expanded && below > window.innerHeight - margin) {
+        y = window.innerHeight - margin - pillH - 4 - popH;
+      }
+    }
+    y = Math.max(margin, y);
+    y = Math.min(y, Math.max(margin, window.innerHeight - margin - pillH));
+
+    panelX = Math.round(x);
+    panelY = Math.round(y);
+    host.style.transform = `translate3d(${panelX}px, ${panelY}px, 0)`;
+    return { x: panelX, y: panelY };
   }
 
   function updatePosition() {
     if (dismissed || !candidates.length) {
       host.style.display = "none";
+      return;
+    }
+    if (isDragging) return;
+    // A dragged panel keeps its viewport position until double-clicked.
+    if (customPosition) {
+      customPosition = placePanel(customPosition.x, customPosition.y);
       return;
     }
 
@@ -2806,34 +2861,69 @@
       }
     }
 
-    host.style.display = "block";
-    const pill = shadow.querySelector(".rea-pill");
-    const popover = shadow.querySelector(".rea-popover");
-    const pillW = pill ? pill.offsetWidth : 160;
-    const pillH = pill ? pill.offsetHeight : 32;
-    const popH = popover ? popover.offsetHeight : 0;
-    const margin = 8;
     const pad = 12;
+    placePanel(visible.left + pad, visible.top + pad);
+  }
 
-    let x = visible.left + pad;
-    let y = visible.top + pad;
-    const overlayWidth = expanded && popover ? Math.max(300, pillW) : pillW;
-    const maxX = Math.max(margin, window.innerWidth - margin - overlayWidth);
-    x = Math.min(Math.max(margin, x), maxX);
+  function resetPanelPosition() {
+    if (!customPosition) return;
+    customPosition = null;
+    updatePosition();
+  }
 
-    if (popover) {
-      const below = y + pillH + 4 + popH;
-      const fitsAbove = y - 4 - popH >= margin;
-      const up = Boolean(expanded) && below > window.innerHeight - margin && fitsAbove;
-      popover.classList.toggle("rea-up", up);
-      if (!up && expanded && below > window.innerHeight - margin) {
-        y = window.innerHeight - margin - pillH - 4 - popH;
+  function startPanelDrag(event) {
+    if (event.button !== 0 || helpOpen || isDragging) return;
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startPanelX = panelX;
+    const startPanelY = panelY;
+    let active = true;
+    hasDragged = false;
+
+    const onMove = (moveEvent) => {
+      if (!active || moveEvent.pointerId !== pointerId) return;
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (!hasDragged) {
+        if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+        hasDragged = true;
+        isDragging = true;
+        const root = shadow.querySelector(".rea-root");
+        if (root) root.classList.add("is-dragging");
       }
-    }
-    y = Math.max(margin, y);
-    y = Math.min(y, Math.max(margin, window.innerHeight - margin - pillH));
+      moveEvent.preventDefault();
+      customPosition = placePanel(startPanelX + dx, startPanelY + dy);
+    };
 
-    host.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+    const finish = () => {
+      if (!active) return;
+      active = false;
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", finish, true);
+      window.removeEventListener("blur", finish, true);
+      if (!hasDragged) return;
+      isDragging = false;
+      suppressClickUntil = Date.now() + 250;
+      const root = shadow.querySelector(".rea-root");
+      if (root) root.classList.remove("is-dragging");
+    };
+
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", finish, true);
+    window.addEventListener("pointercancel", finish, true);
+    window.addEventListener("blur", finish, true);
+  }
+
+  function attachPanelDrag(surface, excludeSelector) {
+    surface.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || helpOpen) return;
+      const target = event.target;
+      if (target && target.closest && target.closest(excludeSelector)) return;
+      event.stopPropagation();
+      startPanelDrag(event);
+    });
   }
 
   function ensureHelpHost() {
@@ -2912,7 +3002,8 @@
     [
       "This is the ReaDM download panel. It appears automatically when the page exposes video or audio streams.",
       "Click <strong>Download</strong> to list every captured quality, then choose a stream. <strong>Download all</strong> grabs the best video with its audio track.",
-      "The panel follows the player, stays clear of the native controls, and dims while you use them. Press <strong>\u00D7</strong> to hide it for this page; it returns after a reload."
+      "Drag the panel anywhere with the mouse pointer. Double-click its surface to restore the initial position.",
+      "The panel stays clear of the native controls and dims while you use them. Press <strong>\u00D7</strong> to hide it for this page; it returns after a reload."
     ].forEach((html) => {
       const paragraph = document.createElement("p");
       paragraph.innerHTML = html;
@@ -2997,7 +3088,7 @@
     }
 
     const root = document.createElement("div");
-    root.className = "rea-root";
+    root.className = "rea-root" + (isDragging ? " is-dragging" : "");
 
     const pill = document.createElement("div");
     pill.className = "rea-pill";
@@ -3029,6 +3120,19 @@
     trigger.append(badge, label, hint);
     trigger.addEventListener("click", (event) => {
       event.stopPropagation();
+      if (Date.now() < suppressClickUntil) {
+        suppressClickUntil = 0;
+        return;
+      }
+      if (event.detail > 1) {
+        if (triggerClickExpanded !== null) {
+          expanded = triggerClickExpanded;
+          triggerClickExpanded = null;
+        }
+        customPosition = null;
+        render();
+        return;
+      }
       if (isContextInvalidated()) {
         showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.", 4000);
         return;
@@ -3037,6 +3141,7 @@
         showToast("Play the video to capture download link.", 3500);
         return;
       }
+      triggerClickExpanded = expanded;
       expanded = !expanded;
       if (expanded) {
         requestMeasurements();
@@ -3072,10 +3177,17 @@
       event.stopPropagation();
       dismissed = true;
       expanded = false;
+      customPosition = null;
       render();
     });
 
     pill.append(trigger, divider, helpButton, dismiss);
+    attachPanelDrag(pill, ".rea-helpbtn, .rea-dismiss");
+    pill.addEventListener("dblclick", (event) => {
+      if (event.target.closest("button")) return;
+      event.stopPropagation();
+      resetPanelPosition();
+    });
     root.appendChild(pill);
 
     if (expanded) {
@@ -3083,6 +3195,12 @@
       popover.className = "rea-popover";
       popover.setAttribute("role", "dialog");
       popover.setAttribute("aria-label", "ReaDM streams");
+      attachPanelDrag(popover, ".rea-all, .rea-row, .rea-list, button");
+      popover.addEventListener("dblclick", (event) => {
+        if (event.target.closest(".rea-row, .rea-all, .rea-list, button")) return;
+        event.stopPropagation();
+        resetPanelPosition();
+      });
 
       const head = document.createElement("div");
       head.className = "rea-head";
@@ -3318,6 +3436,7 @@
     lastUrl = curUrl;
     lastVideoId = curVid;
     if (helpOpen) closeHelp();
+    customPosition = null;
     expanded = false;
     dismissed = false;
     cachedYtData = null;
