@@ -2112,3 +2112,54 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   region-locked, or DRM tracks surface yt-dlp's last stderr line; progress is a
   single completion edge with no byte meter. Only the known YouTube timedtext
   hosts are intercepted, and the connector change still needs a browser reload.
+
+## 2026-10-30 - Google Drive warning-page takeover and probe filename
+
+- OBSERVED: a large shared Drive file opens a "Google Drive can't scan this
+  file for viruses" interstitial. The modern page is a GET form whose action is
+  `https://drive.usercontent.google.com/download` with hidden `id`, `export`,
+  `confirm`, `uuid`, `at`, and `authuser` fields; older pages use
+  `drive.google.com/uc?export=download&id=...` (sometimes POST) or a plain
+  anchor. The filename is in `.uc-name-size a`; the warning text repeats it in
+  `.uc-warning-subcaption`. Chrome starts its own download from that submit,
+  and the response is often an extensionless `application/octet-stream`.
+- PLAN (connector 0.5.7): `takeover.js` recognizes those forms/anchors,
+  intercepts the "Download anyway" click and the form `submit` event, copies
+  every successful field, forces `export=download&confirm=t`, and sends the
+  canonical `drive.usercontent.google.com/download?...` URL as a forced
+  capture with the page Referer and the `.uc-name-size` name. On host failure
+  it posts `readm-fallback` and submits the original form. `background.js`
+  polls an opaque download for up to 1.5 s so `Content-Disposition` can supply
+  the name/MIME, treats Drive `/uc` and `/download` URLs as files after the
+  normal site/address exclusions, and derives `kind` from the capture name
+  before the URL.
+- PLAN (Core/Shell): `SegmentedDownloader.ProbeAsync` reads
+  `Content-Disposition` (`filename*` then `filename`), strips any path, rejects
+  invalid Windows characters, and stores it as `DownloadJournalData.FileName`.
+  `DownloadManager.ApplyProbeFileName` renames a row only when the capture name
+  is a generic placeholder (`download`, `uc`, `file`, optional ` (n)`, with no
+  extension or `.bin`); a real capture name always wins.
+- VERIFY (fixture): Playwright against the unpacked extension on synthetic
+  warning pages passed the modern GET form, the legacy POST form, the anchor
+  variant, and the host-failure fallback. Successful takeovers produced the
+  canonical URL, the exact `.zip` name, `kind=archive`, and no browser
+  download; the fallback left a normal `fallback-drive.zip` browser download.
+  An opaque Drive URL with no content script produced a capture named
+  `download` (the expected shell-rename case).
+- VERIFY (shell): `readm-drive-shell-e2e.js` started the built shell, sent a
+  browser-labelled capture named `download` over `ReaDM.Capture`, and the row
+  completed as
+  `...\readm-drive-shell-save\drive-shell-name.zip` (State 3) with the file
+  present. The script restored `settings.json` and `downloads.json`
+  byte-for-byte and removed its save directory; the test journal was deleted.
+- VERIFY (regressions): Core 193/193 (including the two new
+  Content-Disposition probe tests), connector takeover 11/11, capture policy
+  18/18, download guard PASS, and `node --check` on all four connector scripts.
+- LIMIT: name extraction needs the standard `.uc-name-size`/warning markup; a
+  page-script submit that bypasses DOM events still falls through to
+  `downloads.onCreated`, where the capture name may be `download` and the shell
+  depends on `Content-Disposition` (an absent or malformed header leaves the
+  placeholder). The form's `uuid`/`at` pair is copied verbatim and may expire
+  with the page; a stale page or signed-out session falls back to the browser.
+  The connector change needs an extension reload, and an already-open Chromium
+  profile may need a full browser restart to replace the old worker.

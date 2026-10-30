@@ -20,6 +20,15 @@
   let captureTypes = DEFAULT_TYPES;
   let excludedSites = [];
   let excludedAddresses = [];
+  // Google Drive's virus-scan warning page. The form action may point at
+  // drive.google.com/uc, docs.google.com/uc, or drive.usercontent.google.com/
+  // download; all of them resolve to the same usercontent endpoint.
+  const DRIVE_HOSTS = new Set([
+    "drive.google.com",
+    "docs.google.com",
+    "drive.usercontent.google.com"
+  ]);
+  let driveBypassUntil = 0;
 
   function normalizeType(raw) {
     const value = String(raw || "").trim().replace(/^[*\.]+/, "").toLowerCase();
@@ -134,6 +143,185 @@
     return !!type && captureTypes.has(type);
   }
 
+  // ---- Google Drive virus-scan warning page -----------------------------
+  // A large shared file shows an interstitial whose "Download anyway" button
+  // submits a form. Chrome would start its own download from that submit; hand
+  // the equivalent GET URL to ReaDM instead. The form carries the file id,
+  // export flag, confirm token, and sometimes uuid/at/authuser fields.
+  function driveTarget(rawHref) {
+    try {
+      const target = new URL(rawHref || "", location.href);
+      if (target.protocol !== "http:" && target.protocol !== "https:") return null;
+      if (!DRIVE_HOSTS.has(target.hostname.toLowerCase())) return null;
+      const path = target.pathname.toLowerCase();
+      if (!path.endsWith("/uc") && !path.endsWith("/download")) return null;
+      return target;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isDriveDownloadForm(form) {
+    if (!form || form.tagName !== "FORM") return false;
+    const target = driveTarget(form.getAttribute("action") || form.action || location.href);
+    if (!target) return false;
+    return !!target.searchParams.get("id")
+      || !!form.querySelector('input[name="id"]');
+  }
+
+  function isDriveDownloadAnchor(anchor) {
+    if (!anchor || !anchor.href) return false;
+    const target = driveTarget(anchor.href);
+    return !!target && !!target.searchParams.get("id");
+  }
+
+  function canonicalDriveUrl(form, rawHref) {
+    let source;
+    try {
+      source = new URL(rawHref || (form && (form.getAttribute("action") || form.action)) || location.href, location.href);
+    } catch (_) {
+      return "";
+    }
+    if (!driveTarget(source.href)) return "";
+    const params = new URLSearchParams(source.search);
+    if (form) {
+      for (const field of Array.from(form.elements)) {
+        const name = field.name;
+        if (!name || field.disabled) continue;
+        const type = String(field.type || "").toLowerCase();
+        if (type === "submit" || type === "button" || type === "reset"
+            || type === "file" || type === "image") continue;
+        if ((type === "checkbox" || type === "radio") && !field.checked) continue;
+        params.set(name, field.value);
+      }
+    }
+    if (!params.get("id")) {
+      try {
+        const pageId = new URL(location.href).searchParams.get("id");
+        if (pageId) params.set("id", pageId);
+      } catch (_) { /* ignore */ }
+    }
+    if (!params.get("id")) return "";
+    if (!params.get("authuser")) {
+      try {
+        const authuser = new URL(location.href).searchParams.get("authuser");
+        if (authuser) params.set("authuser", authuser);
+      } catch (_) { /* ignore */ }
+    }
+    // confirm=t is the documented way to skip the warning; keep every other
+    // form field (uuid/at/authuser) because Drive checks them together.
+    params.set("export", "download");
+    params.set("confirm", "t");
+    return "https://drive.usercontent.google.com/download?" + params.toString();
+  }
+
+  function cleanDriveName(raw) {
+    let name = String(raw || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+    const slash = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
+    if (slash >= 0) name = name.slice(slash + 1);
+    name = name.replace(/^["'\u201c\u201d]+|["'\u201c\u201d]+$/g, "").trim();
+    if (!name || name.length > 255) return "";
+    if (/^(download|uc|file|download\.bin)$/i.test(name)) return "";
+    return name;
+  }
+
+  function driveFileName() {
+    const link = document.querySelector(".uc-name-size a");
+    if (link) {
+      const name = cleanDriveName(link.textContent);
+      if (name) return name;
+    }
+    const caption = document.querySelector(".uc-warning-subcaption");
+    const text = caption ? String(caption.textContent || "").replace(/\s+/g, " ").trim() : "";
+    const patterns = [
+      /^(.*?)\s*\([^)]*\)\s*is too large for Google to scan/i,
+      /^(.*?)\s*\([^)]*\)\s*is too large/i,
+      /^(.*?)\s+is too large for Google to scan/i
+    ];
+    for (const pattern of patterns) {
+      const match = text.match(pattern);
+      if (match) {
+        const name = cleanDriveName(match[1]);
+        if (name) return name;
+      }
+    }
+    return "";
+  }
+
+  function submitDriveForm(form, fallbackHref) {
+    if (form) {
+      try {
+        HTMLFormElement.prototype.submit.call(form);
+        return;
+      } catch (_) {
+        try { form.submit(); return; } catch (_) { /* fall through */ }
+      }
+    }
+    if (fallbackHref) {
+      try { window.location.assign(fallbackHref); } catch (_) { /* ignore */ }
+    }
+  }
+
+  function driveFallback(form, href, url) {
+    const submit = () => submitDriveForm(form, href);
+    try {
+      chrome.runtime.sendMessage({ type: "readm-fallback", url }, () => {
+        void chrome.runtime.lastError;
+        submit();
+      });
+    } catch (_) {
+      submit();
+    }
+  }
+
+  function startDriveTakeover(form, url, href) {
+    const name = driveFileName();
+    try {
+      chrome.runtime.sendMessage({
+        type: "readm-takeover",
+        url,
+        referrer: location.href,
+        name,
+        forced: true
+      }, (reply) => {
+        if (chrome.runtime.lastError || !reply || !reply.ok) driveFallback(form, href, url);
+      });
+    } catch (_) {
+      driveFallback(form, href, url);
+    }
+  }
+
+  function handleDriveControlClick(event) {
+    if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return false;
+    let node = event.target;
+    if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+    if (!node || !node.closest) return false;
+
+    const form = node.closest("form");
+    const driveForm = form && isDriveDownloadForm(form) ? form : null;
+    const anchor = node.closest("a[href]");
+    const driveAnchor = !driveForm && anchor && isDriveDownloadAnchor(anchor) ? anchor : null;
+    if (!driveForm && !driveAnchor) return false;
+
+    if (driveForm) {
+      const control = node.closest("#uc-download-link, input[type=submit], button[type=submit], button:not([type])");
+      if (!control || (control.form && control.form !== driveForm)) return false;
+    }
+    if (event.altKey) {
+      // Alt means "let the browser do it"; skip the matching submit event too.
+      driveBypassUntil = Date.now() + 1000;
+      return false;
+    }
+    const url = driveForm ? canonicalDriveUrl(driveForm) : canonicalDriveUrl(null, driveAnchor.href);
+    if (!url || excludedTarget(url)) return false;
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    startDriveTakeover(driveForm, url, driveAnchor ? driveAnchor.href : "");
+    return true;
+  }
+
   function anchorFrom(event) {
     let node = event.target;
     if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
@@ -168,6 +356,7 @@
 
   document.addEventListener("click", (event) => {
     if (event.ctrlKey && event.altKey) return;
+    if (handleDriveControlClick(event)) return;
     const anchor = anchorFrom(event);
     if (!anchor || !shouldCapture(event, anchor)) return;
     const url = anchor.href;
@@ -190,5 +379,19 @@
     } catch (_) {
       fallback(anchor, url);
     }
+  }, true);
+
+  // Keyboard Enter (or a page script calling requestSubmit) skips the click
+  // path above but still fires a submit event on the Drive warning form.
+  document.addEventListener("submit", (event) => {
+    if (Date.now() < driveBypassUntil) return;
+    const form = event.target;
+    if (!isDriveDownloadForm(form) || event.defaultPrevented) return;
+    const url = canonicalDriveUrl(form);
+    if (!url || excludedTarget(url)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    startDriveTakeover(form, url, "");
   }, true);
 })();

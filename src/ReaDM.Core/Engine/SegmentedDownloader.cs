@@ -140,7 +140,8 @@ public sealed class SegmentedDownloader
             if (headResponse.IsSuccessStatusCode && headResponse.Content.Headers.ContentLength is long length && length > 1)
             {
                 var accept = headResponse.Headers.AcceptRanges.Contains("bytes");
-                return BuildPlan(url, length, accept, headResponse.Headers.ETag?.ToString(), headResponse.Content.Headers.LastModified?.ToString("R"));
+                return BuildPlan(url, length, accept, headResponse.Headers.ETag?.ToString(),
+                    headResponse.Content.Headers.LastModified?.ToString("R"), DispositionFileName(headResponse));
             }
         }
         catch (Exception) { /* Some media CDNs reject HEAD; fall back to Range GET */ }
@@ -175,26 +176,45 @@ public sealed class SegmentedDownloader
             if (total is null || total <= 0)
             {
                 if (urlClen is not null) total = urlClen;
-                else return BuildPlan(url, 0, false, rangeResponse.Headers.ETag?.ToString(), rangeResponse.Content.Headers.LastModified?.ToString("R"));
+                else return BuildPlan(url, 0, false, rangeResponse.Headers.ETag?.ToString(),
+                    rangeResponse.Content.Headers.LastModified?.ToString("R"), DispositionFileName(rangeResponse));
             }
             var acceptRanges = (int)rangeResponse.StatusCode == 206 || (urlClen is not null);
-            return BuildPlan(url, total.Value, acceptRanges, rangeResponse.Headers.ETag?.ToString(), rangeResponse.Content.Headers.LastModified?.ToString("R"));
+            return BuildPlan(url, total.Value, acceptRanges, rangeResponse.Headers.ETag?.ToString(),
+                rangeResponse.Content.Headers.LastModified?.ToString("R"), DispositionFileName(rangeResponse));
         }
     }
 
-    internal static DownloadJournalData BuildPlan(Uri url, long length, bool acceptRanges, string? etag, string? lastModified)
+    internal static DownloadJournalData BuildPlan(Uri url, long length, bool acceptRanges, string? etag,
+        string? lastModified, string? fileName = null)
     {
         var data = new DownloadJournalData
         {
             Url = url.ToString(),
             TotalSize = length,
             AcceptRanges = acceptRanges,
+            FileName = fileName,
             ETag = etag,
             LastModified = lastModified,
             StartedAt = DateTime.UtcNow,
             Segments = acceptRanges ? Segmentation.PlanSegments(length, 8) : Segmentation.PlanSegments(length, 1)
         };
         return data;
+    }
+
+    private static string? DispositionFileName(HttpResponseMessage response)
+    {
+        var disposition = response.Content.Headers.ContentDisposition;
+        if (disposition is null) return null;
+        var name = disposition.FileNameStar ?? disposition.FileName;
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        name = name.Trim().Trim('"');
+        if (name.Length == 0) return null;
+        // Never let a server name escape the save directory or carry invalid
+        // Windows path characters into the target path.
+        var baseName = Path.GetFileName(name.Replace('\\', '/'));
+        if (string.IsNullOrWhiteSpace(baseName) || baseName == "." || baseName == "..") return null;
+        return baseName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ? null : baseName;
     }
 
     public async Task<SegmentedResult> RunAsync(string filePath, CancellationToken ct = default)

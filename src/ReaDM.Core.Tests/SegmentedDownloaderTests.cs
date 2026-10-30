@@ -111,6 +111,26 @@ public class SegmentedDownloaderTests
     }
 
     [Fact]
+    public async Task Probe_Reads_ContentDisposition_FileName()
+    {
+        using var server = new LoopbackHttpServer(1L << 20, seed: 5,
+            contentDisposition: "attachment; filename=\"drive-name.zip\"");
+        using var client = NewClient();
+        var plan = await SegmentedDownloader.ProbeAsync(client, server.Url);
+        Assert.Equal("drive-name.zip", plan.FileName);
+    }
+
+    [Fact]
+    public async Task Probe_Sanitizes_ContentDisposition_Path()
+    {
+        using var server = new LoopbackHttpServer(1L << 20, seed: 6,
+            contentDisposition: "attachment; filename=\"..\\nested\\drive-name.zip\"");
+        using var client = NewClient();
+        var plan = await SegmentedDownloader.ProbeAsync(client, server.Url);
+        Assert.Equal("drive-name.zip", plan.FileName);
+    }
+
+    [Fact]
     public async Task Probe_With_Clen_Param_Succeeds_When_Head_Fails()
     {
         using var client = NewClient();

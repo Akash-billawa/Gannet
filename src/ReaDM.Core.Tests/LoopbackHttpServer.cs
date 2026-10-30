@@ -11,6 +11,7 @@ public sealed class LoopbackHttpServer : IDisposable
     private readonly long _contentLength;
     private readonly bool _supportRange;
     private readonly double _chunkDelayMs;
+    private readonly string? _contentDisposition;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _loop;
 
@@ -18,12 +19,14 @@ public sealed class LoopbackHttpServer : IDisposable
     public Uri Url { get; }
     public string ETag { get; }
 
-    public LoopbackHttpServer(long contentLength, int seed, bool supportRange = true, double chunkDelayMs = 0)
+    public LoopbackHttpServer(long contentLength, int seed, bool supportRange = true, double chunkDelayMs = 0,
+        string? contentDisposition = null)
     {
         _contentLength = contentLength;
         _seed = seed;
         _supportRange = supportRange;
         _chunkDelayMs = chunkDelayMs;
+        _contentDisposition = contentDisposition;
         ETag = $"\"seed{seed}-{contentLength}\"";
 
         var port = FindFreePort();
@@ -115,6 +118,10 @@ public sealed class LoopbackHttpServer : IDisposable
             ctx.Response.Headers[HttpResponseHeader.ContentType] = "application/octet-stream";
             ctx.Response.Headers[HttpResponseHeader.AcceptRanges] = _supportRange ? "bytes" : "none";
             ctx.Response.Headers[HttpResponseHeader.ETag] = ETag;
+            if (!string.IsNullOrEmpty(_contentDisposition))
+            {
+                ctx.Response.Headers["Content-Disposition"] = _contentDisposition;
+            }
             if (isPartial)
             {
                 ctx.Response.Headers[HttpResponseHeader.ContentRange] = $"bytes {start}-{end}/{_contentLength}";

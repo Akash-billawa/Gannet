@@ -65,6 +65,23 @@ handoff, and a 15 s fallback window keeps redirects from re-capturing it.
 Right-click any link -> "Download with ReaDM" also opens the URL in the
 shell's File Info dialog.
 
+Google Drive's virus-scan warning page is handled explicitly. A large shared
+file shows an interstitial whose **Download anyway** control submits a form to
+`drive.google.com/uc`, `docs.google.com/uc`, or
+`drive.usercontent.google.com/download`. The content script intercepts that
+click (and the form's `submit` event, for Enter or `requestSubmit`), copies
+every form field, forces `export=download&confirm=t`, and hands the resulting
+`https://drive.usercontent.google.com/download?...` URL to ReaDM with the page
+as Referer and the `.uc-name-size` filename. If ReaDM is unavailable, the
+original form submits unchanged so the browser download still happens, and the
+resulting `downloads.onCreated` item is left alone. A Drive download that
+starts anyway is still captured through `downloads.onCreated`: the worker
+briefly settles an extensionless `application/octet-stream` item so Chrome can
+fill in the filename/MIME, treats Drive's `/uc` and `/download` endpoints as
+files after the usual site/address exclusions, and lets the shell recover the
+real name from `Content-Disposition` when the browser supplied only a generic
+`download` placeholder.
+
 On a page with media, a compact glass **Download** pill appears at the video's
 top-left corner with the best available quality beside it. Click the pill to
 open a 360 px stream popover: the page title is shown in the header, and each
@@ -92,8 +109,11 @@ working after a shell restart.
 **MV3 limitation:** Chrome/Edge no longer allow blocking `webRequest` response
 takeover, so ReaDM cannot sniff the final `Content-Type` before the browser
 starts a download. Automatic capture therefore keys off the URL extension,
-`download` attributes, and `downloads.onCreated`; a server that serves an
-extensionless attachment still reaches the context menu / media panel but may
+`download` attributes, and `downloads.onCreated`; the worker gives an
+extensionless `application/octet-stream` download a short settle window so a
+`Content-Disposition` filename can decide, and Drive's `/uc` / `/download`
+endpoints are recognized even when the response has no filename. Other
+extensionless attachments still reach the context menu / media panel but may
 not be taken over automatically.
 
 Scope: progressive http(s) media plus HLS and DASH. The worker taps network
@@ -107,7 +127,7 @@ The shell downloads both tracks and remuxes them into a playable MP4. DRM
 representations are refused. `blob:` and `data:` URLs are still skipped by the
 DOM pass. Detection runs in the top frame, so media inside cross-origin
 Iframes is not offered. Reload the unpacked extension after updating (current
-version 0.5.6). If an already-open profile keeps the previous behavior, fully
+version 0.5.7). If an already-open profile keeps the previous behavior, fully
 quit the browser — including its background processes — and reopen it: an open
 Chromium profile can keep the old service worker script cache even after a
 Reload, and only a full exit registers the new worker. Connector 0.5.4 labels
@@ -119,3 +139,6 @@ media menu opens, so a row shows `≈ 513.5 MB` — the file that will actually 
 written — instead of the old `up to 1.2 GB` peak-bandwidth bound. A row shows
 `size measuring...` until the probe returns; if the CDN refuses, the size is
 left out and the queue still measures exactly when the download starts.
+Connector 0.5.7 takes over Drive's virus-scan warning form, settles opaque
+browser downloads for `Content-Disposition`, and names a Drive capture from
+the warning page or the server response instead of a generic `download`.

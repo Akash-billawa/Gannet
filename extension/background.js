@@ -235,6 +235,70 @@ function downloadKind(rawUrl, mime) {
   return "file";
 }
 
+// A capture's real name usually carries the extension even when the URL does
+// not (Drive's /download, signed CDN paths). Prefer the name, then the URL.
+function captureKind(name, url, mime) {
+  const fromName = downloadKind(name, mime);
+  return fromName === "file" ? downloadKind(url, mime) : fromName;
+}
+
+function isOpaqueMime(mime) {
+  const type = String(mime || "").split(";")[0].trim().toLowerCase();
+  return !type
+    || type === "application/octet-stream"
+    || type === "binary/octet-stream"
+    || type === "application/unknown";
+}
+
+// Chrome reports the DownloadItem before it has parsed the response headers,
+// so filename and mime can both be empty for an extensionless attachment.
+function isOpaqueDownload(item) {
+  if (!isOpaqueMime(item && item.mime)) return false;
+  const name = item && item.filename ? item.filename.split(/[\\/]/).pop() : "";
+  return !extensionFromName(name) && !extensionFromName((item && (item.finalUrl || item.url)) || "");
+}
+
+// Wait briefly for Chrome to fill in filename/mime from Content-Disposition.
+// Six 250 ms polls cover the normal header-parsing window without stalling a
+// large download (the browser copy continues during the wait).
+async function settleOpaqueDownload(item) {
+  let current = item;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    try {
+      const found = await chrome.downloads.search({ id: item.id });
+      const next = Array.isArray(found) ? found[0] : null;
+      if (!next || next.id !== item.id) break;
+      current = next;
+      const name = next.filename ? next.filename.split(/[\\/]/).pop() : "";
+      if (name && extensionFromName(name)) break;
+      if (!isOpaqueMime(next.mime)) break;
+    } catch (_) {
+      break;
+    }
+  }
+  return current;
+}
+
+// Drive's download endpoints are files even when the response is a generic
+// octet-stream with no filename. This is the fallback for a warning-form click
+// that the content script could not intercept (for example a page-script
+// submit); the extension still respects the user's excluded sites/addresses.
+function isDriveDownloadUrl(rawUrl) {
+  try {
+    const target = new URL(rawUrl);
+    if (target.protocol !== "http:" && target.protocol !== "https:") return false;
+    const host = target.hostname.toLowerCase();
+    if (host !== "drive.google.com" && host !== "docs.google.com"
+        && host !== "drive.usercontent.google.com") return false;
+    const path = target.pathname.toLowerCase();
+    if (!path.endsWith("/uc") && !path.endsWith("/download")) return false;
+    return target.searchParams.has("id");
+  } catch (_) {
+    return false;
+  }
+}
+
 function normalizeCaptureType(raw) {
   const value = String(raw || "").trim().replace(/^[*\.]+/, "").toLowerCase();
   return /^[a-z0-9][a-z0-9+_-]{0,15}$/.test(value) ? value : "";
@@ -862,12 +926,32 @@ async function onBrowserDownload(item) {
     await rememberDownloadId(item.id);
     return;
   }
-  const url = item.finalUrl || item.url || "";
+
+  let current = item;
+  let url = current.finalUrl || current.url || "";
   const rules = await getCaptureRules();
-  if (!isCapturableUrl(url, item.mime, item.filename, rules)) {
+  let capturable = isCapturableUrl(url, current.mime, current.filename, rules);
+  if (!capturable && isOpaqueDownload(current)) {
+    // Chrome fills filename/mime only after the response headers arrive. Give
+    // an extensionless octet-stream a moment so Content-Disposition can decide.
+    current = await settleOpaqueDownload(current);
+    url = current.finalUrl || current.url || "";
+    capturable = isCapturableUrl(url, current.mime, current.filename, rules);
+  }
+  if (!capturable && isDriveDownloadUrl(url)) {
+    // Drive's /download endpoint is a file even when it answers with a generic
+    // octet-stream and no filename. Keep the user's exclusions authoritative.
+    try {
+      capturable = !excludedFromCapture(new URL(url), rules);
+    } catch (_) {
+      capturable = false;
+    }
+  }
+  if (!capturable) {
     await rememberDownloadId(item.id);
     return;
   }
+
   const now = Date.now();
   for (const [key, until] of fallbackUntil) {
     if (until <= now) fallbackUntil.delete(key);
@@ -880,23 +964,25 @@ async function onBrowserDownload(item) {
     await rememberDownloadId(item.id);
     return;
   }
-  if (item.tabId >= 0 && fallbackTabs.has(item.tabId)) {
+  const tabId = Number.isInteger(current.tabId) ? current.tabId : item.tabId;
+  if (tabId >= 0 && fallbackTabs.has(tabId)) {
     await rememberDownloadId(item.id);
     return;
   }
   // Mark before the host call: if ReaDM is unavailable the browser keeps its
   // download, but a later worker start must not replay that same item.
   if (!(await rememberDownloadId(item.id))) return;
+  const name = current.filename ? current.filename.split(/[\\/]/).pop() : downloadName(url);
   let reply;
   try {
     reply = await sendCapture({
       url,
-      referrer: item.referrer || "",
-      name: item.filename ? item.filename.split(/[\\/]/).pop() : downloadName(url),
-      kind: downloadKind(url, item.mime),
-      browserStartedAt: item.startTime,
+      referrer: current.referrer || "",
+      name,
+      kind: captureKind(name, url, current.mime),
+      browserStartedAt: current.startTime || item.startTime,
       browserDownloadId: item.id
-    }, item.tabId, "browser");
+    }, tabId, "browser");
   } catch (_) {
     return;
   }
@@ -1042,8 +1128,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     const referrer = message.referrer || (sender.tab && sender.tab.url) || "";
     const forced = message.forced === true;
+    const name = typeof message.name === "string" && message.name ? message.name : downloadName(url);
     getCaptureRules().then((rules) => {
-      if (!forced && !isCapturableUrl(url, "", message.name, rules)) {
+      if (!forced && !isCapturableUrl(url, "", name, rules)) {
         // The page listener already cancelled the click; it will navigate so
         // the browser can handle this excluded type/site normally.
         sendResponse({ ok: false, ignored: true, error: "filtered" });
@@ -1052,8 +1139,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return sendCapture({
         url,
         referrer,
-        name: typeof message.name === "string" && message.name ? message.name : downloadName(url),
-        kind: downloadKind(url, "")
+        name,
+        kind: captureKind(name, url, "")
       }, sender.tab && sender.tab.id, "link").then(sendResponse).catch((err) => {
         sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
       });

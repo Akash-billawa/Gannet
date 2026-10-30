@@ -561,6 +561,7 @@ public sealed class DownloadManager
             return;
         }
 
+        ApplyProbeFileName(row, probe.FileName);
         if (probe.TotalSize <= 0)
         {
             if (isFtp)
@@ -1270,6 +1271,36 @@ public sealed class DownloadManager
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         row.TargetPath = Path.Combine(directory, stem + extension);
         UniquifyTargetForFreshRun(row);
+    }
+
+    // A capture URL with no extension (Drive's /download) gets a placeholder
+    // such as "download" or "download.bin" from ExtractFileName. Once the probe
+    // sees Content-Disposition, replace only that placeholder; a real name
+    // supplied by the capture always wins.
+    private void ApplyProbeFileName(DownloadRow row, string? probeFileName)
+    {
+        if (string.IsNullOrWhiteSpace(probeFileName)) return;
+        var currentName = Path.GetFileName(row.TargetPath);
+        if (string.IsNullOrWhiteSpace(currentName)) return;
+        var extension = Path.GetExtension(currentName);
+        var stem = Path.GetFileNameWithoutExtension(currentName);
+        var genericExtension = extension.Length == 0
+            || extension.Equals(".bin", StringComparison.OrdinalIgnoreCase);
+        var genericStem = stem.Equals("download", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("uc", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("file", StringComparison.OrdinalIgnoreCase)
+            || System.Text.RegularExpressions.Regex.IsMatch(stem,
+                @"^(?:download|uc|file) \(\d+\)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!genericExtension || !genericStem) return;
+
+        var directory = Path.GetDirectoryName(row.TargetPath);
+        if (string.IsNullOrEmpty(directory)) return;
+        var safeName = Path.GetFileName(probeFileName.Replace('\\', '/'));
+        if (string.IsNullOrWhiteSpace(safeName)
+            || safeName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
+        row.TargetPath = MakeTargetPathNamed(safeName, directory,
+            Rows.Where(r => r != row).Select(r => r.TargetPath));
     }
 
     // Resume path: rebuild from a saved crash journal, no probe needed.
