@@ -1261,7 +1261,8 @@
               const key = `hls-sub:${v.url}`;
               if (found.has(key)) return;
               const subLabel = v.subName || "Subtitles";
-              const subExt = extOf(v.url) || "vtt";
+              const rawExt = extOf(v.url);
+              const subExt = rawExt && rawExt !== "m3u8" ? rawExt : "vtt";
               const name = `${title} - ${subLabel} [${subExt.toUpperCase()} Subtitle]`;
               const downloadFileName = safeFileName(`${title} - ${subLabel}`, subExt);
               found.set(key, {
