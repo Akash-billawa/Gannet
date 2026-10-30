@@ -2074,12 +2074,14 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - VERIFY (subtitle tests): Core 191/191 with nine text-track tests: text
   AdaptationSet parsing, text-only manifests, DASH sidecar VTT, HLS VTT merge,
   AES-128 HLS subtitles, TTML document merge, fragmented-MP4 wvtt/stpp sample
-  extraction, and tfhd default/base-offset handling. The shell exposes
-  `--smoke-dash-text` and reports `DASH_TEXT_IDS`/`STORE_DASH_TEXT_IDS`. Live
-  media-panel runs on 2026-10-30 produced a 57-byte DASH VTT and a 53-byte HLS
-  VTT in `Completed` state; the DASH row persisted its text id. The synthetic
-  video fixtures in the same batch ended in `Error` at the mux step, as
-  expected for non-media bytes.
+  extraction, and tfhd default/base-offset handling. Shell E2E
+  (`--smoke-dash-text` against a local MPD with v720/a128/sub-en) reported
+  `STATES=5|3`, `FILE_BYTES=0|57`, `DASH_TEXT_IDS=|sub-en`, and the text id in
+  the store; the written VTT was byte-identical to the served sidecar and no
+  `.part` remained, while the dummy video bytes failed at the mux step as
+  expected. Live media-panel runs on 2026-10-30 produced the same 57-byte DASH
+  VTT and a 53-byte HLS VTT in `Completed` state; the DASH row persisted its
+  text id.
 - LIMIT (subtitles): text tracks are fetched in one pass and are not resumable;
   pause/restart refetches the whole track. There is no checksum or size
   revalidation. MP4 text extraction uses the first `mdhd` timescale;
