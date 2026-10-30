@@ -339,6 +339,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public string StreamType { get; init; } = "";
     public string DashVideoId { get; internal set; } = "";
     public string DashAudioId { get; internal set; } = "";
+    public string DashTextId { get; internal set; } = "";
     private string _category = "General";
     public string Category
     {
@@ -1146,6 +1147,7 @@ public sealed class PersistedDownload
     public string StreamType { get; set; } = "";
     public string DashVideoId { get; set; } = "";
     public string DashAudioId { get; set; } = "";
+    public string DashTextId { get; set; } = "";
     // Unconfirmed browser batch row. Older stores omit this field (false).
     public bool Held { get; set; }
 }
@@ -1214,6 +1216,7 @@ public static class DownloadStore
                 StreamType = row.StreamType,
                 DashVideoId = row.DashVideoId,
                 DashAudioId = row.DashAudioId,
+                DashTextId = row.DashTextId,
                 Held = row.IsHeld
             });
         }

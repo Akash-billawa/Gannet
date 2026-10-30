@@ -229,6 +229,7 @@ function downloadKind(rawUrl, mime) {
   const type = String(mime || "").toLowerCase();
   if (type.startsWith("video/") || VIDEO_EXT.test(probe)) return "video";
   if (type.startsWith("audio/") || AUDIO_EXT.test(probe)) return "music";
+  if (type.includes("vtt") || type.includes("ttml") || type.includes("subrip") || SUB_EXT.test(probe)) return "sub";
   if (type.includes("pdf") || DOC_EXT.test(probe)) return "doc";
   if (type.includes("zip") || type.includes("compressed") || ARCHIVE_EXT.test(probe)) return "archive";
   return "file";
@@ -940,7 +941,8 @@ function normalizeItem(raw, pageUrl) {
     kind: typeof raw.kind === "string" ? raw.kind : "",
     stream: isDash || stream === "hls" || isYouTube || isYtDl ? stream : "",
     dashVideoId: (isDash || isYouTube || isYtDl) && typeof raw.dashVideoId === "string" ? raw.dashVideoId.trim() : "",
-    dashAudioId: (isDash || stream === "hls") && typeof raw.dashAudioId === "string" ? raw.dashAudioId.trim() : ""
+    dashAudioId: (isDash || stream === "hls") && typeof raw.dashAudioId === "string" ? raw.dashAudioId.trim() : "",
+    dashTextId: isDash && typeof raw.dashTextId === "string" ? raw.dashTextId.trim() : ""
   };
 }
 

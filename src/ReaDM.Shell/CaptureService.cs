@@ -25,7 +25,7 @@ public sealed class BrowserCookie
 // plain file. DASH quality rows share the MPD URL and carry the chosen
 // representation ids so they remain distinct through the pipe.
 public sealed record CaptureItem(string Url, string Referrer, string Name, string Kind,
-    string Stream = "", string DashVideoId = "", string DashAudioId = "",
+    string Stream = "", string DashVideoId = "", string DashAudioId = "", string DashTextId = "",
     IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "");
 
 // A capture request: a single link (legacy: opens the File Info dialog) or a
@@ -343,6 +343,7 @@ public sealed class CaptureService : IDisposable
                 {
                     Url = url, Referrer = message.Referrer, Name = message.Name, Kind = message.Kind,
                     Stream = message.Stream, DashVideoId = message.DashVideoId, DashAudioId = message.DashAudioId,
+                    DashTextId = message.DashTextId,
                     Cookies = message.Cookies, UserAgent = message.UserAgent
                 }]
                 : [];
@@ -360,7 +361,8 @@ public sealed class CaptureService : IDisposable
                 : "";
             var dashVideoId = stream is "dash" or "youtube" or "ytdl" ? raw.DashVideoId?.Trim() ?? "" : "";
             var dashAudioId = stream is "dash" or "hls" ? raw.DashAudioId?.Trim() ?? "" : "";
-            if (!seen.Add($"{absolute}\n{dashVideoId}\n{dashAudioId}")) continue;
+            var dashTextId = stream == "dash" ? raw.DashTextId?.Trim() ?? "" : "";
+            if (!seen.Add($"{absolute}\n{dashVideoId}\n{dashAudioId}\n{dashTextId}")) continue;
             var referrer = raw.Referrer?.Trim() ?? "";
             if (referrer.Length > 0
                 && (!Uri.TryCreate(referrer, UriKind.Absolute, out var referrerUri)
@@ -369,7 +371,7 @@ public sealed class CaptureService : IDisposable
             var userAgent = SanitizeUserAgent(raw.UserAgent ?? message.UserAgent);
             items.Add(new CaptureItem(absolute, referrer,
                 raw.Name?.Trim() ?? "", raw.Kind?.Trim().ToLowerInvariant() ?? "",
-                stream, dashVideoId, dashAudioId,
+                stream, dashVideoId, dashAudioId, dashTextId,
                 cookies.Count > 0 ? cookies : null, userAgent));
         }
         if (items.Count == 0) return false;
@@ -440,6 +442,7 @@ public sealed class CaptureService : IDisposable
         public string? Stream { get; set; }
         public string? DashVideoId { get; set; }
         public string? DashAudioId { get; set; }
+        public string? DashTextId { get; set; }
         public string? UserAgent { get; set; }
         public string? SavePath { get; set; }
         public bool? Silent { get; set; }
@@ -463,6 +466,7 @@ public sealed class CaptureService : IDisposable
         public string? Stream { get; set; }
         public string? DashVideoId { get; set; }
         public string? DashAudioId { get; set; }
+        public string? DashTextId { get; set; }
         public string? UserAgent { get; set; }
         public string? SavePath { get; set; }
         public bool? Silent { get; set; }

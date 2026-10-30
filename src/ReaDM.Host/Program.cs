@@ -84,6 +84,7 @@ static List<CaptureItemMessage> BuildItems(NmCapture? message)
             {
                 Url = url, Referrer = message.Referrer, Name = message.Name, Kind = message.Kind,
                 Stream = message.Stream, DashVideoId = message.DashVideoId, DashAudioId = message.DashAudioId,
+                DashTextId = message.DashTextId,
                 Cookies = message.Cookies, UserAgent = message.UserAgent
             }]
             : [];
@@ -99,7 +100,8 @@ static List<CaptureItemMessage> BuildItems(NmCapture? message)
             : "";
         var dashVideoId = stream is "dash" or "youtube" or "ytdl" ? item.DashVideoId?.Trim() ?? "" : "";
         var dashAudioId = stream is "dash" or "hls" ? item.DashAudioId?.Trim() ?? "" : "";
-        if (!seen.Add($"{absolute}\n{dashVideoId}\n{dashAudioId}")) continue;
+        var dashTextId = stream == "dash" ? item.DashTextId?.Trim() ?? "" : "";
+        if (!seen.Add($"{absolute}\n{dashVideoId}\n{dashAudioId}\n{dashTextId}")) continue;
         var referrer = item.Referrer?.Trim() ?? "";
         if (referrer.Length > 0
             && (!Uri.TryCreate(referrer, UriKind.Absolute, out var refUri)
@@ -113,6 +115,7 @@ static List<CaptureItemMessage> BuildItems(NmCapture? message)
             Stream = stream,
             DashVideoId = dashVideoId,
             DashAudioId = dashAudioId,
+            DashTextId = dashTextId,
             Source = NormalizeSource(item.Source ?? message.Source),
             BrowserStartedAt = SanitizeStartedAt(item.BrowserStartedAt ?? message.BrowserStartedAt),
             BrowserDownloadId = item.BrowserDownloadId is > 0 ? item.BrowserDownloadId
@@ -419,6 +422,7 @@ static async Task<bool> ForwardToShellAsync(IReadOnlyList<CaptureItemMessage> it
             Stream = items[0].Stream,
             DashVideoId = items[0].DashVideoId,
             DashAudioId = items[0].DashAudioId,
+            DashTextId = items[0].DashTextId,
             UserAgent = items[0].UserAgent,
             Source = items[0].Source,
             BrowserStartedAt = items[0].BrowserStartedAt,
@@ -474,6 +478,7 @@ internal sealed class NmCapture
     public string? Stream { get; set; }
     public string? DashVideoId { get; set; }
     public string? DashAudioId { get; set; }
+    public string? DashTextId { get; set; }
     public string? UserAgent { get; set; }
     public string? Source { get; set; }
     public string? BrowserStartedAt { get; set; }
@@ -492,6 +497,7 @@ internal sealed class NmItem
     public string? Stream { get; set; }
     public string? DashVideoId { get; set; }
     public string? DashAudioId { get; set; }
+    public string? DashTextId { get; set; }
     public string? UserAgent { get; set; }
     public string? Source { get; set; }
     public string? BrowserStartedAt { get; set; }
@@ -519,6 +525,7 @@ internal sealed class CaptureItemMessage
     public string Stream { get; set; } = "";
     public string DashVideoId { get; set; } = "";
     public string DashAudioId { get; set; } = "";
+    public string DashTextId { get; set; } = "";
     public string UserAgent { get; set; } = "";
     public string Source { get; set; } = "";
     public string? BrowserStartedAt { get; set; }
@@ -535,6 +542,7 @@ internal sealed class CaptureBatch
     public string? Stream { get; set; }
     public string? DashVideoId { get; set; }
     public string? DashAudioId { get; set; }
+    public string? DashTextId { get; set; }
     public string? UserAgent { get; set; }
     public string? Source { get; set; }
     public string? BrowserStartedAt { get; set; }

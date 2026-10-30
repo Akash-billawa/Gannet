@@ -71,7 +71,8 @@ open a 360 px stream popover: the page title is shown in the header, and each
 numbered row carries the stream's own title plus a details line such as
 `MP4 file · quality 1080p HD` or `TTML file · English subtitles`, alongside its
 mux type (Video + Audio, Audio Only, Subtitle, and so on). Click a row to queue
-that stream, or **Download all** to queue the best video plus its audio track.
+that stream, or **Download all** to queue the best video plus its audio track,
+every subtitle track, and any other listed file.
 The pill stays clear of the player's native bottom controls and dims to 40%
 while the pointer is idle or resting on those controls. Drag the pill or the
 popover header to move the panel anywhere on screen; a dragged panel keeps its

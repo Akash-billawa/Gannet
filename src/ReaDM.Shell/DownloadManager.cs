@@ -186,6 +186,7 @@ public sealed class DownloadManager
         string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
         string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false)
     {
@@ -235,6 +236,7 @@ public sealed class DownloadManager
             StreamType = stream,
             DashVideoId = dashVideoId?.Trim() ?? "",
             DashAudioId = dashAudioId?.Trim() ?? "",
+            DashTextId = dashTextId?.Trim() ?? "",
             AllowOverwrite = allowExistingTarget,
             State = DownloadState.Probing
         };
@@ -247,11 +249,12 @@ public sealed class DownloadManager
         string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
         string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
-            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
+            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget);
         row.NeedsFreshProbe = true;
         Enqueue(row);
@@ -268,10 +271,11 @@ public sealed class DownloadManager
         string? authUser = null, string? authPass = null, string? queue = null,
         string? referrer = null, IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        string? dashTextId = null,
         bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
-            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
+            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget);
         row.NeedsFreshProbe = true;
         EnqueueDeferred(row);
@@ -286,11 +290,12 @@ public sealed class DownloadManager
         string? description = null, string? categoryOverride = null, string? fileNameOverride = null,
         string? authUser = null, string? authPass = null, string? queue = null, string? referrer = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
+        string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
-            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId,
+            authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget);
         row.NeedsFreshProbe = true;
         row.IsHeld = true;
@@ -299,13 +304,22 @@ public sealed class DownloadManager
         return Task.FromResult(row);
     }
 
-    public IReadOnlyList<DownloadRow> FindDuplicateLinks(string? urlText)
+    public IReadOnlyList<DownloadRow> FindDuplicateLinks(string? urlText,
+        string? dashVideoId = null, string? dashAudioId = null, string? dashTextId = null)
     {
         var url = urlText?.Trim() ?? "";
         if (url.Length == 0) return Array.Empty<DownloadRow>();
+        var video = dashVideoId?.Trim() ?? "";
+        var audio = dashAudioId?.Trim() ?? "";
+        var text = dashTextId?.Trim() ?? "";
+        var hasStreamKey = video.Length > 0 || audio.Length > 0 || text.Length > 0;
         return Rows
             .Where(r => r.State is not (DownloadState.Error or DownloadState.Cancelled)
-                && string.Equals((r.Url ?? "").Trim(), url, StringComparison.OrdinalIgnoreCase))
+                && string.Equals((r.Url ?? "").Trim(), url, StringComparison.OrdinalIgnoreCase)
+                && (!hasStreamKey
+                    || (string.Equals(r.DashVideoId, video, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(r.DashAudioId, audio, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(r.DashTextId, text, StringComparison.OrdinalIgnoreCase))))
             .ToList();
     }
 
@@ -551,6 +565,16 @@ public sealed class DownloadManager
         await StartRunAsync(row, probe);
     }
 
+    private static bool IsTextTrackRow(DownloadRow row)
+    {
+        var extension = Path.GetExtension(row.FileNameText).ToLowerInvariant();
+        if (extension is ".vtt" or ".srt" or ".ttml" or ".dfxp" or ".sub" or ".ass") return true;
+        var description = row.Description ?? "";
+        return description.Contains("[Subtitle", StringComparison.OrdinalIgnoreCase)
+            || description.Contains("[SRT", StringComparison.OrdinalIgnoreCase)
+            || description.Contains("[VTT", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task RunStreamRowAsync(DownloadRow row)
     {
         var generation = ++row.RunGeneration;
@@ -562,6 +586,45 @@ public sealed class DownloadManager
         _persist();
         try
         {
+            if (row.StreamType == "dash" && !string.IsNullOrWhiteSpace(row.DashTextId))
+            {
+                var textPlan = await TextTrackDownloader.PrepareDashAsync(ClientFor(row), new Uri(row.Url),
+                    row.DashTextId, token);
+                if (row.RunGeneration != generation) return;
+                EnsureTargetExtension(row, textPlan.Extension);
+                row.NoteProgress(0, 0);
+                row.SetTerminated(DownloadState.Running);
+                _persist();
+
+                var textDownloader = new TextTrackDownloader(ClientFor(row), ResolveLimiter(_settings()));
+                var textWritten = await textDownloader.RunAsync(textPlan, row.TargetPath,
+                    (done, total) => row.NoteProgress(done, total), token);
+                if (row.RunGeneration != generation) return;
+                row.NoteProgress(textWritten, textWritten);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+                return;
+            }
+
+            if (row.StreamType == "hls" && IsTextTrackRow(row))
+            {
+                var textPlan = await TextTrackDownloader.PrepareHlsAsync(ClientFor(row), new Uri(row.Url), token);
+                if (row.RunGeneration != generation) return;
+                EnsureTargetExtension(row, textPlan.Extension);
+                row.NoteProgress(0, 0);
+                row.SetTerminated(DownloadState.Running);
+                _persist();
+
+                var textDownloader = new TextTrackDownloader(ClientFor(row), ResolveLimiter(_settings()));
+                var textWritten = await textDownloader.RunAsync(textPlan, row.TargetPath,
+                    (done, total) => row.NoteProgress(done, total), token);
+                if (row.RunGeneration != generation) return;
+                row.NoteProgress(textWritten, textWritten);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+                return;
+            }
+
             if (row.StreamType == "dash")
             {
                 var dashPlan = await DashDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url),

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using ReaDM.Core.Engine;
 using Xunit;
 
@@ -235,6 +236,272 @@ public class DashManifestTests
         Assert.Equal(2, manifest.Videos.Count);
         Assert.False(manifest.Videos.Single(v => v.Id == "clear").IsProtected);
         Assert.True(manifest.Videos.Single(v => v.Id == "drm").IsProtected);
+    }
+
+    [Fact]
+    public void Text_AdaptationSets_Are_Parsed_As_Subtitle_Tracks()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v720" bandwidth="2400000" width="1280" height="720" codecs="avc1.4d401f">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="v/init.mp4" media="v/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="text" mimeType="text/vtt" lang="en">
+                  <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
+                  <Representation id="subtitle/lang_eng/subtitle">
+                    <BaseURL>subtitle/lang_eng/subtitle.vtt</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="text" mimeType="text/vtt" lang="es">
+                  <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
+                  <Label>Español</Label>
+                  <Representation id="subtitle/lang_spa/subtitle" bandwidth="12000">
+                    <BaseURL>subtitle/lang_spa/subtitle.vtt</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/show/manifest.mpd"));
+        Assert.Single(manifest.Videos);
+        Assert.Empty(manifest.Audios);
+        Assert.Equal(2, manifest.Texts.Count);
+        var english = manifest.Texts.Single(t => t.Id == "subtitle/lang_eng/subtitle");
+        Assert.Equal("en", english.Language);
+        Assert.Equal("text/vtt", english.MimeType);
+        Assert.Equal(0, english.Bandwidth);
+        Assert.False(english.IsProtected);
+        Assert.Equal("https://cdn.test/show/subtitle/lang_eng/subtitle.vtt",
+            Assert.Single(english.Segments).Uri.AbsoluteUri);
+        var spanish = manifest.Texts.Single(t => t.Id == "subtitle/lang_spa/subtitle");
+        Assert.Equal("es", spanish.Language);
+        Assert.Equal("Español", spanish.Label);
+    }
+
+    [Fact]
+    public void Text_Only_Manifest_Is_Accepted()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S">
+              <Period>
+                <AdaptationSet contentType="text" mimeType="text/vtt" lang="en">
+                  <Representation id="sub-en">
+                    <BaseURL>sub-en.vtt</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifest = DashManifestParser.Parse(text, new Uri("https://cdn.test/manifest.mpd"));
+        Assert.Empty(manifest.Videos);
+        Assert.Equal("sub-en", Assert.Single(manifest.Texts).Id);
+    }
+
+    [Fact]
+    public async Task PrepareDash_And_Run_Writes_Sidecar_Vtt()
+    {
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v720" bandwidth="2400000" width="1280" height="720" codecs="avc1.4d401f">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="v/init.mp4" media="v/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="text" mimeType="text/vtt" lang="en">
+                  <Representation id="subtitle/lang_eng/subtitle">
+                    <BaseURL>subtitle/lang_eng/subtitle.vtt</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        const string vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello from DASH\n";
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/show/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
+            ["/show/subtitle/lang_eng/subtitle.vtt"] = Encoding.UTF8.GetBytes(vtt)
+        });
+        using var client = new HttpClient();
+        var plan = await TextTrackDownloader.PrepareDashAsync(client,
+            server.Uri("/show/manifest.mpd"), "subtitle/lang_eng/subtitle");
+        Assert.Equal(".vtt", plan.Extension);
+        Assert.Equal("text", plan.Container);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-sub-{Guid.NewGuid():N}.vtt");
+        try
+        {
+            var written = await new TextTrackDownloader(client).RunAsync(plan, target);
+            Assert.True(written > 0);
+            Assert.Equal(vtt, await File.ReadAllTextAsync(target));
+            Assert.Equal(1, server.Hits("/show/subtitle/lang_eng/subtitle.vtt"));
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Run_Merges_Hls_Subtitle_Segments_Into_One_Vtt()
+    {
+        const string playlist = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MEDIA-SEQUENCE:0
+            #EXTINF:2.0,
+            seg0.vtt
+            #EXTINF:2.0,
+            seg1.vtt
+            #EXT-X-ENDLIST
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/subs/en/index.m3u8"] = Encoding.UTF8.GetBytes(playlist),
+            ["/subs/en/seg0.vtt"] = Encoding.UTF8.GetBytes(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nFirst cue\n"),
+            ["/subs/en/seg1.vtt"] = Encoding.UTF8.GetBytes(
+                "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nSecond cue\n")
+        });
+        using var client = new HttpClient();
+        var plan = await TextTrackDownloader.PrepareHlsAsync(client, server.Uri("/subs/en/index.m3u8"));
+        Assert.Equal(".vtt", plan.Extension);
+        Assert.Equal(2, plan.Parts.Count);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-hls-sub-{Guid.NewGuid():N}.vtt");
+        try
+        {
+            await new TextTrackDownloader(client).RunAsync(plan, target);
+            var output = await File.ReadAllTextAsync(target);
+            Assert.Single(Regex.Matches(output, "WEBVTT"));
+            Assert.Contains("First cue", output);
+            Assert.Contains("Second cue", output);
+            Assert.StartsWith("WEBVTT\n\n00:00:00.000 --> 00:00:02.000", output);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Run_Decrypts_Aes_128_Hls_Subtitle_Segments()
+    {
+        const string playlist = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:2
+            #EXT-X-MEDIA-SEQUENCE:7
+            #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+            #EXTINF:2.0,
+            seg0.vtt
+            #EXTINF:2.0,
+            seg1.vtt
+            #EXT-X-ENDLIST
+            """;
+        var key = new byte[]
+        {
+            0x10, 0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87,
+            0x98, 0xA9, 0xBA, 0xCB, 0xDC, 0xED, 0xFE, 0x0F
+        };
+        var first = Encoding.UTF8.GetBytes("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nKey one\n");
+        var second = Encoding.UTF8.GetBytes("WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nKey two\n");
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/subs/enc/index.m3u8"] = Encoding.UTF8.GetBytes(playlist),
+            ["/subs/enc/key.bin"] = key,
+            ["/subs/enc/seg0.vtt"] = EncryptSegment(first, key, 7),
+            ["/subs/enc/seg1.vtt"] = EncryptSegment(second, key, 8)
+        });
+        using var client = new HttpClient();
+        var plan = await TextTrackDownloader.PrepareHlsAsync(client, server.Uri("/subs/enc/index.m3u8"));
+        Assert.All(plan.Parts, part => Assert.NotNull(part.Key));
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-hls-enc-{Guid.NewGuid():N}.vtt");
+        try
+        {
+            await new TextTrackDownloader(client).RunAsync(plan, target);
+            var output = await File.ReadAllTextAsync(target);
+            Assert.Contains("Key one", output);
+            Assert.Contains("Key two", output);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Run_Merges_Ttml_Segment_Documents()
+    {
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S">
+              <Period>
+                <AdaptationSet contentType="text" mimeType="application/ttml+xml" lang="en">
+                  <Representation id="sub-ttml" bandwidth="4000">
+                    <SegmentTemplate timescale="1" duration="2" startNumber="1"
+                      media="subs/$Number$.ttml"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        const string first = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="0s" end="2s">First TTML</p></div></body></tt>
+            """;
+        const string second = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="2s" end="4s">Second TTML</p></div></body></tt>
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
+            ["/subs/1.ttml"] = Encoding.UTF8.GetBytes(first),
+            ["/subs/2.ttml"] = Encoding.UTF8.GetBytes(second)
+        });
+        using var client = new HttpClient();
+        var plan = await TextTrackDownloader.PrepareDashAsync(client, server.Uri("/manifest.mpd"), "sub-ttml");
+        Assert.Equal(".ttml", plan.Extension);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-ttml-{Guid.NewGuid():N}.ttml");
+        try
+        {
+            await new TextTrackDownloader(client).RunAsync(plan, target);
+            var output = await File.ReadAllTextAsync(target);
+            Assert.Contains("First TTML", output);
+            Assert.Contains("Second TTML", output);
+            Assert.Single(Regex.Matches(output, "<body"));
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    private static byte[] EncryptSegment(byte[] payload, byte[] key, long sequence)
+    {
+        var iv = new byte[16];
+        var seq = BitConverter.GetBytes(sequence);
+        if (BitConverter.IsLittleEndian) Array.Reverse(seq);
+        Array.Copy(seq, 0, iv, 8, 8);
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        aes.IV = iv;
+        aes.Mode = System.Security.Cryptography.CipherMode.CBC;
+        aes.Padding = System.Security.Cryptography.PaddingMode.PKCS7;
+        using var encryptor = aes.CreateEncryptor();
+        return encryptor.TransformFinalBlock(payload, 0, payload.Length);
     }
 
     [Fact]

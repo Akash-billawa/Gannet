@@ -1374,6 +1374,7 @@ public partial class MainWindow : Window
                 StreamType = saved.StreamType ?? "",
                 DashVideoId = saved.DashVideoId ?? "",
                 DashAudioId = saved.DashAudioId ?? "",
+                DashTextId = saved.DashTextId ?? "",
                 Category = string.IsNullOrEmpty(saved.Category) ? "General" : saved.Category,
                 Queue = string.IsNullOrEmpty(saved.Queue) ? "General" : saved.Queue,
                 SourceProject = saved.SourceProject ?? "",
@@ -1960,6 +1961,7 @@ public partial class MainWindow : Window
         string? StreamType = null,
         string? DashVideoId = null,
         string? DashAudioId = null,
+        string? DashTextId = null,
         IReadOnlyList<BrowserCookie>? BrowserCookies = null,
         string? UserAgent = null,
         bool Deferred = false,
@@ -1979,7 +1981,10 @@ public partial class MainWindow : Window
 
     private async Task<DownloadRow?> AddDownloadAsync(AddDownloadRequest request)
     {
-        var duplicates = _manager.FindDuplicateLinks(request.Url)
+        // Quality and subtitle rows share one manifest URL; the representation
+        // ids are what makes them distinct downloads.
+        var duplicates = _manager.FindDuplicateLinks(request.Url, request.DashVideoId, request.DashAudioId,
+                request.DashTextId)
             .Where(r => !ReferenceEquals(r, request.Except))
             .ToList();
         var action = request.ForcedAction ?? ParseDuplicatePolicy(_settings.DuplicateLinkPolicy);
@@ -2022,7 +2027,7 @@ public partial class MainWindow : Window
             return await _manager.AddFromUrlHeldAsync(request.Url, request.Directory, request.Connections,
                 request.Description, request.CategoryOverride, request.FileNameOverride,
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
-                request.StreamType, request.DashVideoId, request.DashAudioId,
+                request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
                 request.BrowserCookies, request.UserAgent, forceUnique);
         }
         if (request.Deferred)
@@ -2031,12 +2036,12 @@ public partial class MainWindow : Window
                 request.Description, request.CategoryOverride, request.FileNameOverride,
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.BrowserCookies, request.UserAgent,
-                request.StreamType, request.DashVideoId, request.DashAudioId, forceUnique);
+                request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId, forceUnique);
         }
         return await _manager.AddFromUrlAsync(request.Url, request.Directory, request.Connections,
             request.Description, request.CategoryOverride, request.FileNameOverride,
             request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
-            request.StreamType, request.DashVideoId, request.DashAudioId,
+            request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
             request.BrowserCookies, request.UserAgent, forceUnique);
     }
 
@@ -2195,6 +2200,7 @@ public partial class MainWindow : Window
                 StreamType: item.Stream.Length > 0 ? item.Stream : null,
                 DashVideoId: item.DashVideoId.Length > 0 ? item.DashVideoId : null,
                 DashAudioId: item.DashAudioId.Length > 0 ? item.DashAudioId : null,
+                DashTextId: item.DashTextId.Length > 0 ? item.DashTextId : null,
                 BrowserCookies: item.BrowserCookies, UserAgent: item.UserAgent,
                 Deferred: _settings.AddToQueueOnly));
             if (row is null) return; // duplicate policy already reported the skip
@@ -2266,6 +2272,7 @@ public partial class MainWindow : Window
                 StreamType: isStream ? item.Stream : null,
                 DashVideoId: item.DashVideoId.Length > 0 ? item.DashVideoId : null,
                 DashAudioId: item.DashAudioId.Length > 0 ? item.DashAudioId : null,
+                DashTextId: item.DashTextId.Length > 0 ? item.DashTextId : null,
                 BrowserCookies: item.BrowserCookies, UserAgent: item.UserAgent,
                 Held: !startNow));
             if (row is not null) added++;
@@ -2510,13 +2517,17 @@ public partial class MainWindow : Window
     // protected manifest (when supplied) must land in Error, never in a partial
     // file.
     internal void AutoSmokeDash(string report, string url, string referrer, string videoId,
-        string? audioId, string? drmUrl, string? directory)
+        string? audioId, string? drmUrl, string? directory, string? textId = null)
     {
         if (!string.IsNullOrEmpty(directory)) _settings.DefaultDirectory = directory;
         var items = new List<CaptureItem>
         {
             new(url, referrer, "dash-sample", "video", "dash", videoId, audioId ?? "")
         };
+        if (!string.IsNullOrWhiteSpace(textId))
+        {
+            items.Add(new CaptureItem(url, referrer, "dash-subs", "sub", "dash", "", "", textId.Trim()));
+        }
         if (!string.IsNullOrWhiteSpace(drmUrl))
         {
             items.Add(new CaptureItem(drmUrl, referrer, "dash-drm", "video", "dash", videoId, audioId ?? ""));
@@ -2546,8 +2557,10 @@ public partial class MainWindow : Window
                 $"STREAMTYPES={string.Join("|", rows.Select(r => r.StreamType))}",
                 $"DASH_VIDEO_IDS={string.Join("|", rows.Select(r => r.DashVideoId))}",
                 $"DASH_AUDIO_IDS={string.Join("|", rows.Select(r => r.DashAudioId))}",
+                $"DASH_TEXT_IDS={string.Join("|", rows.Select(r => r.DashTextId))}",
                 $"STORE_DASH_VIDEO_IDS={string.Join("|", stored.Select(d => d.DashVideoId))}",
                 $"STORE_DASH_AUDIO_IDS={string.Join("|", stored.Select(d => d.DashAudioId))}",
+                $"STORE_DASH_TEXT_IDS={string.Join("|", stored.Select(d => d.DashTextId))}",
                 $"STORE_COUNT={stored.Count}",
                 $"ERRORS={string.Join("|", rows.Select(r => r.ErrorMessage ?? ""))}"
             });

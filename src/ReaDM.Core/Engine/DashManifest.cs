@@ -17,7 +17,9 @@ public sealed record DashRepresentation(
     Uri? InitializationUri,
     IReadOnlyList<DashSegment> Segments,
     bool IsProtected,
-    bool IsMain = false)
+    bool IsMain = false,
+    string Language = "",
+    string Label = "")
 {
     public string Quality => Height > 0 ? $"{Height}p" : $"{Bandwidth / 1024} kbps";
 }
@@ -26,7 +28,8 @@ public sealed record DashManifest(
     Uri ManifestUri,
     TimeSpan Duration,
     IReadOnlyList<DashRepresentation> Videos,
-    IReadOnlyList<DashRepresentation> Audios);
+    IReadOnlyList<DashRepresentation> Audios,
+    IReadOnlyList<DashRepresentation> Texts);
 
 public sealed class DashDrmException(string message) : Exception(message);
 
@@ -74,6 +77,7 @@ public static class DashManifestParser
 
         var videos = new List<DashRepresentation>();
         var audios = new List<DashRepresentation>();
+        var texts = new List<DashRepresentation>();
         foreach (var adaptation in Children(period, "AdaptationSet"))
         {
             var adaptationBase = Combine(periodBase, Text(Child(adaptation, "BaseURL")));
@@ -81,10 +85,22 @@ public static class DashManifestParser
             var contentType = (Attr(adaptation, "contentType") ?? "").Trim().ToLowerInvariant();
             var mainRole = Children(adaptation, "Role").Any(role =>
                 string.Equals(Attr(role, "value"), "main", StringComparison.OrdinalIgnoreCase));
+            var subtitleRole = Children(adaptation, "Role").Any(role =>
+                Attr(role, "value") is { } value
+                && (string.Equals(value, "subtitle", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(value, "caption", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(value, "forced-subtitle", StringComparison.OrdinalIgnoreCase)));
             var adaptationMime = (Attr(adaptation, "mimeType") ?? "").Trim().ToLowerInvariant();
             var adaptationCodecs = Attr(adaptation, "codecs") ?? "";
             var adaptationWidth = ParseInt(Attr(adaptation, "width")) ?? 0;
             var adaptationHeight = ParseInt(Attr(adaptation, "height")) ?? 0;
+            var adaptationText = contentType == "text"
+                || adaptationMime.StartsWith("text/", StringComparison.Ordinal)
+                || adaptationMime.Contains("ttml", StringComparison.Ordinal)
+                || adaptationCodecs.Contains("stpp", StringComparison.OrdinalIgnoreCase)
+                || adaptationCodecs.Contains("wvtt", StringComparison.OrdinalIgnoreCase)
+                || adaptationCodecs.Contains("tx3g", StringComparison.OrdinalIgnoreCase)
+                || subtitleRole;
             var hasBaseUrl = Child(mpd, "BaseURL") is not null
                 || Child(period, "BaseURL") is not null
                 || Child(adaptation, "BaseURL") is not null;
@@ -93,11 +109,21 @@ public static class DashManifestParser
             {
                 var id = Attr(representation, "id")
                     ?? throw new InvalidOperationException("DASH representation has no id");
-                var bandwidth = ParseLong(Attr(representation, "bandwidth"))
-                    ?? throw new InvalidOperationException($"DASH representation '{id}' has no bandwidth");
-                var representationBase = Combine(adaptationBase, Text(Child(representation, "BaseURL")));
                 var mime = (Attr(representation, "mimeType") ?? adaptationMime).Trim().ToLowerInvariant();
                 var codecs = Attr(representation, "codecs") ?? adaptationCodecs;
+                // bandwidth is mandatory for media representations but text
+                // sidecars often omit it; they only need the URI.
+                var representationText = adaptationText
+                    || mime.StartsWith("text/", StringComparison.Ordinal)
+                    || mime.Contains("ttml", StringComparison.Ordinal)
+                    || codecs.Contains("stpp", StringComparison.OrdinalIgnoreCase)
+                    || codecs.Contains("wvtt", StringComparison.OrdinalIgnoreCase)
+                    || codecs.Contains("tx3g", StringComparison.OrdinalIgnoreCase);
+                var bandwidth = ParseLong(Attr(representation, "bandwidth"))
+                    ?? (representationText
+                        ? 0
+                        : throw new InvalidOperationException($"DASH representation '{id}' has no bandwidth"));
+                var representationBase = Combine(adaptationBase, Text(Child(representation, "BaseURL")));
                 var width = ParseInt(Attr(representation, "width")) ?? adaptationWidth;
                 var height = ParseInt(Attr(representation, "height")) ?? adaptationHeight;
                 var kind = contentType.Length > 0
@@ -106,27 +132,42 @@ public static class DashManifestParser
                         ? "video"
                         : mime.StartsWith("audio/", StringComparison.Ordinal)
                             ? "audio"
-                            : CodecsKind(codecs);
+                            : mime.StartsWith("text/", StringComparison.Ordinal) || mime.Contains("ttml", StringComparison.Ordinal)
+                                ? "text"
+                                : CodecsKind(codecs);
+                var representationHasBase = hasBaseUrl || Child(representation, "BaseURL") is not null;
+                var trackProtected = adaptationProtected || HasDirectProtection(representation);
+                if (adaptationText || kind == "text")
+                {
+                    var (textInit, textSegments) = BuildSegments(
+                        mpd, period, adaptation, representation, representationBase, duration,
+                        representationHasBase, id, bandwidth, mime, codecs);
+                    texts.Add(new DashRepresentation(
+                        id, bandwidth, codecs, width, height, mime, textInit, textSegments, trackProtected,
+                        Language: (Attr(representation, "lang") ?? Attr(adaptation, "lang") ?? "").Trim(),
+                        Label: (Text(Child(representation, "Label")) ?? Text(Child(adaptation, "Label")) ?? "").Trim()));
+                    continue;
+                }
                 if (kind is not ("video" or "audio")) continue;
 
-                var representationHasBase = hasBaseUrl || Child(representation, "BaseURL") is not null;
                 var (init, segments) = BuildSegments(
                     mpd, period, adaptation, representation, representationBase, duration,
                     representationHasBase, id, bandwidth, mime, codecs);
                 var item = new DashRepresentation(
                     id, bandwidth, codecs, width, height, mime, init, segments,
-                    adaptationProtected || HasDirectProtection(representation), kind == "audio" && mainRole);
+                    trackProtected, kind == "audio" && mainRole);
                 if (kind == "video") videos.Add(item);
                 else audios.Add(item);
             }
         }
 
-        if (videos.Count == 0) throw new InvalidOperationException("DASH manifest has no video representations");
+        if (videos.Count == 0 && texts.Count == 0) throw new InvalidOperationException("DASH manifest has no video representations");
         return new DashManifest(
             manifestUri,
             duration,
             videos.OrderBy(v => v.Bandwidth).ToList(),
-            audios.OrderByDescending(a => a.IsMain).ThenByDescending(a => a.Bandwidth).ToList());
+            audios.OrderByDescending(a => a.IsMain).ThenByDescending(a => a.Bandwidth).ToList(),
+            texts);
     }
 
     private static (Uri? Init, List<DashSegment> Segments) BuildSegments(

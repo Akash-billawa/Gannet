@@ -735,11 +735,17 @@
     if (!/^https?:/i.test(url)) return null;
     if (url.includes("#")) url = url.slice(0, url.indexOf("#"));
     const stream = raw.stream === "dash" ? "dash" : (raw.stream === "hls" ? "hls" : "");
-    const kind = raw.kind === "music" ? "music" : (raw.kind === "stream" ? "stream" : "video");
+    // Keep the network tap's file kind: an extensionless .vtt/.pdf URL must
+    // still render as a subtitle/document instead of masquerading as video.
+    const rawKind = typeof raw.kind === "string" ? raw.kind.trim().toLowerCase() : "";
+    const kind = rawKind === "music" || rawKind === "audio" ? "music"
+      : rawKind === "sub" || rawKind === "doc" || rawKind === "archive" || rawKind === "file" ? rawKind
+      : "video";
     let name = typeof raw.name === "string" ? raw.name.replace(/\.(m3u8|mpd)$/i, "") : "";
     if (!name) name = cleanTitle(document.title);
     const dashVideoId = stream === "dash" && typeof raw.dashVideoId === "string" ? raw.dashVideoId : "";
     const dashAudioId = stream === "dash" && typeof raw.dashAudioId === "string" ? raw.dashAudioId : "";
+    const dashTextId = stream === "dash" && typeof raw.dashTextId === "string" ? raw.dashTextId : "";
     return {
       url,
       kind,
@@ -748,13 +754,14 @@
       name: name || "video",
       dashVideoId,
       dashAudioId,
-      key: candidateKey(url, stream, dashVideoId, dashAudioId)
+      dashTextId,
+      key: candidateKey(url, stream, dashVideoId, dashAudioId, dashTextId)
     };
   }
 
-  function candidateKey(url, stream, dashVideoId, dashAudioId) {
+  function candidateKey(url, stream, dashVideoId, dashAudioId, dashTextId) {
     return stream === "dash"
-      ? `${url}\n${dashVideoId || ""}\n${dashAudioId || ""}`
+      ? `${url}\n${dashVideoId || ""}\n${dashAudioId || ""}\n${dashTextId || ""}`
       : url;
   }
 
@@ -776,6 +783,38 @@
     const text = (codecs || "").toLowerCase();
     if (/(avc|hvc|hev|vp0?9|av01)/.test(text)) return "video";
     if (/(mp4a|opus|ac-3|ec-3|vorbis)/.test(text)) return "audio";
+    if (/(stpp|wvtt|tx3g)/.test(text)) return "text";
+    return "";
+  }
+
+  function subtitleExtension(mime, codecs) {
+    const m = (mime || "").toLowerCase();
+    const c = (codecs || "").toLowerCase();
+    if (m.includes("ttml") || m.includes("dfxp") || /\bstpp\b/.test(c)) return "ttml";
+    if (m.includes("subrip") || m.includes("srt")) return "srt";
+    if (m.includes("vtt") || /\bwvtt\b/.test(c)) return "vtt";
+    return "vtt";
+  }
+
+  // ISO-639 codes from the manifest are not user-facing; "en" becomes English.
+  function languageLabel(code) {
+    const raw = String(code || "").trim();
+    if (!raw) return "";
+    const tag = raw.split(/[-_]/)[0].toLowerCase();
+    try {
+      const names = new Intl.DisplayNames(["en"], { type: "language" });
+      const label = names.of(tag);
+      return label && label.toLowerCase() !== tag ? label : raw;
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  function dashTextLabel(representation, adaptation) {
+    for (const element of [xmlChildren(representation, "Label")[0], xmlChildren(adaptation, "Label")[0]]) {
+      const text = element && typeof element.textContent === "string" ? element.textContent.trim() : "";
+      if (text) return text;
+    }
     return "";
   }
 
@@ -804,17 +843,26 @@
     const periodProtected = xmlChildren(period, "ContentProtection").length > 0;
     const videos = [];
     const audios = [];
+    const texts = [];
     for (const adaptation of xmlChildren(period, "AdaptationSet")) {
       const adaptationProtected = periodProtected
         || xmlChildren(adaptation, "ContentProtection").length > 0;
-      const contentType = (xmlAttr(adaptation, "contentType") || "").toLowerCase();
+      const contentType = (xmlAttr(adaptation, "contentType") || "").trim().toLowerCase();
       const mainRole = xmlChildren(adaptation, "Role").some(
         (role) => (xmlAttr(role, "value") || "").toLowerCase() === "main"
+      );
+      const subtitleRole = xmlChildren(adaptation, "Role").some(
+        (role) => /^(subtitle|caption|forced[-_]?subtitle)$/i.test((xmlAttr(role, "value") || "").trim())
       );
       const adaptationMime = (xmlAttr(adaptation, "mimeType") || "").toLowerCase();
       const adaptationCodecs = xmlAttr(adaptation, "codecs") || "";
       const adaptationWidth = xmlInt(adaptation, "width");
       const adaptationHeight = xmlInt(adaptation, "height");
+      const adaptationText = contentType === "text"
+        || adaptationMime.startsWith("text/")
+        || adaptationMime.includes("ttml")
+        || /\b(stpp|wvtt|tx3g)\b/i.test(adaptationCodecs)
+        || subtitleRole;
       for (const representation of xmlChildren(adaptation, "Representation")) {
         const id = xmlAttr(representation, "id");
         if (!id) continue;
@@ -822,6 +870,21 @@
         const codecs = xmlAttr(representation, "codecs") || adaptationCodecs;
         const kind = contentType
           || (mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : codecsKind(codecs));
+        const protectedTrack = adaptationProtected
+          || xmlChildren(representation, "ContentProtection").length > 0;
+        if (adaptationText || kind === "text") {
+          texts.push({
+            id,
+            bandwidth: xmlInt(representation, "bandwidth"),
+            mimeType: mime,
+            codecs,
+            lang: (xmlAttr(representation, "lang") || xmlAttr(adaptation, "lang") || "").trim(),
+            label: dashTextLabel(representation, adaptation),
+            extension: subtitleExtension(mime, codecs),
+            protected: protectedTrack
+          });
+          continue;
+        }
         if (kind !== "video" && kind !== "audio") continue;
         const item = {
           id,
@@ -829,8 +892,7 @@
           width: xmlInt(representation, "width") || adaptationWidth,
           height: xmlInt(representation, "height") || adaptationHeight,
           isMain: kind === "audio" && mainRole,
-          protected: adaptationProtected
-            || xmlChildren(representation, "ContentProtection").length > 0
+          protected: protectedTrack
         };
         if (kind === "video") videos.push(item);
         else audios.push(item);
@@ -843,6 +905,7 @@
       durationSec,
       videos,
       audios,
+      texts,
       audio: audios.find((item) => !item.protected) || null
     };
   }
@@ -1106,7 +1169,7 @@
             const qualText = q >= 4320 ? "4320p 8K"
               : q >= 2160 ? "2160p 4K"
               : q >= 1440 ? "1440p 2K"
-              : q > 0 ? `${q}p`
+              : q > 0 ? `${q}p${q >= 720 ? " HD" : ""}`
               : rep.bandwidth > 0 ? `${Math.round(rep.bandwidth / 1000)} kbps` : "";
             found.set(key, {
               ...base,
@@ -1123,7 +1186,6 @@
               autoCheck: (!longestDash || base.url === longestDash) && index === videos.length - 1
             });
           });
-          continue;
         } else if (manifest.videos.length > 0) {
           // All video tracks are DRM protected (e.g. Disney+ Widevine)
           const key = `drm:${base.url}`;
@@ -1138,8 +1200,44 @@
               autoCheck: false
             });
           }
-          continue;
         }
+
+        // DASH text tracks live in their own AdaptationSets. They are separate
+        // representations on the same MPD URL, so the text id is part of the
+        // candidate key and travels to the native host with the row.
+        const dashTexts = Array.isArray(manifest.texts) ? manifest.texts.filter((rep) => !rep.protected) : [];
+        if (dashTexts.length) {
+          const textDur = manifest.durationSec > 0
+            ? manifest.durationSec
+            : (videoEl && videoEl.duration > 0 ? videoEl.duration : 0);
+          dashTexts.forEach((text) => {
+            const key = candidateKey(base.url, "dash", "", "", text.id);
+            if (found.has(key)) return;
+            const subLabel = text.label || languageLabel(text.lang) || "Subtitles";
+            const subExt = text.extension || subtitleExtension(text.mimeType, text.codecs);
+            const name = `${title} - ${subLabel} [${subExt.toUpperCase()} Subtitle]`;
+            const sizeBytes = (textDur > 0 && text.bandwidth > 0)
+              ? Math.round((text.bandwidth * textDur) / 8)
+              : 0;
+            found.set(key, {
+              ...base,
+              key,
+              kind: "sub",
+              mediaType: "sub",
+              stream: "dash",
+              name,
+              quality: subLabel,
+              format: subExt.toUpperCase(),
+              downloadFileName: safeFileName(`${title} - ${subLabel}`, subExt),
+              size: sizeBytes,
+              dashVideoId: "",
+              dashAudioId: "",
+              dashTextId: text.id,
+              autoCheck: false
+            });
+          });
+        }
+        if (videos.length || manifest.videos.length > 0 || dashTexts.length) continue;
       }
 
       if (base.stream === "hls") {
@@ -2109,7 +2207,8 @@
         mediaType: item.mediaType || "",
         stream: item.stream || "",
         dashVideoId: item.dashVideoId || "",
-        dashAudioId: item.dashAudioId || item.audioUrl || ""
+        dashAudioId: item.dashAudioId || item.audioUrl || "",
+        dashTextId: item.dashTextId || ""
       }))
     };
     try {
@@ -2713,6 +2812,11 @@
       /^(.*?)\s+(?:MP4|M4A|MP3|WEBM|MKV|MOV|FLV|TS|TTML|VTT|SRT|ASS|DFXP|LRC|PDF|ZIP|EXE|FILE)\s+(?:file\s+)?\[/i,
       /^(.*?)\s*\(Protected DRM Stream\)/i
     ];
+    const format = String((item && item.format) || "").trim();
+    if (format) {
+      const escapedFormat = format.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      patterns.unshift(new RegExp(`^(.*?)\\s+${escapedFormat}\\s+file\\b`, "i"));
+    }
     for (const pattern of patterns) {
       const match = name.match(pattern);
       if (match && match[1]) return match[1].replace(/^🔒\s*/, "").trim();
@@ -3070,7 +3174,7 @@
     copy.className = "rea-help-copy";
     [
       "This is the ReaDM download panel. It appears automatically when the page exposes video or audio streams.",
-      "Click <strong>Download</strong> to list every captured stream with its title, file type, and quality. Choose a row to queue it; <strong>Download all</strong> grabs the best video with its audio track.",
+      "Click <strong>Download</strong> to list every captured stream: video qualities, audio tracks, subtitles, and other files, each with its type and quality or language. Choose a row to queue it; <strong>Download all</strong> grabs the best video with its audio, every subtitle track, and the other listed files.",
       "Drag the panel anywhere with the mouse pointer. Double-click its surface to restore the initial position.",
       "The panel stays clear of the native controls and dims while you use them. Press <strong>\u00D7</strong> to hide it for this page; it returns after a reload."
     ].forEach((html) => {
@@ -3410,7 +3514,8 @@
       name: c.name,
       stream: c.stream || "",
       dashVideoId: c.dashVideoId || "",
-      dashAudioId: c.dashAudioId || ""
+      dashAudioId: c.dashAudioId || "",
+      dashTextId: c.dashTextId || ""
     }));
   }
 

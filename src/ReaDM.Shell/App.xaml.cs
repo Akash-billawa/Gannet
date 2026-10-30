@@ -87,6 +87,7 @@ public partial class App : Application
         string? hlsReport = null, hlsUrl = null, hlsReferrer = null, hlsDrm = null, hlsDir = null, hlsRestoreReport = null;
         string? streamReport = null, streamUrl = null, streamDir = null, streamMode = null;
         string? dashReport = null, dashUrl = null, dashReferrer = null, dashVideo = null, dashAudio = null, dashDrm = null, dashDir = null;
+        string? dashText = null;
         string? dashRestoreReport = null;
         var appearanceSize = 0.0;
         int? conns = null;
@@ -218,6 +219,7 @@ public partial class App : Application
                 case "--smoke-dash-audio" when i + 1 < e.Args.Length: dashAudio = e.Args[++i]; break;
                 case "--smoke-dash-drm" when i + 1 < e.Args.Length: dashDrm = e.Args[++i]; break;
                 case "--smoke-dash-dir" when i + 1 < e.Args.Length: dashDir = e.Args[++i]; break;
+                case "--smoke-dash-text" when i + 1 < e.Args.Length: dashText = e.Args[++i]; break;
                 case "--smoke-dash-restore-report" when i + 1 < e.Args.Length: dashRestoreReport = e.Args[++i]; break;
                 case "--smoke-register": registerProbe = true; break;
                 case "--smoke-info": useInfoDialog = true; break;
@@ -585,7 +587,7 @@ public partial class App : Application
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 if (MainWindow is MainWindow window)
-                    window.AutoSmokeDash(dashReport!, dashUrl!, dashReferrer ?? "", dashVideo!, dashAudio, dashDrm, dashDir);
+                    window.AutoSmokeDash(dashReport!, dashUrl!, dashReferrer ?? "", dashVideo!, dashAudio, dashDrm, dashDir, dashText);
             }));
         }
         if (dashRestoreReport is not null)
