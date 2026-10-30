@@ -489,6 +489,129 @@ public class DashManifestTests
         }
     }
 
+    [Fact]
+    public async Task Run_Extracts_Wvtt_Samples_From_Fragmented_Mp4()
+    {
+        var sample = Mp4Box("vttc", Mp4Box("payl", Encoding.UTF8.GetBytes("Hello from wvtt")));
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/text/init.mp4"] = Mp4TextInit(timescale: 1000),
+            ["/text/1.m4s"] = Mp4TextSegment(sample, duration: 2000)
+        });
+        using var client = new HttpClient();
+        var plan = new TextTrackPlan(server.Uri("/text/init.mp4"), "wvtt", ".vtt", "mp4",
+        [
+            new TextTrackPart(server.Uri("/text/init.mp4")),
+            new TextTrackPart(server.Uri("/text/1.m4s"))
+        ]);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-wvtt-{Guid.NewGuid():N}.vtt");
+        try
+        {
+            await new TextTrackDownloader(client).RunAsync(plan, target);
+            var output = await File.ReadAllTextAsync(target);
+            Assert.Contains("WEBVTT", output);
+            Assert.Contains("00:00:00.000 --> 00:00:02.000", output);
+            Assert.Contains("Hello from wvtt", output);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Run_Extracts_Stpp_Ttml_Samples_From_Fragmented_Mp4()
+    {
+        const string ttml =
+            """<?xml version="1.0" encoding="utf-8"?><tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="0s" end="2s">Hello from stpp</p></div></body></tt>""";
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/text/init.mp4"] = Mp4TextInit(timescale: 1000),
+            ["/text/1.m4s"] = Mp4TextSegment(Encoding.UTF8.GetBytes(ttml), duration: 2000)
+        });
+        using var client = new HttpClient();
+        var plan = new TextTrackPlan(server.Uri("/text/init.mp4"), "stpp", ".ttml", "mp4",
+        [
+            new TextTrackPart(server.Uri("/text/init.mp4")),
+            new TextTrackPart(server.Uri("/text/1.m4s"))
+        ]);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-stpp-{Guid.NewGuid():N}.ttml");
+        try
+        {
+            await new TextTrackDownloader(client).RunAsync(plan, target);
+            var output = await File.ReadAllTextAsync(target);
+            Assert.Contains("<tt", output);
+            Assert.Contains("Hello from stpp", output);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    // Minimal fragmented-MP4 text fixtures: moov/mdhd supplies the timescale,
+    // and each media segment is one moof/traf/trun sample followed by mdat.
+    private static byte[] Mp4TextInit(uint timescale)
+    {
+        var mdhd = Mp4FullBox("mdhd", 0, 0,
+            Mp4U32(0), Mp4U32(0), Mp4U32(timescale), Mp4U32(0), new byte[] { 0x55, 0xC4, 0, 0 });
+        return Mp4Box("moov", Mp4Box("trak", Mp4Box("mdia", mdhd)));
+    }
+
+    private static byte[] Mp4TextSegment(byte[] sample, uint duration)
+    {
+        var mdat = Mp4Box("mdat", sample);
+        var tfhd = Mp4FullBox("tfhd", 0, 0, Mp4U32(1));
+        var tfdt = Mp4FullBox("tfdt", 0, 0, Mp4U32(0));
+        var moof = BuildMoof(0);
+        var dataOffset = moof.Length + 8; // skip the mdat size/type header
+        moof = BuildMoof(dataOffset);
+        return [.. moof, .. mdat];
+
+        byte[] BuildMoof(long offset)
+        {
+            var trun = Mp4FullBox("trun", 0, 0x1 | 0x100 | 0x200,
+                Mp4U32(1), Mp4I32(offset), Mp4U32(duration), Mp4U32((uint)sample.Length));
+            return Mp4Box("moof", Mp4Box("traf", tfhd, tfdt, trun));
+        }
+    }
+
+    private static byte[] Mp4Box(string type, params byte[][] children)
+    {
+        var length = 8 + children.Sum(c => c.Length);
+        var box = new byte[length];
+        box[0] = (byte)(length >> 24);
+        box[1] = (byte)(length >> 16);
+        box[2] = (byte)(length >> 8);
+        box[3] = (byte)length;
+        Encoding.ASCII.GetBytes(type, 0, 4, box, 4);
+        var at = 8;
+        foreach (var child in children)
+        {
+            Buffer.BlockCopy(child, 0, box, at, child.Length);
+            at += child.Length;
+        }
+        return box;
+    }
+
+    private static byte[] Mp4FullBox(string type, byte version, uint flags, params byte[][] fields)
+    {
+        var header = new byte[4];
+        header[0] = version;
+        header[1] = (byte)(flags >> 16);
+        header[2] = (byte)(flags >> 8);
+        header[3] = (byte)flags;
+        return Mp4Box(type, [header, .. fields]);
+    }
+
+    private static byte[] Mp4U32(uint value)
+        => [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
+
+    private static byte[] Mp4I32(long value)
+        => Mp4U32((uint)value);
+
     private static byte[] EncryptSegment(byte[] payload, byte[] key, long sequence)
     {
         var iv = new byte[16];

@@ -2054,3 +2054,37 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   plain files (no encryption), and DRM-protected streams still fail before any
   parts are written. Only completed parts of a paused run are retained; the
   in-flight segment's temp file is discarded on cancellation and re-fetched.
+
+## 2026-10-30 - subtitle tracks in the media panel
+
+- VERIFY (subtitles): the connector renders DASH text AdaptationSets and HLS
+  `#EXT-X-MEDIA:TYPE=SUBTITLES` renditions as their own rows. Each DASH row
+  carries its representation id through `DashTextId` (host payload, named pipe,
+  `DownloadRow`, `downloads.json`, duplicate matching), so a subtitle row and a
+  video row that share the manifest URL are distinct downloads. HLS subtitle
+  playlists are advertised and saved as `.vtt` instead of `.m3u8`.
+  `TextTrackDownloader` fetches sidecar text directly, merges HLS VTT segments
+  behind one `WEBVTT` header, renumbers SRT cues, merges TTML documents, and
+  decrypts AES-128 HLS subtitle segments; fragmented-MP4 text tracks
+  (stpp/wvtt/tx3g) are parsed out of `moof`/`trun` samples. Output is UTF-8
+  without a BOM, written through a `.part` file, and capped at 32 MiB per
+  fetched part. `DownloadManager` routes a DASH row with `DashTextId` or an HLS
+  row whose extension/description marks it as text before the media path, so a
+  subtitle never triggers a video download.
+- VERIFY (subtitle tests): Core 190/190 with eight text-track tests: text
+  AdaptationSet parsing, text-only manifests, DASH sidecar VTT, HLS VTT merge,
+  AES-128 HLS subtitles, TTML document merge, and fragmented-MP4 wvtt/stpp
+  sample extraction. The shell exposes `--smoke-dash-text` and reports
+  `DASH_TEXT_IDS`/`STORE_DASH_TEXT_IDS`. Live media-panel runs on 2026-10-30
+  produced a 57-byte DASH VTT and a 53-byte HLS VTT in `Completed` state with
+  the text id persisted; the synthetic video fixtures in the same batch ended
+  in `Error` at the mux step, as expected for non-media bytes.
+- LIMIT (subtitles): text tracks are fetched in one pass and are not resumable;
+  pause/restart refetches the whole track. There is no checksum or size
+  revalidation. MP4 text extraction uses the first `mdhd` timescale and
+  `moof`-relative sample offsets; styling/position boxes are dropped (wvtt
+  `payl` text only), and TTML is saved as merged XML rather than converted to
+  VTT. DRM-protected text representations are rejected by the media path.
+  Sidecars are independent rows, not attached to their video row, and
+  `Download all` includes every subtitle of the longest DASH manifest and each
+  HLS subtitle rendition. The connector change needs a browser restart to load.
