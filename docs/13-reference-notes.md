@@ -926,9 +926,10 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   timing fields persist in downloads.json, restore on startup, and reset on
   redownload. `AppSettings.ProgressStartView` (`show|minimized|never`) and
   `ShowDownloadCompleteDialog` are exposed on the Settings → Downloads tab.
-- PLAN (progress window): `DownloadProgressDialog` (600x400, own XAML,
-  250 ms refresh) draws the base remaining range then one remaining/downloaded
-  bar plus a 2.5 px pink start marker per `ConnectionSnapshot`; it falls back
+- PLAN (progress window): `DownloadProgressDialog` (600x440 since the
+  2026-10-30 layout fix; originally 600x400, own XAML, 250 ms refresh) draws
+  the base remaining range then one remaining/downloaded bar plus a 2.5 px
+  pink start marker per `ConnectionSnapshot`; it falls back
   to a single aggregate bar when live snapshots are unavailable. Chips read
   `C<n> seg<n> downloading|pending|done` or `single stream`. Stats show save
   path, size, live/average speed, time left, transferred, active time and
@@ -2163,3 +2164,29 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   with the page; a stale page or signed-out session falls back to the browser.
   The connector change needs an extension reload, and an already-open Chromium
   profile may need a full browser restart to replace the old worker.
+
+## 2026-10-30 - Progress dialog keeps Pause visible when narrowed or crowded
+
+- BUG: the Download Progress window used a fixed seven-row Auto grid at
+  600x400 with no minimum size. The action row was right-aligned, so Pause
+  (leftmost) slid under the left edge as the window narrowed; with eight
+  connection chips wrapping, the action row also fell below the client area.
+  Live reproduction at 300x400 placed Pause at x=710 while the window left
+  edge was x=784, leaving only Stop/Hide/Cancel reachable.
+- FIX: `DownloadProgressDialog.xaml` now puts the transfer details in a
+  vertical `ScrollViewer` and moves the four-button bar into a separate fixed
+  row with a top separator. The window defaults to 600x440 with
+  `MinWidth=420`/`MinHeight=360`, so the bar stays inside the client area
+  while details scroll, including the eight-chip wrap.
+- VERIFY: Shell Debug build green with 0 errors; `dialogs_smoke.py` still
+  reports `DIALOG_SMOKE=PASS`. Its new layout probe checks widths
+  600/560/520/480/440/420 and reports `PAUSE_INSIDE=True` at every width
+  (`PROGRESS_LAYOUT_W=420 PAUSE_X=38.0 PAUSE_Y=361.0 CLIENT=420x440`), with
+  `progress-420.png` and `progress-480.png` visually reviewed. The rebuilt
+  installer passed `--smoke-install` (`INSTALL-OK`), and the installed shell
+  kept Pause/Stop/Hide/Cancel inside a 420x360 window during a live
+  eight-connection 1 GB transfer; the default 600x440 frame showed all eight
+  chips plus the action bar without scrolling.
+- NOTE: the layout probe runs only under `--smoke-dialogs-report`; normal
+  launches pay no cost. Reducing the height scrolls the details instead of
+  hiding the action bar.

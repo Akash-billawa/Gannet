@@ -4194,6 +4194,28 @@ public partial class MainWindow : Window
             {
                 CaptureDialog(progress, Path.Combine(directory, "progress.png"));
                 lines.Add($"PROGRESS_SHOT={File.Exists(Path.Combine(directory, "progress.png"))}");
+
+                // The Pause button is the leftmost action. Probe the layout at
+                // several widths so a narrowed dialog can never hide it.
+                var savedWidth = progress.Width;
+                foreach (var width in new[] { 600d, 560d, 520d, 480d, 440d, 420d })
+                {
+                    progress.Width = width;
+                    progress.UpdateLayout();
+                    var pauseAt = progress.PauseButton.TranslatePoint(new Point(0, 0), progress);
+                    var cancelAt = progress.CancelButton.TranslatePoint(new Point(0, 0), progress);
+                    var pauseInside = pauseAt.X >= 0 &&
+                        pauseAt.X + progress.PauseButton.ActualWidth <= progress.ActualWidth &&
+                        pauseAt.Y >= 0 &&
+                        pauseAt.Y + progress.PauseButton.ActualHeight <= progress.ActualHeight;
+                    lines.Add($"PROGRESS_LAYOUT_W={width:F0} PAUSE_X={pauseAt.X:F1} " +
+                        $"PAUSE_Y={pauseAt.Y:F1} CANCEL_RIGHT={cancelAt.X + progress.CancelButton.ActualWidth:F1} " +
+                        $"CLIENT={progress.ActualWidth:F0}x{progress.ActualHeight:F0} PAUSE_INSIDE={pauseInside}");
+                    if (width is 480d or 420d)
+                        CaptureDialog(progress, Path.Combine(directory, $"progress-{width:F0}.png"));
+                }
+                progress.Width = savedWidth;
+                progress.UpdateLayout();
             }
 
             _manager.Pause(first);
