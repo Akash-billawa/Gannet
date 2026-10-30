@@ -2092,3 +2092,23 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   Sidecars are independent rows, not attached to their video row, and
   `Download all` includes every subtitle of the longest DASH manifest and each
   HLS subtitle rendition. The connector change needs a browser restart to load.
+- VERIFY (YouTube captions): YouTube caption rows carry the player's timedtext
+  URL (`/api/timedtext`, usually with `fmt=vtt`), but a direct GET returns HTTP
+  200 with a zero-byte `text/html` body. `DownloadManager` now sends only those
+  timedtext rows through yt-dlp (`--skip-download --write-subs
+  --write-auto-subs --sub-langs <lang> --sub-format vtt`), then moves the
+  produced `.vtt` into the planned target through `.part`; plain `<track>` or
+  sidecar URLs on a YouTube page keep the ordinary file path. The language is
+  read from the `lang`/`tlang` query and defaults to `en`. A real app-level run
+  through the `ReaDM.Capture` pipe on `Me at the zoo` on 2026-10-30 completed
+  the 240p MP4 at 533,932 bytes (SHA-256 `12499E5A...148D75`) and the English
+  VTT at 440 bytes / 6 cues with a `WEBVTT` header (SHA-256
+  `5C7FCF32...C392EC71`), with no `.part` or temp subtitle directories left;
+  the live profile was restored byte-for-byte afterward.
+- LIMIT (YouTube captions): the row needs `yt-dlp.exe`; the installer does not
+  bundle it or `ffmpeg.exe` yet, so a clean install without those binaries
+  fails with a clear error until packaging ships them. The download uses the
+  row/referrer watch URL rather than the signed per-video URL, so private,
+  region-locked, or DRM tracks surface yt-dlp's last stderr line; progress is a
+  single completion edge with no byte meter. Only the known YouTube timedtext
+  hosts are intercepted, and the connector change still needs a browser reload.

@@ -515,10 +515,21 @@ public sealed class DownloadManager
             await RunStreamRowAsync(row);
             return;
         }
-        if (row.StreamType is "youtube" or "ytdl" || IsYouTubeWatchUrl(row.Url) || IsYouTubeWatchUrl(row.Referrer))
+        var isYouTube = row.StreamType is "youtube" or "ytdl" || IsYouTubeWatchUrl(row.Url) || IsYouTubeWatchUrl(row.Referrer);
+        if (isYouTube)
         {
-            await RunYouTubeRowAsync(row);
-            return;
+            if (IsTextTrackRow(row) && IsYouTubeCaptionUrl(row.Url))
+            {
+                await RunYouTubeSubtitleRowAsync(row);
+                return;
+            }
+            if (!IsTextTrackRow(row))
+            {
+                await RunYouTubeRowAsync(row);
+                return;
+            }
+            // A <track> row points at a direct VTT/SRT URL; let the ordinary
+            // file path fetch it instead of asking yt-dlp for the page track.
         }
         UniquifyTargetForFreshRun(row);
         var rowUri = new Uri(row.Url);
@@ -727,6 +738,65 @@ public sealed class DownloadManager
 
     private static bool IsYouTubeUrl(string url) => IsYouTubeWatchUrl(url);
 
+    // Caption rows carry the player's timedtext URL (or a googlevideo timedtext
+    // manifest) instead of a media file. That URL returns an empty body when
+    // fetched directly, so these rows are fetched through yt-dlp. A plain
+    // <track> URL on a YouTube page is an ordinary file and is left alone.
+    private static bool IsYouTubeCaptionUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        var path = uri.AbsolutePath.ToLowerInvariant();
+        if (host.EndsWith("youtube.com") || host == "youtu.be" || host == "video.google.com")
+            return path.Contains("timedtext");
+        if (host.EndsWith("googlevideo.com"))
+            return path.Contains("timedtext");
+        return false;
+    }
+
+    private static string ResolveYtDlpPath()
+    {
+        var appDir = AppDomain.CurrentDomain.BaseDirectory;
+        var path = Path.Combine(appDir, "yt-dlp.exe");
+        if (File.Exists(path)) return path;
+        var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "ReaDM", "app", "yt-dlp.exe");
+        if (File.Exists(localApp)) return localApp;
+        if (File.Exists(@"C:\REA\ReaDM\publish_out\yt-dlp.exe")) return @"C:\REA\ReaDM\publish_out\yt-dlp.exe";
+        return path;
+    }
+
+    private static string ResolveFfmpegDir()
+    {
+        var appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+        if (File.Exists(Path.Combine(appDir, "ffmpeg.exe"))) return appDir;
+        var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "ReaDM", "app");
+        if (File.Exists(Path.Combine(localApp, "ffmpeg.exe"))) return localApp;
+        if (File.Exists(@"C:\REA\ReaDM\publish_out\ffmpeg.exe")) return @"C:\REA\ReaDM\publish_out";
+        return appDir;
+    }
+
+    // The connector's caption row carries the timedtext URL, which is only
+    // usable through yt-dlp's signed/HLS path; the bare URL returns an empty
+    // body. The language is in the URL query, and the watch page is the referrer.
+    private static string CaptionLanguage(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return "";
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            if (eq <= 0) continue;
+            var key = pair[..eq];
+            if (key is not ("lang" or "tlang")) continue;
+            var value = Uri.UnescapeDataString(pair[(eq + 1)..]);
+            if (value.Length is > 0 and <= 32
+                && value.All(c => char.IsLetterOrDigit(c) || c is '-' or '_')) return value;
+        }
+        return "";
+    }
+
     // yt-dlp cannot read the HttpClient's CookieContainer, so hand it the
     // browser cookies in Netscape format for this run only, then delete them.
     private static string? WriteNetscapeCookieFile(IReadOnlyList<BrowserCookie> cookies)
@@ -774,27 +844,14 @@ public sealed class DownloadManager
         string? cookieFile = null;
         try
         {
-            var appDir = AppDomain.CurrentDomain.BaseDirectory;
-            var ytDlpPath = Path.Combine(appDir, "yt-dlp.exe");
-            if (!File.Exists(ytDlpPath))
-            {
-                var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ReaDM", "app", "yt-dlp.exe");
-                if (File.Exists(localApp)) ytDlpPath = localApp;
-                else if (File.Exists(@"C:\REA\ReaDM\publish_out\yt-dlp.exe")) ytDlpPath = @"C:\REA\ReaDM\publish_out\yt-dlp.exe";
-            }
+            var ytDlpPath = ResolveYtDlpPath();
 
             if (!File.Exists(ytDlpPath))
             {
                 throw new FileNotFoundException("yt-dlp.exe is required for YouTube streaming downloads.");
             }
 
-            var ffmpegDir = appDir.TrimEnd('\\', '/');
-            if (!File.Exists(Path.Combine(ffmpegDir, "ffmpeg.exe")))
-            {
-                var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ReaDM", "app");
-                if (File.Exists(Path.Combine(localApp, "ffmpeg.exe"))) ffmpegDir = localApp;
-                else if (File.Exists(@"C:\REA\ReaDM\publish_out\ffmpeg.exe")) ffmpegDir = @"C:\REA\ReaDM\publish_out";
-            }
+            var ffmpegDir = ResolveFfmpegDir();
 
             var targetQual = row.DashVideoId?.ToLowerInvariant();
             var isAudioOnly = row.Category == "Music" || targetQual == "audio"
@@ -973,6 +1030,165 @@ public sealed class DownloadManager
         }
         finally
         {
+            if (cookieFile is not null)
+            {
+                try { File.Delete(cookieFile); } catch { }
+            }
+            _persist();
+        }
+    }
+
+    // YouTube caption rows point at the player's timedtext URL. Fetching that
+    // URL directly returns an empty body, so let yt-dlp resolve the track and
+    // write the VTT, then move it into the row's planned target.
+    private async Task RunYouTubeSubtitleRowAsync(DownloadRow row)
+    {
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        row.SetTerminated(DownloadState.Running);
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        _persist();
+
+        string? cookieFile = null;
+        string? tempDir = null;
+        try
+        {
+            var ytDlpPath = ResolveYtDlpPath();
+            if (!File.Exists(ytDlpPath))
+            {
+                throw new FileNotFoundException("yt-dlp.exe is required for YouTube subtitle downloads.");
+            }
+
+            var videoUrl = IsYouTubeUrl(row.Url) ? row.Url
+                : IsYouTubeUrl(row.Referrer) ? row.Referrer : "";
+            if (string.IsNullOrWhiteSpace(videoUrl))
+            {
+                throw new InvalidOperationException("No YouTube page URL was captured for this subtitle row.");
+            }
+            var language = CaptionLanguage(row.Url);
+            if (language.Length == 0) language = CaptionLanguage(row.Referrer);
+            if (language.Length == 0) language = "en";
+
+            EnsureTargetExtension(row, ".vtt");
+            var targetDir = Path.GetDirectoryName(row.TargetPath) ?? "";
+            if (!string.IsNullOrEmpty(targetDir)) Directory.CreateDirectory(targetDir);
+            tempDir = Path.Combine(Path.GetTempPath(), "readm-yt-sub-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            cookieFile = WriteNetscapeCookieFile(row.BrowserCookies);
+
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = ytDlpPath,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+            psi.ArgumentList.Add("--no-playlist");
+            psi.ArgumentList.Add("--newline");
+            psi.ArgumentList.Add("--skip-download");
+            psi.ArgumentList.Add("--write-subs");
+            psi.ArgumentList.Add("--write-auto-subs");
+            psi.ArgumentList.Add("--sub-langs");
+            psi.ArgumentList.Add(language);
+            psi.ArgumentList.Add("--sub-format");
+            psi.ArgumentList.Add("vtt");
+            if (!string.IsNullOrWhiteSpace(row.Referrer))
+            {
+                psi.ArgumentList.Add("--referer");
+                psi.ArgumentList.Add(row.Referrer);
+            }
+            if (!string.IsNullOrWhiteSpace(row.UserAgent))
+            {
+                psi.ArgumentList.Add("--user-agent");
+                psi.ArgumentList.Add(row.UserAgent.Trim());
+            }
+            if (cookieFile is not null)
+            {
+                psi.ArgumentList.Add("--cookies");
+                psi.ArgumentList.Add(cookieFile);
+            }
+            psi.ArgumentList.Add("-o");
+            psi.ArgumentList.Add(Path.Combine(tempDir, "sub.%(ext)s"));
+            psi.ArgumentList.Add(videoUrl);
+
+            using var process = new System.Diagnostics.Process { StartInfo = psi };
+            var errorBuilder = new StringBuilder();
+            process.OutputDataReceived += (_, _) => { };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                lock (errorBuilder) errorBuilder.AppendLine(e.Data);
+            };
+
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            using var reg = token.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(true); } catch { }
+            });
+
+            await process.WaitForExitAsync(token);
+            if (row.RunGeneration != generation) return;
+            if (token.IsCancellationRequested)
+            {
+                row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                return;
+            }
+            if (process.ExitCode != 0)
+            {
+                string err;
+                lock (errorBuilder) err = errorBuilder.ToString().Trim();
+                var errMsg = !string.IsNullOrWhiteSpace(err)
+                    ? err.Split('\n').LastOrDefault()?.Trim()
+                    : $"Exit code {process.ExitCode}";
+                row.SetTerminated(DownloadState.Error, errMsg ?? "YouTube subtitle download failed");
+                return;
+            }
+
+            var produced = Directory.GetFiles(tempDir, "*.vtt")
+                .OrderByDescending(path => new FileInfo(path).Length)
+                .FirstOrDefault();
+            if (produced is null)
+            {
+                row.SetTerminated(DownloadState.Error, $"No {language} subtitle track was returned.");
+                return;
+            }
+
+            var part = row.TargetPath + ".part";
+            File.Copy(produced, part, true);
+            File.Move(part, row.TargetPath, true);
+            var length = new FileInfo(row.TargetPath).Length;
+            if (length == 0)
+            {
+                try { File.Delete(row.TargetPath); } catch { }
+                row.SetTerminated(DownloadState.Error, "YouTube returned an empty subtitle file.");
+                return;
+            }
+            row.NoteProgress(length, length);
+            row.SetTerminated(DownloadState.Completed);
+            RegisterQuotaBytes(row);
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            if (tempDir is not null)
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
             if (cookieFile is not null)
             {
                 try { File.Delete(cookieFile); } catch { }
