@@ -445,27 +445,30 @@ internal static class Mp4TextExtractor
             if (type == "tfhd" && body + 8 <= bodyEnd)
             {
                 var flags = ReadUInt32(payload, body) & 0x00FFFFFF;
-                var at = body + 4;
-                if ((flags & 0x1) != 0) at += 8;
-                if ((flags & 0x2) != 0) at += 4;
-                if ((flags & 0x8) != 0) at += 4;
-                if ((flags & 0x10) != 0 && at + 4 <= bodyEnd)
+                var at = body + 4; // track_ID
+                if (at + 4 <= bodyEnd)
                 {
-                    defaultDuration = ReadUInt32(payload, at);
                     at += 4;
-                }
-                if ((flags & 0x20) != 0 && at + 4 <= bodyEnd)
-                {
-                    defaultSize = ReadUInt32(payload, at);
-                    at += 4;
-                }
-                if ((flags & 0x10000) != 0 && at + 8 <= bodyEnd)
-                {
-                    baseDataOffset = (long)ReadUInt64(payload, at);
-                }
-                else if ((flags & 0x20000) != 0 && at + 4 <= bodyEnd)
-                {
-                    baseDataOffset = moofOffset + ReadUInt32(payload, at);
+                    if ((flags & 0x1) != 0 && at + 8 <= bodyEnd)
+                    {
+                        baseDataOffset = (long)ReadUInt64(payload, at);
+                        at += 8;
+                    }
+                    if ((flags & 0x2) != 0) at += 4;
+                    if ((flags & 0x8) != 0 && at + 4 <= bodyEnd)
+                    {
+                        defaultDuration = ReadUInt32(payload, at);
+                        at += 4;
+                    }
+                    if ((flags & 0x10) != 0 && at + 4 <= bodyEnd)
+                    {
+                        defaultSize = ReadUInt32(payload, at);
+                        at += 4;
+                    }
+                    if ((flags & 0x20) != 0) at += 4;
+                    // default-base-is-moof: trun offsets are relative to the
+                    // moof start and no extra tfhd field carries the base.
+                    if ((flags & 0x20000) != 0) baseDataOffset = moofOffset;
                 }
             }
             else if (type == "tfdt" && body + 4 <= bodyEnd)

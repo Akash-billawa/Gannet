@@ -551,6 +551,36 @@ public class DashManifestTests
         }
     }
 
+    [Fact]
+    public async Task Run_Uses_Tfhd_Defaults_And_Moof_Base_Offset()
+    {
+        var sample = Mp4Box("vttc", Mp4Box("payl", Encoding.UTF8.GetBytes("Cue from tfhd defaults")));
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/text/init.mp4"] = Mp4TextInit(timescale: 1000),
+            ["/text/1.m4s"] = Mp4TextSegment(sample, duration: 2000, tfhdDefaults: true)
+        });
+        using var client = new HttpClient();
+        var plan = new TextTrackPlan(server.Uri("/text/init.mp4"), "wvtt", ".vtt", "mp4",
+        [
+            new TextTrackPart(server.Uri("/text/init.mp4")),
+            new TextTrackPart(server.Uri("/text/1.m4s"))
+        ]);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-tfhd-{Guid.NewGuid():N}.vtt");
+        try
+        {
+            await new TextTrackDownloader(client).RunAsync(plan, target);
+            var output = await File.ReadAllTextAsync(target);
+            Assert.Contains("00:00:00.000 --> 00:00:02.000", output);
+            Assert.Contains("Cue from tfhd defaults", output);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
     // Minimal fragmented-MP4 text fixtures: moov/mdhd supplies the timescale,
     // and each media segment is one moof/traf/trun sample followed by mdat.
     private static byte[] Mp4TextInit(uint timescale)
@@ -560,10 +590,13 @@ public class DashManifestTests
         return Mp4Box("moov", Mp4Box("trak", Mp4Box("mdia", mdhd)));
     }
 
-    private static byte[] Mp4TextSegment(byte[] sample, uint duration)
+    private static byte[] Mp4TextSegment(byte[] sample, uint duration, bool tfhdDefaults = false)
     {
         var mdat = Mp4Box("mdat", sample);
-        var tfhd = Mp4FullBox("tfhd", 0, 0, Mp4U32(1));
+        var tfhd = tfhdDefaults
+            ? Mp4FullBox("tfhd", 0, 0x020000u | 0x8u | 0x10u,
+                Mp4U32(1), Mp4U32(duration), Mp4U32((uint)sample.Length))
+            : Mp4FullBox("tfhd", 0, 0, Mp4U32(1));
         var tfdt = Mp4FullBox("tfdt", 0, 0, Mp4U32(0));
         var moof = BuildMoof(0);
         var dataOffset = moof.Length + 8; // skip the mdat size/type header
@@ -572,8 +605,10 @@ public class DashManifestTests
 
         byte[] BuildMoof(long offset)
         {
-            var trun = Mp4FullBox("trun", 0, 0x1 | 0x100 | 0x200,
-                Mp4U32(1), Mp4I32(offset), Mp4U32(duration), Mp4U32((uint)sample.Length));
+            var trun = tfhdDefaults
+                ? Mp4FullBox("trun", 0, 0x1, Mp4U32(1), Mp4I32(offset))
+                : Mp4FullBox("trun", 0, 0x1 | 0x100 | 0x200,
+                    Mp4U32(1), Mp4I32(offset), Mp4U32(duration), Mp4U32((uint)sample.Length));
             return Mp4Box("moof", Mp4Box("traf", tfhd, tfdt, trun));
         }
     }

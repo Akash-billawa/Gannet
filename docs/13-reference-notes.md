@@ -2071,18 +2071,20 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   fetched part. `DownloadManager` routes a DASH row with `DashTextId` or an HLS
   row whose extension/description marks it as text before the media path, so a
   subtitle never triggers a video download.
-- VERIFY (subtitle tests): Core 190/190 with eight text-track tests: text
+- VERIFY (subtitle tests): Core 191/191 with nine text-track tests: text
   AdaptationSet parsing, text-only manifests, DASH sidecar VTT, HLS VTT merge,
-  AES-128 HLS subtitles, TTML document merge, and fragmented-MP4 wvtt/stpp
-  sample extraction. The shell exposes `--smoke-dash-text` and reports
-  `DASH_TEXT_IDS`/`STORE_DASH_TEXT_IDS`. Live media-panel runs on 2026-10-30
-  produced a 57-byte DASH VTT and a 53-byte HLS VTT in `Completed` state with
-  the text id persisted; the synthetic video fixtures in the same batch ended
-  in `Error` at the mux step, as expected for non-media bytes.
+  AES-128 HLS subtitles, TTML document merge, fragmented-MP4 wvtt/stpp sample
+  extraction, and tfhd default/base-offset handling. The shell exposes
+  `--smoke-dash-text` and reports `DASH_TEXT_IDS`/`STORE_DASH_TEXT_IDS`. Live
+  media-panel runs on 2026-10-30 produced a 57-byte DASH VTT and a 53-byte HLS
+  VTT in `Completed` state; the DASH row persisted its text id. The synthetic
+  video fixtures in the same batch ended in `Error` at the mux step, as
+  expected for non-media bytes.
 - LIMIT (subtitles): text tracks are fetched in one pass and are not resumable;
   pause/restart refetches the whole track. There is no checksum or size
-  revalidation. MP4 text extraction uses the first `mdhd` timescale and
-  `moof`-relative sample offsets; styling/position boxes are dropped (wvtt
+  revalidation. MP4 text extraction uses the first `mdhd` timescale;
+  explicit `base_data_offset`, `default-base-is-moof`, and tfhd default
+  duration/size are honored, but styling/position boxes are dropped (wvtt
   `payl` text only), and TTML is saved as merged XML rather than converted to
   VTT. DRM-protected text representations are rejected by the media path.
   Sidecars are independent rows, not attached to their video row, and
