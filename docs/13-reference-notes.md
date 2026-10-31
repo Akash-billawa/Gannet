@@ -2221,3 +2221,44 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - NOTE: the layout probe runs only under `--smoke-dialogs-report`; normal
   launches pay no cost. Reducing the height scrolls the details instead of
   hiding the action bar.
+
+## 2026-10-31 - YouTube "Requested format is not available" fixed
+
+- BUG: real media-panel YouTube rows failed with
+  `ERROR: [youtube] <id>: Requested format is not available. Use
+  --list-formats for a list of available formats` (seven rows: watch pages,
+  Shorts, and a 2160p request), while older videos like `jNQXAC9IVRw` kept
+  working. Verbose runs with the bundled yt-dlp 2026.10.21 exposed the cause:
+  `YouTube extraction without a JS runtime has been deprecated, and some
+  formats may be missing` - on some videos that leaves zero downloadable
+  formats, so the app's `bv*+ba/b` selector matches nothing. Stale captured
+  account cookies aggravated it (`The provided YouTube account cookies are no
+  longer valid. They have likely been rotated in the browser`), and re-running
+  the app's exact command later succeeded, confirming the zero-format response
+  is transient on top of the missing runtime.
+- FIX (tooling): `publish_out\yt-dlp.exe` updated 2026.10.21 -> 2026.10.26
+  (SHA-256 `f5389d36...d6d177a7d` verified against the release's
+  `SHA2-256SUMS`; 23,575,744 bytes) and copied into the installed app folder,
+  which `ResolveYtDlpPath` prefers.
+- FIX (Shell, `DownloadManager`): a new `ResolveJsRuntimeArg` finds `deno.exe`
+  or `node.exe` on PATH and passes `--js-runtimes node` when only Node.js is
+  present (deno is yt-dlp's default, so it needs no flag). The video run was
+  refactored into a local `RunAttemptAsync` with a retry ladder: when the first
+  attempt fails and its stderr contains the rotated-cookies warning or the
+  format-unavailable error, the same extraction is retried once anonymously
+  (without `--cookies`) before the row is failed with yt-dlp's last stderr
+  line. The subtitle path passes the same JS-runtime flag.
+- VERIFY: the installed app (old Shell code + the 2026.10.26 binary) completed
+  the previously failing `uYnHi42lHpw` Short at 1080p through a
+  `ReaDM.Capture` pipe capture: 9,040,806 bytes, `ftypisom` header, SHA-256
+  `763AA839...09425ED4`, State=Completed, no `.part`; the test row was removed
+  surgically and the user's 30-row store (including the seven failed rows
+  ready for Retry) was untouched.
+- LIMIT: the installed Shell still runs the pre-retry code until the next
+  installer build, so retrying the seven failed rows relies on the newer
+  yt-dlp binary alone (proven sufficient for this failure). The repo's
+  installer rebuild was deferred on purpose: the working tree currently holds
+  the user's in-progress UI work (MainWindow.xaml, QueueScheduler,
+  ScheduleGrid.cs, ...), and the `dist\SetupReaDM.exe` built at 11:14 embeds
+  it, so it must not be smoke-installed or shipped until that work is
+  committed. The JS-runtime flag and cookie-stale retry land with that build.

@@ -779,6 +779,35 @@ public sealed class DownloadManager
         return appDir;
     }
 
+    // yt-dlp 2026.10+ deprecates YouTube extraction without a JavaScript
+    // runtime, which can leave a video with zero downloadable formats ("Error:
+    // Requested format is not available"). deno is its default runtime; when
+    // only Node.js is installed, opt it in explicitly.
+    private static string? ResolveJsRuntimeArg()
+    {
+        if (FindOnPath("deno.exe") is not null) return null;
+        return FindOnPath("node.exe") is null ? null : "node";
+    }
+
+    private static string? FindOnPath(string fileName)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        foreach (var dir in path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                var candidate = Path.Combine(dir, fileName);
+                if (File.Exists(candidate)) return candidate;
+            }
+            catch
+            {
+                // Skip malformed PATH entries.
+            }
+        }
+        return null;
+    }
+
     // The connector's caption row carries the timedtext URL, which is only
     // usable through yt-dlp's signed/HLS path; the bare URL returns an empty
     // body. The language is in the URL query, and the watch page is the referrer.
@@ -874,104 +903,122 @@ public sealed class DownloadManager
             var downloadUrl = IsYouTubeUrl(row.Url) ? row.Url : (IsYouTubeUrl(row.Referrer) ? row.Referrer : row.Url);
             cookieFile = WriteNetscapeCookieFile(row.BrowserCookies);
 
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = ytDlpPath,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-                StandardErrorEncoding = System.Text.Encoding.UTF8
-            };
+            var jsRuntimeArg = ResolveJsRuntimeArg();
 
-            psi.ArgumentList.Add("--no-playlist");
-            psi.ArgumentList.Add("--newline");
-            psi.ArgumentList.Add("--ffmpeg-location");
-            psi.ArgumentList.Add(ffmpegDir);
-
-            if (isAudioOnly)
+            async Task<(int ExitCode, string Error)> RunAttemptAsync(bool useCookies)
             {
-                psi.ArgumentList.Add("-f");
-                psi.ArgumentList.Add("ba/b");
-                psi.ArgumentList.Add("-x");
-                psi.ArgumentList.Add("--audio-format");
-                psi.ArgumentList.Add("m4a");
-            }
-            else
-            {
-                var targetHeight = 1080;
-                if (int.TryParse(targetQual, out var h) && h > 0)
+                var psi = new System.Diagnostics.ProcessStartInfo
                 {
-                    targetHeight = h;
+                    FileName = ytDlpPath,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                    StandardErrorEncoding = System.Text.Encoding.UTF8
+                };
+
+                psi.ArgumentList.Add("--no-playlist");
+                psi.ArgumentList.Add("--newline");
+                psi.ArgumentList.Add("--ffmpeg-location");
+                psi.ArgumentList.Add(ffmpegDir);
+                if (jsRuntimeArg is not null)
+                {
+                    psi.ArgumentList.Add("--js-runtimes");
+                    psi.ArgumentList.Add(jsRuntimeArg);
                 }
-                psi.ArgumentList.Add("-S");
-                psi.ArgumentList.Add($"res:{targetHeight},ext:mp4:m4a");
-                psi.ArgumentList.Add("-f");
-                psi.ArgumentList.Add("bv*+ba/b");
-                psi.ArgumentList.Add("--merge-output-format");
-                psi.ArgumentList.Add("mp4");
-            }
 
-            if (!string.IsNullOrWhiteSpace(row.Referrer))
-            {
-                psi.ArgumentList.Add("--referer");
-                psi.ArgumentList.Add(row.Referrer);
-            }
-            if (!string.IsNullOrWhiteSpace(row.UserAgent))
-            {
-                psi.ArgumentList.Add("--user-agent");
-                psi.ArgumentList.Add(row.UserAgent.Trim());
-            }
-            if (cookieFile is not null)
-            {
-                psi.ArgumentList.Add("--cookies");
-                psi.ArgumentList.Add(cookieFile);
-            }
-            psi.ArgumentList.Add("-o");
-            psi.ArgumentList.Add(tempTarget);
-            psi.ArgumentList.Add(downloadUrl);
-
-            using var process = new System.Diagnostics.Process { StartInfo = psi };
-            var errorBuilder = new System.Text.StringBuilder();
-            process.OutputDataReceived += (_, e) =>
-            {
-                if (string.IsNullOrWhiteSpace(e.Data)) return;
-                var match = System.Text.RegularExpressions.Regex.Match(e.Data, @"\[download\]\s+(\d+\.?\d*)%\s+of\s+~?\s*(\d+\.?\d*)\s*([KMG]iB)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (match.Success)
+                if (isAudioOnly)
                 {
-                    if (double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var pct) &&
-                        double.TryParse(match.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var szVal))
+                    psi.ArgumentList.Add("-f");
+                    psi.ArgumentList.Add("ba/b");
+                    psi.ArgumentList.Add("-x");
+                    psi.ArgumentList.Add("--audio-format");
+                    psi.ArgumentList.Add("m4a");
+                }
+                else
+                {
+                    var targetHeight = 1080;
+                    if (int.TryParse(targetQual, out var h) && h > 0)
                     {
-                        var unit = match.Groups[3].Value.ToLowerInvariant();
-                        long mult = unit.StartsWith("g") ? (1L << 30) : unit.StartsWith("m") ? (1L << 20) : (1L << 10);
-                        var totalBytes = (long)(szVal * mult);
-                        var downloaded = (long)(totalBytes * (pct / 100.0));
-                        row.NoteProgress(downloaded, totalBytes);
+                        targetHeight = h;
                     }
+                    psi.ArgumentList.Add("-S");
+                    psi.ArgumentList.Add($"res:{targetHeight},ext:mp4:m4a");
+                    psi.ArgumentList.Add("-f");
+                    psi.ArgumentList.Add("bv*+ba/b");
+                    psi.ArgumentList.Add("--merge-output-format");
+                    psi.ArgumentList.Add("mp4");
                 }
-            };
-            process.ErrorDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrWhiteSpace(e.Data))
+
+                if (!string.IsNullOrWhiteSpace(row.Referrer))
                 {
-                    lock (errorBuilder)
-                    {
-                        errorBuilder.AppendLine(e.Data);
-                    }
+                    psi.ArgumentList.Add("--referer");
+                    psi.ArgumentList.Add(row.Referrer);
                 }
-            };
+                if (!string.IsNullOrWhiteSpace(row.UserAgent))
+                {
+                    psi.ArgumentList.Add("--user-agent");
+                    psi.ArgumentList.Add(row.UserAgent.Trim());
+                }
+                if (useCookies && cookieFile is not null)
+                {
+                    psi.ArgumentList.Add("--cookies");
+                    psi.ArgumentList.Add(cookieFile);
+                }
+                psi.ArgumentList.Add("-o");
+                psi.ArgumentList.Add(tempTarget);
+                psi.ArgumentList.Add(downloadUrl);
 
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+                using var process = new System.Diagnostics.Process { StartInfo = psi };
+                var errorBuilder = new System.Text.StringBuilder();
+                process.OutputDataReceived += (_, e) =>
+                {
+                    if (string.IsNullOrWhiteSpace(e.Data)) return;
+                    var match = System.Text.RegularExpressions.Regex.Match(e.Data, @"\[download\]\s+(\d+\.?\d*)%\s+of\s+~?\s*(\d+\.?\d*)\s*([KMG]iB)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (match.Success)
+                    {
+                        if (double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var pct) &&
+                            double.TryParse(match.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var szVal))
+                        {
+                            var unit = match.Groups[3].Value.ToLowerInvariant();
+                            long mult = unit.StartsWith("g") ? (1L << 30) : unit.StartsWith("m") ? (1L << 20) : (1L << 10);
+                            var totalBytes = (long)(szVal * mult);
+                            var downloaded = (long)(totalBytes * (pct / 100.0));
+                            row.NoteProgress(downloaded, totalBytes);
+                        }
+                    }
+                };
+                process.ErrorDataReceived += (_, e) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(e.Data))
+                    {
+                        lock (errorBuilder)
+                        {
+                            errorBuilder.AppendLine(e.Data);
+                        }
+                    }
+                };
 
-            using var reg = token.Register(() =>
-            {
-                try { if (!process.HasExited) process.Kill(true); } catch { }
-            });
+                process.Start();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
 
-            await process.WaitForExitAsync(token);
+                using var reg = token.Register(() =>
+                {
+                    try { if (!process.HasExited) process.Kill(true); } catch { }
+                });
+
+                await process.WaitForExitAsync(token);
+                string err;
+                lock (errorBuilder)
+                {
+                    err = errorBuilder.ToString().Trim();
+                }
+                return (process.ExitCode, err);
+            }
+
+            var attempt = await RunAttemptAsync(cookieFile is not null);
 
             if (row.RunGeneration != generation) return;
 
@@ -981,14 +1028,27 @@ public sealed class DownloadManager
                 return;
             }
 
-            if (process.ExitCode != 0)
+            // YouTube rotates account cookies server-side; a stale captured set
+            // can gate the format list ("Requested format is not available").
+            // Retry once anonymously before surfacing the failure.
+            if (attempt.ExitCode != 0 && cookieFile is not null
+                && (attempt.Error.Contains("cookies are no longer valid", StringComparison.OrdinalIgnoreCase)
+                    || attempt.Error.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase)))
             {
-                string err;
-                lock (errorBuilder)
+                attempt = await RunAttemptAsync(useCookies: false);
+                if (row.RunGeneration != generation) return;
+                if (token.IsCancellationRequested)
                 {
-                    err = errorBuilder.ToString().Trim();
+                    row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                    return;
                 }
-                var errMsg = !string.IsNullOrWhiteSpace(err) ? err.Split('\n').LastOrDefault()?.Trim() : $"Exit code {process.ExitCode}";
+            }
+
+            if (attempt.ExitCode != 0)
+            {
+                var errMsg = !string.IsNullOrWhiteSpace(attempt.Error)
+                    ? attempt.Error.Split('\n').LastOrDefault()?.Trim()
+                    : $"Exit code {attempt.ExitCode}";
                 row.SetTerminated(DownloadState.Error, errMsg ?? "YouTube download failed");
                 return;
             }
@@ -1097,6 +1157,12 @@ public sealed class DownloadManager
             psi.ArgumentList.Add(language);
             psi.ArgumentList.Add("--sub-format");
             psi.ArgumentList.Add("vtt");
+            var jsRuntimeArg = ResolveJsRuntimeArg();
+            if (jsRuntimeArg is not null)
+            {
+                psi.ArgumentList.Add("--js-runtimes");
+                psi.ArgumentList.Add(jsRuntimeArg);
+            }
             if (!string.IsNullOrWhiteSpace(row.Referrer))
             {
                 psi.ArgumentList.Add("--referer");
