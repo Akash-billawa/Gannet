@@ -426,6 +426,17 @@ public sealed class DownloadRow : INotifyPropertyChanged
     private List<(long ticks, long bytes)> _ticks = new();
     private long _activeStartedTicks;
     private long _activeElapsedTicks;
+    // Monotonic display floor: the highest percentage this run has shown, so a
+    // growing size estimate can never walk the bar or readout backward. It
+    // resets only when a run genuinely restarts from zero (fresh start,
+    // retry, redownload) - a resume reports seeded bytes and keeps it.
+    private double _percentFloor;
+    // True while the reported total is a live estimate (yt-dlp "~" sizes);
+    // SizeText prefixes those with ~ until an exact total arrives.
+    private bool _totalIsEstimate;
+    // Optional stage label for multi-stream jobs ("Downloading video (1/2)",
+    // "Downloading audio (2/2)", "Merging streams...").
+    private string? _phaseText;
 
     private string FileName => Path.GetFileName(TargetPath);
     public DownloadState State
@@ -464,9 +475,17 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     public string FileNameText => FileName;
     public override string ToString() => FileNameText;
-    public string SizeText => HumanSize(Math.Max(_total, _downloaded));
-    public string PercentText => _total <= 0 && _downloaded <= 0 ? "--" : $"{Math.Min(100.0, 100.0 * _downloaded / Math.Max(Math.Max(_total, _downloaded), 1)):F1}%";
-    public double Percent => _total <= 0 && _downloaded <= 0 ? 0 : Math.Min(100.0, 100.0 * _downloaded / Math.Max(Math.Max(_total, _downloaded), 1));
+    public string SizeText => (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
+    public string PercentText => _total <= 0 && _downloaded <= 0 ? "--" : $"{Percent:F1}%";
+    public double Percent
+    {
+        get
+        {
+            if (_total <= 0 && _downloaded <= 0) return 0;
+            var current = Math.Min(100.0, 100.0 * _downloaded / Math.Max(Math.Max(_total, _downloaded), 1));
+            return Math.Max(current, _percentFloor);
+        }
+    }
     public string ConnectionsText => State is DownloadState.Running ? $"{Connections} conns" : "-";
     // Queue marker: numbered queue label while the row waits in the pending
     // queue (our single scheduler queue), blank while active or terminal.
@@ -927,13 +946,55 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     public void NoteProgress(long downloaded, long total)
     {
+        NoteProgress(downloaded, total, estimate: false);
+    }
+
+    // Core progress intake. `estimate` marks a live size estimate (yt-dlp's
+    // "~" totals): those display with a tilde and are smoothed - jitter below
+    // the stability threshold is absorbed so the denominator does not wobble
+    // between ticks, and the displayed percentage never moves backward unless
+    // the run genuinely restarts from zero (which also resets the floor).
+    public void NoteProgress(long downloaded, long total, bool estimate)
+    {
         lock (_lock)
         {
+            if (downloaded == 0 && _downloaded > 0) _percentFloor = 0;
             _downloaded = downloaded;
-            _total = total > 0 ? Math.Max(total, downloaded) : total;
+            if (total > 0)
+            {
+                if (_total > 0 && Math.Abs(total - _total) < Math.Max(64 * 1024, _total / 100))
+                {
+                    total = _total;
+                }
+                _total = Math.Max(total, downloaded);
+            }
+            else
+            {
+                _total = total;
+            }
+            _totalIsEstimate = estimate;
+            if (_total > 0 && _downloaded > 0)
+            {
+                var pct = Math.Min(100.0, 100.0 * _downloaded / _total);
+                if (pct > _percentFloor) _percentFloor = pct;
+            }
             _ticks.Add((Stopwatch.GetTimestamp(), downloaded));
             if (_ticks.Count > 256) _ticks.RemoveAt(0);
         }
+    }
+
+    public string? PhaseText { get { lock (_lock) return _phaseText; } }
+
+    // Stage label for multi-stream jobs; null clears it. Terminal states clear
+    // it in SetTerminated, so a completed row never advertises a stale stage.
+    public void NotePhase(string? text)
+    {
+        lock (_lock)
+        {
+            if (_phaseText == text) return;
+            _phaseText = text;
+        }
+        OnPropertyChanged(nameof(PhaseText));
     }
 
     public string ComputeSpeed()
@@ -995,6 +1056,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
         // Composite-row projections.
         OnPropertyChanged(nameof(IdentityMetaText));
+        OnPropertyChanged(nameof(PhaseText));
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsPaused));
         OnPropertyChanged(nameof(IsCompleted));
@@ -1034,6 +1096,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
             _state = state;
             _errorMessage = error;
             _ticks.Clear();
+            if (state is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled)
+            {
+                _phaseText = null;
+            }
             if (state == DownloadState.Running && !wasRunning)
             {
                 if (_activeStartedTicks == 0) _activeStartedTicks = Stopwatch.GetTimestamp();
@@ -1052,6 +1118,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(AverageSpeedText));
         OnPropertyChanged(nameof(ElapsedText));
+        OnPropertyChanged(nameof(PhaseText));
         RefreshUi();
     }
 

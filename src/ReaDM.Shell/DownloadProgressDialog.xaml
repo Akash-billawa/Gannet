@@ -25,7 +25,6 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
@@ -37,22 +36,25 @@
                         <TextBlock x:Name="FileText" FontSize="15" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="StatusText" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                        <TextBlock x:Name="PhaseValue" FontSize="11" Margin="0,2,0,0" Visibility="Collapsed"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
                     </StackPanel>
+                    <!-- 16px right padding keeps the largest readout off the
+                         window edge; tabular figures stop digit wobble. -->
                     <TextBlock x:Name="PercentText" Grid.Column="1" FontSize="22"
                                FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"
-                               VerticalAlignment="Center" Margin="12,0,0,0" />
+                               VerticalAlignment="Center" Margin="12,0,16,0"
+                               Typography.NumeralAlignment="Tabular" />
                 </Grid>
 
-                <ProgressBar x:Name="OverallBar" Grid.Row="1" Height="7" Margin="0,10,0,0"
-                             Minimum="0" Maximum="100" Value="0"
-                             Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource ModalSecondaryBorderBrush}" BorderThickness="0" />
-
-                <Border Grid.Row="2" Margin="0,10,0,0" Background="{DynamicResource InputBrush}"
+                <!-- The single unified progress bar: per-segment chart when the
+                     engine exposes segments, animated aggregate fill otherwise. -->
+                <Border Grid.Row="1" Margin="0,10,0,0" Background="{DynamicResource InputBrush}"
                         BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" BorderThickness="1" CornerRadius="3">
                     <Canvas x:Name="SegmentCanvas" Height="52" ClipToBounds="True" />
                 </Border>
 
-                <Border Grid.Row="3" Margin="0,8,0,0" Background="{DynamicResource InputBrush}"
+                <Border Grid.Row="2" Margin="0,8,0,0" Background="{DynamicResource InputBrush}"
                         BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" BorderThickness="1" CornerRadius="3">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="58">
                         <ItemsControl x:Name="ConnectionStates" Margin="6,6,6,2">
@@ -74,7 +76,7 @@
                     </ScrollViewer>
                 </Border>
 
-                <Grid Grid.Row="4" Margin="0,12,0,0">
+                <Grid Grid.Row="3" Margin="0,12,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="110" />
                         <ColumnDefinition Width="*" />
@@ -95,25 +97,31 @@
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
 
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Size:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="SizeValue" Grid.Row="1" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="SizeValue" Grid.Row="1" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"
+                               Typography.NumeralAlignment="Tabular" />
                     <TextBlock Grid.Row="1" Grid.Column="2" Text="Speed:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="SpeedValue" Grid.Row="1" Grid.Column="3" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="SpeedValue" Grid.Row="1" Grid.Column="3" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"
+                               Typography.NumeralAlignment="Tabular" />
 
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Average speed:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="AverageValue" Grid.Row="2" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="AverageValue" Grid.Row="2" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"
+                               Typography.NumeralAlignment="Tabular" />
                     <TextBlock Grid.Row="2" Grid.Column="2" Text="Time left:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="TimeLeftValue" Grid.Row="2" Grid.Column="3" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="TimeLeftValue" Grid.Row="2" Grid.Column="3" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"
+                               Typography.NumeralAlignment="Tabular" />
 
                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Transferred:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="TransferredValue" Grid.Row="3" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="TransferredValue" Grid.Row="3" Grid.Column="1" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"
+                               Typography.NumeralAlignment="Tabular" />
                     <TextBlock Grid.Row="3" Grid.Column="2" Text="Active time:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="ElapsedValue" Grid.Row="3" Grid.Column="3" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="ElapsedValue" Grid.Row="3" Grid.Column="3" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,5,0,0"
+                               Typography.NumeralAlignment="Tabular" />
 
                     <TextBlock x:Name="ResumeValue" Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="4"
                                Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,7,0,0" />
                 </Grid>
 
-                <CheckBox x:Name="DeletePartialCheck" Grid.Row="5"
+                <CheckBox x:Name="DeletePartialCheck" Grid.Row="4"
                           Content="Delete partial file when cancelling" IsChecked="True"
                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,12,0,0" />
             </Grid>

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using ReaDM.Core.Engine;
@@ -33,6 +34,13 @@ public partial class DownloadProgressDialog : Window
     private readonly Action<DownloadRow> _cancelDelete;
     private readonly DispatcherTimer _timer;
     private bool _terminal;
+    // Aggregate fill for stream rows (no per-segment snapshots); animated so
+    // the unified bar glides between ticks instead of snapping. The commanded
+    // width is tracked separately because the local Width property does not
+    // reflect a held animation's current value.
+    private Rectangle? _aggregateFill;
+    private double _aggregateCanvasWidth;
+    private double _aggregateFillWidth;
 
     public DownloadProgressDialog(DownloadRow row,
         Func<IReadOnlyList<ConnectionSnapshot>> snapshots,
@@ -71,8 +79,10 @@ public partial class DownloadProgressDialog : Window
         {
             FileText.Text = _row.FileNameText;
             StatusText.Text = _row.StatusText;
+            var phase = _row.PhaseText;
+            PhaseValue.Text = phase;
+            PhaseValue.Visibility = string.IsNullOrEmpty(phase) ? Visibility.Collapsed : Visibility.Visible;
             PercentText.Text = _row.PercentText;
-            OverallBar.Value = _row.Percent;
             PathValue.Text = _row.TargetPath;
             SizeValue.Text = _row.SizeText;
             SpeedValue.Text = _row.SpeedText;
@@ -103,7 +113,6 @@ public partial class DownloadProgressDialog : Window
 
     private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots)
     {
-        SegmentCanvas.Children.Clear();
         var width = SegmentCanvas.ActualWidth;
         if (double.IsNaN(width) || width < 2) width = 560;
         const double top = 4;
@@ -111,14 +120,30 @@ public partial class DownloadProgressDialog : Window
         var total = Math.Max(_row.TotalSize, _row.Downloaded);
         if (total <= 0) total = 1;
 
-        AddBar(0, top, width, height, RemainingBrush);
-
         if (snapshots.Count == 0)
         {
-            AddBar(0, top, width * _row.Percent / 100d, height, DownloadedBrush);
+            // Stream rows (HLS/DASH/yt-dlp) have no per-segment snapshots, so
+            // the chart used to mirror the old thin bar exactly. It is now the
+            // single unified bar: one background, one animated aggregate fill.
+            if (_aggregateFill is null || Math.Abs(_aggregateCanvasWidth - width) > 0.5)
+            {
+                SegmentCanvas.Children.Clear();
+                AddBar(0, top, width, height, RemainingBrush);
+                _aggregateFill = new Rectangle { Height = height, Fill = DownloadedBrush, Width = 0 };
+                Canvas.SetLeft(_aggregateFill, 0);
+                Canvas.SetTop(_aggregateFill, top);
+                SegmentCanvas.Children.Add(_aggregateFill);
+                _aggregateCanvasWidth = width;
+                _aggregateFillWidth = 0;
+            }
+            AnimateAggregateFill(Math.Clamp(width * _row.Percent / 100d, 0, width));
             return;
         }
 
+        _aggregateFill = null;
+        SegmentCanvas.Children.Clear();
+
+        AddBar(0, top, width, height, RemainingBrush);
         foreach (var segment in snapshots)
         {
             var length = Math.Max(segment.End - segment.Start + 1, 1);
@@ -129,6 +154,28 @@ public partial class DownloadProgressDialog : Window
             AddBar(x, top, w * ratio, height, DownloadedBrush);
             AddBar(x, top, Math.Min(2.5, w), height, StartBrush);
         }
+    }
+
+    private void AnimateAggregateFill(double target)
+    {
+        if (_aggregateFill is null) return;
+        if (Math.Abs(_aggregateFillWidth - target) < 0.5)
+        {
+            _aggregateFill.BeginAnimation(WidthProperty, null);
+            _aggregateFill.Width = target;
+            _aggregateFillWidth = target;
+            return;
+        }
+        var animation = new DoubleAnimation
+        {
+            From = _aggregateFillWidth,
+            To = target,
+            Duration = TimeSpan.FromMilliseconds(220),
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        animation.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        _aggregateFill.BeginAnimation(WidthProperty, animation);
+        _aggregateFillWidth = target;
     }
 
     private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots)

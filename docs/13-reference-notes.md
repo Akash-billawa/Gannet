@@ -2262,3 +2262,48 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   ScheduleGrid.cs, ...), and the `dist\SetupReaDM.exe` built at 11:14 embeds
   it, so it must not be smoke-installed or shipped until that work is
   committed. The JS-runtime flag and cookie-stale retry land with that build.
+
+## 2026-10-31 - progress dialog: monotonic percent, stream aggregation, single bar
+
+- BUG (backward progress): during fragmented/estimated downloads the displayed
+  total fluctuated (286 KB -> 4.5 MB -> 10.5 MB -> 7.5 MB), so the percentage
+  walked backward (44.6% -> 38.9% -> 33.3%).
+- BUG (stream overwrite): a job that streams video then audio reported each
+  file's own counter, so Size/Transferred/Average overwrote with the audio
+  stream's ~700 KB right before completion and only showed the merged ~8.7 MB
+  on the complete dialog.
+- BUG (layout): the 7 px `OverallBar` duplicated the segment chart for stream
+  rows (which draw one aggregate bar); the percent readout had no right
+  padding; and the 600x440 progress window was replaced by a 540x316 complete
+  window, so the frame shrank on completion.
+- FIX (models, `DownloadRow`): `NoteProgress` grew an `estimate` flag and a
+  monotonic `_percentFloor` - the percentage (`PercentText`, `Percent`, the
+  bar) can never move backward; the floor resets only when a run genuinely
+  restarts from zero (fresh start/retry/redownload report zero over a previous
+  report, while resumes report seeded bytes). Estimated totals display with a
+  `~` prefix and jitter below max(64 KB, 1%) is absorbed instead of wobbling
+  the denominator. A `PhaseText`/`NotePhase` stage label was added; terminal
+  states clear it.
+- FIX (yt-dlp handler): per-file reports are folded into a carried
+  accumulator (`carriedBytes + streamBytes`, `carriedBytes + streamTotal`), so
+  a video->audio job reports one cumulative monotonic pair; the active stream
+  is labelled `Downloading video (1/2)`, `Downloading audio (2/2)`,
+  `Downloading audio` (audio-only rows), or `Merging streams...` on
+  `[Merger]`/`[ExtractAudio]` lines.
+- FIX (dialog): the thin duplicate bar is gone - the segment chart is the
+  single unified bar, and stream rows get one aggregate fill animated with a
+  220 ms ease-out `DoubleAnimation` (the commanded width is tracked because
+  the local `Width` property does not reflect a held animation). The percent
+  readout gained 16 px right padding and `Typography.NumeralAlignment=Tabular`
+  (as do all numeric fields), and a phase line appears under the status.
+  `DownloadCompleteDialog` now opens at the progress window's exact 600x440
+  frame (same min sizes), so the transition no longer jumps.
+- VERIFY: Shell Release build green (0 errors); the built-in
+  `--smoke-dialogs-report` run against a local delayed server reported
+  `PROGRESS_SHOWN=True`, `PROGRESS_PERCENT=100.0%`, `PROGRESS_BARS=2`
+  (unified background + animated fill, no duplicate bar),
+  `COMPLETE_SHOWN=True` with `COMPLETE_SIZE=6291456`, `PAUSE_INSIDE=True` at
+  every probe width, `CANCEL_DELETE_REMOVED=True`, `DONE=1`; progress and
+  complete PNGs visually reviewed (single bar, padded percent, identical
+  frame). The mid-animation capture shows the fill gliding (220 ms), which is
+  the requested smooth tick animation.

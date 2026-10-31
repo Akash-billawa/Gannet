@@ -972,10 +972,36 @@ public sealed class DownloadManager
 
                 using var process = new System.Diagnostics.Process { StartInfo = psi };
                 var errorBuilder = new System.Text.StringBuilder();
+                // yt-dlp streams one job's files sequentially (video, then
+                // audio) and restarts its per-file counter each time, so raw
+                // per-file reports would overwrite Size/Transferred and drag
+                // the percentage backward right before completion. Finished
+                // streams are folded into a carried accumulator instead, and
+                // the active stream is labelled for the dialog.
+                var carriedBytes = 0L;
+                var streamBytes = 0L;
+                var streamIndex = 0;
+                row.NotePhase(null);
                 process.OutputDataReceived += (_, e) =>
                 {
                     if (string.IsNullOrWhiteSpace(e.Data)) return;
-                    var match = System.Text.RegularExpressions.Regex.Match(e.Data, @"\[download\]\s+(\d+\.?\d*)%\s+of\s+~?\s*(\d+\.?\d*)\s*([KMG]iB)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    var data = e.Data;
+                    if (data.Contains("[Merger]") || data.Contains("[ExtractAudio]"))
+                    {
+                        row.NotePhase("Merging streams...");
+                    }
+                    if (data.StartsWith("[download] Destination: ", StringComparison.Ordinal))
+                    {
+                        carriedBytes += streamBytes;
+                        streamBytes = 0;
+                        streamIndex++;
+                        row.NotePhase(isAudioOnly
+                            ? "Downloading audio"
+                            : streamIndex == 1 ? "Downloading video (1/2)"
+                            : streamIndex == 2 ? "Downloading audio (2/2)"
+                            : $"Downloading stream {streamIndex}");
+                    }
+                    var match = System.Text.RegularExpressions.Regex.Match(data, @"\[download\]\s+(\d+\.?\d*)%\s+of\s+~?\s*(\d+\.?\d*)\s*([KMG]iB)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if (match.Success)
                     {
                         if (double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var pct) &&
@@ -983,9 +1009,10 @@ public sealed class DownloadManager
                         {
                             var unit = match.Groups[3].Value.ToLowerInvariant();
                             long mult = unit.StartsWith("g") ? (1L << 30) : unit.StartsWith("m") ? (1L << 20) : (1L << 10);
-                            var totalBytes = (long)(szVal * mult);
-                            var downloaded = (long)(totalBytes * (pct / 100.0));
-                            row.NoteProgress(downloaded, totalBytes);
+                            var streamTotal = (long)(szVal * mult);
+                            var done = Math.Min((long)(streamTotal * (pct / 100.0)), streamTotal);
+                            if (done > streamBytes) streamBytes = done;
+                            row.NoteProgress(carriedBytes + streamBytes, carriedBytes + streamTotal, estimate: true);
                         }
                     }
                 };
