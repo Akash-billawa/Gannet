@@ -868,7 +868,7 @@ public sealed class DownloadManager
             {
                 baseName = baseName.Replace(ch, '_');
             }
-            var ext = isAudioOnly ? ".mp3" : ".mp4";
+            var ext = isAudioOnly ? ".m4a" : ".mp4";
             var tempTarget = Path.Combine(targetDir, baseName + ext);
 
             var downloadUrl = IsYouTubeUrl(row.Url) ? row.Url : (IsYouTubeUrl(row.Referrer) ? row.Referrer : row.Url);
@@ -896,7 +896,7 @@ public sealed class DownloadManager
                 psi.ArgumentList.Add("ba/b");
                 psi.ArgumentList.Add("-x");
                 psi.ArgumentList.Add("--audio-format");
-                psi.ArgumentList.Add("mp3");
+                psi.ArgumentList.Add("m4a");
             }
             else
             {

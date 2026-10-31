@@ -2121,6 +2121,14 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   4 cues, SHA-256 `7611678E...4F6E50D1`). All four completed with no `.part`
   or temp subtitle directories, and the live 28-row store was restored
   byte-for-byte afterward.
+- VERIFY (YouTube audio): the panel's audio row was labeled M4A while the
+  yt-dlp path requested an MP3 transcode and wrote `Me at the zoo.mp3`. The
+  audio branch now asks yt-dlp for `--audio-format m4a` and uses an `.m4a`
+  target, and the connector names the row `title.m4a`, so the label and the
+  saved file agree. The rebuilt installer passed `--smoke-install`, and the
+  installed Release build then saved `Me at the zoo.m4a` at 282,709 bytes with
+  an `ftypM4A` header (SHA-256 `439BBC20...E13429A0`), State=Completed, no
+  `.part`; the live 28-row store was restored afterward.
 - LIMIT (YouTube captions): the row needs `yt-dlp.exe`; private, region-locked,
   or DRM tracks surface yt-dlp's last stderr line; progress is a single
   completion edge with no byte meter. Only the known YouTube timedtext hosts

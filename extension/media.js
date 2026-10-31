@@ -648,7 +648,7 @@
         sizeStr: aSizeStr,
         targetQuality: "audio",
         name: `${title} - 128 kbps (M4A) [Audio only]${aSizeStr ? ", " + aSizeStr : ""}`,
-        downloadFileName: safeFileName(title, "mp3")
+        downloadFileName: safeFileName(title, "m4a")
       });
 
       // Subtitle / Caption tracks
