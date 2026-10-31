@@ -2106,6 +2106,21 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   VTT at 440 bytes / 6 cues with a `WEBVTT` header (SHA-256
   `5C7FCF32...C392EC71`), with no `.part` or temp subtitle directories left;
   the live profile was restored byte-for-byte afterward.
+- VERIFY (YouTube panel): a real Chromium run with the unpacked connector
+  loaded the watch page and the panel reported 5 rows: 240p and 144p video, the
+  128 kbps M4A audio, and English and German VTT captions. Clicking the 240p
+  row, then reopening the panel and clicking the English subtitle row, sent
+  each item through the real native host; both completed with the same
+  533,932-byte MP4 and 440-byte / 6-cue VTT hashes above, no `.part` files, and
+  the live 28-row store was restored afterward.
+- VERIFY (YouTube Download all): one click on the panel's `Download all`
+  queued exactly four rows and excluded the 144p variant: the 240p MP4
+  (533,932 bytes, same SHA-256), the audio row saved as `Me at the zoo.mp3`
+  (120,621 bytes, ID3 header, SHA-256 `0661FDD5...27F8E800`), and both VTT
+  captions (English 440 bytes / 6 cues, same SHA-256; German 339 bytes /
+  4 cues, SHA-256 `7611678E...4F6E50D1`). All four completed with no `.part`
+  or temp subtitle directories, and the live 28-row store was restored
+  byte-for-byte afterward.
 - LIMIT (YouTube captions): the row needs `yt-dlp.exe`; private, region-locked,
   or DRM tracks surface yt-dlp's last stderr line; progress is a single
   completion edge with no byte meter. Only the known YouTube timedtext hosts
