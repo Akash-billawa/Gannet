@@ -1,10 +1,11 @@
 # Builds the one-file ReaDM installer (SetupReaDM.exe):
 #   1. Release self-contained publishes of Shell (app/) + Host (host/)
-#   2. payload.zip = those two folders
-#   3. Installer publish (Release self-contained single-file) with payload.zip embedded
-#   4. dist\SetupReaDM.exe
-# Payload size is dominated by the self-contained WPF app (~100-200 MB by design in v1;
-# framework-dependent layout is a later optimization).
+#   2. yt-dlp.exe + ffmpeg.exe from publish_out/ are staged into app/ with notices
+#   3. payload.zip = those two folders
+#   4. Installer publish (Release self-contained single-file) with payload.zip embedded
+#   5. dist\SetupReaDM.exe
+# Payload size is dominated by the self-contained WPF app and FFmpeg (~100-300 MB
+# by design in v1; framework-dependent layout is a later optimization).
 # Note: run the dev smokes from src\ReaDM.Installer\bin (Debug) per docs/02; this script
 # produces the END USER artifact only.
 # Uses: ReaDM build env (C:\REA\tools\dotnet-sdk8 on PATH).
@@ -17,9 +18,35 @@ $zipPath = Join-Path $root 'src\ReaDM.Installer\payload.zip'
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 $stale = Get-ChildItem (Join-Path $zipPath '..') -Filter 'payload-*'
 if ($stale) { $stale | Remove-Item -Recurse -Force }
+foreach ($stage in 'stage-app', 'stage-host', 'stage-payload') {
+  $path = Join-Path $root "packaging\$stage"
+  if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+}
 
 Write-Host '= 1 =', 'publish Shell (self-contained folder)'
 dotnet publish (Join-Path $root 'src\ReaDM.Shell\ReaDM.Shell.csproj') -c Release -r win-x64 --self-contained true -o (Join-Path $root 'packaging\stage-app') | Select-String -Pattern 'error|Error' | Select-Object -First 10
+
+Write-Host '= 1b =', 'stage yt-dlp + FFmpeg'
+$stageApp = Join-Path $root 'packaging\stage-app'
+$toolRoot = Join-Path $root 'publish_out'
+foreach ($tool in 'yt-dlp.exe', 'ffmpeg.exe') {
+  $src = Join-Path $toolRoot $tool
+  if (-not (Test-Path $src)) { throw "missing $src - put $tool in publish_out before building the installer" }
+  Copy-Item $src $stageApp -Force
+}
+$notices = @(
+  'ReaDM third-party notices',
+  '',
+  'yt-dlp (yt-dlp.exe)',
+  'License: Unlicense (public domain dedication)',
+  'Source: https://github.com/yt-dlp/yt-dlp',
+  '',
+  'FFmpeg (ffmpeg.exe)',
+  'License: GPLv3 (this build uses --enable-gpl --enable-version3)',
+  'License text: https://www.gnu.org/licenses/gpl-3.0.html',
+  'Source: https://ffmpeg.org/download.html'
+)
+Set-Content -Path (Join-Path $stageApp 'THIRD-PARTY-NOTICES.txt') -Value $notices -Encoding utf8
 
 Write-Host '= 2 =', 'publish Host (self-contained folder)'
 dotnet publish (Join-Path $root 'src\ReaDM.Host\ReaDM.Host.csproj') -c Release -r win-x64 --self-contained true -o (Join-Path $root 'packaging\stage-host') | Select-String -Pattern 'error|Error' | Select-Object -First 10

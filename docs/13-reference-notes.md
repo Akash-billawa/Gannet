@@ -2106,13 +2106,21 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   VTT at 440 bytes / 6 cues with a `WEBVTT` header (SHA-256
   `5C7FCF32...C392EC71`), with no `.part` or temp subtitle directories left;
   the live profile was restored byte-for-byte afterward.
-- LIMIT (YouTube captions): the row needs `yt-dlp.exe`; the installer does not
-  bundle it or `ffmpeg.exe` yet, so a clean install without those binaries
-  fails with a clear error until packaging ships them. The download uses the
-  row/referrer watch URL rather than the signed per-video URL, so private,
-  region-locked, or DRM tracks surface yt-dlp's last stderr line; progress is a
-  single completion edge with no byte meter. Only the known YouTube timedtext
-  hosts are intercepted, and the connector change still needs a browser reload.
+- LIMIT (YouTube captions): the row needs `yt-dlp.exe`; private, region-locked,
+  or DRM tracks surface yt-dlp's last stderr line; progress is a single
+  completion edge with no byte meter. Only the known YouTube timedtext hosts
+  are intercepted, and the connector change still needs a browser reload.
+- VERIFY (installer tools): `packaging/build-installer.ps1` now stages
+  `yt-dlp.exe` and `ffmpeg.exe` from `publish_out/` into `app/` before zipping
+  the payload, writes `THIRD-PARTY-NOTICES.txt` (yt-dlp Unlicense; FFmpeg
+  GPLv3), and fails the build if either tool is missing. This keeps a clean
+  install self-sufficient instead of relying on the `publish_out` fallback.
+  The rebuilt artifact (`payload.zip` 184 MB, `SetupReaDM.exe` 338 MB) embedded
+  both tools plus the notices; `SetupReaDM.exe --smoke-install` reported
+  `INSTALL-OK`, and the installed Release build then passed the same
+  `ReaDM.Capture` YouTube run from its own `app\yt-dlp.exe`/`app\ffmpeg.exe`:
+  533,932-byte MP4 and 440-byte / 6-cue VTT with the same SHA-256 values, no
+  `.part` or temp directories, 28-row live store unchanged by the installer.
 
 ## 2026-10-30 - Google Drive warning-page takeover and probe filename
 
