@@ -715,6 +715,29 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public bool ShowDeleteAction => State == DownloadState.Completed;
     public bool ShowTelemetryDetail => !IsError;
     public bool ShowPercentDisplay => State != DownloadState.Error || (Downloaded > 0 && TotalSize > 0);
+    // The fixed 160px timeline track gets one short, scannable line. Keeping
+    // the sentence here (instead of composing it in XAML) guarantees every
+    // state starts at the same X coordinate with the same vocabulary.
+    public string TimelineText => State switch
+    {
+        DownloadState.Running => TimeLeftText is "--" or ""
+            ? $"{Connections} connections"
+            : $"{TimeLeftText} left",
+        DownloadState.Paused when IsHeld => "Waiting for confirmation",
+        DownloadState.Paused => "Resumable",
+        DownloadState.Completed => string.IsNullOrEmpty(CompletedAgoText)
+            ? "Completed"
+            : $"Completed {CompletedAgoText}",
+        DownloadState.Queued => $"In {QueueDisplayShort}",
+        DownloadState.Error => ErrorLogText,
+        DownloadState.Cancelled => "Cancelled",
+        DownloadState.Probing => "Contacting server",
+        _ => ""
+    };
+    // The payload track shows the total on top and the live percentage beneath
+    // it only while a transfer has meaningful progress to report.
+    public bool ShowInlinePercent => (State is DownloadState.Running or DownloadState.Paused
+        or DownloadState.Probing) && Percent > 0;
     public string ErrorLogText => string.IsNullOrWhiteSpace(_errorMessage) ? "Download failed" : _errorMessage!;
     public bool HasReferrer => !string.IsNullOrWhiteSpace(Referrer);
     public string ReferrerTooltipText => HasReferrer ? Referrer : "No referrer captured";
@@ -1067,6 +1090,8 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowDeleteAction));
         OnPropertyChanged(nameof(ShowTelemetryDetail));
         OnPropertyChanged(nameof(ShowPercentDisplay));
+        OnPropertyChanged(nameof(TimelineText));
+        OnPropertyChanged(nameof(ShowInlinePercent));
         OnPropertyChanged(nameof(ErrorLogText));
         OnPropertyChanged(nameof(StateLabel));
         OnPropertyChanged(nameof(StateBrush));

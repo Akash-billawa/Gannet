@@ -292,6 +292,7 @@ public partial class MainWindow
         _settings.Save();
         ScheduleNextWake();
         RebuildTree();
+        if (_scheduleViewActive) RefreshScheduleView();
     }
 
     private void EnsureQueueDefinitions()

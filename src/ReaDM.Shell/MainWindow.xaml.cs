@@ -11,6 +11,8 @@ using System.Windows.Threading;
 using ReaDM.Core.Engine;
 using ReaDM.Core.Grabber;
 using ReaDM.Core.Models;
+using ReaDM.Core.Scheduling;
+using ReaDM.Shell.Controls;
 
 namespace ReaDM.Shell;
 
@@ -47,6 +49,10 @@ public partial class MainWindow : Window
     // pages are rewritten once, after the last row settles.
     private readonly HashSet<string> _pendingOfflineProjects = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _offlineRewriteTimer;
+    // In-canvas temporal matrix state. The week always starts on Monday.
+    private readonly DispatcherTimer _scheduleClockTimer;
+    private DateTime _scheduleWeekStart = WeekStartFor(DateTime.Today);
+    private bool _scheduleViewActive;
     // One modeless Grabber window per project, keyed by project id.
     private readonly Dictionary<string, GrabberDialog> _grabberWindows = new(StringComparer.OrdinalIgnoreCase);
     private bool DialogUiEnabled => !App.SmokeMode || App.DialogSmoke;
@@ -75,6 +81,13 @@ public partial class MainWindow : Window
         _refreshTimer.Tick += OnRefreshTick;
         _offlineRewriteTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1.5) };
         _offlineRewriteTimer.Tick += OnOfflineRewriteTick;
+        _scheduleClockTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(30) };
+        _scheduleClockTimer.Tick += (_, _) =>
+        {
+            if (_scheduleViewActive) ScheduleGrid.Now = DateTime.Now;
+        };
+        _scheduleClockTimer.Start();
+        ScheduleGrid.BlockClicked += OnScheduleBlockClicked;
         PreviewKeyDown += OnWindowKeyDown;
         InitTray();
         if (_settings.DropTargetVisible)
@@ -658,7 +671,7 @@ public partial class MainWindow : Window
 
     private void UpdateViewState()
     {
-        if (Downloads is null || ViewTitle is null || ViewCount is null) return;
+        if (Downloads is null || ViewTitle is null || ViewCount is null || ViewCountBadge is null) return;
 
         var total = _manager.Rows.Count;
         var visible = _view.Cast<DownloadRow>().Count();
@@ -670,9 +683,10 @@ public partial class MainWindow : Window
             : string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
                 ? _statusFilter
                 : $"{label} · {_statusFilter}";
-        ViewCount.Text = visible == total
-            ? $"{visible} {(visible == 1 ? "download" : "downloads")}"
-            : $"{visible} of {total}";
+        // The rail already owns the total count. Only surface the badge when a
+        // filter hides rows, so the same number never appears twice on screen.
+        ViewCountBadge.Visibility = visible == total ? Visibility.Collapsed : Visibility.Visible;
+        ViewCount.Text = $"{visible} of {total}";
 
         if (EmptyState is null || EmptyStateTitle is null || EmptyStateBody is null) return;
         if (visible > 0)
@@ -1543,7 +1557,11 @@ public partial class MainWindow : Window
     private void Persist(bool allowEmpty)
     {
         DownloadStore.Save(_manager.Rows, allowEmpty);
-        StatusLine.Text = $"{_manager.Rows.Count} tracked - {_manager.ActiveRuns} running - {_manager.QueuedCount} queued";
+        var running = _manager.ActiveRuns;
+        var queued = _manager.QueuedCount;
+        StatusLine.Text = running == 0 && queued == 0
+            ? "Ready"
+            : $"{running} running \u00b7 {queued} queued";
     }
 
     private void OnRefreshTick(object? sender, EventArgs e)
@@ -2689,6 +2707,7 @@ public partial class MainWindow : Window
         }
         StatusLine.Text = $"{project.Name}: {GrabberSchedule.Describe(project)}";
         RebuildTree();
+        if (_scheduleViewActive) RefreshScheduleView();
     }
 
     private void StopGrabberSchedule(GrabberProject project)
@@ -3545,7 +3564,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnScheduler(object sender, RoutedEventArgs e) => OpenQueueScheduler();
+    private void OnScheduler(object sender, RoutedEventArgs e) => ToggleScheduleView();
 
     private void OnStartQueue(object sender, RoutedEventArgs e) => StartQueueNow(SelectedQueueLane());
 
@@ -5506,6 +5525,254 @@ public partial class MainWindow : Window
             }
         };
         row.PropertyChanged += handler;
+    }
+    // --- Temporal queue matrix ------------------------------------------------
+    // Monday normalization and midnight splitting/clipping live in Core so both
+    // the canvas and the scheduler reason about one implementation.
+    private static DateTime WeekStartFor(DateTime date) => ScheduleTimeline.WeekStart(date);
+
+    private void ToggleScheduleView()
+    {
+        if (ScheduleView is null || DownloadView is null || SchedulerButton is null) return;
+        _scheduleViewActive = !_scheduleViewActive;
+        ScheduleView.Visibility = _scheduleViewActive ? Visibility.Visible : Visibility.Collapsed;
+        DownloadView.Visibility = _scheduleViewActive ? Visibility.Collapsed : Visibility.Visible;
+        SchedulerButton.Tag = _scheduleViewActive ? "active" : null;
+        if (!_scheduleViewActive)
+        {
+            StatusLine.Text = "Ready";
+            return;
+        }
+
+        _scheduleWeekStart = WeekStartFor(DateTime.Today);
+        RefreshScheduleView();
+        var offset = Math.Max(0, (DateTime.Now.Hour - 2) * ScheduleGrid.HourHeight);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
+            new Action(() => ScheduleScroll.ScrollToVerticalOffset(offset)));
+        StatusLine.Text = "Schedule matrix: queue and Grabber windows for the selected week.";
+    }
+
+    private void OnSchedulePrevWeek(object sender, RoutedEventArgs e)
+    {
+        _scheduleWeekStart = _scheduleWeekStart.AddDays(-7);
+        RefreshScheduleView();
+    }
+
+    private void OnScheduleNextWeek(object sender, RoutedEventArgs e)
+    {
+        _scheduleWeekStart = _scheduleWeekStart.AddDays(7);
+        RefreshScheduleView();
+    }
+
+    private void OnScheduleToday(object sender, RoutedEventArgs e)
+    {
+        _scheduleWeekStart = WeekStartFor(DateTime.Today);
+        RefreshScheduleView();
+        var offset = Math.Max(0, (DateTime.Now.Hour - 2) * ScheduleGrid.HourHeight);
+        ScheduleScroll.ScrollToVerticalOffset(offset);
+    }
+
+    private void OnScheduleOpenDialog(object sender, RoutedEventArgs e)
+    {
+        OpenQueueScheduler();
+        if (_scheduleViewActive) RefreshScheduleView();
+    }
+
+    private void OnScheduleBlockClicked(object? sender, ScheduleBlockClickedEventArgs e)
+    {
+        if (e.Block.Payload is GrabberProject project)
+        {
+            ScheduleGrabberProject(project);
+        }
+        else if (e.Block.Payload is QueueDefinition definition)
+        {
+            OpenQueueScheduler(definition.Name);
+        }
+        if (_scheduleViewActive) RefreshScheduleView();
+    }
+
+    private void RefreshScheduleView()
+    {
+        if (ScheduleGrid is null || ScheduleDayHeaders is null || ScheduleRangeText is null
+            || ScheduleBandwidthText is null || ScheduleEmpty is null) return;
+
+        var headers = new List<ScheduleDayHeader>();
+        for (var day = 0; day < 7; day++)
+        {
+            var date = _scheduleWeekStart.AddDays(day);
+            headers.Add(new ScheduleDayHeader
+            {
+                DayLabel = date.ToString("ddd").ToUpperInvariant(),
+                DateLabel = date.ToString("MMM d"),
+                IsToday = date.Date == DateTime.Today
+            });
+        }
+        ScheduleDayHeaders.ItemsSource = headers;
+        ScheduleRangeText.Text = FormatScheduleRange(_scheduleWeekStart);
+        ScheduleBandwidthText.Text = FormatBandwidthCap();
+
+        var blocks = BuildScheduleBlocks();
+        ScheduleGrid.Now = DateTime.Now;
+        ScheduleGrid.SetSchedule(_scheduleWeekStart, blocks);
+        ScheduleEmpty.Visibility = blocks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string FormatScheduleRange(DateTime weekStart)
+    {
+        var end = weekStart.AddDays(6);
+        return weekStart.Month == end.Month
+            ? $"{weekStart:MMM d} \u2013 {end:d}"
+            : $"{weekStart:MMM d} \u2013 {end:MMM d}";
+    }
+
+    private string FormatBandwidthCap()
+    {
+        var kb = Math.Max(0, _settings.SpeedLimitKbPerSec);
+        if (kb == 0) return "Unlimited";
+        return kb >= 1024 ? $"{kb / 1024d:0.#} MB/s" : $"{kb} KB/s";
+    }
+
+    private List<ScheduleBlock> BuildScheduleBlocks()
+    {
+        var blocks = new List<ScheduleBlock>();
+        EnsureQueueDefinitions();
+        var customIndex = 0;
+
+        foreach (var def in _settings.Queues)
+        {
+            if (string.IsNullOrWhiteSpace(def.Name)) continue;
+            var colors = ScheduleQueueColors(def.Name, customIndex++);
+            if (!TryParseClock(def.StartTime, out var start)) continue;
+
+            var hasStop = TryParseClock(def.StopTime, out var stop)
+                          && stop > TimeSpan.Zero && stop != start;
+            var waiting = _manager.Rows.Count(row =>
+                string.Equals(row.Queue, def.Name, StringComparison.Ordinal)
+                && row.State == DownloadState.Queued);
+            var title = ScheduleQueueLabel(def.Name);
+            var detail = def.IsPeriodic
+                ? $"Every {Math.Max(1, def.PeriodMinutes)} min \u00b7 {waiting} waiting"
+                : $"{waiting} {(waiting == 1 ? "file" : "files")} waiting";
+
+            for (var day = 0; day < 7; day++)
+            {
+                var dayStart = _scheduleWeekStart.AddDays(day);
+                var from = dayStart + start;
+                var to = hasStop ? dayStart + stop : from.AddHours(1);
+                if (to <= from) to = to.AddDays(1);
+                AddScheduleSegments(blocks, from, to, title, detail, colors, def, compact: false);
+            }
+        }
+
+        var blockText = ThemeManager.GetBrush("TextPrimaryBrush");
+        var grabberColors = (ScheduleBrush(0x34, 0xD3, 0x99, 0x24),
+            ScheduleBrush(0x34, 0xD3, 0x99, 0x80),
+            blockText);
+
+        foreach (var project in _settings.GrabberProjects)
+        {
+            var mode = GrabberSchedule.ParseMode(project.ScheduleMode);
+            if (mode == GrabberScheduleMode.None) continue;
+
+            var action = GrabberSchedule.ActionFor(project) switch
+            {
+                GrabberScheduleAction.ExploreOnly => "Explore only",
+                GrabberScheduleAction.DownloadChecked => "Download checked",
+                _ => "Explore + download"
+            };
+
+            if (mode == GrabberScheduleMode.Once)
+            {
+                if (!GrabberSchedule.TryParseOnceStart(project.ScheduleStart, out var from)) continue;
+                var to = from.AddMinutes(30);
+                if (GrabberSchedule.TryParseClock(project.ScheduleStop, out var onceStop))
+                {
+                    to = from.Date + onceStop;
+                    if (to <= from) to = to.AddDays(1);
+                }
+                AddScheduleSegments(blocks, from, to, project.Name, action, grabberColors,
+                    project, compact: true);
+                continue;
+            }
+
+            if (!GrabberSchedule.TryParseClock(project.ScheduleStart, out var start)) continue;
+            var hasStop = GrabberSchedule.TryParseClock(project.ScheduleStop, out var stop);
+            for (var day = 0; day < 7; day++)
+            {
+                var dayStart = _scheduleWeekStart.AddDays(day);
+                if (!GrabberSchedule.IsDaySelected(project.ScheduleDays, dayStart.DayOfWeek)) continue;
+                var from = dayStart + start;
+                var to = hasStop ? dayStart + stop : from.AddHours(1);
+                if (to <= from) to = to.AddDays(1);
+                var detail = $"Every {Math.Max(1, project.SchedulePeriodMinutes)} min \u00b7 {action}";
+                AddScheduleSegments(blocks, from, to, project.Name, detail, grabberColors,
+                    project, compact: false);
+            }
+        }
+
+        return blocks;
+    }
+
+    private void AddScheduleSegments(List<ScheduleBlock> blocks, DateTime from, DateTime to,
+        string title, string detail, (Brush Fill, Brush Stroke, Brush Text) colors,
+        object payload, bool compact)
+    {
+        foreach (var (start, end) in ScheduleTimeline.SplitAndClip(from, to, _scheduleWeekStart))
+        {
+            blocks.Add(new ScheduleBlock
+            {
+                Title = title,
+                Detail = detail,
+                Start = start,
+                End = end,
+                Fill = colors.Fill,
+                Stroke = colors.Stroke,
+                Foreground = colors.Text,
+                Payload = payload,
+                IsCompact = compact
+            });
+        }
+    }
+
+    private static (Brush Fill, Brush Stroke, Brush Text) ScheduleQueueColors(string lane, int index)
+    {
+        var text = ThemeManager.GetBrush("TextPrimaryBrush");
+        if (string.Equals(lane, "General", StringComparison.Ordinal))
+        {
+            return (ScheduleBrush(0x3B, 0x82, 0xF6, 0x2E),
+                ScheduleBrush(0x3B, 0x82, 0xF6, 0x80),
+                text);
+        }
+        if (string.Equals(lane, "Synchronization queue", StringComparison.Ordinal))
+        {
+            return (ScheduleBrush(0xA7, 0x8B, 0xFA, 0x2A),
+                ScheduleBrush(0xA7, 0x8B, 0xFA, 0x80),
+                text);
+        }
+
+        var palette = new (byte R, byte G, byte B)[]
+        {
+            (0xF5, 0x9E, 0x0B), (0xF4, 0x72, 0xB6), (0x22, 0xD3, 0xEE),
+            (0xF9, 0x73, 0x16), (0x84, 0xCC, 0x16)
+        };
+        var color = palette[Math.Abs(index) % palette.Length];
+        return (ScheduleBrush(color.R, color.G, color.B, 0x24),
+            ScheduleBrush(color.R, color.G, color.B, 0x78),
+            text);
+    }
+
+    private static string ScheduleQueueLabel(string lane) => lane switch
+    {
+        "General" => "Main queue",
+        "Synchronization queue" => "Sync queue",
+        _ => lane
+    };
+
+    private static SolidColorBrush ScheduleBrush(byte r, byte g, byte b, byte a = 0xFF)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
     }
 }
 

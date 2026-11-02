@@ -12,6 +12,9 @@ internal static class ThemeManager
     private static readonly Dictionary<string, (string Dark, string Light)> Palette = new(StringComparer.Ordinal)
     {
         ["Surface0Brush"] = ("#FF0F1115", "#FFF6F7F9"),
+        ["FrameSurfaceBrush"] = ("#FF0D0F14", "#FFF1F3F7"),
+        ["WorkspaceCanvasBrush"] = ("#FF11131A", "#FFF6F7F9"),
+        ["ElevatedSurfaceBrush"] = ("#FF181B24", "#FFFFFFFF"),
         ["Surface1Brush"] = ("#FF161920", "#FFFFFFFF"),
         ["Surface2Brush"] = ("#FF1E222B", "#FFEFF2F6"),
         ["Surface3Brush"] = ("#FF252A34", "#FFE3E8EF"),
@@ -74,6 +77,8 @@ internal static class ThemeManager
         ["AccentBrush"] = "#FF3B82F6",
         ["AccentHoverBrush"] = "#FF60A5FA",
         ["AccentPressedBrush"] = "#FF2563EB",
+        ["AccentButtonBrush"] = "#FF2563EB",
+        ["AccentButtonHoverBrush"] = "#FF1D4ED8",
         ["AccentMutedBrush"] = "#263B82F6",
         ["CyanBrush"] = "#FF06B6D4",
         ["EmeraldBrush"] = "#FF10B981",

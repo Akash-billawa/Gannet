@@ -7,6 +7,12 @@
          at runtime for the light appearance; accents stay constant.
          ====================================================================== -->
     <SolidColorBrush x:Key="Surface0Brush" Color="#FF0F1115" />
+    <!-- Main-shell elevation pair: the frame (header/rail/footer) sits one
+         step below the workspace canvas, so dense rows read as content rather
+         than chrome. Dialogs keep the Modal* tokens. -->
+    <SolidColorBrush x:Key="FrameSurfaceBrush" Color="#FF0D0F14" />
+    <SolidColorBrush x:Key="WorkspaceCanvasBrush" Color="#FF11131A" />
+    <SolidColorBrush x:Key="ElevatedSurfaceBrush" Color="#FF181B24" />
     <SolidColorBrush x:Key="Surface1Brush" Color="#FF161920" />
     <SolidColorBrush x:Key="Surface2Brush" Color="#FF1E222B" />
     <SolidColorBrush x:Key="Surface3Brush" Color="#FF252A34" />
@@ -26,6 +32,8 @@
     <SolidColorBrush x:Key="AccentBrush" Color="#FF3B82F6" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#FF60A5FA" />
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#FF2563EB" />
+    <SolidColorBrush x:Key="AccentButtonBrush" Color="#FF2563EB" />
+    <SolidColorBrush x:Key="AccentButtonHoverBrush" Color="#FF1D4ED8" />
     <SolidColorBrush x:Key="AccentMutedBrush" Color="#263B82F6" />
     <SolidColorBrush x:Key="AccentSelectionBrush" Color="#FF141D2B" />
     <SolidColorBrush x:Key="AccentSelectionStrongBrush" Color="#FF19243A" />
@@ -169,6 +177,10 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressedBrush}" />
                         </Trigger>
+                        <Trigger Property="Tag" Value="active">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
                         </Trigger>
@@ -181,7 +193,7 @@
     <Style x:Key="PrimaryButtonStyle" TargetType="{x:Type Button}">
         <Setter Property="Height" Value="30" />
         <Setter Property="Padding" Value="12,0" />
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentButtonBrush}" />
         <Setter Property="Foreground" Value="#FFFFFFFF" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
@@ -198,7 +210,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentButtonHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentPressedBrush}" />
@@ -328,9 +340,9 @@
     </Style>
 
     <Style x:Key="MicroButtonStyle" TargetType="{x:Type Button}">
-        <Setter Property="Width" Value="16" />
-        <Setter Property="Height" Value="18" />
-        <Setter Property="Margin" Value="1,0" />
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Margin" Value="2,0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
         <Setter Property="BorderThickness" Value="0" />
@@ -340,7 +352,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type Button}">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -446,7 +458,7 @@
          Left rail navigation
          ====================================================================== -->
     <Style x:Key="NavItemStyle" TargetType="{x:Type ListBoxItem}">
-        <Setter Property="Height" Value="31" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="Margin" Value="0,1" />
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="Background" Value="Transparent" />
@@ -484,6 +496,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- Queue rows carry two transport buttons, so they get a taller
+                 hit strip than library categories. -->
+            <DataTrigger Binding="{Binding IsQueue}" Value="True">
+                <Setter Property="Height" Value="40" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="NavListBoxStyle" TargetType="{x:Type ListBox}">
@@ -515,7 +534,7 @@
                             BorderBrush="{DynamicResource HairlineBrush}"
                             BorderThickness="0,0,0,1" SnapsToDevicePixels="True">
                         <Grid>
-                            <Border x:Name="HoverLayer" Background="{DynamicResource Surface2Brush}"
+                            <Border x:Name="HoverLayer" Background="{DynamicResource ElevatedSurfaceBrush}"
                                     Opacity="0" IsHitTestVisible="False" />
                             <Border x:Name="SelBar" Width="3" Height="32" CornerRadius="1.5"
                                     HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -569,7 +588,7 @@
     </Style>
 
     <Style x:Key="DownloadsListStyle" TargetType="{x:Type ListView}">
-        <Setter Property="Background" Value="{DynamicResource Surface0Brush}" />
+        <Setter Property="Background" Value="{DynamicResource WorkspaceCanvasBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="SelectionMode" Value="Extended" />
