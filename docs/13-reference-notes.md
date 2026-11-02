@@ -2307,3 +2307,40 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   complete PNGs visually reviewed (single bar, padded percent, identical
   frame). The mid-animation capture shows the fill gliding (220 ms), which is
   the requested smooth tick animation.
+
+
+- FEAT (Shell, FF-0006 - download matrix + weekly schedule canvas):
+  the download row is now a rigid five-track grid (`*`/88/88/160/118 with
+  MinWidth 240 on the identity) so the status badge, payload size and timeline
+  never shift between rows. Size and percent are right-aligned with
+  `Typography.NumeralAlignment=Tabular`; the timeline keeps a 16px gutter and
+  both `TimelineText` and the error pill trim with `CharacterEllipsis`, with
+  the error pill capped at 144px (text 136px) and full-text tooltips.
+- FEAT (Shell): the All/Unfinished/Finished status filter moved from the top
+  bar into the 48px download sub-header, left of Sort. The footer reports
+  `Ready` when idle or `N running · N queued` while transferring, and the view
+  count badge collapses when the view is unfiltered.
+- FEAT (Shell): queue transport buttons use a 28x28 `MicroButtonStyle`
+  (6px corner, Surface3 hover) and queue rail rows rise to 40px while library
+  categories stay 32px.
+- FEAT (Shell): the scheduler button now toggles an in-canvas 7-day x 24-hour
+  `ScheduleGrid` (64px time gutter, 48px hour rows, current-time line) instead
+  of always opening the scheduler dialog. The clock button still opens the
+  dialog, and the queue context menu keeps "Schedule...". Blocks are drawn from
+  real settings: queue `StartTime`/`StopTime`/`IsPeriodic`/`PeriodMinutes`,
+  Grabber `ScheduleMode`/`ScheduleStart`/`ScheduleStop`/`ScheduleDays`, with
+  waiting-file counts and action labels. Overnight windows are split at
+  midnight and clipped to the visible week. The legend shows only the global
+  `Settings.SpeedLimitKbPerSec` cap - no per-queue bandwidth is drawn.
+- VERIFY: Release build green (0 errors/0 warnings) and the Core suite green
+  (232 tests, up from 223 - nine new `ScheduleTimelineTests`). A deterministic
+  static audit of the shipped XAML/C# asserts 81 checks (tracks, alignment,
+  ellipsis, style dimensions, schedule wiring, block source data, no fabricated
+  caps) with 0 failures. UI Automation captures the live matrix (row column X
+  coordinates recorded per row) and the schedule canvas (toggle, week steppers,
+  block click), with PNG screenshots in `.featureforge/evidence/FF-0006/`.
+  FIX (Shell): the week-start/Monday normalization and the midnight
+  splitting + week clipping of schedule windows moved into
+  `ReaDM.Core.Scheduling.ScheduleTimeline`, so the canvas, the queue scheduler,
+  and the unit tests all reason about one implementation
+  (`WeekStartFor`/`AddScheduleSegments` now delegate to it).
