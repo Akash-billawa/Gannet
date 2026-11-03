@@ -108,6 +108,10 @@ const CAPTURE_MIME_MAP = {
 const CAPTURE_RULES_KEY = "captureRules";
 const CAPTURE_RULES_TTL_MS = 60000;
 const CAPTURE_RULES_RETRY_MS = 15000;
+// Media panel policy travels with the capture rules: the shell writes it to
+// settings.json, so it shares the same fetch, clamp, cache, and TTL.
+const DEFAULT_MEDIA_MIN_SIZE_MB = 1;
+const MAX_MEDIA_MIN_SIZE_MB = 10240;
 let captureRules = null;
 let captureRulesLoad = null;
 let captureRulesFetch = null;
@@ -309,11 +313,24 @@ function normalizeRuleText(raw) {
   return value.length <= 512 ? value : "";
 }
 
+function normalizeMediaMinSizeMb(raw) {
+  if (raw === null || raw === undefined || raw === "") return DEFAULT_MEDIA_MIN_SIZE_MB;
+  const number = Number(raw);
+  if (!Number.isFinite(number)) return DEFAULT_MEDIA_MIN_SIZE_MB;
+  return Math.min(MAX_MEDIA_MIN_SIZE_MB, Math.max(0, Math.round(number)));
+}
+
+function normalizeMediaAllowTs(raw) {
+  return raw !== false;
+}
+
 function defaultCaptureRules() {
   return {
     types: new Set(DEFAULT_CAPTURE_TYPES),
     excludedSites: [],
     excludedAddresses: [],
+    mediaPanelMinSizeMb: DEFAULT_MEDIA_MIN_SIZE_MB,
+    mediaPanelAllowTs: true,
     fetchedAt: 0
   };
 }
@@ -329,6 +346,8 @@ function normalizeCaptureRules(raw) {
     excludedAddresses: Array.isArray(source.excludedAddresses)
       ? source.excludedAddresses.map(normalizeRuleText).filter(Boolean).slice(0, 512)
       : [],
+    mediaPanelMinSizeMb: normalizeMediaMinSizeMb(source.mediaPanelMinSizeMb),
+    mediaPanelAllowTs: normalizeMediaAllowTs(source.mediaPanelAllowTs),
     fetchedAt: Number(source.fetchedAt) || 0
   };
 }
@@ -373,6 +392,8 @@ async function getCaptureRules() {
           fileTypes: Array.isArray(reply.fileTypes) ? reply.fileTypes : null,
           excludedSites: reply.excludedSites,
           excludedAddresses: reply.excludedAddresses,
+          mediaPanelMinSizeMb: reply.mediaPanelMinSizeMb,
+          mediaPanelAllowTs: reply.mediaPanelAllowTs,
           fetchedAt: Date.now()
         });
       }
@@ -389,6 +410,8 @@ async function getCaptureRules() {
             fileTypes: Array.from(next.types),
             excludedSites: next.excludedSites,
             excludedAddresses: next.excludedAddresses,
+            mediaPanelMinSizeMb: next.mediaPanelMinSizeMb,
+            mediaPanelAllowTs: next.mediaPanelAllowTs,
             fetchedAt: next.fetchedAt
           }
         });
@@ -409,7 +432,9 @@ function captureRulesReply(rules) {
     ok: true,
     fileTypes: Array.from(rules.types),
     excludedSites: rules.excludedSites.slice(),
-    excludedAddresses: rules.excludedAddresses.slice()
+    excludedAddresses: rules.excludedAddresses.slice(),
+    mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
+    mediaPanelAllowTs: rules.mediaPanelAllowTs
   };
 }
 
@@ -681,6 +706,8 @@ function record(details, item) {
 function observeStream(details) {
   if (details.type === "main_frame") {
     if (details.tabId >= 0) {
+      streamsByTab.delete(details.tabId);
+      persistStreams();
       refreshBadge(details.tabId);
     }
     return;
@@ -781,9 +808,17 @@ chrome.webRequest.onHeadersReceived.addListener(observeManifestResponse, {
   urls: ["http://*/*", "https://*/*"],
   types: ["xmlhttprequest", "media", "other", "sub_frame", "main_frame"]
 }, ["responseHeaders"]);
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === "loading" && changeInfo.url) {
+    streamsByTab.delete(tabId);
+    persistStreams();
+    refreshBadge(tabId);
+  }
+});
 chrome.tabs.onRemoved.addListener((tabId) => {
   streamsByTab.delete(tabId);
   fallbackTabs.delete(tabId);
+  persistStreams();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -870,11 +905,13 @@ async function measureMedia(message, sender) {
         cookies: auth.cookies
       });
       if (raw && raw.ok && Number(raw.totalBytes) > 0) {
+        const container = typeof raw.container === "string" ? raw.container.trim().toLowerCase() : "";
         return {
           ok: true,
           totalBytes: Math.round(Number(raw.totalBytes)),
           quality: typeof raw.quality === "string" ? raw.quality.slice(0, 64) : "",
-          durationSec: Number(raw.durationSec) > 0 ? Number(raw.durationSec) : 0
+          durationSec: Number(raw.durationSec) > 0 ? Number(raw.durationSec) : 0,
+          container: container === "ts" || container === "mp4" ? container : ""
         };
       }
       // Surface the host's short error code only; it never contains tokens.
@@ -1089,18 +1126,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const origin = originOf((sender.tab && sender.tab.url) || sender.url || "");
     const items = [];
     const seen = new Set();
-    for (const item of [
-      ...(tabId >= 0 ? streamsByTab.get(tabId) || [] : []),
-      ...(origin ? streamsByOrigin.get(origin) || [] : [])
-    ]) {
+    const tabStreams = (typeof tabId === "number" && tabId >= 0 ? streamsByTab.get(tabId) : null) || [];
+    const pool = tabStreams.length > 0 ? tabStreams : (origin ? streamsByOrigin.get(origin) || [] : []);
+    for (const item of pool) {
       if (seen.has(item.url)) continue;
       seen.add(item.url);
       items.push(item);
     }
-    sendResponse({ items });
-    return false;
+    // The panel needs the policy on every refresh so a settings change lands
+    // without a page reload; getCaptureRules keeps the existing 60 s TTL.
+    getCaptureRules()
+      .then((rules) => sendResponse({
+        items,
+        mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
+        mediaPanelAllowTs: rules.mediaPanelAllowTs
+      }))
+      .catch(() => sendResponse({
+        items,
+        mediaPanelMinSizeMb: DEFAULT_MEDIA_MIN_SIZE_MB,
+        mediaPanelAllowTs: true
+      }));
+    return true;
   }
   if (message.type === "readm-streams-clear") {
+    const tabId = sender.tab && sender.tab.id;
+    if (typeof tabId === "number" && tabId >= 0) {
+      streamsByTab.delete(tabId);
+      persistStreams();
+      refreshBadge(tabId);
+    }
     sendResponse({ ok: true });
     return false;
   }

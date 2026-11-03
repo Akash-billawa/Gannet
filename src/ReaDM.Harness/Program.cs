@@ -400,6 +400,9 @@ static async Task ServeHlsAsync(string directory, int port, string? requireRefer
 
 static async Task HandleDownloadAsync(HttpListenerContext ctx, string filePath, long length, int delayMs)
 {
+    // One line per served request so smoke tests can prove probe counts and
+    // the exact byte offsets a resumed (or restarted) download requested.
+    Console.WriteLine($"REQ {ctx.Request.HttpMethod} {ctx.Request.RawUrl} range={ctx.Request.Headers["Range"] ?? "-"}");
     var response = ctx.Response;
     response.Headers[HttpResponseHeader.AcceptRanges] = "bytes";
     // Fixed server timestamp so timestamp-stamping tests are deterministic.

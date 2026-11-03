@@ -21,6 +21,19 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // An invalid slash-flag command line is a caller error: record one
+        // diagnostic line and exit with code 2. This runs before base.OnStartup
+        // (StartupUri window creation), before the single-instance mutex, and
+        // before any pipe signal to a running instance, so a malformed CLI can
+        // never open the shell or be forwarded as if it were valid.
+        var cliArgs = IdmCliArgs.Parse(e.Args);
+        if (cliArgs.HasCli && !cliArgs.IsValid)
+        {
+            LogCliError(e.Args, cliArgs.Errors);
+            Shutdown(2);
+            return;
+        }
+
         base.OnStartup(e);
         // Resolve the saved appearance before the main window is constructed so
         // the first frame already has the right palette and type scale.
@@ -40,7 +53,6 @@ public partial class App : Application
             }));
         SmokeMode = HasSmokeArgs(e.Args);
         DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
-        var cliArgs = IdmCliArgs.Parse(e.Args);
         if (!AcquireSingleInstance(useMessageBox: !HasSmokeArgs(e.Args) && !cliArgs.HasCli, cliArgs))
         {
             Shutdown();
@@ -69,6 +81,8 @@ public partial class App : Application
         bool? smokeAutoStart = null, smokeClipboard = null;
         bool? smokeShowStart = null, smokeQueueOnly = null;
         string? smokeCaptureTypes = null, smokeExcludedSites = null, smokeExcludedAddresses = null;
+        int? smokeMediaMin = null;
+        bool? smokeMediaTs = null;
         string? captureReport = null, captureUrl = null, captureDir = null;
         string? filterReport = null, filterUrls = null;
         string? dupReport = null, dupPolicy = null;
@@ -78,11 +92,15 @@ public partial class App : Application
         string? finishReport = null, finishUrl = null, finishProof = null;
         string? restoreSoundReport = null;
         string? failureSoundReport = null, failureSoundUrl = null;
+        string? eventSoundReport = null, eventSoundUrl = null, eventSoundDir = null;
+        int? eventSoundConns = null;
         string? eagerReport = null, eagerUrl = null, eagerMode = null, eagerMoveDir = null;
         var eagerHoldMs = 0;
         string? connReport = null, connUrl = null;
         string? dialogsReport = null, dialogsUrl = null, dialogsDir = null;
         string? zipReport = null, zipUrl = null;
+        string? torrentReport = null, torrentUrl = null;
+        string? torrentRowReport = null, torrentRowDir = null;
         string? mediaReport = null, mediaVideo = null, mediaAudio = null, mediaReferrer = null, mediaBad = null;
         string? hlsReport = null, hlsUrl = null, hlsReferrer = null, hlsDrm = null, hlsDir = null, hlsRestoreReport = null;
         string? streamReport = null, streamUrl = null, streamDir = null, streamMode = null;
@@ -99,6 +117,7 @@ public partial class App : Application
         bool? smokeSaveLogin = null;
         string? catReport = null;
         string? grabberReport = null, grabberDir = null;
+        string? resumeGuardReport = null, resumeGuardDir = null, resumeGuardSource = null;
         for (var i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -161,6 +180,10 @@ public partial class App : Application
                 case "--smoke-settings-capture-types" when i + 1 < e.Args.Length: smokeCaptureTypes = e.Args[++i]; break;
                 case "--smoke-settings-excluded-sites" when i + 1 < e.Args.Length: smokeExcludedSites = e.Args[++i]; break;
                 case "--smoke-settings-excluded-addresses" when i + 1 < e.Args.Length: smokeExcludedAddresses = e.Args[++i]; break;
+                case "--smoke-settings-media-min" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var smm):
+                    smokeMediaMin = smm; i++; break;
+                case "--smoke-settings-media-ts" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var smt):
+                    smokeMediaTs = smt; i++; break;
                 case "--smoke-filter-report" when i + 1 < e.Args.Length: filterReport = e.Args[++i]; break;
                 case "--smoke-filter-urls" when i + 1 < e.Args.Length: filterUrls = e.Args[++i]; break;
                 case "--smoke-capture-report" when i + 1 < e.Args.Length: captureReport = e.Args[++i]; break;
@@ -184,6 +207,11 @@ public partial class App : Application
                 case "--smoke-restore-sound-report" when i + 1 < e.Args.Length: restoreSoundReport = e.Args[++i]; break;
                 case "--smoke-failure-sound-report" when i + 1 < e.Args.Length: failureSoundReport = e.Args[++i]; break;
                 case "--smoke-failure-sound-url" when i + 1 < e.Args.Length: failureSoundUrl = e.Args[++i]; break;
+                case "--smoke-event-sound-report" when i + 1 < e.Args.Length: eventSoundReport = e.Args[++i]; break;
+                case "--smoke-event-sound-url" when i + 1 < e.Args.Length: eventSoundUrl = e.Args[++i]; break;
+                case "--smoke-event-sound-dir" when i + 1 < e.Args.Length: eventSoundDir = e.Args[++i]; break;
+                case "--smoke-event-sound-conns" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var esc):
+                    eventSoundConns = esc; i++; break;
                 case "--smoke-eager-report" when i + 1 < e.Args.Length: eagerReport = e.Args[++i]; break;
                 case "--smoke-eager-url" when i + 1 < e.Args.Length: eagerUrl = e.Args[++i]; break;
                 case "--smoke-eager-hold-ms" when i + 1 < e.Args.Length:
@@ -197,6 +225,10 @@ public partial class App : Application
                 case "--smoke-dialogs-dir" when i + 1 < e.Args.Length: dialogsDir = e.Args[++i]; break;
                 case "--smoke-zip-report" when i + 1 < e.Args.Length: zipReport = e.Args[++i]; break;
                 case "--smoke-zip-url" when i + 1 < e.Args.Length: zipUrl = e.Args[++i]; break;
+                case "--smoke-torrent-report" when i + 1 < e.Args.Length: torrentReport = e.Args[++i]; break;
+                case "--smoke-torrent-url" when i + 1 < e.Args.Length: torrentUrl = e.Args[++i]; break;
+                case "--smoke-torrent-row-report" when i + 1 < e.Args.Length: torrentRowReport = e.Args[++i]; break;
+                case "--smoke-torrent-row-dir" when i + 1 < e.Args.Length: torrentRowDir = e.Args[++i]; break;
                 case "--smoke-media-report" when i + 1 < e.Args.Length: mediaReport = e.Args[++i]; break;
                 case "--smoke-media-video" when i + 1 < e.Args.Length: mediaVideo = e.Args[++i]; break;
                 case "--smoke-media-audio" when i + 1 < e.Args.Length: mediaAudio = e.Args[++i]; break;
@@ -232,6 +264,9 @@ public partial class App : Application
                 case "--smoke-cat-report" when i + 1 < e.Args.Length: catReport = e.Args[++i]; break;
                 case "--smoke-grabber-report" when i + 1 < e.Args.Length: grabberReport = e.Args[++i]; break;
                 case "--smoke-grabber-dir" when i + 1 < e.Args.Length: grabberDir = e.Args[++i]; break;
+                case "--smoke-resume-guard-report" when i + 1 < e.Args.Length: resumeGuardReport = e.Args[++i]; break;
+                case "--smoke-resume-guard-dir" when i + 1 < e.Args.Length: resumeGuardDir = e.Args[++i]; break;
+                case "--smoke-resume-guard-source" when i + 1 < e.Args.Length: resumeGuardSource = e.Args[++i]; break;
             }
         }
         base.OnStartup(e);
@@ -429,7 +464,7 @@ public partial class App : Application
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeSettings(settingsReport!, smokeAutoStart, smokeClipboard,
                         smokeShowStart, smokeQueueOnly, smokeCaptureTypes, smokeExcludedSites,
-                        smokeExcludedAddresses);
+                        smokeExcludedAddresses, smokeMediaMin, smokeMediaTs);
             }));
         }
         if (filterReport is not null)
@@ -510,6 +545,17 @@ public partial class App : Application
                         failureSoundUrl ?? "http://127.0.0.1:1/readm-fail.bin");
             }));
         }
+        if (eventSoundReport is not null && eventSoundUrl is not null)
+        {
+            // Drives one start-pause-resume-complete cycle, one cancel/no-pause
+            // cycle that is then resumed, and one delete/no-pause cycle.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeEventSounds(eventSoundReport!, eventSoundUrl!,
+                        eventSoundDir, eventSoundConns);
+            }));
+        }
         if (eagerReport is not null && eagerUrl is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -542,12 +588,39 @@ public partial class App : Application
                     window.AutoSmokeGrabber(grabberReport!, grabberDir);
             }));
         }
+        if (resumeGuardReport is not null && resumeGuardSource is not null)
+        {
+            // Restored Paused rows are resumed one at a time; the guard report
+            // records the decision, state and hash, while the harness log
+            // proves probe counts and requested byte offsets.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeResumeGuard(resumeGuardReport!, resumeGuardDir, resumeGuardSource!);
+            }));
+        }
         if (zipReport is not null && zipUrl is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeZip(zipReport!, zipUrl!);
+            }));
+        }
+        if (torrentReport is not null && torrentUrl is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeTorrent(torrentReport!, torrentUrl!);
+            }));
+        }
+        if (torrentRowReport is not null && torrentRowDir is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeTorrentRow(torrentRowReport!, torrentRowDir!);
             }));
         }
         if (mediaReport is not null && mediaVideo is not null && mediaAudio is not null)
@@ -646,6 +719,25 @@ public partial class App : Application
             if (a.StartsWith("--smoke-")) return true;
         }
         return false;
+    }
+
+    // One diagnostic line per rejected command line, under the same data root
+    // as settings.json/downloads.json. A locked or unwritable log must never
+    // turn a rejected command line into a launch, so failures are swallowed and
+    // the caller still exits with code 2.
+    private static void LogCliError(string[] args, IReadOnlyList<string> errors)
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM");
+            Directory.CreateDirectory(dir);
+            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | {string.Join(' ', args)} | {string.Join("; ", errors)}{Environment.NewLine}";
+            File.AppendAllText(Path.Combine(dir, "cli-errors.log"), line);
+        }
+        catch
+        {
+        }
     }
 
     // One ReaDM per session: a second launch activates the existing running

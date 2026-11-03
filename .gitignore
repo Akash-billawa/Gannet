@@ -19,6 +19,9 @@ re/
 # Browser test artifacts
 .playwright-mcp/
 
+# FeatureForge MCP local state (per-workspace SQLite db)
+.featureforge/
+
 # Local signing material — never publish
 packaging/readm-private.pem
 *.pfx

@@ -206,6 +206,21 @@ static CaptureConfigReply LoadCaptureConfig()
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete);
         using var doc = JsonDocument.Parse(stream);
+        // Media panel policy sits at the settings root, next to CaptureRules.
+        // Missing or malformed values keep the defaults instead of zeroing the
+        // panel rule; the browser may be the first surface to see a new key.
+        if (TryProperty(doc.RootElement, "MediaPanelMinSizeMb", out var minSize)
+            && minSize.ValueKind == JsonValueKind.Number
+            && minSize.TryGetInt32(out var megabytes))
+        {
+            reply.MediaPanelMinSizeMb = Math.Clamp(megabytes, 0, 10240);
+        }
+        if (TryProperty(doc.RootElement, "MediaPanelAllowTs", out var allowTs)
+            && allowTs.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            reply.MediaPanelAllowTs = allowTs.GetBoolean();
+        }
+
         if (!TryProperty(doc.RootElement, "CaptureRules", out var rules)
             || rules.ValueKind != JsonValueKind.Object) return reply;
 
@@ -327,6 +342,7 @@ static async Task<MeasureReply> MeasureStreamAsync(NmCapture? message)
                 TotalBytes = plan.TotalBytes,
                 Quality = plan.Quality,
                 DurationSec = Math.Round(plan.Duration.TotalSeconds, 1),
+                Container = "mp4",
                 Error = plan.TotalBytes > 0 ? null : "no bytes measured"
             };
         }
@@ -339,6 +355,7 @@ static async Task<MeasureReply> MeasureStreamAsync(NmCapture? message)
             TotalBytes = hls.TotalBytes,
             Quality = hls.Variant,
             DurationSec = Math.Round(hls.Media.DurationSeconds, 1),
+            Container = hls.Media.IsFmp4 ? "mp4" : "ts",
             Error = hls.TotalBytes > 0 ? null : "no bytes measured"
         };
     }
@@ -565,6 +582,7 @@ internal sealed class MeasureReply
     public long TotalBytes { get; set; }
     public string? Quality { get; set; }
     public double DurationSec { get; set; }
+    public string? Container { get; set; }
     public string? Error { get; set; }
 }
 
@@ -575,6 +593,8 @@ internal sealed class CaptureConfigReply
     public List<string>? FileTypes { get; set; }
     public List<string> ExcludedSites { get; set; } = new();
     public List<string> ExcludedAddresses { get; set; } = new();
+    public int MediaPanelMinSizeMb { get; set; } = 1;
+    public bool MediaPanelAllowTs { get; set; } = true;
 }
 
 // Browser JSON is camelCase and ours is case-insensitive on parse; replies go

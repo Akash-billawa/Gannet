@@ -189,11 +189,13 @@ Documented fully in `re\IDM-6.43-B15-Static-Analysis.md`. Key observations for b
 | 25 | Advanced Browser Integration (any-app driver capture) | Deferred |
 | 26 | Dial-up / modem actions | Deferred (keep tabs hidden) |
 | 27 | MMS / RTMP legacy protocols | Deferred |
-| 28 | Torrent **listing** but no torrent engine (match IDM) | P3 |
+| 28 | Torrent **listing** but no torrent engine (match IDM) | Done (FF-0010, metadata-only) |
 
 **FTP v1 status (M36, 2026-10-28):** row 4 is live for plain `ftp://` — anonymous and user/password login, passive `PASV` with `EPSV`-reply parsing, active `PORT` fallback, `SIZE`/`MDTM`, `REST`-based segmented resume, replay-prefix resume when `REST` is unavailable, and the same pause/resume/journal UI as HTTP. File Info, Properties, CLI, clipboard, batch expansion, and saved logins accept FTP; URL userinfo is moved into the row login and scrubbed from the stored URL. Not yet covered: FTPS/SFTP, FTP through a proxy (rejected explicitly), servers without `SIZE`, FTP directory listing / Site Grabber crawling, and the per-server FTP `PASV` toggle.
 
 **HTTP/2 status (M37, 2026-10-28):** every production client now prefers HTTP/2 with `RequestVersionOrLower`, so h2-capable HTTPS origins multiplex the probe and segmented range requests while HTTP/1.1-only servers, plain HTTP, and restrictive proxies fall back transparently. Extra h2 connections are allowed when a server's stream limit is below the configured connection count. Not yet covered: h2c (cleartext prior knowledge) and a per-site HTTP-version toggle.
+
+**FF-0010 status (2026-11-03):** row 28 is live as metadata-only `.torrent` listing. `ReaDM.Core.Engine.TorrentPreview` strictly parses bencoded `.torrent` metadata with a 4 MiB input cap, 64-level nesting cap, 50,000-file cap, duplicate-key/leading-zero/negative-length/path-traversal rejection, and checked size summation; `FetchAsync` reads a remote `.torrent` under the same cap (one GET, never a tracker or payload). A read-only `TorrentPreviewDialog` lists the contained files and sizes with a footer stating that only metadata was read; the File Info Preview button detects `.torrent` names (http/https target within the cap, no Range requirement), and completed rows whose target is an existing `.torrent` offer **View torrent contents** in the context menu (local parse, size-checked read). Not yet covered: a Torrent category default (still deferred per section 7 until the reference is observed), and any torrent engine - which is deliberately out of scope forever, because ReaDM does not speak BitTorrent and never will by accident.
 
 ## 11. Where we intentionally BEAT IDM (free & forever guarantee)
 - No 30-day nags, no fake popups, no re-registration after Windows reinstall, no price wall, full feature set from day 1.

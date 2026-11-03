@@ -7,7 +7,8 @@ namespace ReaDM.Shell;
 
 /// <summary>
 /// Service for playing audio feedback for ReaDM events:
-/// Download complete, download failed, queue started, and queue stopped.
+/// download complete, download failed, download started, download paused,
+/// download resumed, queue started, and queue stopped.
 /// If a custom .wav file is set and exists, it plays via SoundPlayer;
 /// otherwise falls back to standard Windows system sounds.
 /// </summary>

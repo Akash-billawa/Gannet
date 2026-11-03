@@ -272,6 +272,95 @@ public class HlsPlaylistTests
         }
     }
 
+    [Fact]
+    public void ContainerExtension_Prefers_Mp4_When_Requested()
+    {
+        var ts = new HlsMedia(Array.Empty<HlsSegment>(), null, null, null, null, 0, 0);
+        var fmp4 = ts with { MapUri = new Uri("https://cdn.test/init.mp4") };
+        Assert.Equal(".ts", HlsDownloader.ContainerExtension(ts));
+        Assert.Equal(".mp4", HlsDownloader.ContainerExtension(ts, preferMp4: true));
+        Assert.Equal(".mp4", HlsDownloader.ContainerExtension(ts, hasAudio: true));
+        Assert.Equal(".mp4", HlsDownloader.ContainerExtension(fmp4));
+        Assert.Equal(".mp4", HlsDownloader.ContainerExtension(fmp4, preferMp4: true));
+    }
+
+    [Fact]
+    public async Task Ts_Plan_To_Mp4_Target_Is_Remuxed()
+    {
+        var ts = await File.ReadAllBytesAsync(MediaFixturePath);
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/media.m3u8"] = Encoding.UTF8.GetBytes("""
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-TARGETDURATION:4
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXTINF:2,
+                seg0.ts
+                #EXT-X-ENDLIST
+                """),
+            ["/seg0.ts"] = ts
+        });
+        using var client = new HttpClient();
+        var plan = await HlsDownloader.PrepareAsync(client, server.Uri("/media.m3u8"));
+        Assert.Equal(".ts", HlsDownloader.ContainerExtension(plan.Media));
+        if (!DashMuxer.CanRemuxToMp4()) return; // FFmpeg ships with the app.
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-hls-remux-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            var written = await new HlsDownloader(client, connections: 1).RunAsync(plan, target, null);
+            Assert.True(written > 0);
+            Assert.True(File.Exists(target));
+            Assert.True(DashMuxer.LooksLikeMp4(target));
+            Assert.False(File.Exists(target + ".part"));
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Ts_Plan_Without_Remux_Fails_Before_Download()
+    {
+        var ts = await File.ReadAllBytesAsync(MediaFixturePath);
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/media.m3u8"] = Encoding.UTF8.GetBytes("""
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-TARGETDURATION:4
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXTINF:2,
+                seg0.ts
+                #EXT-X-ENDLIST
+                """),
+            ["/seg0.ts"] = ts
+        });
+        using var client = new HttpClient();
+        var plan = await HlsDownloader.PrepareAsync(client, server.Uri("/media.m3u8"));
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-hls-remux-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new HlsDownloader(client, connections: 1)
+                    .RunAsync(plan, target, null, null, default, allowRemux: false));
+            Assert.Contains("FFmpeg", error.Message);
+            Assert.Equal(0, server.Hits("/seg0.ts"));
+            Assert.False(File.Exists(target));
+            Assert.False(File.Exists(target + ".part"));
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    private static string MediaFixturePath =>
+        Path.Combine(AppContext.BaseDirectory, "Assets", "Media", "hls-sample.ts");
+
     private static async Task WaitUntilAsync(Func<bool> condition, string message)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);

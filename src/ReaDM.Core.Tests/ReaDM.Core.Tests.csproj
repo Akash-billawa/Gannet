@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <None Include="Assets\Dash\*.*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Media\*.*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

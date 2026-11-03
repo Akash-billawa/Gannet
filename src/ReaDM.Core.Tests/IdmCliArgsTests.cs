@@ -123,4 +123,82 @@ public class IdmCliArgsTests
         Assert.Null(cli.DownloadUrl);
         Assert.Null(cli.LocalPath);
     }
+
+    [Fact]
+    public void Parse_StandaloneCommands_AreValid()
+    {
+        var download = IdmCliArgs.Parse(new[] { "/d", "https://example.com/a.zip" });
+        Assert.True(download.IsValid);
+        Assert.Empty(download.Errors);
+
+        var start = IdmCliArgs.Parse(new[] { "/s" });
+        Assert.True(start.IsValid);
+        Assert.Empty(start.Errors);
+
+        var both = IdmCliArgs.Parse(new[] { "/d", "https://example.com/a.zip", "/s" });
+        Assert.True(both.IsValid);
+        Assert.True(both.StartQueue);
+    }
+
+    [Fact]
+    public void Parse_DependentFlagsWithoutDownload_AreInvalid()
+    {
+        var cases = new (string[] Args, string Flag)[]
+        {
+            (new[] { "/a" }, "/a"),
+            (new[] { "/h" }, "/h"),
+            (new[] { "/n" }, "/n"),
+            (new[] { "/q" }, "/q"),
+            (new[] { "/f", "name.bin" }, "/f"),
+            (new[] { "/p", @"C:\temp" }, "/p")
+        };
+
+        foreach (var (args, flag) in cases)
+        {
+            var cli = IdmCliArgs.Parse(args);
+            Assert.True(cli.HasCli);
+            Assert.False(cli.IsValid);
+            Assert.Contains(cli.Errors, error => error.Contains(flag, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void Parse_MissingValues_AreInvalid()
+    {
+        var noUrl = IdmCliArgs.Parse(new[] { "/d" });
+        Assert.False(noUrl.IsValid);
+        Assert.Contains(noUrl.Errors, error => error.Contains("/d", StringComparison.Ordinal));
+
+        var switchAfterD = IdmCliArgs.Parse(new[] { "/d", "/q" });
+        Assert.False(switchAfterD.IsValid);
+        Assert.Null(switchAfterD.DownloadUrl);
+        Assert.True(switchAfterD.ExitOnSuccess);
+        Assert.Contains(switchAfterD.Errors, error => error.Contains("/d", StringComparison.Ordinal));
+
+        var noPath = IdmCliArgs.Parse(new[] { "/d", "https://example.com/a.zip", "/p" });
+        Assert.False(noPath.IsValid);
+        Assert.Contains(noPath.Errors, error => error.Contains("/p", StringComparison.Ordinal));
+
+        var noName = IdmCliArgs.Parse(new[] { "/d", "https://example.com/a.zip", "/f" });
+        Assert.False(noName.IsValid);
+        Assert.Contains(noName.Errors, error => error.Contains("/f", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parse_UnknownSwitch_IsInvalid_AndSmokeArgsAreIgnored()
+    {
+        var unknown = IdmCliArgs.Parse(new[] { "/x" });
+        Assert.True(unknown.HasCli);
+        Assert.False(unknown.IsValid);
+        Assert.Contains(unknown.Errors, error => error.Contains("Unknown option '/x'", StringComparison.Ordinal));
+
+        var smoke = IdmCliArgs.Parse(new[] { "--smoke-url", "https://example.com/a.zip", "--smoke-dir", "C:\\temp" });
+        Assert.False(smoke.HasCli);
+        Assert.True(smoke.IsValid);
+        Assert.Empty(smoke.Errors);
+
+        var hangUp = IdmCliArgs.Parse(new[] { "/d", "https://example.com/a.zip", "/h" });
+        Assert.True(hangUp.IsValid);
+        Assert.True(hangUp.HangUp);
+    }
 }

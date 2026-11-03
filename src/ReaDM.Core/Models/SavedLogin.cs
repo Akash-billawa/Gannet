@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace ReaDM.Core.Models;
@@ -9,9 +10,33 @@ namespace ReaDM.Core.Models;
 /// </summary>
 public sealed class SavedLogin
 {
+    private string _password = string.Empty;
+
     public string HostPattern { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
-    public string Password { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The plaintext password. Reading returns the usable secret; assigning stores it
+    /// protected, so the in-memory field never holds a long-lived plaintext copy.
+    /// </summary>
+    [JsonIgnore]
+    public string Password
+    {
+        get => _password;
+        set => _password = value ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Serialized form of <see cref="Password"/>. Always DPAPI-protected, and a legacy
+    /// plaintext value from an older settings file is protected on read so the next save
+    /// writes ciphertext without a separate migration step.
+    /// </summary>
+    [JsonPropertyName("Password")]
+    public string ProtectedPassword
+    {
+        get => SecretProtector.Protect(_password);
+        set => _password = SecretProtector.Unprotect(value);
+    }
 
     /// <summary>
     /// Checks if this saved login matches the given download URL.

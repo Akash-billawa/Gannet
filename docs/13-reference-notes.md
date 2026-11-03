@@ -2344,3 +2344,162 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `ReaDM.Core.Scheduling.ScheduleTimeline`, so the canvas, the queue scheduler,
   and the unit tests all reason about one implementation
   (`WeekStartFor`/`AddScheduleSegments` now delegate to it).
+
+## 2026-11-02 - FF-0007 download start/pause/resume event sounds
+
+- FEAT (Core, `SoundSettings`): the sound-event set grows from four to seven -
+  `DownloadStarted`, `DownloadPaused`, `DownloadResumed` join the existing
+  `DownloadComplete`, `DownloadFailed`, `QueueStarted`, `QueueStopped`. All
+  three new events default to disabled, accept the same custom `.wav` path with
+  the default system sound as fallback, and are additive properties so existing
+  `settings.json` files deserialize unchanged.
+- FEAT (Shell, Options -> Sounds): the list now renders all seven rows
+  (Height 224) with Browse/Play/Default per row; preview falls back to the
+  event's own configured file and then to the default system sound, matching
+  the playback path.
+- FEAT (Shell, `MainWindow.ObserveRunSoundTransitions`): start/pause/resume
+  are derived centrally on the 1 s refresh tick from the last stable
+  per-download state, so a resume never fires the start cue and each event
+  type plays at most once per tick. Pause is suppressed entirely for shutdown,
+  delete and overwrite (non-persisted `DownloadRow.SuppressPauseSound` plus
+  `_shuttingDown`); stop/cancel already had no sound.
+- VERIFY: Release solution build green (0 errors; 3 pre-existing `CA1416`
+  warnings in `DashMuxer`) and the Core suite green (235 tests, up from 232 -
+  three new `SoundSettingsTests` covering defaults, JSON round-trip and legacy
+  JSON compatibility).
+- VERIFY (runtime): the built-in `--smoke-event-sound-report` run against a
+  local delayed 8 MiB server reported `FAILURE=OK`, `START_COUNT=3`,
+  `PAUSE_COUNT=1`, `RESUME_COUNT=2`, `COMPLETE_COUNT=2`, `FAIL_COUNT=0`,
+  `PAUSE_AFTER_CANCEL=1`, `PAUSE_AFTER_DELETE=1`, `C_REMOVED=True`; the
+  restore fixture reported `ROWS=3`, `COMPLETED_ROWS=2`, `SOUND_EVENTS=0`
+  (no cue on startup/restore); and the settings smoke reported
+  `SOUND_EVENT_ROWS=7` with IDs `DownloadComplete|DownloadFailed|DownloadStarted|DownloadPaused|DownloadResumed|QueueStarted|QueueStopped`.
+  Live `downloads.json`/`settings.json` were backed up before each run and
+  restored byte-for-byte afterwards.
+
+## 2026-11-03 - FF-0008 resume validation and ignore-modification-time option
+
+- FEAT (Core, `ResumeGuard`): journal-backed resumes now pass through one pure
+  decision function. A changed total size or a changed pair of non-empty ETags
+  always returns `Restart`; a Last-Modified-only change returns `Restart` unless
+  the caller opts out; a journal that needed ranges but whose probe lost range
+  support returns `Restart`. Missing validators are not treated as a change, so
+  servers that omit ETag/Last-Modified still resume normally.
+- FEAT (Shell, `DownloadManager.LaunchJournal`): a journal-backed run probes the
+  server once, applies `ResumeGuard`, and also requires the partial file to
+  cover every range the journal marks written. `Restart` deletes the partial
+  file and journal and downloads from zero using the probe already in hand (no
+  second probe); `Continue` reuses the saved journal and byte offsets. The row
+  records the applied `LastResumeDecision` for diagnostics.
+- FEAT (Shell, Options -> Downloads): new checkbox "Ignore file modification
+  time changes when resuming", backed by the additive
+  `AppSettings.IgnoreModificationTimeOnResume` field (default false, so legacy
+  `settings.json` files load unchanged). The setting is copied through
+  `ApplySettings` on Save and takes effect on the next resume.
+- TEST: `ResumeGuardTests` adds a 16-case matrix covering size, ETag,
+  Last-Modified with both option values, absent validators, and lost range
+  support. Red-before-green was confirmed against the unimplemented guard.
+- VERIFY: Release solution build green (0 errors) and the Core suite green
+  (251 tests, up from 235 - 16 new `ResumeGuardTests`).
+- VERIFY (runtime): a scripted smoke restored three Paused rows from a seeded
+  `downloads.json` and two half-complete journals against a local delayed 8 MiB
+  server. With the option off the changed-mtime row reported
+  `DECISION=Restart`, issued one probe and eight range GETs starting at byte 0,
+  and finished byte-exact; with the option on the same shape reported
+  `DECISION=Continue`, issued one probe and only four GETs starting at 4 MiB;
+  the no-journal row reported `DECISION=None`, issued one probe, and finished
+  byte-exact. A legacy settings file loaded false, toggling the real dialog
+  checkbox and saving through `ApplySettings` reloaded true. Live
+  `downloads.json`/`settings.json` were backed up before the run and restored
+  byte-for-byte afterwards.
+
+## 2026-11-03 - FF-0009 strict IDM command-line contract
+
+- FEAT (Core, `IdmCliArgs`): the slash-flag parser now validates instead of
+  accepting every token. Only `/d` (download URL) and `/s` (start queue) are
+  standalone commands; `/a`, `/h`, `/n`, `/q`, `/f`, and `/p` require `/d` and
+  are rejected alone. A value-taking switch followed by another switch reports
+  a missing value, and any unrecognized single-slash switch is rejected.
+  `Errors` carries the ordered messages and `IsValid` is `Errors.Count == 0`;
+  `--smoke-*` harness arguments stay outside the slash namespace and are
+  ignored.
+- FEAT (Shell, `App.OnStartup`): an invalid slash-flag command line writes one
+  timestamped line to `%LOCALAPPDATA%\ReaDM\cli-errors.log`, calls
+  `Shutdown(2)`, and returns before `base.OnStartup` creates the shell window,
+  before the single-instance mutex, and before any pipe signal, so a malformed
+  launch neither opens a window nor activates a running instance. A log write
+  failure is swallowed so the exit code is always 2.
+- FEAT (Shell, `MainWindow.HandleCliCommand`): `/q` now watches a deferred
+  `/a` row, so `/d URL /a /s /q` starts the lane and exits after the row
+  completes. `/h` remains accepted and inert.
+- FIX (Shell, `DownloadManager.StartQueue`): starting a lane now pumps its
+  deferred rows. Previously `EnqueueDeferred` never opened the limiter, so a
+  queue containing only deferred work was marked active and never ran; a bare
+  `/s` on a restored queued row hit the same path.
+- TEST: `IdmCliArgsTests` grows from 8 to 12 cases: dependent flags without
+  `/d`, missing values, unknown switches with `--smoke-*` isolation, and valid
+  `/d` + `/h`.
+- VERIFY: Release solution build green (0 warnings, 0 errors) and the Core
+  suite green (255 tests, 4 new). The runtime smoke
+  (`.featureforge/evidence/FF-0009/run-cli-contract-smoke.ps1`) passed all 21
+  assertions against a local range-capable harness: invalid `/p` and `/x`
+  exited 2 with no window and no signal to the running instance and logged the
+  expected lines; `/d /p /f /n /q` and the same run with `/h` both exited 0
+  with byte-exact payloads; `/a /s /q` exited 0 after completing the deferred
+  row; `/a` alone stayed alive with state `Queued`, queue `General`, and no
+  target file; a bare `/s` on the restored row completed it byte-exact. Live
+  `downloads.json`, `settings.json`, and the running installed shell were
+  backed up and restored around the run.
+- LIMIT: `/h` no longer hangs up a dial-up connection by design (there is no
+  dial-up connection to hang up); it is parsed for compatibility only. The
+  runtime smoke uses a loopback HTTP server, so FTP CLI rows share the parser
+  but are not re-exercised here.
+## 2026-11-03 - FF-0010 Torrent file listing without a torrent engine
+
+- CONTEXT: row 28 of the reference capability table - a `.torrent` file can be
+  opened and its contents listed before download; there is no torrent engine in
+  the reference either, so the listing is metadata-only. ReaDM follows
+  exactly that scope: parse bencode, show the file inventory, nothing else.
+- NOT IMPLEMENTED (by design): tracker or peer communication, DHT, payload
+  download, magnet URI resolution, piece hashing, Torrent category default
+  (spec section 7 defers it until the reference is observed). No BitTorrent
+  code exists in ReaDM; `TorrentPreview` is a container reader, not a client.
+- IN THE BUILD: `ReaDM.Core.Engine.TorrentPreview.Parse(byte[])` strictly
+  decodes bencode (4 MiB input cap, 64-level nesting cap, 50,000-file cap,
+  100,000 container items); rejects non-dictionary roots, duplicate keys,
+  leading-zero integers, negative lengths, truncated values, path-traversal
+  components, separators/NUL inside path components, and input above the cap;
+  and sums file lengths with checked 64-bit arithmetic.
+  `TorrentPreview.FetchAsync` reads the remote `.torrent` once (full GET, never
+  a Range requirement) under the same cap and surfaces HTTP failures as a
+  failed result, never an exception. `TorrentPreview.IsPreviewable(httpTarget,
+  totalSize)` is the single gating predicate used by the File Info Preview
+  button.
+- UI: `TorrentPreviewDialog` (read-only themed DataGrid Path/Size) shows the
+  info name, single- vs multi-file kind, human-readable total size, optional
+  comment/created-by/creation-date/announce, and a footer stating that only
+  the `.torrent` metadata was read and no tracker contact, peer connection, or
+  content download occurred. The File Info Preview button enables for
+  `.torrent` names on http/https within the cap; a `.torrent` above the cap
+  stays disabled. Completed rows whose target is an existing `.torrent` gain
+  **View torrent contents** in the context menu.
+- VERIFY: `TorrentPreviewTests` covers single-file, multi-file, optional
+  metadata, a malformed matrix, the caps, fetch failure and fetch/parse
+  equivalence, and the gating predicate (Core 272/272, Release build green at
+  0 warnings / 0 errors). The loopback smoke
+  (`.featureforge/evidence/FF-0010/final/run-torrent-smoke.ps1`) passed all 37
+  assertions over three fixtures: a valid multi-file `.torrent` (HEAD probe +
+  one full GET, report lines `NAME=bundle`, `PATHS=docs/readme.txt|data/blob.bin`,
+  `SIZES=123|4567`, `TOTAL_SIZE=4690`, `ROWS=0`), a malformed one
+  (`PREVIEW_AVAILABLE=False` with the parser's reason), and a 4 MiB + 1 byte
+  oversize one (preview disabled before any body is read), plus the
+  completed-row smoke proving the menu appears only for existing `.torrent`
+  targets on completed rows, that every local read outcome (valid / malformed /
+  missing / non-.torrent / oversize) produces a status message rather than a
+  crash, and that no download row is created. The dialog screenshots show the
+  full Path/Size listing with the no-engine footer. Live live app data was
+  backed up and restored around the run.
+- LIMIT: no Torrent category default, no piece-hash display, no Shell test
+  project; UI paths are proven by the runtime smokes, not unit tests. The
+  `--smoke-torrent-*` harness flags extend the existing `--smoke-*` namespace
+  only.

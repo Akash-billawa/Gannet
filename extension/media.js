@@ -694,6 +694,64 @@
     }
   }
 
+  function extractMediaIdentifier(url) {
+    if (!url || typeof url !== "string") return null;
+    // Twitter / X: extract snowflake media ID (10-25 digits)
+    const twMatch = url.match(/\/(?:amplify_video|ext_tw_video|amplify_video_thumb|ext_tw_video_thumb)\/([0-9]{10,25})/i);
+    if (twMatch) return { platform: "twitter", id: twMatch[1] };
+
+    // YouTube: extract video ID
+    const ytMatch = url.match(/[?&/]id[=/]([a-zA-Z0-9_-]{11})/);
+    if (ytMatch) return { platform: "youtube", id: ytMatch[1] };
+
+    // Reddit: extract reddit video ID
+    const redditMatch = url.match(/v\.redd\.it\/([a-zA-Z0-9_-]+)/i);
+    if (redditMatch) return { platform: "reddit", id: redditMatch[1] };
+
+    return null;
+  }
+
+  function findVideoForStream(url) {
+    if (!url) return null;
+    const videos = Array.from(document.querySelectorAll("video"));
+    if (!videos.length) return null;
+
+    // 1. Direct src or source match
+    for (const v of videos) {
+      if (v.src === url || v.currentSrc === url) return v;
+      for (const s of v.querySelectorAll("source")) {
+        if (s.src === url) return v;
+      }
+    }
+
+    const info = extractMediaIdentifier(url);
+    if (info) {
+      if (info.platform === "twitter") {
+        // Match against video poster attribute
+        for (const v of videos) {
+          const poster = v.getAttribute("poster") || v.poster || "";
+          if (poster && poster.includes(info.id)) return v;
+        }
+        // Match against tweet article containing this video
+        const articles = document.querySelectorAll('article[data-testid="tweet"]');
+        for (const art of articles) {
+          const v = art.querySelector("video");
+          if (!v) continue;
+          if (art.innerHTML.includes(info.id)) return v;
+        }
+      } else if (info.platform === "reddit") {
+        for (const v of videos) {
+          if ((v.src && v.src.includes(info.id)) || (v.poster && v.poster.includes(info.id))) return v;
+          const post = v.closest("shreddit-post, [data-testid='post-container']");
+          if (post && post.innerHTML.includes(info.id)) return v;
+        }
+      }
+    }
+
+    if (videos.length === 1) return videos[0];
+    return null;
+  }
+
   function normalize(raw, hint) {
     if (!raw) return null;
     let url;
@@ -976,6 +1034,7 @@
           found.set(directKey, {
             ...item,
             key: directKey,
+            targetVideo: el,
             name,
             mediaType,
             downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
@@ -1124,7 +1183,7 @@
           // Waiting for background probe to parse manifest
           continue;
         }
-        const videoEl = document.querySelector("video");
+        const videoEl = findVideoForStream(base.url) || (isPlatformPermalink() ? pickActiveVideo() : null) || pickActiveVideo() || document.querySelector("video");
         const title = getMediaTitle(videoEl);
         const videos = manifest.videos.filter((rep) => !rep.protected);
         if (videos.length) {
@@ -1174,6 +1233,7 @@
             found.set(key, {
               ...base,
               key,
+              targetVideo: videoEl,
               name: label,
               quality: qualText,
               format: "MP4",
@@ -1193,6 +1253,7 @@
             found.set(key, {
               ...base,
               key,
+              targetVideo: videoEl,
               quality: "DRM",
               format: "MP4",
               name: `🔒 ${title} (Protected DRM Stream)`,
@@ -1222,6 +1283,7 @@
             found.set(key, {
               ...base,
               key,
+              targetVideo: videoEl,
               kind: "sub",
               mediaType: "sub",
               stream: "dash",
@@ -1243,7 +1305,7 @@
       if (base.stream === "hls") {
         const variants = hlsManifests.get(base.url);
         if (variants && variants.length) {
-          const videoEl = document.querySelector("video");
+          const videoEl = findVideoForStream(base.url) || (isPlatformPermalink() ? pickActiveVideo() : null) || pickActiveVideo() || document.querySelector("video");
           const dur = (videoEl && videoEl.duration > 0) ? videoEl.duration : (variants[0].duration || 0);
           const durStr = dur > 0 ? formatSecondsDuration(dur) : "";
           const title = getMediaTitle(videoEl);
@@ -1269,6 +1331,7 @@
                 ...base,
                 url: v.url,
                 key,
+                targetVideo: videoEl,
                 kind: "sub",
                 mediaType: "sub",
                 name,
@@ -1297,6 +1360,7 @@
                 ...base,
                 url: v.url,
                 key,
+                targetVideo: videoEl,
                 kind: "music",
                 mediaType: "audio",
                 name,
@@ -1338,17 +1402,27 @@
 
             const hasAudio = Boolean(v.audioUrl || (v.codecs && v.codecs.includes("mp4a")));
             const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
+            // The delivered container, not the source container: a variant with
+            // a separate audio rendition is muxed into MP4, and TS is only kept
+            // for a video-only transport stream when the user allows it.
+            const rowFormat = mediaPolicyApi.hlsContainerLabel(
+              topMeasured && topMeasured.container ? topMeasured.container : "",
+              mediaPolicy.allowTs,
+              Boolean(v.audioUrl)
+            );
+            const rowExtension = mediaPolicyApi.containerExtension(rowFormat).replace(/^\./, "");
             const details = [durStr, qual ? `quality ${qual}` : "", kbps, sizeStr].filter(Boolean).join(", ");
-            const name = `${title} MP4 file ${typeTag}${details ? ", " + details : ""}`;
-            const downloadFileName = safeFileName(`${title} - ${qual || "video"}${hasAudio ? "" : " (no audio)"}`, "mp4");
+            const name = `${title} ${rowFormat} file ${typeTag}${details ? ", " + details : ""}`;
+            const downloadFileName = safeFileName(`${title} - ${qual || "video"}${hasAudio ? "" : " (no audio)"}`, rowExtension);
 
             found.set(key, {
               ...base,
               url: v.url,
               key,
+              targetVideo: videoEl,
               name,
               quality: qual,
-              format: "MP4",
+              format: rowFormat,
               height: q,
               downloadFileName,
               size: sizeBytes,
@@ -1374,7 +1448,8 @@
       const mKey = mediaKey(base.url, base.stream);
       if (found.has(mKey)) continue;
 
-      const title = getMediaTitle(document.querySelector("video"));
+      const videoEl = findVideoForStream(base.url) || (isPlatformPermalink() ? pickActiveVideo() : null) || pickActiveVideo() || document.querySelector("video");
+      const title = getMediaTitle(videoEl);
       let name = "";
       let downloadFileName = "";
 
@@ -1401,6 +1476,7 @@
         found.set(mKey, {
           ...base,
           key: mKey,
+          targetVideo: videoEl,
           name,
           quality: ytInfo.quality,
           format: ytInfo.format,
@@ -1442,7 +1518,7 @@
         const itemTitle = (isDoc || isArchive || isProgram || isSub)
           ? (decodeURIComponent(base.url.split("/").pop()?.split(/[?#]/)[0] || "").replace(/\.[a-z0-9]+$/i, "") || title)
           : title;
-        const pageVideo = document.querySelector("video");
+        const pageVideo = videoEl || document.querySelector("video");
         const reportedHeight = pageVideo && pageVideo.videoHeight ? pageVideo.videoHeight : 0;
         const qualityLabel = isAudio
           ? "Audio"
@@ -1453,6 +1529,7 @@
         found.set(mKey, {
           ...base,
           key: mKey,
+          targetVideo: videoEl,
           name,
           quality: qualityLabel,
           format: formatExt,
@@ -1549,6 +1626,11 @@
   let candidates = [];
   let networkItems = [];
   let networkSignature = "";
+  // Browser Integration policy: the shell publishes it on readm-config, the
+  // worker caches it under the 60 s capture-rules TTL and attaches it to every
+  // readm-streams reply. Defaults mirror the settings dialog.
+  const mediaPolicyApi = typeof ReadmMediaPolicy !== "undefined" ? ReadmMediaPolicy : null;
+  const mediaPolicy = { minSizeMb: 1, allowTs: true };
   const knownKeys = new Set();
   const dashManifests = new Map();
   const dashPending = new Set();
@@ -2571,7 +2653,8 @@
                   at: Date.now(),
                   bytes: Math.round(Number(resp.totalBytes)),
                   quality: typeof resp.quality === "string" ? resp.quality : "",
-                  durationSec: Number(resp.durationSec) > 0 ? Number(resp.durationSec) : 0
+                  durationSec: Number(resp.durationSec) > 0 ? Number(resp.durationSec) : 0,
+                  container: typeof resp.container === "string" ? resp.container.trim().toLowerCase() : ""
                 });
                 while (measuredSizes.size > 48) measuredSizes.delete(measuredSizes.keys().next().value);
                 scan();
@@ -2608,10 +2691,13 @@
           return;
         }
         if (!resp || !Array.isArray(resp.items)) return;
+        const policyChanged = applyMediaPolicy(resp);
         const signature = resp.items.map((item) => item.url).join("\n");
         if (signature !== networkSignature) {
           networkSignature = signature;
           networkItems = resp.items;
+          scan();
+        } else if (policyChanged) {
           scan();
         }
         probeDashManifests();
@@ -2874,24 +2960,78 @@
     return { label: "Video + Audio", cls: "av" };
   }
 
-  function overlayTitle() {
+  function overlayTitle(activeVideo) {
     try {
       const hostName = location.hostname.toLowerCase();
       if ((hostName.endsWith("youtube.com") || hostName === "youtu.be") && cachedYtData && cachedYtData.title) {
         const title = String(cachedYtData.title).trim();
         if (title && title !== "video") return title;
       }
+      if (activeVideo) {
+        const t = getMediaTitle(activeVideo);
+        if (t && t !== "video") return t;
+      }
       const raw = String(document.title || "").trim();
-      if (raw) {
+      if (raw && !/^(home|twitter|x)$/i.test(raw)) {
         return raw.replace(/\s*[--|]\s*(YouTube|Vimeo|Dailymotion|Twitch|Netflix|Hotstar).*$/i, "").trim() || raw;
       }
     } catch (_) {}
-    return getMediaTitle(document.querySelector("video")) || "video";
+    return getMediaTitle(activeVideo || document.querySelector("video")) || "video";
+  }
+
+  function applyMediaPolicy(raw) {
+    if (!raw || typeof raw !== "object") return false;
+    const minSizeMb = mediaPolicyApi.normalizeMinSizeMb(raw.mediaPanelMinSizeMb);
+    const allowTs = mediaPolicyApi.normalizeAllowTs(raw.mediaPanelAllowTs);
+    const changed = minSizeMb !== mediaPolicy.minSizeMb || allowTs !== mediaPolicy.allowTs;
+    mediaPolicy.minSizeMb = minSizeMb;
+    mediaPolicy.allowTs = allowTs;
+    return changed;
+  }
+
+  // Returns a filtered copy, so the captured candidate list and the explicit
+  // send paths (sendItems) are never mutated. Unknown-size candidates survive
+  // the filter, and a threshold of 0 disables suppression.
+  function panelCandidatesFor(pool) {
+    return mediaPolicyApi.filterCandidates(Array.isArray(pool) ? pool : [], mediaPolicy.allowTs);
+  }
+
+  function panelSuppressedFor(pool) {
+    return mediaPolicyApi.panelSuppressed(Array.isArray(pool) ? pool : [], mediaPolicy.minSizeMb);
+  }
+
+  function getCandidatesForVideo(activeVideo) {
+    if (!activeVideo || !candidates.length) return candidates;    const allVideos = Array.from(document.querySelectorAll("video")).filter((v) => {
+      const r = visibleRectFor(v);
+      return r.width >= 80 && r.height >= 45;
+    });
+    if (allVideos.length <= 1) {
+      return candidates;
+    }
+
+    const matched = candidates.filter((item) => {
+      if (item.targetVideo) {
+        return item.targetVideo === activeVideo;
+      }
+      const info = extractMediaIdentifier(item.url);
+      if (info && info.platform === "twitter") {
+        const poster = activeVideo.getAttribute("poster") || activeVideo.poster || "";
+        if (poster && poster.includes(info.id)) return true;
+        const article = activeVideo.closest('article[data-testid="tweet"]');
+        if (article && article.innerHTML.includes(info.id)) return true;
+        return false;
+      }
+      return false;
+    });
+
+    return matched.length ? matched : candidates;
   }
 
   function bulkItems() {
     const longestDash = longestDashManifestUrl();
-    const validItems = candidates.filter((c) => !c.isDrmProtected
+    const activeVideo = pickActiveVideo();
+    const pool = panelCandidatesFor(getCandidatesForVideo(activeVideo));
+    const validItems = pool.filter((c) => !c.isDrmProtected
       // Short DASH manifests are ad breaks over the same <video>; only the
       // longest manifest's variants belong in a bulk grab.
       && !(c.stream === "dash" && longestDash && c.url !== longestDash));
@@ -2994,7 +3134,9 @@
   }
 
   function updatePosition() {
-    if (dismissed || !candidates.length) {
+    const video = pickActiveVideo();
+    const activeCandidates = panelCandidatesFor(getCandidatesForVideo(video));
+    if (dismissed || !activeCandidates.length || panelSuppressedFor(activeCandidates)) {
       host.style.display = "none";
       return;
     }
@@ -3005,7 +3147,6 @@
       return;
     }
 
-    const video = pickActiveVideo();
     if (!video) {
       host.style.display = "none";
       return;
@@ -3230,12 +3371,19 @@
   }
 
   function render() {
+    const activeVideo = pickActiveVideo();
+    const activeCandidates = panelCandidatesFor(getCandidatesForVideo(activeVideo));
+    const activeVidId = activeVideo ? (activeVideo.getAttribute("poster") || activeVideo.currentSrc || activeVideo.src || "v") : "";
+
     const signature = [
       dismissed ? "1" : "0",
       expanded ? "1" : "0",
+      mediaPolicy.minSizeMb,
+      mediaPolicy.allowTs ? "1" : "0",
       toastMessage,
-      overlayTitle(),
-      candidates.map((c) => [
+      overlayTitle(activeVideo),
+      activeVidId,
+      activeCandidates.map((c) => [
         c.key,
         c.quality || "",
         c.format || "",
@@ -3256,7 +3404,7 @@
     style.textContent = CSS;
     shadow.appendChild(style);
 
-    if (dismissed || !candidates.length) {
+    if (dismissed || !activeCandidates.length || panelSuppressedFor(activeCandidates)) {
       updatePosition();
       return;
     }
@@ -3285,7 +3433,7 @@
     const hint = document.createElement("span");
     hint.className = "rea-hint";
     const hintText = document.createElement("span");
-    hintText.textContent = qualityHint(candidates);
+    hintText.textContent = qualityHint(activeCandidates);
     const chevron = document.createElement("span");
     chevron.className = "rea-chev";
     chevron.innerHTML = '<svg viewBox="0 0 8 8" width="7" height="7" aria-hidden="true"><path d="M1.5 2.75 4 5.25l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -3311,7 +3459,7 @@
         showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.", 4000);
         return;
       }
-      if (!candidates.length) {
+      if (!activeCandidates.length) {
         showToast("Play the video to capture download link.", 3500);
         return;
       }
@@ -3380,7 +3528,7 @@
       head.className = "rea-head";
       const title = document.createElement("div");
       title.className = "rea-title";
-      const titleText = overlayTitle();
+      const titleText = overlayTitle(activeVideo);
       title.textContent = titleText;
       title.title = titleText;
       const allButton = document.createElement("button");
@@ -3405,7 +3553,7 @@
       const list = document.createElement("div");
       list.className = "rea-list";
 
-      candidates.forEach((item, index) => {
+      activeCandidates.forEach((item, index) => {
         const badgeInfo = itemBadge(item);
         const titleText = itemTitleText(item);
         const details = itemDetails(item);
@@ -3628,6 +3776,11 @@
     cachedYtData = null;
     try { document.documentElement.removeAttribute("data-readm-yt"); } catch (_) {}
     clearStreams();
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: "readm-streams-clear" }, () => {});
+      }
+    } catch (_) {}
     window.dispatchEvent(new CustomEvent("readm:query-yt-formats"));
     scan();
     refreshStreams();
@@ -3668,15 +3821,23 @@
       scan();
     },
     requestMeasurements,
-    setMeasuredSize: (url, videoId, audioId, bytes) => {
+    setMeasuredSize: (url, videoId, audioId, bytes, container) => {
       measuredSizes.set(measureKey(url, videoId, audioId), {
         at: Date.now(),
         bytes: Math.round(Number(bytes) || 0),
         quality: "",
-        durationSec: 0
+        durationSec: 0,
+        container: typeof container === "string" ? container.trim().toLowerCase() : ""
       });
       scan();
     },
+    setMediaPolicy: (minSizeMb, allowTs) => {
+      applyMediaPolicy({ mediaPanelMinSizeMb: minSizeMb, mediaPanelAllowTs: allowTs });
+      scan();
+    },
+    mediaPolicy: () => ({ ...mediaPolicy }),
+    panelItems: () => panelCandidatesFor(candidates).map((c) => ({ ...c })),
+    panelSuppressed: () => panelSuppressedFor(panelCandidatesFor(candidates)),
     measuredKeys: () => Array.from(measuredSizes.keys()),
     measureState: () => ({
       queued: Array.from(measureQueued),

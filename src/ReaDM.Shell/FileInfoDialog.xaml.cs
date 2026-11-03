@@ -55,6 +55,10 @@ public partial class FileInfoDialog : Window
     // entry dialog, so the same fetch code is exercised headlessly.
     internal ZipPreviewResult? SmokeZipResult { get; private set; }
 
+    // Torrent preview: metadata only. No engine, tracker, peer, or payload
+    // request exists; the smoke path records the parsed listing the same way.
+    internal TorrentPreviewResult? SmokeTorrentResult { get; private set; }
+
     // Eager pre-transfer plumbing: the owner supplies a starter (creates and
     // runs a real row) and a discarder (pauses/removes a provisional row and
     // its partial file). The dialog snapshots the provisional fields so the
@@ -438,6 +442,8 @@ public partial class FileInfoDialog : Window
     private static readonly string[] ZipLikeExtensions =
         { ".zip", ".jar", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".apk", ".epub", ".xpi" };
 
+    private const string TorrentExtension = ".torrent";
+
     private static bool IsSupportedUrl(Uri uri) => uri.Scheme is "http" or "https" or "ftp";
 
     private void UpdatePreviewState()
@@ -447,6 +453,15 @@ public partial class FileInfoDialog : Window
         var previewableTarget = _probeTarget is { } target
             && Uri.TryCreate(target, UriKind.Absolute, out var uri)
             && uri.Scheme is "http" or "https";
+        if (ext == TorrentExtension)
+        {
+            // A .torrent is small and fetched with one capped GET, so Range
+            // support is not required - only the http/https target and the
+            // metadata size cap.
+            PreviewButton.IsEnabled = TorrentPreview.IsPreviewable(
+                previewableTarget, _probe?.TotalSize ?? -1);
+            return;
+        }
         PreviewButton.IsEnabled = previewableTarget
                                   && _probe is { AcceptRanges: true, TotalSize: >= 22 }
                                   && ZipLikeExtensions.Contains(ext);
@@ -461,19 +476,38 @@ public partial class FileInfoDialog : Window
     private async void OnPreview(object sender, RoutedEventArgs e)
     {
         if (_probe is null || _probeTarget is null) return;
+        var isTorrent = Path.GetExtension(CurrentName())
+            .Equals(TorrentExtension, StringComparison.OrdinalIgnoreCase);
         PreviewButton.IsEnabled = false;
         PreviewButton.Content = "Previewing...";
         try
         {
-            var result = await ZipPreview.FetchAsync(ProbeClient(), _probeTarget, _probe.TotalSize, _probeCts.Token);
-            if (result.Available)
+            if (isTorrent)
             {
-                new ZipPreviewDialog(CurrentName(), result) { Owner = this }.ShowDialog();
+                var torrent = await TorrentPreview.FetchAsync(ProbeClient(), _probeTarget,
+                    _probe.TotalSize, _probeCts.Token);
+                if (torrent.Available)
+                {
+                    new TorrentPreviewDialog(CurrentName(), torrent) { Owner = this }.ShowDialog();
+                }
+                else
+                {
+                    ProbeText.Text += " - preview unavailable";
+                    ProbeText.ToolTip = torrent.Error;
+                }
             }
             else
             {
-                ProbeText.Text += " - preview unavailable";
-                ProbeText.ToolTip = result.Error;
+                var result = await ZipPreview.FetchAsync(ProbeClient(), _probeTarget, _probe.TotalSize, _probeCts.Token);
+                if (result.Available)
+                {
+                    new ZipPreviewDialog(CurrentName(), result) { Owner = this }.ShowDialog();
+                }
+                else
+                {
+                    ProbeText.Text += " - preview unavailable";
+                    ProbeText.ToolTip = result.Error;
+                }
             }
         }
         catch (Exception ex)
@@ -487,14 +521,30 @@ public partial class FileInfoDialog : Window
         }
     }
 
-    // Headless preview: parse the same central directory the Preview button
-    // uses, record the result for the smoke report, then close as Cancel so no
+    // Headless preview: parse the same metadata the Preview button uses,
+    // record the result for the smoke report, then close as Cancel so no
     // download row is created.
     private async System.Threading.Tasks.Task RunSmokePreviewAsync()
     {
         if (_probe is null || _probeTarget is null || !PreviewButton.IsEnabled)
         {
             SmokeZipResult = null;
+            SmokeTorrentResult = null;
+            DialogResult = false;
+            return;
+        }
+        var isTorrent = Path.GetExtension(CurrentName())
+            .Equals(TorrentExtension, StringComparison.OrdinalIgnoreCase);
+        if (isTorrent)
+        {
+            try
+            {
+                SmokeTorrentResult = await TorrentPreview.FetchAsync(ProbeClient(), _probeTarget, _probe.TotalSize);
+            }
+            catch (Exception ex)
+            {
+                SmokeTorrentResult = new TorrentPreviewResult { Available = false, Error = ex.Message };
+            }
             DialogResult = false;
             return;
         }

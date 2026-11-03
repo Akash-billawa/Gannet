@@ -105,8 +105,18 @@ public sealed class HlsDownloader
     // so a later run against the same directory reuses them. Without one the
     // run keeps the original throwaway-temp behaviour.
     public async Task<long> RunAsync(HlsPlan plan, string targetPath, Action<long, long>? progress,
-        string? workDirectory, CancellationToken ct = default)
+        string? workDirectory, CancellationToken ct = default, bool allowRemux = true)
     {
+        // A transport stream cannot simply be renamed to .mp4: it is remuxed
+        // into ISO-BMFF after the segments are assembled. Fail before touching
+        // the network when the remuxer is unavailable so the row errors
+        // immediately instead of downloading a stream that cannot be finished.
+        var tsToMp4 = WantsTsToMp4(plan, targetPath);
+        if (tsToMp4 && (!allowRemux || !DashMuxer.CanRemuxToMp4()))
+        {
+            throw new InvalidOperationException(DashMuxer.FfmpegRequiredMessage);
+        }
+
         var directory = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         var ownsWork = string.IsNullOrWhiteSpace(workDirectory);
@@ -138,8 +148,28 @@ public sealed class HlsDownloader
 
             if (plan.Audio is null)
             {
-                await DownloadMediaTrackAsync(plan.Media, "v", work, tempTarget, gate,
-                    p => Interlocked.Add(ref downloaded, p), Report, ct);
+                if (tsToMp4)
+                {
+                    var assembled = Path.Combine(work, "video.ts");
+                    try
+                    {
+                        await DownloadMediaTrackAsync(plan.Media, "v", work, assembled, gate,
+                            p => Interlocked.Add(ref downloaded, p), Report, ct);
+                        ct.ThrowIfCancellationRequested();
+                        await Task.Run(() => DashMuxer.RemuxToMp4(assembled, tempTarget, allowRemux), ct);
+                    }
+                    finally
+                    {
+                        // The segments stay resumable; the assembled TS is a
+                        // derived file and is rebuilt on the next attempt.
+                        StreamWorkStore.DeleteFile(assembled);
+                    }
+                }
+                else
+                {
+                    await DownloadMediaTrackAsync(plan.Media, "v", work, tempTarget, gate,
+                        p => Interlocked.Add(ref downloaded, p), Report, ct);
+                }
             }
             else
             {
@@ -225,7 +255,13 @@ public sealed class HlsDownloader
         }
     }
 
-    public static string ContainerExtension(HlsMedia media, bool hasAudio = false) => (media.IsFmp4 || hasAudio) ? ".mp4" : ".ts";
+    public static string ContainerExtension(HlsMedia media, bool hasAudio = false, bool preferMp4 = false) =>
+        (media.IsFmp4 || hasAudio || preferMp4) ? ".mp4" : ".ts";
+
+    private static bool WantsTsToMp4(HlsPlan plan, string targetPath) =>
+        plan.Audio is null
+        && !plan.Media.IsFmp4
+        && string.Equals(Path.GetExtension(targetPath), ".mp4", StringComparison.OrdinalIgnoreCase);
 
     private static List<string> PartPaths(HlsPlan plan, string work)
     {

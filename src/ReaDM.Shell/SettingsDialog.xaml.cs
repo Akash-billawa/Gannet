@@ -82,6 +82,13 @@ public partial class SettingsDialog : Window
 
     public bool AddToQueueOnly => QueueOnlyCheck.IsChecked == true;
 
+    // 0 = always show the panel; out-of-range numbers clamp while non-numeric
+    // text is rejected in OnOk before the dialog can commit.
+    public int MediaPanelMinSizeMb =>
+        int.TryParse(MediaMinSizeBox.Text.Trim(), out var mb) ? Math.Clamp(mb, 0, 10240) : 1;
+
+    public bool MediaPanelAllowTs => MediaTsCheck.IsChecked == true;
+
     public string ManualUserAgent => ManualUserAgentBox.Text.Trim();
 
     public string DuplicateLinkPolicy =>
@@ -106,6 +113,18 @@ public partial class SettingsDialog : Window
                 case "DownloadFailed":
                     result.DownloadFailed.Enabled = row.Enabled;
                     result.DownloadFailed.SoundPath = row.SoundPath;
+                    break;
+                case "DownloadStarted":
+                    result.DownloadStarted.Enabled = row.Enabled;
+                    result.DownloadStarted.SoundPath = row.SoundPath;
+                    break;
+                case "DownloadPaused":
+                    result.DownloadPaused.Enabled = row.Enabled;
+                    result.DownloadPaused.SoundPath = row.SoundPath;
+                    break;
+                case "DownloadResumed":
+                    result.DownloadResumed.Enabled = row.Enabled;
+                    result.DownloadResumed.SoundPath = row.SoundPath;
                     break;
                 case "QueueStarted":
                     result.QueueStarted.Enabled = row.Enabled;
@@ -167,6 +186,8 @@ public partial class SettingsDialog : Window
         ? Math.Clamp(q, 0, long.MaxValue / (1024L * 1024L)) * (1024L * 1024L)
         : 0;
 
+    public bool IgnoreModificationTimeOnResume => IgnoreModTimeCheck.IsChecked == true;
+
     public SettingsDialog(AppSettings settings)
     {
         InitializeComponent();
@@ -185,6 +206,8 @@ public partial class SettingsDialog : Window
         DirBox.Text = settings.DefaultDirectory;
         AutoStartCheck.IsChecked = StartupRegistration.IsEnabled(settings.AutoStartWithWindows);
         ClipboardCheck.IsChecked = settings.ClipboardMonitoring;
+        MediaMinSizeBox.Text = Math.Clamp(settings.MediaPanelMinSizeMb, 0, 10240).ToString();
+        MediaTsCheck.IsChecked = settings.MediaPanelAllowTs;
 
         IdleCheck.IsChecked = settings.ScheduleIdleEnabled;
         IdleBox.Text = settings.ScheduleIdleMinutes.ToString();
@@ -201,6 +224,7 @@ public partial class SettingsDialog : Window
         SelectTag(DuplicateLinkCombo, settings.DuplicateLinkPolicy);
         SelectTag(ProgressViewCombo, settings.ProgressStartView);
         ShowCompleteCheck.IsChecked = settings.ShowDownloadCompleteDialog;
+        IgnoreModTimeCheck.IsChecked = settings.IgnoreModificationTimeOnResume;
         // Connection Exceptions
         WorkingServerExceptions = settings.ServerExceptions
             .Select(e => new ServerConnectionException
@@ -217,6 +241,9 @@ public partial class SettingsDialog : Window
         {
             new() { EventId = "DownloadComplete", DisplayName = "Download complete", Enabled = settings.Sounds.DownloadComplete.Enabled, SoundPath = settings.Sounds.DownloadComplete.SoundPath },
             new() { EventId = "DownloadFailed", DisplayName = "Download failed", Enabled = settings.Sounds.DownloadFailed.Enabled, SoundPath = settings.Sounds.DownloadFailed.SoundPath },
+            new() { EventId = "DownloadStarted", DisplayName = "Download started", Enabled = settings.Sounds.DownloadStarted.Enabled, SoundPath = settings.Sounds.DownloadStarted.SoundPath },
+            new() { EventId = "DownloadPaused", DisplayName = "Download paused", Enabled = settings.Sounds.DownloadPaused.Enabled, SoundPath = settings.Sounds.DownloadPaused.SoundPath },
+            new() { EventId = "DownloadResumed", DisplayName = "Download resumed", Enabled = settings.Sounds.DownloadResumed.Enabled, SoundPath = settings.Sounds.DownloadResumed.SoundPath },
             new() { EventId = "QueueStarted", DisplayName = "Queue processing started", Enabled = settings.Sounds.QueueStarted.Enabled, SoundPath = settings.Sounds.QueueStarted.SoundPath },
             new() { EventId = "QueueStopped", DisplayName = "Queue processing stopped", Enabled = settings.Sounds.QueueStopped.Enabled, SoundPath = settings.Sounds.QueueStopped.SoundPath }
         };
@@ -553,6 +580,13 @@ public partial class SettingsDialog : Window
             return;
         }
 
+        if (!int.TryParse(MediaMinSizeBox.Text.Trim(), out _))
+        {
+            MessageBox.Show(this, "Minimum media panel size must be a whole number of megabytes (0-10240).", "Settings",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         if (WorkingCategories
             .GroupBy(c => c.Name.Trim(), StringComparer.OrdinalIgnoreCase)
             .Any(g => g.Count() > 1 || CategoryTaxonomy.IsBuiltin(g.Key)))
@@ -576,12 +610,15 @@ public partial class SettingsDialog : Window
     }
 
     internal void SmokeFill(bool autoStart, bool clipboard, bool? showStart = null, bool? queueOnly = null,
-        string? captureTypes = null, string? excludedSites = null, string? excludedAddresses = null)
+        string? captureTypes = null, string? excludedSites = null, string? excludedAddresses = null,
+        int? mediaMinSizeMb = null, bool? mediaAllowTs = null)
     {
         AutoStartCheck.IsChecked = autoStart;
         ClipboardCheck.IsChecked = clipboard;
         if (showStart.HasValue) ShowStartCheck.IsChecked = showStart.Value;
         if (queueOnly.HasValue) QueueOnlyCheck.IsChecked = queueOnly.Value;
+        if (mediaMinSizeMb.HasValue) MediaMinSizeBox.Text = mediaMinSizeMb.Value.ToString();
+        if (mediaAllowTs.HasValue) MediaTsCheck.IsChecked = mediaAllowTs.Value;
         if (captureTypes is not null)
         {
             FileTypesBox.Text = string.Join("   ", CaptureRuleSet.ParseTypes(captureTypes));
@@ -599,6 +636,10 @@ public partial class SettingsDialog : Window
     }
 
     internal bool SmokeCommit() => ApplyAutoStart();
+
+    internal void SmokeSetIgnoreModTime(bool value) => IgnoreModTimeCheck.IsChecked = value;
+
+    internal bool IgnoreModTimeVisible => IgnoreModTimeCheck.IsVisible;
 
     private bool ApplyAutoStart()
     {
@@ -687,6 +728,9 @@ public partial class SettingsDialog : Window
         var fallback = row.EventId switch
         {
             "DownloadFailed" => System.Media.SystemSounds.Hand,
+            "DownloadStarted" => System.Media.SystemSounds.Question,
+            "DownloadPaused" => System.Media.SystemSounds.Beep,
+            "DownloadResumed" => System.Media.SystemSounds.Asterisk,
             "QueueStarted" => System.Media.SystemSounds.Exclamation,
             "QueueStopped" => System.Media.SystemSounds.Beep,
             _ => System.Media.SystemSounds.Asterisk

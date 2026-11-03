@@ -127,6 +127,101 @@ public static class DashMuxer
         return null;
     }
 
+    // HLS transport streams cannot be losslessly rewrapped by Media Foundation:
+    // its MPEG-TS reader hands the H.264 samples to the MP4 sink in a form the
+    // sink rejects at BeginWriting (MF_E_INVALIDMEDIATYPE). A managed remux
+    // would need Annex-B to AVCC conversion plus SPS/PPS rewriting, so the
+    // stream-copy remux is delegated to the bundled FFmpeg instead.
+    public const string FfmpegRequiredMessage =
+        "Remuxing a transport stream to MP4 requires FFmpeg. Place ffmpeg.exe next to ReaDM or in the ReaDM app folder.";
+
+    public static bool CanRemuxToMp4() => FindFfmpegPath() is not null;
+
+    public static bool LooksLikeMp4(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var header = new byte[12];
+            if (stream.Read(header, 0, header.Length) < 8) return false;
+            return header[4] == (byte)'f' && header[5] == (byte)'t'
+                && header[6] == (byte)'y' && header[7] == (byte)'p';
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static void RemuxToMp4(string inputPath, string outputPath, bool allowFfmpeg = true)
+    {
+        if (string.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
+        {
+            throw new InvalidOperationException("HLS remux input is missing: " + inputPath);
+        }
+
+        var ffmpeg = allowFfmpeg ? FindFfmpegPath() : null;
+        if (string.IsNullOrEmpty(ffmpeg) || !File.Exists(ffmpeg))
+        {
+            throw new InvalidOperationException(FfmpegRequiredMessage);
+        }
+
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-hide_banner");
+        psi.ArgumentList.Add("-loglevel");
+        psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-y");
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(inputPath);
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("copy");
+        psi.ArgumentList.Add("-movflags");
+        psi.ArgumentList.Add("+faststart");
+        psi.ArgumentList.Add("-f");
+        psi.ArgumentList.Add("mp4");
+        psi.ArgumentList.Add(outputPath);
+
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(psi)
+                ?? throw new InvalidOperationException("FFmpeg could not be started for the TS to MP4 remux.");
+            var errors = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(300_000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                throw new InvalidOperationException("FFmpeg timed out while remuxing the transport stream to MP4.");
+            }
+
+            var message = errors.GetAwaiter().GetResult().Trim();
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    $"FFmpeg failed to remux the transport stream to MP4 (exit {process.ExitCode}): {Trim(message)}");
+            }
+            if (!File.Exists(outputPath) || new FileInfo(outputPath).Length == 0)
+            {
+                throw new InvalidOperationException("FFmpeg produced no MP4 output for the transport stream remux.");
+            }
+            if (!LooksLikeMp4(outputPath))
+            {
+                throw new InvalidOperationException("FFmpeg output is not an MP4 container.");
+            }
+        }
+        catch
+        {
+            try { if (File.Exists(outputPath)) File.Delete(outputPath); } catch { }
+            throw;
+        }
+
+        static string Trim(string value) => value.Length <= 400 ? value : value[..400];
+    }
+
     private static bool TryMuxFragmentedMp4(string videoPath, string audioPath, string outputPath)
     {
         var vBytes = File.ReadAllBytes(videoPath);

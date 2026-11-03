@@ -327,7 +327,11 @@ public sealed class DownloadManager
     // old row, target and journal before the caller adds the replacement.
     public async Task<bool> RemoveDuplicateForOverwriteAsync(DownloadRow row)
     {
-        if (row.State == DownloadState.Running) Pause(row);
+        if (row.State == DownloadState.Running)
+        {
+            row.SuppressPauseSound = true;
+            Pause(row);
+        }
         for (var i = 0; i < 100 && row.State is DownloadState.Running or DownloadState.Probing; i++)
             await Task.Delay(50);
         if (row.State is DownloadState.Running or DownloadState.Probing) return false;
@@ -433,6 +437,7 @@ public sealed class DownloadManager
     {
         try
         {
+            row.LastResumeDecision = null;
             row.SetTerminated(DownloadState.Probing);
             await RunRowAsync(row);
         }
@@ -453,6 +458,56 @@ public sealed class DownloadManager
     {
         try
         {
+            var journal = TryReadJournal(row.JournalPath);
+            if (journal is null || journal.TotalSize <= 0 || journal.Segments.Count == 0)
+            {
+                // The journal disappeared or cannot describe a resumable file;
+                // fall back to a fresh probe instead of trusting it.
+                row.NeedsFreshProbe = true;
+                row.LastResumeDecision = null;
+                await RunRowAsync(row);
+                return;
+            }
+
+            row.SetTerminated(DownloadState.Probing);
+            DownloadJournalData probe;
+            try
+            {
+                var uri = new Uri(journal.Url);
+                var isFtp = FtpProtocol.IsFtp(uri);
+                probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), uri,
+                    isFtp ? FtpProtocol.CredentialsFor(uri, row.AuthUser, row.AuthPass) : null);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A transient probe failure must not destroy resumable bytes:
+                // keep the journal and partial file for the next attempt.
+                row.SetTerminated(DownloadState.Error, "Resume validation failed: " + ex.Message);
+                _persist();
+                return;
+            }
+
+            if (probe.TotalSize <= 0)
+            {
+                row.SetTerminated(DownloadState.Error, "Resume validation failed: server did not report a file size.");
+                _persist();
+                return;
+            }
+
+            var restart = ResumeGuard.Decide(journal, probe, _settings().IgnoreModificationTimeOnResume)
+                == ResumeDecision.Restart
+                || !PartialCoversJournal(row, journal);
+            row.LastResumeDecision = restart ? ResumeDecision.Restart : ResumeDecision.Continue;
+            if (restart)
+            {
+                if (!TryDiscardResumeState(row)) return;
+                // Reuse the probe as the fresh plan so the restart does not
+                // issue a second server probe.
+                await StartRunAsync(row, probe);
+                return;
+            }
+            // Continue with the saved journal; passing the probe would replace
+            // its segment offsets and discard the partial progress.
             await StartRunAsync(row, null);
         }
         catch (Exception ex)
@@ -464,6 +519,51 @@ public sealed class DownloadManager
         {
             OnSlotFreed(row);
         }
+    }
+
+    // A journal may claim completed ranges that are no longer present in the
+    // partial file (manual deletion, truncated temp, restored row). Continuing
+    // would leave zero-filled holes, so require the file to cover every range
+    // the journal marks as written.
+    private static bool PartialCoversJournal(DownloadRow row, DownloadJournalData journal)
+    {
+        long required = 0;
+        foreach (var segment in journal.Segments)
+        {
+            if (segment.Status != SegmentStatus.Completed && !segment.IsComplete) continue;
+            var length = Math.Max(segment.End - segment.Start + 1, 0);
+            var written = Math.Clamp(segment.Downloaded, 0, length);
+            required = Math.Max(required, segment.Start + written);
+        }
+        try
+        {
+            var file = new FileInfo(row.TargetPath);
+            return file.Exists && file.Length >= required;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // Restart is destructive by design, but only after the probe proved the
+    // server object changed. A failed delete is reported instead of writing
+    // the new object over the old bytes.
+    private bool TryDiscardResumeState(DownloadRow row)
+    {
+        try
+        {
+            if (File.Exists(row.TargetPath)) File.Delete(row.TargetPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            row.SetTerminated(DownloadState.Error, "Could not discard the changed partial file: " + ex.Message);
+            _persist();
+            return false;
+        }
+        try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); } catch { }
+        try { if (File.Exists(row.JournalPath + ".tmp")) File.Delete(row.JournalPath + ".tmp"); } catch { }
+        return true;
     }
 
     private void OnSlotFreed(DownloadRow row)
@@ -661,7 +761,8 @@ public sealed class DownloadManager
             var plan = await HlsDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url),
                 string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token);
             if (row.RunGeneration != generation) return;
-            EnsureTargetExtension(row, HlsDownloader.ContainerExtension(plan.Media, plan.Audio is not null));
+            EnsureTargetExtension(row, HlsDownloader.ContainerExtension(plan.Media, plan.Audio is not null,
+                preferMp4: !_settings().MediaPanelAllowTs));
             row.NoteProgress(0, plan.TotalBytes);
             row.SetTerminated(DownloadState.Running);
             _persist();
@@ -1602,6 +1703,11 @@ public sealed class DownloadManager
                 tracked.Add(row);
             }
         }
+        // Deferred rows already sit in _queue and are counted as tracked, but
+        // EnqueueDeferred intentionally never opened the limiter. Starting the
+        // lane must pump them, otherwise a queue containing only deferred work
+        // is marked active and then never runs.
+        Pump();
         return tracked.ToList();
     }
 
@@ -1706,6 +1812,7 @@ public sealed class DownloadManager
             row.DiscardStreamWorkOnFinish = true;
             if (row.State == DownloadState.Running)
             {
+                row.SuppressPauseSound = true;
                 Pause(row);
             }
             else

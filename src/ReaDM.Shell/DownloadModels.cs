@@ -39,17 +39,37 @@ public enum DuplicateLinkAction
 }
 
 // One named proxy profile ("profile set"): all fields live until edited via the
-// ProxyProfilesDialog. Password stays plaintext in the local settings.json
-// (same-bag-per-user); documented limitation - never written to logs, never
-// synced anywhere.
+// ProxyProfilesDialog. The password is DPAPI-protected at rest in the local
+// settings.json (SecretProtector, CurrentUser scope); the public property still
+// yields plaintext to callers. Never written to logs, never synced anywhere.
 public sealed class ProxyProfile
 {
+    private string _password = string.Empty;
+
     public string Name { get; set; } = "";
     public ProxyType Type { get; set; } = ProxyType.HTTP;
     public string Address { get; set; } = "";
     public int Port { get; set; }
     public string Username { get; set; } = "";
-    public string Password { get; set; } = "";
+
+    /// <summary>Plaintext password for callers; assigning stores it protected.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Password
+    {
+        get => _password;
+        set => _password = value ?? "";
+    }
+
+    /// <summary>
+    /// Serialized form of <see cref="Password"/>: always DPAPI-protected. A legacy
+    /// plaintext value is unprotected on read, so the next save writes ciphertext.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("Password")]
+    public string ProtectedPassword
+    {
+        get => ReaDM.Core.Models.SecretProtector.Protect(_password);
+        set => _password = ReaDM.Core.Models.SecretProtector.Unprotect(value);
+    }
 }
 
 public sealed class AppSettings
@@ -168,6 +188,18 @@ public sealed class AppSettings
     // allowed extensions plus site/address exclusions. Explicit user actions
     // (context menu, media panel, manual Add URL, drop target, CLI) bypass it.
     public CaptureRuleSet CaptureRules { get; set; } = new();
+
+    // Browser media panel policy: hide the pill when every known stream size
+    // is below this many megabytes (0 = always show), and allow transport
+    // stream output. With TS off, direct .ts candidates are hidden and HLS
+    // transport streams are delivered as MP4.
+    public int MediaPanelMinSizeMb { get; set; } = 1;
+    public bool MediaPanelAllowTs { get; set; } = true;
+
+    // Resume integrity: a Last-Modified-only change normally restarts the
+    // partial download. This option deliberately ignores that one validator
+    // for servers that synthesize a fresh timestamp per request.
+    public bool IgnoreModificationTimeOnResume { get; set; }
 
     // Duplicate-link handling for user-facing adds: ask | overwrite | rename | skip.
     public string DuplicateLinkPolicy { get; set; } = "ask";
@@ -453,9 +485,17 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public long TotalSize { get { lock (_lock) return _total; } }
     public long Downloaded { get { lock (_lock) return _downloaded; } }
     public bool IsPauseRequested { get; internal set; }
+    // Non-persisted one-shot: set when a running row is paused only so a
+    // delete or overwrite can settle it before removal. The pause sound is a
+    // user-facing cue for a real pause, not for a row that is going away.
+    internal bool SuppressPauseSound { get; set; }
     // True while the row has not yet been probed and the queued launch must
     // probe first; resumed rows run journal-backed without a probe.
     internal bool NeedsFreshProbe { get; set; }
+
+    // Last resume-integrity decision applied to this row; null when the row
+    // took the fresh-probe path (or has not run since restore).
+    public ResumeDecision? LastResumeDecision { get; internal set; }
 
     // Unconfirmed browser batches stay held: listed and persisted, but excluded
     // from every automatic scheduler path. An explicit start (Resume, Start

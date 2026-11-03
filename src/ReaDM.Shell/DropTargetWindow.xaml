@@ -7,12 +7,24 @@
         AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
         MouseLeftButtonDown="OnWindowDragMove"
         MouseDoubleClick="OnShowMain">
-    <Border x:Name="BasketBorder" Background="#CC161b22" BorderBrush="#30363d"
-            BorderThickness="1" CornerRadius="10" Padding="8">
+    <Border x:Name="BasketBorder" Margin="8"
+            Background="{DynamicResource DropBasketSurfaceBrush}"
+            BorderBrush="{DynamicResource DropBasketBorderBrush}"
+            BorderThickness="1" CornerRadius="12" Padding="8"
+            ToolTip="Drop files here, or double-click to open ReaDM"
+            AutomationProperties.Name="ReaDM drop basket">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270"
+                              Opacity="0.35" Color="Black" />
+        </Border.Effect>
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-            <TextBlock Text="↓" FontSize="30" Foreground="#3fb950"
+            <TextBlock Text="↓" FontSize="30"
+                       FontFamily="{DynamicResource UiFontFamily}"
+                       Foreground="{DynamicResource DropBasketAccentBrush}"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="Drop here" Foreground="#e6edf3"
+            <TextBlock Text="Drop here"
+                       FontFamily="{DynamicResource UiFontFamily}"
+                       Foreground="{DynamicResource DropBasketTextBrush}"
                        HorizontalAlignment="Center" FontSize="11" />
         </StackPanel>
     </Border>
