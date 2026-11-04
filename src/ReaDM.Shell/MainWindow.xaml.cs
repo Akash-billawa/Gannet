@@ -1332,6 +1332,93 @@ public partial class MainWindow : Window
         ApplyAppearance();
     }
 
+    // --- Toolbar (IDM 4 styles + Customize dialog) -----------------------------
+    // Each command button carries x:Name'd icon Path and label TextBlock so the
+    // style can rescale them; visibility is driven by _settings.ToolbarItems.
+    private static readonly string[] ToolbarItemIds =
+    {
+        "resume",
+        "stop",
+        "clear-completed",
+        "grabber",
+        "import",
+        "export",
+        "appearance",
+        "settings"
+    };
+
+    private void ApplyToolbar()
+    {
+        var style = Math.Clamp(_settings.ToolbarStyle, 0, 3);
+        var items = new HashSet<string>(_settings.ToolbarItems ?? (IEnumerable<string>)ToolbarItemIds,
+            StringComparer.OrdinalIgnoreCase);
+
+        var commandButtons = new[]
+        {
+            ToolbarResumeButton, ToolbarStopButton, ToolbarClearCompletedButton,
+            ToolbarGrabberButton, ToolbarImportButton, ToolbarExportButton,
+            ToolbarAppearanceButton, ToolbarSettingsButton
+        };
+        var commandIds = new[]
+        {
+            "resume", "stop", "clear-completed", "grabber",
+            "import", "export", "appearance", "settings"
+        };
+        var labels = new[]
+        {
+            ToolbarResumeLabel, ToolbarStopLabel, ToolbarClearCompletedLabel,
+            ToolbarGrabberLabel, ToolbarImportLabel, ToolbarExportLabel,
+            ToolbarAppearanceLabel, ToolbarSettingsLabel
+        };
+        var icons = new[]
+        {
+            ToolbarResumeIcon, ToolbarStopIcon, ToolbarClearCompletedIcon,
+            ToolbarGrabberIcon, ToolbarImportIcon, ToolbarExportIcon,
+            ToolbarAppearanceIcon, ToolbarSettingsIcon
+        };
+
+        for (var i = 0; i < commandButtons.Length; i++)
+        {
+            var show = items.Contains(commandIds[i]);
+            commandButtons[i].Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            labels[i].Visibility = show && style is not 0 and not 3 ? Visibility.Visible : Visibility.Collapsed;
+            labels[i].FontSize = style == 2 ? 13 : 11;
+            icons[i].Width = icons[i].Height = style switch
+            {
+                0 => 15,
+                1 => 13,
+                2 => 17,
+                3 => 20,
+                _ => 13
+            };
+            commandButtons[i].Height = style switch
+            {
+                0 => 28,
+                1 => 32,
+                2 => 36,
+                3 => 36,
+                _ => 32
+            };
+            commandButtons[i].MinWidth = style == 0 ? 28 : 30;
+        }
+
+        var anyLeft = items.Contains("resume") || items.Contains("stop") || items.Contains("clear-completed");
+        var anyMiddle = items.Contains("grabber") || items.Contains("import") || items.Contains("export");
+        var anyRight = items.Contains("appearance") || items.Contains("settings");
+        ToolbarSeparator1.Visibility = anyLeft && anyMiddle ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarSeparator2.Visibility = anyMiddle && anyRight ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnCustomizeToolbar(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ToolbarCustomizationDialog(_settings) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!dialog.Commit(_settings)) return;
+        _settings.Save();
+        ApplyToolbar();
+    }
+
+
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         // Text-entry controls keep their editing keys; otherwise Backspace in
@@ -1434,6 +1521,7 @@ public partial class MainWindow : Window
         _refreshTimer.Start();
         UpdateButtons();
         ApplyAppearance();
+        ApplyToolbar();
         FirstRunSetup();
         if (_settings.ShowTipsOnStartup && _smokeUrl is null && _smokeQueueUrls is null && _smokeScheduleReport is null)
         {

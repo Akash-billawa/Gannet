@@ -250,6 +250,10 @@ public sealed class AppSettings
     public string AppearanceFontFamily { get; set; } = "Segoe UI";
     public double AppearanceFontSize { get; set; }
     public string AppearanceTheme { get; set; } = "dark";
+    // Toolbar: IDM-style 4 styles and the visible command set.
+    public int ToolbarStyle { get; set; } = 1; // 0 icons only, 1 small buttons+text, 2 large buttons+text, 3 large buttons
+    public List<string> ToolbarItems { get; set; } =
+        new() { "resume", "stop", "clear-completed", "grabber", "import", "export", "appearance", "settings" };
 
     // Saved Site Grabber projects. Definitions only; crawl results live in
     // %LOCALAPPDATA%\ReaDM\grabber\<id>.json (GrabberProjectStore).
