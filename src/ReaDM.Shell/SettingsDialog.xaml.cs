@@ -41,6 +41,38 @@ public sealed class SoundEventRow : INotifyPropertyChanged
 
 public partial class SettingsDialog : Window
 {
+    // One checkbox row in Options > Browser Integration. Descriptive text shows
+    // both intent and truth: not installed / registered / not registered yet.
+    public sealed class BrowserTargetRow : INotifyPropertyChanged
+    {
+        private bool _enabled;
+        public string Id { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string ExePath { get; init; } = "";
+        public string VendorPath { get; init; } = "";
+        public bool Chromium { get; init; } = true;
+        public bool Installed { get; init; }
+        public bool IsCustom { get; init; }
+
+        public bool Enabled
+        {
+            get => _enabled;
+            set { _enabled = value; OnPropertyChanged(nameof(Enabled)); OnPropertyChanged(nameof(StatusLine)); }
+        }
+
+        public string StatusLine
+        {
+            get
+            {
+                if (!Installed) return "not installed";
+                return Enabled ? "registered" : "not registered";
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void OnPropertyChanged(string prop) =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop));
+    }
     private const string NoProxyName = "(No proxy)";
 
     // The exclusions field unifies site patterns and URL-fragment address
@@ -52,6 +84,9 @@ public partial class SettingsDialog : Window
     // Save To: the folder last chosen per category. Written by the Add/File Info
     // dialog while CategoryDirMemory is on; cleared by "Reset remembered folders".
     private Dictionary<string, string> _categoryDirOverrides = new(StringComparer.OrdinalIgnoreCase);
+    // Browser Integration: one toggle row per selectable browser. The checkbox
+    // is the user's intent; Save applies it and reports the outcome.
+    private List<BrowserTargetRow> _browserTargets = new();
 
     public int DefaultConnections =>
         ConnsCombo.SelectedItem is string text && int.TryParse(text, out var c) ? Math.Clamp(c, 1, 32) : 8;
@@ -206,6 +241,23 @@ public partial class SettingsDialog : Window
 
     public IReadOnlyDictionary<string, string> CategoryDirOverrides => _categoryDirOverrides;
 
+    // Options > Browser Integration: the user's per-browser selection plus any
+    // browsers they added during this session (returned so MainWindow can
+    // persist them before applying the registry change).
+    public IReadOnlyList<BrowserTargetRow> BrowserTargetRows => _browserTargets;
+
+    public IEnumerable<string> EnabledBrowserIds =>
+        _browserTargets.Where(r => r.Enabled && r.Installed).Select(r => r.Id);
+
+    public IReadOnlyList<UserBrowserTarget> NewBrowserTargets =>
+        _browserTargets.Where(r => r.IsCustom).Select(r => new UserBrowserTarget
+        {
+            Name = r.Name,
+            ExePath = r.ExePath,
+            VendorPath = r.VendorPath,
+            Chromium = r.Chromium
+        }).ToList();
+
     // Per-protocol profile mapping. A combobox equaling the shared default means
     // "no override"; anything else is stored in the matching settings field.
     public string ProxyProfileHttp => PickProtocolCombo(ProxyHttpCombo);
@@ -313,6 +365,27 @@ public partial class SettingsDialog : Window
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, string>(settings.CategoryDirOverrides, StringComparer.OrdinalIgnoreCase);
         CategoryDirMemoryCheck.IsChecked = settings.CategoryDirMemory;
+
+        // Browser Integration: build one row per target; a browser registered on
+        // this machine starts enabled so the list shows the truth.
+        _browserTargets = BrowserIntegration.Targets(settings)
+            .Select(t => new BrowserTargetRow
+            {
+                Id = t.Id,
+                Name = t.Name,
+                ExePath = t.ExePath ?? "",
+                VendorPath = t.VendorPath,
+                Chromium = t.Chromium,
+                Installed = t.Installed,
+                IsCustom = t.IsCustom,
+                Enabled = t.Installed && t.Ready
+            })
+            .ToList();
+        if (BrowserTargetList is not null)
+        {
+            BrowserTargetList.ItemsSource = _browserTargets;
+            BrowserTargetList.Items.Refresh();
+        }
 
         WorkingLogins = settings.SavedLogins
             .Select(l => new SavedLogin { HostPattern = l.HostPattern, Username = l.Username, Password = l.Password })
@@ -539,6 +612,28 @@ public partial class SettingsDialog : Window
     {
         _categoryDirOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         CategoryDirMemoryCheck.IsChecked = true;
+    }
+
+    // Options > Browser Integration: pick a browser executable, then add a row
+    // for it. Nothing is registered until Save applies the whole list.
+    private void OnAddBrowser(object sender, RoutedEventArgs e)
+    {
+        var dialog = new AddBrowserDialog { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result is not { } added) return;
+        _browserTargets.Add(new BrowserTargetRow
+        {
+            Id = "custom:" + added.Name,
+            Name = added.Name,
+            ExePath = added.ExePath,
+            VendorPath = added.VendorPath,
+            Chromium = added.Chromium,
+            Installed = true,
+            IsCustom = true,
+            Enabled = true
+        });
+        BrowserTargetList.ItemsSource = null;
+        BrowserTargetList.ItemsSource = _browserTargets;
+        BrowserTargetList.Items.Refresh();
     }
 
     private void OnLoginSelected(object sender, SelectionChangedEventArgs e)

@@ -286,6 +286,11 @@ public sealed class AppSettings
     public bool CategoryDirMemory { get; set; } = true;
     public Dictionary<string, string> CategoryDirOverrides { get; set; } = new();
 
+    // Options > Browser Integration: browsers added by the user (Chromium forks,
+    // portable builds) with the executable path and HKCU vendor key derived from
+    // it. Built-ins are resolved at runtime and are never persisted.
+    public List<UserBrowserTarget> BrowserTargets { get; set; } = new();
+
     // Update check (FF-0012): opt-in and unconfigured by default. An empty
     // UpdateFeedUrl means the check is never attempted and no network call is
     // ever made; the owner fills this with the public releases feed URL once
@@ -338,6 +343,16 @@ public sealed class AppSettings
 // One user-defined folder-tree category. Name is unique; Extensions is a
 // lowercase extension list (no dots); SaveDir may be rooted (absolute) or a
 // subfolder of the default download directory.
+// A browser the user added through Options > Browser Integration: the chosen
+// executable and the HKCU vendor key derived from its path.
+public sealed class UserBrowserTarget
+{
+    public string Name { get; set; } = "";
+    public string ExePath { get; set; } = "";
+    public string VendorPath { get; set; } = "";
+    public bool Chromium { get; set; } = true;
+}
+
 public sealed class UserCategory
 {
     public string Name { get; set; } = "";

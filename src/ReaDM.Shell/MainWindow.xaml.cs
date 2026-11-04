@@ -1605,8 +1605,8 @@ public partial class MainWindow : Window
 
     private void UpdateIntegrationStatus()
     {
-        var detail = BrowserIntegration.StatusText();
-        ExtensionText.Text = BrowserIntegration.StatusSummary();
+        var detail = BrowserIntegration.StatusText(_settings);
+        ExtensionText.Text = BrowserIntegration.StatusSummary(_settings);
         ExtensionText.ToolTip = detail;
         IntegrationButton.Visibility = BrowserIntegration.HostRegistered()
             ? Visibility.Collapsed : Visibility.Visible;
@@ -3599,9 +3599,15 @@ public partial class MainWindow : Window
         }
         _settings.Save();
         (Application.Current as App)?.SetClipboardMonitoring(dialog.ClipboardMonitoring);
+        // Browser Integration: persist any browser the user added, then apply
+        // the whole per-browser selection to the registry in one pass.
+        _settings.BrowserTargets = dialog.NewBrowserTargets.ToList();
+        BrowserIntegration.RegisterTargets(_settings, dialog.EnabledBrowserIds);
+        _settings.Save();
         CategoryTaxonomy.SetUserCategories(dialog.WorkingCategories);
         RebuildTree();
         StartScheduleMonitor();
+        UpdateIntegrationStatus();
     }
 
     // Opt-in once-a-day update check (FF-0012). Never runs in a smoke launch

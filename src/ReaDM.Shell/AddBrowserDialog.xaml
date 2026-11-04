@@ -1,0 +1,49 @@
+<Window x:Class="ReaDM.Shell.AddBrowserDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add browser" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Add browser">
+    <StackPanel Margin="16">
+        <TextBlock Text="Browser"
+                   Style="{StaticResource DialogFieldLabelStyle}" />
+        <TextBox x:Name="NameBox" Style="{StaticResource DialogMonoInputStyle}"
+                 AutomationProperties.Name="Browser name" />
+
+        <TextBlock Text="Executable"
+                   Style="{StaticResource DialogFieldLabelStyle}" Margin="0,14,0,0" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="ExeBox" Style="{StaticResource DialogMonoInputStyle}"
+                     AutomationProperties.Name="Browser executable" />
+            <Button Grid.Column="1" Content="Browse..."
+                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                    Margin="8,0,0,0" Click="OnBrowse"
+                    AutomationProperties.Name="Browse for browser executable" />
+        </Grid>
+
+        <TextBlock Text="Registry key (derived - override only if you know the vendor path)"
+                   Style="{StaticResource DialogFieldLabelStyle}" Margin="0,14,0,0" />
+        <TextBox x:Name="VendorBox" Style="{StaticResource DialogMonoInputStyle}"
+                 AutomationProperties.Name="Registry vendor path" />
+
+        <TextBlock x:Name="ErrorText" Foreground="{DynamicResource CrimsonBrush}"
+                   FontSize="11" Margin="0,12,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
+
+        <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                   Text="The manifest is written for the browser you pick; the toggle list in Options then shows it."
+                   Margin="0,14,0,16" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" Style="{StaticResource DialogSecondaryButtonStyle}"
+                    IsCancel="True" MinWidth="88" AutomationProperties.Name="Cancel" />
+            <Button Content="Add" Style="{StaticResource DialogPrimaryButtonStyle}"
+                    Margin="8,0,0,0" IsDefault="True" MinWidth="88" Click="OnAdd"
+                    AutomationProperties.Name="Add browser" />
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -196,6 +196,47 @@
                                            Text="Browser takeovers still respect the file types and exclusions configured in File Types &amp; Rules."
                                            Margin="0,8,0,0" />
 
+                                <TextBlock Text="Browsers" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                           Margin="0,28,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <ItemsControl x:Name="BrowserTargetList"
+                                              AutomationProperties.Name="Browser integration targets">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                          VerticalAlignment="Center"
+                                                          Content="{Binding Name}"
+                                                          AutomationProperties.Name="{Binding Name}"
+                                                          ToolTip="{Binding StatusLine}" />
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{Binding StatusLine}"
+                                                           FontSize="11"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextMutedBrush}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Add browser..."
+                                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        Height="28" Margin="0,12,0,0" Click="OnAddBrowser"
+                                        ToolTip="Pick a browser executable to register the native-messaging host for it."
+                                        AutomationProperties.Name="Add browser" />
+                                <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                                           Text="Enable a browser to write its native-messaging key; disabling removes only that browser's key. A browser that is not installed cannot be enabled."
+                                           Margin="0,8,0,0" />
+
                                 <TextBlock Text="Media panel" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />

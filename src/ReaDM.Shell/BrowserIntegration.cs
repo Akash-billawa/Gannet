@@ -11,7 +11,7 @@ namespace ReaDM.Shell;
 // maps the host id to a manifest JSON that points at the host exe and lists the
 // extension origins allowed to talk to it. Same on-disk conventions as the
 // installer, implemented independently so a dev-run shell can self-integrate.
-public static class BrowserIntegration
+public static partial class BrowserIntegration
 {
     public const string HostId = "com.readm.host";
     public const string DevExtensionId = "haeddpbbkachpmpefgcpcpifedljcicm";
@@ -40,7 +40,7 @@ public static class BrowserIntegration
         return File.Exists(ManifestPath) && (KeyIsManifest(ChromeKey) || KeyIsManifest(EdgeKey));
     }
 
-    static bool KeyIsManifest(string keyPath)
+    internal static bool KeyIsManifest(string keyPath)
     {
         try
         {
@@ -177,6 +177,23 @@ public static class BrowserIntegration
             : "Extension not registered";
     }
 
+    // Same, including the browsers the user added (their keys carry the host id).
+    public static string StatusSummary(AppSettings settings)
+    {
+        var registered = new List<string>();
+        foreach (var target in Targets(settings))
+        {
+            if (target.Registered) registered.Add(target.Name);
+        }
+        if (registered.Count > 0)
+            return "Extension ready · " + string.Join(" + ", registered);
+
+        var known = Targets(settings).Where(t => t.Installed).Select(t => t.Name).ToList();
+        return known.Count == 0
+            ? "No supported browser detected"
+            : "Extension not registered";
+    }
+
     public static string StatusText()
     {
         var parts = new List<string>();
@@ -191,6 +208,25 @@ public static class BrowserIntegration
             return "browser integration: not registered (" + string.Join(" + ", known) + " detected) - press Register";
         }
         return "browser integration: ready for " + string.Join(" + ", parts) +
+               " - load the extension in the browser (see install README)";
+    }
+
+    // Same, including the browsers the user added.
+    public static string StatusText(AppSettings settings)
+    {
+        var registered = new List<string>();
+        foreach (var target in Targets(settings))
+        {
+            if (target.Registered) registered.Add(target.Name);
+        }
+        if (registered.Count == 0)
+        {
+            var known = Targets(settings).Where(t => t.Installed).Select(t => t.Name).ToList();
+            if (known.Count == 0) return "browser integration: no supported browser detected";
+            return "browser integration: not registered (" + string.Join(" + ", known) +
+                   " detected) - press Register";
+        }
+        return "browser integration: ready for " + string.Join(" + ", registered) +
                " - load the extension in the browser (see install README)";
     }
 
