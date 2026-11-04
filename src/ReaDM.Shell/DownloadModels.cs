@@ -255,6 +255,52 @@ public sealed class AppSettings
     public List<string> ToolbarItems { get; set; } =
         new() { "resume", "stop", "clear-completed", "grabber", "import", "export", "appearance", "settings" };
 
+    // Options > Connection: the "Connection Type/Speed" dropdown. Metadata the
+    // user selects; the engine always transfers at the configured connection
+    // count, so this value is stored and displayed only. "auto" = default.
+    public string ConnectionProfile { get; set; } = "auto";
+
+    // Options > Proxy/Socks: per-protocol routing. Each field names a
+    // ProxyProfile applied to that URL scheme; empty means "fall back to
+    // DefaultProxyProfile". Rows stamped with an explicit profile keep it.
+    public string ProxyProfileHttp { get; set; } = "";
+    public string ProxyProfileHttps { get; set; } = "";
+    public string ProxyProfileFtp { get; set; } = "";
+    public string ProxyProfileSocks { get; set; } = "";
+
+    // Options > Proxy/Socks: "Get System..." / PAC support. When on, HTTP(S)
+    // clients route through the Windows system proxy, which resolves PAC and
+    // WPAD scripts exactly as Edge/Chrome do on this machine.
+    public bool UseSystemProxy { get; set; }
+
+    // Options > Connection: Download Limits window. "day" (default) is the
+    // MB/day quota; "hour" meters the same cap per clock hour (IDM "MB/h").
+    public string QuotaWindow { get; set; } = "day";
+    public long BytesThisHour { get; set; }
+    public string QuotaHourStamp { get; set; } = "";
+
+    // Options > Save To: remember the folder the user last chose for each
+    // category (IDM "Change folder for ... on last selected"). The Add/File
+    // Info dialog writes an entry when CategoryDirMemory is on; the Manage
+    // dialog can clear them back to the category default.
+    public bool CategoryDirMemory { get; set; } = true;
+    public Dictionary<string, string> CategoryDirOverrides { get; set; } = new();
+
+    // Update check (FF-0012): opt-in and unconfigured by default. An empty
+    // UpdateFeedUrl means the check is never attempted and no network call is
+    // ever made; the owner fills this with the public releases feed URL once
+    // the repository is published (docs record that endpoint as pending).
+    // These keys are additive, so an existing settings.json loads unchanged.
+    public string UpdateFeedUrl { get; set; } = "";
+
+    // Once-a-day background check on non-smoke launches. Off by default and
+    // additive, so nothing changes for existing installs.
+    public bool CheckForUpdatesDaily { get; set; }
+
+    // When the last update check ran (UTC); null when never checked. Only this
+    // value is persisted; feed bodies are never written to disk.
+    public DateTime? LastUpdateCheckUtc { get; set; }
+
     // Saved Site Grabber projects. Definitions only; crawl results live in
     // %LOCALAPPDATA%\ReaDM\grabber\<id>.json (GrabberProjectStore).
     public List<GrabberProject> GrabberProjects { get; set; } = new();
@@ -489,6 +535,11 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public long TotalSize { get { lock (_lock) return _total; } }
     public long Downloaded { get { lock (_lock) return _downloaded; } }
     public bool IsPauseRequested { get; internal set; }
+    // True when the user paused this row by hand (row menu / toolbar / shortcut)
+    // rather than the queue scheduler or the quota limiter. A manual pause is a
+    // decision that stays out of the queue's reach: the lane can drain, but the
+    // row is never retried or resumed by the scheduler.
+    internal bool ManualPause { get; set; }
     // Non-persisted one-shot: set when a running row is paused only so a
     // delete or overwrite can settle it before removal. The pause sound is a
     // user-facing cue for a real pause, not for a row that is going away.

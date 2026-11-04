@@ -3553,6 +3553,7 @@ public partial class MainWindow : Window
         _settings.MaxConcurrentDownloads = dialog.MaxConcurrentDownloads;
         _settings.AutoStartWithWindows = dialog.AutoStartWithWindows;
         _settings.ClipboardMonitoring = dialog.ClipboardMonitoring;
+        _settings.CheckForUpdatesDaily = dialog.CheckForUpdatesDaily;
         _settings.ScheduleIdleEnabled = dialog.ScheduleIdleEnabled;
         _settings.ScheduleIdleMinutes = dialog.ScheduleIdleMinutes;
         _settings.ScheduleDailyEnabled = dialog.ScheduleDailyEnabled;
@@ -3584,11 +3585,81 @@ public partial class MainWindow : Window
         _settings.IgnoreModificationTimeOnResume = dialog.IgnoreModificationTimeOnResume;
         _settings.SpeedLimitKbPerSec = dialog.SpeedLimitKbPerSec;
         _settings.BytesQuotaPerDay = dialog.BytesQuotaPerDay;
+        _settings.ConnectionProfile = dialog.ConnectionProfile;
+        _settings.QuotaWindow = dialog.QuotaWindow;
+        _settings.UseSystemProxy = dialog.UseSystemProxy;
+        _settings.ProxyProfileHttp = dialog.ProxyProfileHttp;
+        _settings.ProxyProfileHttps = dialog.ProxyProfileHttps;
+        _settings.ProxyProfileFtp = dialog.ProxyProfileFtp;
+        _settings.ProxyProfileSocks = dialog.ProxyProfileSocks;
+        _settings.CategoryDirMemory = dialog.CategoryDirMemory;
+        foreach (var pair in dialog.CategoryDirOverrides)
+        {
+            _settings.CategoryDirOverrides[pair.Key] = pair.Value;
+        }
         _settings.Save();
         (Application.Current as App)?.SetClipboardMonitoring(dialog.ClipboardMonitoring);
         CategoryTaxonomy.SetUserCategories(dialog.WorkingCategories);
         RebuildTree();
         StartScheduleMonitor();
+    }
+
+    // Opt-in once-a-day update check (FF-0012). Never runs in a smoke launch
+    // (App.SmokeMode), never when the toggle is off, and never more than once
+    // per 24h. The single request goes to the configured feed only; nothing
+    // modal and no installer is ever launched from here.
+    internal async Task MaybeAutoUpdateCheckAsync(bool ignoreSmokeMode = false)
+    {
+        if (!ignoreSmokeMode && App.SmokeMode) return;
+        if (!_settings.CheckForUpdatesDaily) return;
+        if (string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl)) return;
+        var now = DateTime.UtcNow;
+        if (_settings.LastUpdateCheckUtc is { } last && now - last < TimeSpan.FromHours(24)) return;
+
+        // Stamp before awaiting so a crash mid-check cannot loop tomorrow.
+        _settings.LastUpdateCheckUtc = now;
+        _settings.Save();
+        try
+        {
+            var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+            var result = await UpdateChecker.CheckAsync(_settings.UpdateFeedUrl, version);
+            StatusLine.Text = result.Kind switch
+            {
+                UpdateCheckKind.Available => $"ReaDM v{result.Version} is available (About > Check for updates).",
+                UpdateCheckKind.UpToDate => "You're on the latest version.",
+                _ => ""
+            };
+        }
+        catch
+        {
+            // A failed background check is silent by design; the timestamp is
+            // already saved so it retries tomorrow, not on every launch.
+        }
+    }
+
+    // Smoke for the once-a-day gate: exercises the production method with
+    // ignoreSmokeMode so the harness launch can still prove toggle-off =
+    // zero requests and toggle-on + due = exactly one request.
+    internal async Task AutoSmokeAutoUpdateAsync(string report, string feedUrl, bool enabled)
+    {
+        var lines = new List<string> { $"FEED={feedUrl}", $"ENABLED={enabled}" };
+        try
+        {
+            _settings.CheckForUpdatesDaily = enabled;
+            _settings.UpdateFeedUrl = feedUrl;
+            _settings.LastUpdateCheckUtc = null;
+            _settings.Save();
+            lines.Add("STAMP_BEFORE=none");
+            await MaybeAutoUpdateCheckAsync(ignoreSmokeMode: true);
+            lines.Add($"STATUS={StatusLine.Text}");
+            lines.Add($"LAST_CHECK_SAVED={(_settings.LastUpdateCheckUtc is not null ? "True" : "False")}");
+            lines.Add($"SETTINGS_TOGGLE={_settings.CheckForUpdatesDaily}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.Message}");
+        }
+        SmokeWrite(report, lines);
     }
 
     private void OnExit(object sender, RoutedEventArgs e) => QuitApp(force: true);
@@ -3852,7 +3923,9 @@ public partial class MainWindow : Window
     internal void AutoSmokeSettings(string report, bool? autoStart, bool? clipboard,
         bool? showStart = null, bool? queueOnly = null, string? captureTypes = null,
         string? excludedSites = null, string? excludedAddresses = null,
-        int? mediaMinSize = null, bool? mediaAllowTs = null)
+        int? mediaMinSize = null, bool? mediaAllowTs = null,
+        string? quotaWindow = null, string? connectionProfile = null,
+        bool? useSystemProxy = null, bool? categoryDirMemory = null)
     {
         var before = StartupRegistration.IsEnabled();
         var dialog = new SettingsDialog(_settings) { Owner = this };
@@ -3860,7 +3933,7 @@ public partial class MainWindow : Window
         dialog.UpdateLayout();
         dialog.SmokeFill(autoStart ?? dialog.AutoStartWithWindows, clipboard ?? dialog.ClipboardMonitoring,
             showStart, queueOnly, captureTypes, excludedSites, excludedAddresses,
-            mediaMinSize, mediaAllowTs);
+            mediaMinSize, mediaAllowTs, quotaWindow, connectionProfile, useSystemProxy, categoryDirMemory);
         // M35 evidence: when file-type policy fields are exercised, capture the
         // File Types & Rules section rather than General & Startup.
         if (captureTypes is not null || excludedSites is not null || excludedAddresses is not null)
@@ -3868,6 +3941,11 @@ public partial class MainWindow : Window
         // Media panel policy lives in Browser Integration.
         if (mediaMinSize.HasValue || mediaAllowTs.HasValue)
             dialog.SelectSection(1);
+        // Connection profile, quota window and the proxy routing live in
+        // Network & Proxy, so the captured PNG shows the evidence in place.
+        if (quotaWindow is not null || connectionProfile is not null ||
+            useSystemProxy.HasValue)
+            dialog.SelectSection(4);
         dialog.UpdateLayout();
 
         var shot = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(), "settings.png");
@@ -3892,6 +3970,14 @@ public partial class MainWindow : Window
             $"MEDIA_TS_UI={dialog.MediaPanelAllowTs}",
             $"SOUND_EVENT_ROWS={dialog.WorkingSounds.Count}",
             $"SOUND_EVENT_IDS={string.Join("|", dialog.WorkingSounds.Select(s => s.EventId))}",
+            $"CONNECTION_PROFILE_UI={dialog.ConnectionProfile}",
+            $"QUOTA_WINDOW_UI={dialog.QuotaWindow}",
+            $"USE_SYSTEM_PROXY_UI={dialog.UseSystemProxy}",
+            $"CATEGORY_DIR_MEMORY_UI={dialog.CategoryDirMemory}",
+            $"PROXY_HTTP_UI={dialog.ProxyProfileHttp}",
+            $"PROXY_HTTPS_UI={dialog.ProxyProfileHttps}",
+            $"PROXY_FTP_UI={dialog.ProxyProfileFtp}",
+            $"PROXY_SOCKS_UI={dialog.ProxyProfileSocks}",
             $"COMMIT={commit}",
             $"AUTOSTART_REG={StartupRegistration.IsEnabled()}",
             $"SHOT={File.Exists(shot)}"
@@ -3910,6 +3996,14 @@ public partial class MainWindow : Window
             lines.Add($"EXCLUDED_ADDRESSES_SAVED={string.Join(",", _settings.CaptureRules.ExcludedAddresses)}");
             lines.Add($"MEDIA_MIN_SAVED={_settings.MediaPanelMinSizeMb}");
             lines.Add($"MEDIA_TS_SAVED={_settings.MediaPanelAllowTs}");
+            lines.Add($"CONNECTION_PROFILE_SAVED={_settings.ConnectionProfile}");
+            lines.Add($"QUOTA_WINDOW_SAVED={_settings.QuotaWindow}");
+            lines.Add($"USE_SYSTEM_PROXY_SAVED={_settings.UseSystemProxy}");
+            lines.Add($"CATEGORY_DIR_MEMORY_SAVED={_settings.CategoryDirMemory}");
+            lines.Add($"PROXY_HTTP_SAVED={_settings.ProxyProfileHttp}");
+            lines.Add($"PROXY_HTTPS_SAVED={_settings.ProxyProfileHttps}");
+            lines.Add($"PROXY_FTP_SAVED={_settings.ProxyProfileFtp}");
+            lines.Add($"PROXY_SOCKS_SAVED={_settings.ProxyProfileSocks}");
             lines.Add($"CLIPBOARD_ACTIVE={(Application.Current as App)?.ClipboardMonitoringActive == true}");
         }
         SmokeWrite(report, lines);
@@ -4049,7 +4143,7 @@ public partial class MainWindow : Window
 
     private void OnAbout(object sender, RoutedEventArgs e)
     {
-        new AboutDialog { Owner = this }.ShowDialog();
+        new AboutDialog(_settings) { Owner = this }.ShowDialog();
     }
 
     // --- Add-dialog smoke hook ------------------------------------------------
@@ -5430,6 +5524,57 @@ public partial class MainWindow : Window
                 lines.Add($"LOCAL_SHOT={File.Exists(shot)}");
                 dialog.Close();
             }
+            lines.Add($"ROWS={_manager.Rows.Count}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.Message}");
+        }
+        SmokeWrite(report, lines);
+    }
+
+    // Update check + changelog smoke: open the real About dialog against an
+    // in-memory settings object (live settings.json is never touched), run the
+    // real check path, and record what the user would see. An empty feed URL
+    // proves the "not configured" branch performs no network call at all.
+    internal async Task AutoSmokeUpdateAsync(string report, string feedUrl)
+    {
+        var lines = new List<string> { $"FEED={feedUrl}" };
+        try
+        {
+            var scratch = new AppSettings { UpdateFeedUrl = feedUrl };
+            var dialog = new AboutDialog(scratch) { Owner = this, ShowInTaskbar = false };
+            dialog.Show();
+            dialog.UpdateLayout();
+            lines.Add($"ABOUT_VERSION={dialog.VersionText.Text}");
+            lines.Add($"STATUS_INITIAL={dialog.UpdateStatusText.Text}");
+            lines.Add($"OPEN_VISIBLE_INITIAL={dialog.OpenDownloadButton.Visibility}");
+
+            await dialog.RunCheckAsync();
+            lines.Add($"STATUS={dialog.UpdateStatusText.Text}");
+            lines.Add($"OPEN_VISIBLE={dialog.OpenDownloadButton.Visibility == Visibility.Visible}");
+
+            var aboutShot = Path.Combine(Path.GetDirectoryName(report) ?? ".",
+                Path.GetFileNameWithoutExtension(report) + "-about.png");
+            CaptureDialog(dialog, aboutShot);
+            lines.Add($"ABOUT_SHOT={File.Exists(aboutShot)}");
+            dialog.Close();
+
+            var changelog = new ChangelogDigest { Owner = this, ShowInTaskbar = false };
+            changelog.Show();
+            changelog.UpdateLayout();
+            var text = changelog.NotesBox.Text;
+            lines.Add($"CHANGELOG_CHARS={text.Length}");
+            lines.Add($"CHANGELOG_LINES={text.Split('\n').Length}");
+            lines.Add($"CHANGELOG_HAS_1_0_0={text.Contains("[1.0.0]", StringComparison.Ordinal)}");
+            lines.Add($"CHANGELOG_READONLY={changelog.NotesBox.IsReadOnly}");
+            lines.Add($"CHANGELOG_EMPTY_STATE={text.Contains("not available", StringComparison.OrdinalIgnoreCase)}");
+            var changelogShot = Path.Combine(Path.GetDirectoryName(report) ?? ".",
+                Path.GetFileNameWithoutExtension(report) + "-changelog.png");
+            CaptureDialog(changelog, changelogShot);
+            lines.Add($"CHANGELOG_SHOT={File.Exists(changelogShot)}");
+            changelog.Close();
+
             lines.Add($"ROWS={_manager.Rows.Count}");
         }
         catch (Exception ex)

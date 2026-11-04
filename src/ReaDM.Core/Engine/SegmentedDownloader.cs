@@ -220,7 +220,7 @@ public sealed class SegmentedDownloader
     public async Task<SegmentedResult> RunAsync(string filePath, CancellationToken ct = default)
     {
         _filePath = filePath;
-        PrepareFile(filePath);
+        PrepareFile(filePath, ct);
 
         _flushTimer = new Timer(_ => Flush(), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
         var workers = Enumerable.Range(0, _options.ConnectionCount).Select(i => WorkerLoopAsync(i, ct)).ToArray();
@@ -235,11 +235,14 @@ public sealed class SegmentedDownloader
         }
     }
 
-    private void PrepareFile(string filePath)
+    private void PrepareFile(string filePath, CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        using var fs = new FileStream(filePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite, 0, FileOptions.None);
+        // A scanner, indexer or VM player may be holding the target when the run
+        // starts (or resumes); wait for it to let go instead of failing the row.
+        using var fs = FileAccessRetry.Open(filePath, FileMode.OpenOrCreate, FileAccess.Write,
+            FileShare.ReadWrite, 0, FileOptions.None, ct);
         if (_data.TotalSize > 0 && fs.Length != _data.TotalSize) fs.SetLength(_data.TotalSize);
     }
 
@@ -320,7 +323,8 @@ public sealed class SegmentedDownloader
                 {
                     // bufferSize 0: every WriteAsync reaches the OS immediately, so the journal's
                     // 'written' count can never exceed what an abrupt process-kill leaves on disk.
-                    fs = new FileStream(_filePath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 0, FileOptions.Asynchronous);
+                    fs = FileAccessRetry.Open(_filePath, FileMode.Open, FileAccess.Write,
+                        FileShare.ReadWrite, 0, FileOptions.Asynchronous, ct);
                     fs.Position = position;
                 }
 
@@ -381,7 +385,16 @@ public sealed class SegmentedDownloader
                 }).ToList()
             };
         }
-        _journal.Save(snapshot);
+        try
+        {
+            _journal.Save(snapshot);
+        }
+        catch (IOException)
+        {
+            // A checkpoint is advisory: an external holder on the journal must
+            // not abort a transfer that is otherwise writing fine. The next
+            // flush republishes the same snapshot.
+        }
     }
 
     public long TotalDownloaded => Interlocked.Read(ref _totalDownloaded);

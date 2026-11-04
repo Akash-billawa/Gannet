@@ -42,6 +42,32 @@ public class DownloadJournalTests
         }
     }
 
+    [Fact]
+    public void Save_Ignores_A_Foreign_Fixed_Temp_File()
+    {
+        // A second writer used to collide on the fixed "<journal>.tmp" scratch
+        // name and fail the checkpoint with a sharing violation.
+        var dir = Path.Combine(Path.GetTempPath(), $"readm-journal-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "job.json");
+        try
+        {
+            var journal = new DownloadJournal(path);
+            journal.Save(Data(100));
+
+            using (File.Open(path + ".tmp", FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                journal.Save(Data(300));
+            }
+
+            Assert.Equal(300, journal.Load()!.TotalSize);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
     private static DownloadJournalData Data(long totalSize) => new()
     {
         Url = "https://example.test/file.bin",

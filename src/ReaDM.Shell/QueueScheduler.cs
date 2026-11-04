@@ -72,15 +72,19 @@ public partial class MainWindow
     private void ResumeAfterQuotaDayRoll()
     {
         var today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (string.Equals(_settings.QuotaDayStamp, today, StringComparison.Ordinal)) return;
-        _manager.EnsureQuotaDay(_settings);
-        _manager.PumpQueued();
-        foreach (var pair in _queueRuntime)
+        _manager.EnsureQuotaWindow(_settings);
+        // A new window (day, or hour when the hourly meter is selected) frees the
+        // paused and held rows the quota had stopped.
+        if (!_manager.QuotaReached(_settings))
         {
-            if (!pair.Value.Active) continue;
-            foreach (var row in pair.Value.Tracked.ToList())
+            _manager.PumpQueued();
+            foreach (var pair in _queueRuntime)
             {
-                if (row.State == DownloadState.Paused && _manager.Rows.Contains(row)) _manager.Resume(row);
+                if (!pair.Value.Active) continue;
+                foreach (var row in pair.Value.Tracked.ToList())
+                {
+                    if (row.State == DownloadState.Paused && _manager.Rows.Contains(row)) _manager.Resume(row);
+                }
             }
         }
         LogQueueScheduler($"QUOTA_DAY={today}");
@@ -170,7 +174,13 @@ public partial class MainWindow
         foreach (var row in rt.Tracked)
         {
             if (!_manager.Rows.Contains(row)) continue;
-            if (row.State != DownloadState.Completed) return false;
+            if (row.State == DownloadState.Completed) continue;
+            // A row the user paused by hand is out of the lane's reach: the
+            // scheduler waits for it rather than retrying over it, and the lane
+            // can still drain (and run its after-action) because the paused row
+            // is the user's decision, not a failed transfer.
+            if (row.State == DownloadState.Paused && row.ManualPause) continue;
+            return false;
         }
         return true;
     }

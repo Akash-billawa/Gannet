@@ -70,15 +70,44 @@
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap"
                                Text="Free download manager. No nag screens,&#10;no trials, no telemetry." />
+                    <!-- Update check: opt-in, no network call until pressed. -->
+                    <TextBlock x:Name="UpdateStatusText" Margin="0,8,0,0" FontSize="11.5"
+                               TextWrapping="Wrap" VerticalAlignment="Top"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               ToolTip="An update check is optional and never runs unless you ask for it."
+                               Text="Checking for updates is optional." />
                 </StackPanel>
             </Grid>
 
-            <!-- Footer: the single commit action. -->
+            <!-- Footer: the single commit action, plus the opt-in update check
+                 and the bundled changelog. The download link only appears when
+                 a newer release has actually been found. -->
             <Border Grid.Row="2" Background="{DynamicResource ModalCanvasBrush}"
                     BorderBrush="{DynamicResource ModalDividerBrush}"
                     BorderThickness="0,1,0,0" SnapsToDevicePixels="True">
                 <Grid Margin="16,0">
-                    <Button Content="OK" Style="{StaticResource DialogPrimaryButtonStyle}"
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <Button x:Name="CheckUpdatesButton"
+                                Content="Check for updates" Height="32" Padding="14,0"
+                                Click="OnCheckUpdates" ToolTip="Check the configured release feed. Nothing is sent unless you click this."
+                                AutomationProperties.Name="Check for updates" />
+                        <Button x:Name="OpenDownloadButton"
+                                Content="Open download page" Height="32" Padding="14,0"
+                                Margin="8,0,0,0" Click="OnOpenDownload"
+                                Visibility="Collapsed"
+                                AutomationProperties.Name="Open download page" />
+                        <Button Content="View changelog" Height="32" Padding="14,0"
+                                Margin="8,0,0,0" Click="OnViewChangelog"
+                                ToolTip="Release notes bundled with this build."
+                                AutomationProperties.Name="View changelog" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="OK" Style="{StaticResource DialogPrimaryButtonStyle}"
                             Width="80" Height="32" HorizontalAlignment="Right"
                             VerticalAlignment="Center" IsDefault="True" IsCancel="True"
                             Click="OnOk" AutomationProperties.Name="OK" />

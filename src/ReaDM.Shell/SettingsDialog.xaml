@@ -96,6 +96,17 @@
                                            Text="Clipboard intake follows the file type and exclusion rules in File Types &amp; Rules."
                                            Margin="0,6,0,0" />
 
+                                <TextBlock Text="Updates" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                           Margin="0,28,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <CheckBox x:Name="AutoUpdateCheck"
+                                          Content="Check for updates once a day"
+                                          ToolTip="One silent check per day against the configured release feed. Nothing is sent beyond that single request, and no update is ever installed for you."
+                                          AutomationProperties.Name="Check for updates once a day" />
+                                <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                                           Text="Release notes always stay readable offline via About ReaDM &gt; View changelog. The check runs only when a release feed is configured; manual checks are always available from About."
+                                           Margin="0,6,0,0" />
+
                                 <TextBlock Text="Sound events" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
@@ -295,6 +306,15 @@
                                             Margin="8,0,0,0" Click="OnCategoriesManage"
                                             AutomationProperties.Name="Manage categories" />
                                 </Grid>
+                                <CheckBox x:Name="CategoryDirMemoryCheck"
+                                          Content="Remember the folder last chosen for each category"
+                                          Margin="0,12,0,0"
+                                          ToolTip="When you pick a folder while adding a download, that folder becomes the default for its category." />
+                                <Button Content="Reset remembered folders..."
+                                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        Height="26" Margin="0,8,0,0" Click="OnResetCategoryDirs"
+                                        ToolTip="Forget the per-category folders and return to the category defaults."
+                                        AutomationProperties.Name="Reset remembered folders" />
 
                                 <TextBlock Text="File types in this category" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <TextBox x:Name="CategoryTypesBox" Style="{StaticResource DialogMonoInputStyle}"
@@ -496,6 +516,24 @@
                                                  Width="80" AutomationProperties.Name="Max concurrent downloads" />
                                     </StackPanel>
                                 </Grid>
+                                <TextBlock Text="Connection profile"
+                                           Style="{StaticResource DialogFieldLabelStyle}"
+                                           Margin="0,16,0,0" />
+                                <ComboBox x:Name="ConnectionProfileCombo"
+                                          Style="{StaticResource DialogComboBoxStyle}"
+                                          Width="260" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="Connection profile">
+                                    <ComboBoxItem Content="Choose automatically" Tag="auto" />
+                                    <ComboBoxItem Content="1 Mbps Ethernet" Tag="1mbps" />
+                                    <ComboBoxItem Content="10 Mbps Ethernet" Tag="10mbps" />
+                                    <ComboBoxItem Content="50 Mbps" Tag="50mbps" />
+                                    <ComboBoxItem Content="100 Mbps" Tag="100mbps" />
+                                    <ComboBoxItem Content="1 Gbps" Tag="1gbps" />
+                                    <ComboBoxItem Content="10 Gbps" Tag="10gbps" />
+                                </ComboBox>
+                                <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                                           Text="Saved as metadata, mirroring IDM's Options > Connection label; the engine always uses the connection count above."
+                                           Margin="0,6,0,0" />
 
                                 <TextBlock Text="Per-server exceptions" Style="{StaticResource DialogFieldLabelStyle}"
                                            Margin="0,16,0,0" />
@@ -557,8 +595,23 @@
                                                  Width="90" AutomationProperties.Name="Daily quota" />
                                     </StackPanel>
                                 </Grid>
+                                <Grid Margin="0,16,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Meter the limit per:" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <ComboBox x:Name="QuotaWindowCombo" Grid.Column="1" Width="180"
+                                              HorizontalAlignment="Left" Margin="16,0,0,0"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="Quota window">
+                                        <ComboBoxItem Content="Day" Tag="day" />
+                                        <ComboBoxItem Content="Hour" Tag="hour" />
+                                    </ComboBox>
+                                </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="The quota stops new downloads and pauses running ones once reached for the day."
+                                           Text="The quota stops new downloads and pauses running ones once reached for the selected window."
                                            Margin="0,8,0,0" />
 
                                 <TextBlock Text="Proxy profiles" Style="{StaticResource DialogSubsectionTitleStyle}"
@@ -584,6 +637,68 @@
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
                                            Text="Profiles are applied to new downloads only. Existing rows keep the route they started with."
                                            Margin="0,8,0,0" />
+
+                                <TextBlock Text="Per-protocol routing"
+                                           Style="{StaticResource DialogSubsectionTitleStyle}"
+                                           Margin="0,24,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                                           Text="Pick a profile per protocol. Empty uses the shared default above."
+                                           Margin="0,0,0,8" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="HTTP proxy" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <ComboBox x:Name="ProxyHttpCombo" Grid.Column="1"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="HTTP proxy profile" />
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="HTTPS proxy" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <ComboBox x:Name="ProxyHttpsCombo" Grid.Column="1"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="HTTPS proxy profile" />
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="FTP proxy" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <ComboBox x:Name="ProxyFtpCombo" Grid.Column="1"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="FTP proxy profile" />
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="SOCKS proxy" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <ComboBox x:Name="ProxySocksCombo" Grid.Column="1"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="SOCKS proxy profile" />
+                                </Grid>
+
+                                <CheckBox x:Name="UseSystemProxyCheck"
+                                          Content="Use the Windows system proxy (honours PAC and WPAD)"
+                                          Margin="0,20,0,0"
+                                          ToolTip="Overrides the profiles above while on. The proxy configured for this machine is used, including a PAC script." />
+                                <Button Content="Get System..."
+                                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        Height="28" Margin="0,10,0,0" Click="OnGetSystemProxy"
+                                        ToolTip="Read the Windows system proxy for this user and pick matching profiles above."
+                                        AutomationProperties.Name="Get system proxy" />
 
                                 <TextBlock Text="Site logins" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />

@@ -14,6 +14,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- In-app changelog: bundled beside the executable so release history is
+         readable offline, with no feed fetch (see ChangelogDigest). -->
+    <Content Include="..\..\CHANGELOG.md" Link="CHANGELOG.md"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ReaDM.Core\ReaDM.Core.csproj" />
   </ItemGroup>
 

@@ -442,6 +442,10 @@ public partial class FileInfoDialog : Window
     private static readonly string[] ZipLikeExtensions =
         { ".zip", ".jar", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".apk", ".epub", ".xpi" };
 
+    // A .ova is a plain TAR: the .ovf descriptor, manifests and disk images are
+    // sequential members with no central directory.
+    private static readonly string[] TarLikeExtensions = { ".tar", ".ova" };
+
     private const string TorrentExtension = ".torrent";
 
     private static bool IsSupportedUrl(Uri uri) => uri.Scheme is "http" or "https" or "ftp";
@@ -462,6 +466,12 @@ public partial class FileInfoDialog : Window
                 previewableTarget, _probe?.TotalSize ?? -1);
             return;
         }
+        if (TarLikeExtensions.Contains(ext))
+        {
+            PreviewButton.IsEnabled = previewableTarget && _probe is not null
+                                      && TarPreview.IsPreviewable(true, _probe.AcceptRanges, _probe.TotalSize);
+            return;
+        }
         PreviewButton.IsEnabled = previewableTarget
                                   && _probe is { AcceptRanges: true, TotalSize: >= 22 }
                                   && ZipLikeExtensions.Contains(ext);
@@ -476,8 +486,9 @@ public partial class FileInfoDialog : Window
     private async void OnPreview(object sender, RoutedEventArgs e)
     {
         if (_probe is null || _probeTarget is null) return;
-        var isTorrent = Path.GetExtension(CurrentName())
-            .Equals(TorrentExtension, StringComparison.OrdinalIgnoreCase);
+        var ext = Path.GetExtension(CurrentName()).ToLowerInvariant();
+        var isTorrent = ext == TorrentExtension;
+        var isTar = TarLikeExtensions.Contains(ext);
         PreviewButton.IsEnabled = false;
         PreviewButton.Content = "Previewing...";
         try
@@ -494,6 +505,19 @@ public partial class FileInfoDialog : Window
                 {
                     ProbeText.Text += " - preview unavailable";
                     ProbeText.ToolTip = torrent.Error;
+                }
+            }
+            else if (isTar)
+            {
+                var tar = await TarPreview.FetchAsync(ProbeClient(), _probeTarget, _probe.TotalSize, _probeCts.Token);
+                if (tar.Available)
+                {
+                    new ZipPreviewDialog(CurrentName(), tar) { Owner = this }.ShowDialog();
+                }
+                else
+                {
+                    ProbeText.Text += " - preview unavailable";
+                    ProbeText.ToolTip = tar.Error;
                 }
             }
             else
@@ -550,7 +574,9 @@ public partial class FileInfoDialog : Window
         }
         try
         {
-            SmokeZipResult = await ZipPreview.FetchAsync(ProbeClient(), _probeTarget, _probe.TotalSize);
+            SmokeZipResult = TarLikeExtensions.Contains(Path.GetExtension(CurrentName()).ToLowerInvariant())
+                ? null
+                : await ZipPreview.FetchAsync(ProbeClient(), _probeTarget, _probe.TotalSize);
         }
         catch (Exception ex)
         {

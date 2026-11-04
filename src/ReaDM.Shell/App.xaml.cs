@@ -83,6 +83,9 @@ public partial class App : Application
         string? smokeCaptureTypes = null, smokeExcludedSites = null, smokeExcludedAddresses = null;
         int? smokeMediaMin = null;
         bool? smokeMediaTs = null;
+        // Options > Connection + Proxy/Socks + Save To evidence (FF-0013).
+        string? smokeQuotaWindow = null, smokeConnectionProfile = null;
+        bool? smokeUseSystemProxy = null, smokeCategoryDirMemory = null;
         string? captureReport = null, captureUrl = null, captureDir = null;
         string? filterReport = null, filterUrls = null;
         string? dupReport = null, dupPolicy = null;
@@ -101,6 +104,10 @@ public partial class App : Application
         string? zipReport = null, zipUrl = null;
         string? torrentReport = null, torrentUrl = null;
         string? torrentRowReport = null, torrentRowDir = null;
+        string? updateReport = null, updateFeed = null;
+        var updateNoFeed = false;
+        string? autoUpdateReport = null, autoUpdateFeed = null;
+        var autoUpdateEnabled = true;
         string? mediaReport = null, mediaVideo = null, mediaAudio = null, mediaReferrer = null, mediaBad = null;
         string? hlsReport = null, hlsUrl = null, hlsReferrer = null, hlsDrm = null, hlsDir = null, hlsRestoreReport = null;
         string? streamReport = null, streamUrl = null, streamDir = null, streamMode = null;
@@ -184,6 +191,12 @@ public partial class App : Application
                     smokeMediaMin = smm; i++; break;
                 case "--smoke-settings-media-ts" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var smt):
                     smokeMediaTs = smt; i++; break;
+                case "--smoke-settings-quota-window" when i + 1 < e.Args.Length: smokeQuotaWindow = e.Args[++i]; break;
+                case "--smoke-settings-connection-profile" when i + 1 < e.Args.Length: smokeConnectionProfile = e.Args[++i]; break;
+                case "--smoke-settings-use-system-proxy" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var ssp):
+                    smokeUseSystemProxy = ssp; i++; break;
+                case "--smoke-settings-category-dir-memory" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sdm):
+                    smokeCategoryDirMemory = sdm; i++; break;
                 case "--smoke-filter-report" when i + 1 < e.Args.Length: filterReport = e.Args[++i]; break;
                 case "--smoke-filter-urls" when i + 1 < e.Args.Length: filterUrls = e.Args[++i]; break;
                 case "--smoke-capture-report" when i + 1 < e.Args.Length: captureReport = e.Args[++i]; break;
@@ -229,6 +242,14 @@ public partial class App : Application
                 case "--smoke-torrent-url" when i + 1 < e.Args.Length: torrentUrl = e.Args[++i]; break;
                 case "--smoke-torrent-row-report" when i + 1 < e.Args.Length: torrentRowReport = e.Args[++i]; break;
                 case "--smoke-torrent-row-dir" when i + 1 < e.Args.Length: torrentRowDir = e.Args[++i]; break;
+                case "--smoke-update-report" when i + 1 < e.Args.Length: updateReport = e.Args[++i]; break;
+                case "--smoke-update-feed" when i + 1 < e.Args.Length: updateFeed = e.Args[++i]; break;
+                // Valueless on purpose: an empty -feed string cannot survive the
+                // process-argument boundary, so "unconfigured" gets its own flag.
+                case "--smoke-update-no-feed": updateNoFeed = true; break;
+                case "--smoke-auto-update-report" when i + 1 < e.Args.Length: autoUpdateReport = e.Args[++i]; break;
+                case "--smoke-auto-update-feed" when i + 1 < e.Args.Length: autoUpdateFeed = e.Args[++i]; break;
+                case "--smoke-auto-update-off": autoUpdateEnabled = false; break;
                 case "--smoke-media-report" when i + 1 < e.Args.Length: mediaReport = e.Args[++i]; break;
                 case "--smoke-media-video" when i + 1 < e.Args.Length: mediaVideo = e.Args[++i]; break;
                 case "--smoke-media-audio" when i + 1 < e.Args.Length: mediaAudio = e.Args[++i]; break;
@@ -464,7 +485,8 @@ public partial class App : Application
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeSettings(settingsReport!, smokeAutoStart, smokeClipboard,
                         smokeShowStart, smokeQueueOnly, smokeCaptureTypes, smokeExcludedSites,
-                        smokeExcludedAddresses, smokeMediaMin, smokeMediaTs);
+                        smokeExcludedAddresses, smokeMediaMin, smokeMediaTs,
+                        smokeQuotaWindow, smokeConnectionProfile, smokeUseSystemProxy, smokeCategoryDirMemory);
             }));
         }
         if (filterReport is not null)
@@ -623,6 +645,25 @@ public partial class App : Application
                     window.AutoSmokeTorrentRow(torrentRowReport!, torrentRowDir!);
             }));
         }
+        if (updateReport is not null && (updateFeed is not null || updateNoFeed))
+        {
+            var feed = updateFeed ?? "";
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                if (MainWindow is MainWindow window)
+                    await window.AutoSmokeUpdateAsync(updateReport!, feed);
+            }));
+        }
+        if (autoUpdateReport is not null && autoUpdateFeed is not null)
+        {
+            var feed = autoUpdateFeed;
+            var enabled = autoUpdateEnabled;
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                if (MainWindow is MainWindow window)
+                    await window.AutoSmokeAutoUpdateAsync(autoUpdateReport!, feed, enabled);
+            }));
+        }
         if (mediaReport is not null && mediaVideo is not null && mediaAudio is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -688,6 +729,10 @@ public partial class App : Application
                 }
             }));
         }
+
+        // Opt-in once-a-day update check (FF-0012); no-ops unless the user
+        // enabled it and a feed URL is configured.
+        StartDailyUpdateCheck();
     }
 
     internal bool ClipboardMonitoringActive => _clipboard?.IsRunning == true;
@@ -711,6 +756,18 @@ public partial class App : Application
         if (MainWindow is MainWindow window) window.CaptureClipboard(url);
         return Task.CompletedTask;
     });
+
+    // Opt-in once-a-day update check (FF-0012): fires only for a real, non-smoke
+    // launch, and only when the user enabled it in Settings. It runs as soon as
+    // the shell is idle so it can never delay the window appearing.
+    private void StartDailyUpdateCheck()
+    {
+        if (SmokeMode) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+        {
+            if (MainWindow is MainWindow window) await window.MaybeAutoUpdateCheckAsync();
+        }));
+    }
 
     private static bool HasSmokeArgs(string[] args)
     {

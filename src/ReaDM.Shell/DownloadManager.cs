@@ -69,14 +69,27 @@ public sealed class DownloadManager
     // the runtime's native socks scheme support in SocketsHttpHandler.
     private HttpClient ClientFor(DownloadRow row)
     {
-        var name = row.ProxyProfileName;
+        var settings = _settings();
+        // "Use the Windows system proxy" (Options > Proxy/Socks) wins over every
+        // profile: the runtime resolves PAC and WPAD exactly as the browsers do.
+        if (settings.UseSystemProxy)
+        {
+            var systemKey = BuildClientCacheKey(row.AuthUser, row.AuthPass, row.Referrer,
+                row.BrowserCookies, row.UserAgent);
+            if (string.IsNullOrEmpty(systemKey)) return _http;
+            return _profileClients.GetOrAdd("system|" + systemKey,
+                _ => BuildClient(null, row.AuthUser, row.AuthPass, row.Referrer,
+                    row.BrowserCookies, row.UserAgent, row.Url, useSystemProxy: true));
+        }
+
+        var name = ResolveProxyForScheme(settings, row.Url, row.ProxyProfileName);
         var referrer = row.Referrer;
         var cookies = row.BrowserCookies;
         var userAgent = row.UserAgent;
         if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(row.AuthUser)
             && string.IsNullOrWhiteSpace(referrer) && cookies.Count == 0
             && string.IsNullOrWhiteSpace(userAgent)) return _http;
-        var profile = _settings().ProxyProfiles.FirstOrDefault(p => p.Name == name);
+        var profile = settings.ProxyProfiles.FirstOrDefault(p => p.Name == name);
         var key = BuildClientCacheKey(row.AuthUser, row.AuthPass, referrer, cookies, userAgent);
         if (string.IsNullOrWhiteSpace(name) || profile is null
             || profile.Port is <= 0 || string.IsNullOrWhiteSpace(profile.Address))
@@ -91,6 +104,27 @@ public sealed class DownloadManager
         // Credential/referrer/cookie changes rebuild the client: the key covers them.
         return _profileClients.GetOrAdd(name + "|" + key,
             _ => BuildClient(profile, row.AuthUser, row.AuthPass, referrer, cookies, userAgent, row.Url));
+    }
+
+    // Options > Proxy/Socks: per-protocol routing. A row stamped with an
+    // explicit profile keeps it; otherwise the scheme's own mapping wins, and an
+    // unmapped scheme falls back to the shared default profile. Empty everywhere
+    // means direct, exactly like before.
+    private static string ResolveProxyForScheme(AppSettings settings, string url, string stamped)
+    {
+        var scheme = "";
+        if (!string.IsNullOrWhiteSpace(url)
+            && Uri.TryCreate(url, UriKind.Absolute, out var uri)) scheme = uri.Scheme.ToLowerInvariant();
+        var mapped = scheme switch
+        {
+            "http" => settings.ProxyProfileHttp,
+            "https" => settings.ProxyProfileHttps,
+            "ftp" => settings.ProxyProfileFtp,
+            "socks" => settings.ProxyProfileSocks,
+            _ => ""
+        };
+        if (!string.IsNullOrWhiteSpace(mapped)) return mapped;
+        return stamped;
     }
 
     private static string BuildClientCacheKey(string authUser, string authPass,
@@ -111,10 +145,17 @@ public sealed class DownloadManager
 
     internal static HttpClient BuildClient(ProxyProfile? p, string authUser, string authPass,
         string? referrer = null, IReadOnlyList<BrowserCookie>? cookies = null,
-        string? userAgent = null, string? targetUrl = null)
+        string? userAgent = null, string? targetUrl = null, bool useSystemProxy = false)
     {
         var handler = HttpProtocol.Configure(new SocketsHttpHandler());
-        if (p is { })
+        if (useSystemProxy)
+        {
+            // Options > Proxy/Socks "Get System..." / PAC: the runtime resolves the
+            // machine's configured proxy, which honours PAC and WPAD scripts.
+            handler.Proxy = System.Net.WebRequest.DefaultWebProxy;
+            handler.UseProxy = true;
+        }
+        else if (p is { })
         {
             var scheme = p.Type switch
             {
@@ -190,7 +231,7 @@ public sealed class DownloadManager
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false)
     {
-        EnsureQuotaDay(_settings());
+        EnsureQuotaWindow(_settings());
         var settings = _settings();
         var effectiveUrl = NormalizeFtpUrl(urlText, ref authUser, ref authPass);
         var effectiveUserAgent = userAgent?.Trim();
@@ -396,10 +437,11 @@ public sealed class DownloadManager
         }
     }
 
-    // Daily-quota bookkeeping: bytes are credited when a download COMPLETES
+    // Quota bookkeeping: bytes are credited when a download COMPLETES
     // (v1 approximation: a resumed row counts its full size on the day it
-    // completes), the counter resets on the first activity of a new day, and
-    // reaching the cap pauses in-flight rows and holds the queue.
+    // completes), the counter resets on the first activity of a new window, and
+    // reaching the cap pauses in-flight rows and holds the queue. The window is
+    // a day or, when Options > Connection selects the hourly meter, an hour.
     internal void EnsureQuotaDay(AppSettings settings)
     {
         var today = DateTime.Today.ToString("yyyy-MM-dd");
@@ -412,15 +454,44 @@ public sealed class DownloadManager
         _persistSettings?.Invoke(settings);
     }
 
+    internal void EnsureQuotaWindow(AppSettings settings)
+    {
+        if (string.Equals(settings.QuotaWindow, "hour", StringComparison.OrdinalIgnoreCase))
+        {
+            EnsureQuotaHour(settings);
+            return;
+        }
+        EnsureQuotaDay(settings);
+    }
+
+    internal void EnsureQuotaHour(AppSettings settings)
+    {
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd:HH");
+        if (string.Equals(settings.QuotaHourStamp, stamp, StringComparison.Ordinal)) return;
+        settings.QuotaHourStamp = stamp;
+        settings.BytesThisHour = 0;
+        _persist();
+        // An hour-roll must also survive a hard exit, exactly like the day-roll.
+        _persistSettings?.Invoke(settings);
+    }
+
     internal bool QuotaReached(AppSettings settings)
-        => settings.BytesQuotaPerDay > 0 && Math.Max(settings.BytesToday, 0) >= settings.BytesQuotaPerDay;
+    {
+        if (string.Equals(settings.QuotaWindow, "hour", StringComparison.OrdinalIgnoreCase))
+        {
+            return settings.BytesQuotaPerDay > 0
+                   && Math.Max(settings.BytesThisHour, 0) >= settings.BytesQuotaPerDay;
+        }
+        return settings.BytesQuotaPerDay > 0 && Math.Max(settings.BytesToday, 0) >= settings.BytesQuotaPerDay;
+    }
 
     private void RegisterQuotaBytes(DownloadRow row)
     {
         var settings = _settings();
         if (settings.BytesQuotaPerDay <= 0) return;
-        EnsureQuotaDay(settings);
+        EnsureQuotaWindow(settings);
         settings.BytesToday += Math.Max(row.TotalSize, 0);
+        settings.BytesThisHour += Math.Max(row.TotalSize, 0);
         var reached = QuotaReached(settings);
         // Daily totals must survive a hard exit (kill/crash), so settings.json
         // is rewritten here instead of waiting for a graceful close.
@@ -429,7 +500,9 @@ public sealed class DownloadManager
         if (!reached) return;
         foreach (var running in Rows.Where(r => r.State == DownloadState.Running).ToList())
         {
-            Pause(running);
+            // The quota limiter pauses the row, not the user: when the window
+            // rolls over the scheduler may resume it.
+            Pause(running, userInitiated: false);
         }
     }
 
@@ -1414,7 +1487,8 @@ public sealed class DownloadManager
             row.NoteProgress(0, totalBytes);
 
             await using var contentStream = await response.Content.ReadAsStreamAsync(token);
-            await using var fileStream = new FileStream(row.TargetPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, 64 << 10, useAsync: true);
+            await using var fileStream = FileAccessRetry.Open(row.TargetPath, FileMode.Create,
+                FileAccess.Write, FileShare.ReadWrite, 64 << 10, FileOptions.Asynchronous, token);
 
             var buffer = new byte[64 << 10];
             long totalRead = 0;
@@ -1616,10 +1690,17 @@ public sealed class DownloadManager
         return _limiter;
     }
 
-    public void Pause(DownloadRow row)
+    public void Pause(DownloadRow row) => Pause(row, userInitiated: true);
+
+    // userInitiated=false marks the pause as synthetic (quota limiter, or a
+    // pause used to settle a row before an overwrite/delete). The scheduler
+    // resumes synthetic pauses when the window rolls over; a user-initiated
+    // pause stays out of the lane's reach for good.
+    public void Pause(DownloadRow row, bool userInitiated)
     {
         if (row.State != DownloadState.Running) return;
         row.IsPauseRequested = true;
+        row.ManualPause = userInitiated;
         row.Cts.Cancel();
     }
 
@@ -1742,6 +1823,9 @@ public sealed class DownloadManager
         }
         if (row.State is not (DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)) return;
         row.IsPauseRequested = false;
+        // The user chose to resume, so this row is back under the scheduler's
+        // reach; a manual-pause marker would keep the lane from draining.
+        row.ManualPause = false;
         PrepareResume(row);
         Enqueue(row, jumpFront: true);
     }

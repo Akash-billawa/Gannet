@@ -56,13 +56,24 @@ public sealed class DownloadJournal
         var dir = System.IO.Path.GetDirectoryName(_path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        var tmp = _path + ".tmp";
-        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        // Unique scratch name: two writers of the same journal (a superseded run
+        // finishing its final flush, or another process restoring the same list)
+        // must never collide on one fixed ".tmp" path.
+        var tmp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            JsonSerializer.Serialize(stream, data, JsonOptions);
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, data, JsonOptions);
+            }
+            Publish(tmp);
+            _lastFlush = DateTime.UtcNow;
         }
-        Publish(tmp);
-        _lastFlush = DateTime.UtcNow;
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 
     // A virus scanner, indexer, or backup agent can briefly open the journal

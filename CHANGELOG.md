@@ -1,0 +1,65 @@
+# ReaDM changelog
+
+All notable changes to ReaDM are documented here. The format is
+[Keep a Changelog](https://keepachangelog.com/) and this project follows
+semantic versioning.
+
+This changelog is bundled with the installer and shown in-app from
+**About ReaDM → View changelog**.
+
+## [1.0.0] - Initial public parity build
+
+First complete feature build. ReaDM is a free, no-trial, no-telemetry Windows
+download manager with IDM-compatible behavior, implemented clean-room from
+public documentation only.
+
+### Added
+
+- **Downloads**: segmented HTTP downloads (1-32 connections), probe-then-run
+  lifecycle, pause / resume / cancel / remove, per-row journaling under
+  `%LOCALAPPDATA%\ReaDM\journal`, crash-safe restore on startup, and a durable
+  `downloads.json` store.
+- **File Info dialog**: live probe with size and resumability, category
+  suggestion, save-dir planning with collision hardening, connection selector,
+  site login capture, and optional per-download proxy profile.
+- **Queue & scheduler**: named queues, a concurrency gate, start/stop queue
+  transport, daily and periodic schedules, retry caps, after-actions
+  (exit/shutdown/sleep/hibernate/open-file/hang-up).
+- **Categories**: folder-tree categories with per-category save directories,
+  user-defined categories with extension masks, and extension-based routing.
+- **Speed limiter and daily quota**: aggregate token-bucket limiter plus a
+  byte quota per day with day-roll persistence.
+- **Site grabber, batch wizard, import/export**: URL-template batch adds,
+  URL-list import/export, and the grabber wizard with project persistence.
+- **Browser integration**: MV3 extension plus a native messaging host,
+  media-panel format picking for HLS/DASH, typed stream detection, and
+  AES-128 HLS and DASH downloaders (DRM is refused by design).
+- **Torrent listing**: strict metadata-only `.torrent` listing in a read-only
+  dialog (no torrent engine, no tracker/peer contact, no payload download).
+- **ZIP preview**: read-only archive listing via HTTP ranges without
+  downloading file data.
+- **Tray, drop target, drag-out, clipboard monitor**, completion sound events,
+  a custom themed appearance dialog, named queue column, and an options dialog
+  covering startup, browser integration, file types, downloads, sounds, and
+  IP/User-Agent defaults.
+- **CLI**: the IDM-compatible slash-flag contract (`/d /s /p /f /n /a /q /h`)
+  is strict and fail-closed, with invalid command lines rejected before any
+  window, mutex, or signal.
+
+### Changed
+
+- HTTP/2 is preferred for origin negotiation with automatic HTTP/1.1 fallback.
+- FTP downloads run on the same segmented engine as HTTP.
+- Resume decisions are validated against a fresh probe, with an opt-in
+  "ignore modification time changes" escape hatch.
+
+### Security
+
+- No trial gates, no license checks, no telemetry, no analytics, no crash
+  reporting. Calls to the network are exactly the downloads the user started
+  plus one optional, user-configured update check.
+
+## [Unreleased]
+
+- Opt-in update check against a user-configured static release feed (the
+  public feed address is not published yet; see documentation).

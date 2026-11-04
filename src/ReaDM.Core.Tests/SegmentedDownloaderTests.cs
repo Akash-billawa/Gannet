@@ -175,6 +175,43 @@ public class SegmentedDownloaderTests
         }
     }
 
+    [Fact]
+    public async Task Download_Waits_Out_A_Transient_Target_Lock()
+    {
+        var length = 2L << 20;
+        using var server = new LoopbackHttpServer(length, seed: 17);
+        using var client = NewClient();
+        var plan = await SegmentedDownloader.ProbeAsync(client, server.Url);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-m0-{Guid.NewGuid():N}.bin");
+        var journal = Path.ChangeExtension(target, ".json");
+        try
+        {
+            // An external holder (scanner, indexer, VM player) that lets go after
+            // a moment: every write open fails with a sharing violation until the
+            // foreign handle closes.
+            var holder = new FileStream(target, FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+            var release = Task.Run(async () =>
+            {
+                await Task.Delay(300);
+                holder.Dispose();
+            });
+
+            var downloader = new SegmentedDownloader(client, plan, journal,
+                new SegmentedDownloaderOptions { ConnectionCount = 4 });
+            var result = await downloader.RunAsync(target).WaitAsync(TimeSpan.FromSeconds(60));
+            await release;
+
+            Assert.True(result.Completed);
+            Assert.Equal(TestContent.Sha256Of(length, 17), await FileSha256Async(target));
+        }
+        finally
+        {
+            TryDelete(target);
+            TryDelete(journal);
+        }
+    }
+
     private static async Task<string> FileSha256Async(string path)
     {
         await using var fs = File.OpenRead(path);

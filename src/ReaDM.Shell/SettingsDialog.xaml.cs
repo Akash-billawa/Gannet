@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 using ReaDM.Core.Models;
+using ReaDM.Core.Networking;
 
 namespace ReaDM.Shell;
 
@@ -48,6 +49,9 @@ public partial class SettingsDialog : Window
     // re-filed (or dropped) when the combined text is committed.
     private HashSet<string> _knownSites = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _knownAddresses = new(StringComparer.OrdinalIgnoreCase);
+    // Save To: the folder last chosen per category. Written by the Add/File Info
+    // dialog while CategoryDirMemory is on; cleared by "Reset remembered folders".
+    private Dictionary<string, string> _categoryDirOverrides = new(StringComparer.OrdinalIgnoreCase);
 
     public int DefaultConnections =>
         ConnsCombo.SelectedItem is string text && int.TryParse(text, out var c) ? Math.Clamp(c, 1, 32) : 8;
@@ -59,6 +63,10 @@ public partial class SettingsDialog : Window
     public bool AutoStartWithWindows => AutoStartCheck.IsChecked == true;
 
     public bool ClipboardMonitoring => ClipboardCheck.IsChecked == true;
+
+    // Opt-in once-a-day background update check (FF-0012). Off by default and
+    // additive in settings.json, so an existing install never gains a check.
+    public bool CheckForUpdatesDaily => AutoUpdateCheck?.IsChecked == true;
 
     public bool ScheduleIdleEnabled => IdleCheck.IsChecked == true;
 
@@ -182,6 +190,32 @@ public partial class SettingsDialog : Window
 
     public int SpeedLimitKbPerSec => int.TryParse(SpeedBox.Text, out var s) ? Math.Clamp(s, 0, 100000) : 0;
 
+    // Options > Connection: profile label (metadata only).
+    public string ConnectionProfile =>
+        ConnectionProfileCombo?.SelectedItem is ComboBoxItem cbi && cbi.Tag is string tag ? tag : "auto";
+
+    // Options > Connection: quota metering window.
+    public string QuotaWindow =>
+        QuotaWindowCombo?.SelectedItem is ComboBoxItem cbi && cbi.Tag is string tag ? tag : "day";
+
+    // Options > Proxy/Socks: Windows system proxy (PAC / WPAD).
+    public bool UseSystemProxy => UseSystemProxyCheck?.IsChecked == true;
+
+    // Options > Save To: remember the last folder chosen per category.
+    public bool CategoryDirMemory => CategoryDirMemoryCheck?.IsChecked != false;
+
+    public IReadOnlyDictionary<string, string> CategoryDirOverrides => _categoryDirOverrides;
+
+    // Per-protocol profile mapping. A combobox equaling the shared default means
+    // "no override"; anything else is stored in the matching settings field.
+    public string ProxyProfileHttp => PickProtocolCombo(ProxyHttpCombo);
+    public string ProxyProfileHttps => PickProtocolCombo(ProxyHttpsCombo);
+    public string ProxyProfileFtp => PickProtocolCombo(ProxyFtpCombo);
+    public string ProxyProfileSocks => PickProtocolCombo(ProxySocksCombo);
+
+    private string PickProtocolCombo(ComboBox? combo) =>
+        combo?.SelectedItem is ProxyProfile p && p.Name != NoProxyName ? p.Name : "";
+
     public long BytesQuotaPerDay => long.TryParse(QuotaBox.Text, out var q)
         ? Math.Clamp(q, 0, long.MaxValue / (1024L * 1024L)) * (1024L * 1024L)
         : 0;
@@ -206,6 +240,7 @@ public partial class SettingsDialog : Window
         DirBox.Text = settings.DefaultDirectory;
         AutoStartCheck.IsChecked = StartupRegistration.IsEnabled(settings.AutoStartWithWindows);
         ClipboardCheck.IsChecked = settings.ClipboardMonitoring;
+        if (AutoUpdateCheck is not null) AutoUpdateCheck.IsChecked = settings.CheckForUpdatesDaily;
         MediaMinSizeBox.Text = Math.Clamp(settings.MediaPanelMinSizeMb, 0, 10240).ToString();
         MediaTsCheck.IsChecked = settings.MediaPanelAllowTs;
 
@@ -256,6 +291,8 @@ public partial class SettingsDialog : Window
 
         SpeedBox.Text = settings.SpeedLimitKbPerSec.ToString();
         QuotaBox.Text = (settings.BytesQuotaPerDay / (1024L * 1024L)).ToString();
+        SelectTag(QuotaWindowCombo, string.Equals(settings.QuotaWindow, "hour") ? "hour" : "day");
+        SelectTag(ConnectionProfileCombo, string.IsNullOrWhiteSpace(settings.ConnectionProfile) ? "auto" : settings.ConnectionProfile);
 
         WorkingProfiles = settings.ProxyProfiles.Select(CloneProfile).ToList();
         RebuildProxyCombo(string.IsNullOrWhiteSpace(settings.DefaultProxyProfile) ? null : settings.DefaultProxyProfile);
@@ -264,6 +301,18 @@ public partial class SettingsDialog : Window
         ProxyProfileRadio.IsChecked = useProfile;
         ProxyNoneRadio.IsChecked = !useProfile;
         UpdateProxyEnabled();
+        // Per-protocol routing combos share the working profile list.
+        RebuildProtocolCombo(ProxyHttpCombo, settings.ProxyProfileHttp);
+        RebuildProtocolCombo(ProxyHttpsCombo, settings.ProxyProfileHttps);
+        RebuildProtocolCombo(ProxyFtpCombo, settings.ProxyProfileFtp);
+        RebuildProtocolCombo(ProxySocksCombo, settings.ProxyProfileSocks);
+        UseSystemProxyCheck.IsChecked = settings.UseSystemProxy;
+
+        // Save To: per-category folder memory.
+        _categoryDirOverrides = settings.CategoryDirOverrides is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(settings.CategoryDirOverrides, StringComparer.OrdinalIgnoreCase);
+        CategoryDirMemoryCheck.IsChecked = settings.CategoryDirMemory;
 
         WorkingLogins = settings.SavedLogins
             .Select(l => new SavedLogin { HostPattern = l.HostPattern, Username = l.Username, Password = l.Password })
@@ -369,7 +418,22 @@ public partial class SettingsDialog : Window
         return status.Replace(" - ", " — ");
     }
 
-    private static void SelectTag(ComboBox combo, string value)
+    // Per-protocol combos reuse the working profile list plus a "(No proxy)"
+    // entry, so "" means "no override" and never collides with a real name.
+    private void RebuildProtocolCombo(ComboBox? combo, string? selectName)
+    {
+        if (combo is null) return;
+        var none = new ProxyProfile { Name = NoProxyName };
+        combo.ItemsSource = new[] { none }.Concat(WorkingProfiles).ToList();
+        combo.DisplayMemberPath = "Name";
+        if (!string.IsNullOrWhiteSpace(selectName))
+        {
+            combo.SelectedItem = WorkingProfiles.FirstOrDefault(p => string.Equals(p.Name, selectName, StringComparison.Ordinal));
+        }
+        if (combo.SelectedItem is null) combo.SelectedItem = none;
+    }
+
+    private void SelectTag(ComboBox combo, string value)
     {
         foreach (ComboBoxItem item in combo.Items)
         {
@@ -420,6 +484,61 @@ public partial class SettingsDialog : Window
     {
         if (ProxyCombo is null) return;
         ProxyCombo.IsEnabled = ProxyProfileRadio.IsChecked == true;
+    }
+
+    // Options > Proxy/Socks: "Get System..." reads this user's Windows proxy
+    // configuration and selects the matching profile for each protocol, so a
+    // machine already set up for the network needs no retyping here.
+    private void OnGetSystemProxy(object sender, RoutedEventArgs e)
+    {
+        var system = SystemProxyReader.Read();
+        if (system.Enabled)
+        {
+            var match = WorkingProfiles.FirstOrDefault(p =>
+                string.Equals(p.Name, "System", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(p.Address, system.Http, StringComparison.OrdinalIgnoreCase));
+            if (match is null && !string.IsNullOrWhiteSpace(system.Http))
+            {
+                var parts = system.Http.Split(':', 2);
+                var host = parts.Length > 0 ? parts[0] : "";
+                var port = parts.Length > 1 && int.TryParse(parts[1], out var parsed) ? parsed : 8080;
+                match = new ProxyProfile
+                {
+                    Name = "System",
+                    Type = ProxyType.HTTP,
+                    Address = host,
+                    Port = port
+                };
+                WorkingProfiles.Add(match);
+            }
+            RebuildProtocolCombo(ProxyHttpCombo, match?.Name);
+            RebuildProtocolCombo(ProxyHttpsCombo, match?.Name);
+            RebuildProtocolCombo(ProxySocksCombo,
+                string.IsNullOrWhiteSpace(system.Socks) ? null : FindProfileAddress(system.Socks));
+            if (match is not null)
+            {
+                RebuildProxyCombo(match.Name);
+                ProxyProfileRadio.IsChecked = true;
+                ProxyNoneRadio.IsChecked = false;
+                UpdateProxyEnabled();
+            }
+        }
+        UseSystemProxyCheck.IsChecked = system.Enabled;
+    }
+
+    private string? FindProfileAddress(string address)
+    {
+        var parts = address.Split(':', 2);
+        var found = WorkingProfiles.FirstOrDefault(p =>
+            string.Equals(p.Address, parts[0], StringComparison.OrdinalIgnoreCase));
+        return found?.Name;
+    }
+
+    // Save To: forget the per-category folder memory.
+    private void OnResetCategoryDirs(object sender, RoutedEventArgs e)
+    {
+        _categoryDirOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        CategoryDirMemoryCheck.IsChecked = true;
     }
 
     private void OnLoginSelected(object sender, SelectionChangedEventArgs e)
@@ -611,14 +730,22 @@ public partial class SettingsDialog : Window
 
     internal void SmokeFill(bool autoStart, bool clipboard, bool? showStart = null, bool? queueOnly = null,
         string? captureTypes = null, string? excludedSites = null, string? excludedAddresses = null,
-        int? mediaMinSizeMb = null, bool? mediaAllowTs = null)
+        int? mediaMinSizeMb = null, bool? mediaAllowTs = null,
+        string? quotaWindow = null, string? connectionProfile = null, bool? useSystemProxy = null,
+        bool? categoryDirMemory = null, bool? checkUpdatesDaily = null)
     {
         AutoStartCheck.IsChecked = autoStart;
         ClipboardCheck.IsChecked = clipboard;
+        if (AutoUpdateCheck is not null && checkUpdatesDaily.HasValue)
+            AutoUpdateCheck.IsChecked = checkUpdatesDaily.Value;
         if (showStart.HasValue) ShowStartCheck.IsChecked = showStart.Value;
         if (queueOnly.HasValue) QueueOnlyCheck.IsChecked = queueOnly.Value;
         if (mediaMinSizeMb.HasValue) MediaMinSizeBox.Text = mediaMinSizeMb.Value.ToString();
         if (mediaAllowTs.HasValue) MediaTsCheck.IsChecked = mediaAllowTs.Value;
+        if (quotaWindow is not null) SelectTag(QuotaWindowCombo, quotaWindow);
+        if (connectionProfile is not null) SelectTag(ConnectionProfileCombo, connectionProfile);
+        if (useSystemProxy.HasValue) UseSystemProxyCheck.IsChecked = useSystemProxy.Value;
+        if (categoryDirMemory.HasValue) CategoryDirMemoryCheck.IsChecked = categoryDirMemory.Value;
         if (captureTypes is not null)
         {
             FileTypesBox.Text = string.Join("   ", CaptureRuleSet.ParseTypes(captureTypes));

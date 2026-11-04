@@ -60,3 +60,9 @@ idman643build15.exe
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 graft/
+
+# Operator/test scratch written to the repo root during ad-hoc sessions
+# (screenshots, base64 dumps, local harness scripts, DB snapshots).
+.tmp-*
+.perch/
+
