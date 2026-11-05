@@ -2347,16 +2347,29 @@ public partial class MainWindow : Window
     internal void CaptureUrl(string url) => CaptureUrl(new CaptureItem(url, "", "", ""));
 
     // Clipboard monitoring is an automatic intake: apply the Options -> File
-    // types policy before it opens a dialog or creates a row. Explicit drop,
+    // types policy before anything is shown, then ask through the lightweight
+    // popup. Only OK/Enter reach the unchanged capture path, so Cancel/Esc can
+    // never leave a File Info dialog or a download row behind. Explicit drop,
     // context-menu, media-panel, and manual adds intentionally bypass this gate.
-    internal void CaptureClipboard(string url)
+    internal async System.Threading.Tasks.Task<bool> OfferClipboardAsync(string url)
     {
         if (!_settings.CaptureRules.IsAutomaticCaptureAllowed(url))
         {
             StatusLine.Text = "Clipboard URL skipped by the automatic capture rules (Options > File types).";
-            return;
+            return false;
         }
-        CaptureUrl(url);
+
+        var accepted = await ClipboardCapturePopup.OfferAsync(url);
+        if (accepted)
+        {
+            StatusLine.Text = "Clipboard link accepted.";
+            CaptureUrl(url);
+        }
+        else
+        {
+            StatusLine.Text = "Clipboard link ignored.";
+        }
+        return accepted;
     }
 
     // A legacy connector replays the browser's whole download history when the
@@ -4150,6 +4163,129 @@ public partial class MainWindow : Window
             lines.Add("RESULT=" + (passed ? "pass" : "fail"));
             SmokeWrite(report, lines);
         }
+    }
+
+    // Clipboard-offer smoke: the real popup plus the real offer path, driven
+    // from a scripted clipboard reader so it never reads or writes the operator
+    // clipboard, never opens a modal dialog and never creates a download row.
+    internal async System.Threading.Tasks.Task AutoSmokeClipboardPopupAsync(string report)
+    {
+        var lines = new List<string>();
+        var passed = true;
+        void Check(string name, bool condition)
+        {
+            lines.Add($"{name}={condition}");
+            passed &= condition;
+        }
+
+        var rowsBefore = _manager.Rows.Count;
+        var directory = Path.GetDirectoryName(report) ?? Path.GetTempPath();
+        var shot = Path.Combine(directory, "clipboard-popup.png");
+        try
+        {
+            // 1. The automatic-capture policy rejects before a popup exists.
+            var excluded = _settings.CaptureRules.IsAutomaticCaptureAllowed("https://example.com/page.html");
+            Check("SKIP_RULES_REJECT", !excluded);
+            var skipAccepted = await OfferClipboardAsync("https://example.com/page.html");
+            Check("SKIP_NO_POPUP", ClipboardCapturePopup.Current is null);
+            Check("SKIP_RESULT_FALSE", !skipAccepted);
+            Check("SKIP_MESSAGE", StatusLine.Text.Contains("skipped by the automatic capture rules", StringComparison.Ordinal));
+            lines.Add("SKIP_STATUS=" + StatusLine.Text);
+            Check("SKIP_NO_FILEINFO", !IsFileInfoOpen());
+            Check("SKIP_NO_ROW", _manager.Rows.Count == rowsBefore);
+
+            // 2. OK/Enter accept and Cancel/Esc reject, through the real
+            //    handlers and the real key mapping.
+            var okTask = ClipboardCapturePopup.OfferAsync("https://example.com/files/clipboard-ok.zip");
+            var okPopup = ClipboardCapturePopup.Current!;
+            okPopup.UpdateLayout();
+            ClickPopupButton(okPopup, "OkButton");
+            Check("POPUP_OK", okTask.IsCompleted && okTask.Result);
+
+            var cancelTask = ClipboardCapturePopup.OfferAsync("https://example.com/files/clipboard-cancel.zip");
+            var cancelPopup = ClipboardCapturePopup.Current!;
+            cancelPopup.UpdateLayout();
+            ClickPopupButton(cancelPopup, "CancelButton");
+            Check("POPUP_CANCEL", cancelTask.IsCompleted && !cancelTask.Result);
+
+            var enterTask = ClipboardCapturePopup.OfferAsync("https://example.com/files/clipboard-enter.zip");
+            var enterPopup = ClipboardCapturePopup.Current!;
+            enterPopup.HandleKey(System.Windows.Input.Key.Enter);
+            Check("POPUP_ENTER", enterTask.IsCompleted && enterTask.Result);
+
+            var escTask = ClipboardCapturePopup.OfferAsync("https://example.com/files/clipboard-esc.zip");
+            var escPopup = ClipboardCapturePopup.Current!;
+            escPopup.UpdateLayout();
+            CaptureDialog(escPopup, shot);
+            lines.Add("POPUP_SHOT=" + File.Exists(shot));
+            var area = SystemParameters.WorkArea;
+            var inArea = escPopup.Left >= area.Left - 0.5 && escPopup.Top >= area.Top - 0.5
+                         && escPopup.Left + escPopup.ActualWidth <= area.Right + 0.5
+                         && escPopup.Top + escPopup.ActualHeight <= area.Bottom + 0.5;
+            Check("POPUP_IN_WORKAREA", inArea);
+            Check("POPUP_NONACTIVATING", !escPopup.ShowActivated);
+            Check("POPUP_TOPMOST", escPopup.Topmost);
+            escPopup.HandleKey(System.Windows.Input.Key.Escape);
+            Check("POPUP_ESC", escTask.IsCompleted && !escTask.Result);
+
+            // 3. Production offer path: while open there is no File Info dialog
+            //    and no row; Cancel leaves neither behind.
+            var integrationTask = OfferClipboardAsync("https://example.com/files/clipboard-demo.zip");
+            var integrationPopup = ClipboardCapturePopup.Current;
+            Check("INTEGRATION_POPUP", integrationPopup is not null);
+            Check("NO_FILEINFO_WHILE_OPEN", !IsFileInfoOpen());
+            Check("NO_ROW_WHILE_OPEN", _manager.Rows.Count == rowsBefore);
+            integrationPopup!.Reject();
+            var integrationAccepted = await integrationTask;
+            Check("INTEGRATION_CANCEL_REJECTED", !integrationAccepted);
+            Check("NO_ROW_AFTER_CANCEL", _manager.Rows.Count == rowsBefore);
+            Check("NO_FILEINFO_AFTER_CANCEL", !IsFileInfoOpen());
+            lines.Add("STATUS_AFTER_CANCEL=" + StatusLine.Text);
+
+            // 4. Monitor behavior with an injected reader: one offer at a time,
+            //    the same text is not offered twice, a different URL is.
+            var offers = new List<string>();
+            var pending = new System.Threading.Tasks.TaskCompletionSource<bool>(
+                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            string clip = "https://example.com/files/monitor-one.zip";
+            var monitor = new ClipboardMonitor(Dispatcher,
+                url => { offers.Add(url); return pending.Task; },
+                () => clip);
+            var firstTick = monitor.ProcessTextAsync(clip);
+            var secondTick = monitor.ProcessTextAsync("https://example.com/files/monitor-two.zip");
+            Check("MONITOR_AWAITS", offers.Count == 1 && secondTick.IsCompleted && !secondTick.Result);
+            pending.SetResult(false);
+            Check("MONITOR_REJECTED", !await firstTick);
+
+            var repeatTick = await monitor.ProcessTextAsync(clip);
+            Check("DEDUPE_SAME_TEXT", offers.Count == 1 && !repeatTick);
+
+            pending = new System.Threading.Tasks.TaskCompletionSource<bool>(
+                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            clip = "https://example.com/files/monitor-three.zip";
+            var changedTick = monitor.ProcessTextAsync(clip);
+            Check("DEDUPE_NEW_TEXT", offers.Count == 2 && offers[1] == clip);
+            pending.SetResult(true);
+            Check("DEDUPE_NEW_TEXT_ACCEPTED", await changedTick);
+            monitor.Dispose();
+        }
+        catch (Exception ex)
+        {
+            passed = false;
+            lines.Add("ERROR=" + ex.Message);
+        }
+
+        lines.Add("RESULT=" + (passed ? "pass" : "fail"));
+        SmokeWrite(report, lines);
+    }
+
+    private static bool IsFileInfoOpen() =>
+        Application.Current.Windows.OfType<FileInfoDialog>().Any(w => w.IsVisible);
+
+    private static void ClickPopupButton(Window popup, string name)
+    {
+        if (popup.FindName(name) is Button button)
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     // Loads the persisted automatic-capture policy and reports the gate result

@@ -41,6 +41,12 @@ public documentation only.
   dialog (no torrent engine, no tracker/peer contact, no payload download).
 - **ZIP preview**: read-only archive listing via HTTP ranges without
   downloading file data.
+- **Clipboard capture popup**: a non-activating, topmost OK/Cancel card
+  (Enter/Esc work too) appears when the clipboard holds a new downloadable
+  http(s) link; Cancel or Esc leaves no dialog or download row behind. The
+  automatic file-type/site rules still gate the offer, the same copied URL is
+  offered once, and **Options > General > Watch the clipboard** is the off
+  switch.
 - **Tray, drop target, drag-out, clipboard monitor**, completion sound events,
   a custom themed appearance dialog, named queue column, and an options dialog
   covering startup, browser integration, file types, downloads, sounds, and

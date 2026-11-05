@@ -79,6 +79,7 @@ public partial class App : Application
         string? appearanceReport = null, appearanceFont = null, appearanceTheme = null;
         string? settingsReport = null;
         string? browserIntegrationReport = null;
+        string? clipboardPopupReport = null;
         bool? smokeAutoStart = null, smokeClipboard = null;
         bool? smokeShowStart = null, smokeQueueOnly = null;
         string? smokeCaptureTypes = null, smokeExcludedSites = null, smokeExcludedAddresses = null;
@@ -178,6 +179,7 @@ public partial class App : Application
                 case "--smoke-appearance-theme" when i + 1 < e.Args.Length: appearanceTheme = e.Args[++i]; break;
                 case "--smoke-settings-report" when i + 1 < e.Args.Length: settingsReport = e.Args[++i]; break;
                 case "--smoke-browser-integration" when i + 1 < e.Args.Length: browserIntegrationReport = e.Args[++i]; break;
+                case "--smoke-clipboard-popup" when i + 1 < e.Args.Length: clipboardPopupReport = e.Args[++i]; break;
                 case "--smoke-settings-autostart" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sas):
                     smokeAutoStart = sas; i++; break;
                 case "--smoke-settings-clipboard" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var scb):
@@ -612,6 +614,14 @@ public partial class App : Application
                     window.AutoSmokeDialogs(dialogsReport!, dialogsUrl!, dialogsDir);
             }));
         }
+        if (clipboardPopupReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                if (MainWindow is MainWindow window)
+                    await window.AutoSmokeClipboardPopupAsync(clipboardPopupReport!);
+            }));
+        }
         if (grabberReport is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -763,8 +773,8 @@ public partial class App : Application
 
     private ClipboardMonitor CreateClipboardMonitor() => new(Dispatcher, url =>
     {
-        if (MainWindow is MainWindow window) window.CaptureClipboard(url);
-        return Task.CompletedTask;
+        if (MainWindow is MainWindow window) return window.OfferClipboardAsync(url);
+        return Task.FromResult(false);
     });
 
     // Opt-in once-a-day update check (FF-0012): fires only for a real, non-smoke

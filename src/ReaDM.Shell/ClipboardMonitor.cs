@@ -1,30 +1,35 @@
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Threading;
+using ReaDM.Core.Engine;
 
 namespace ReaDM.Shell;
 
-// MVP clipboard monitor: polls text on the UI thread at a Background priority,
-// extracts the first scheme-valid http(s)/ftp URL, and offers each newly seen
-// URL through the same File Info dialog as a manual add. Re-entrancy guard:
-// the dialog is modal and DispatcherTimer keeps ticking inside its nested
-// message loop, so _busy prevents a second dialog stacking on top. The
-// first-seen check only skip-repeat-fires the SAME url; a genuinely new URL
-// always offers. Extension filtering and a lightweight OK/Cancel popup are
-// later chunks (with the settings dialog, this becomes off-able).
+// Polls the clipboard at a Background priority and offers each newly seen
+// http(s) URL to the caller. URL extraction is a pure Core helper so the
+// accept/reject decision is unit-tested without WPF; the monitor only adds the
+// clipboard read, one-offer-at-a-time guard and same-text dedupe.
+//
+// Re-entrancy: the offer is awaited, and DispatcherTimer keeps ticking inside
+// nested message loops, so _busy keeps a second offer from stacking on top of
+// an open popup. _lastOffered only suppresses the SAME URL; replacing the
+// clipboard with a different URL always offers again. FTP is intentionally not
+// extracted because the automatic-capture policy rejects it (manual FTP intake
+// through the Add URL dialog is unchanged).
 public sealed class ClipboardMonitor : IDisposable
 {
-    private static readonly Regex UrlRegex =
-        new(@"(?:https?|ftp)://[^\s""'<>]+", RegexOptions.Compiled, TimeSpan.FromMilliseconds(300));
-
-    private readonly Func<string, Task> _onUrl;
+    private readonly Func<string, Task<bool>> _onOffer;
+    private readonly Func<string?> _readClipboard;
     private readonly DispatcherTimer _timer;
     private string? _lastOffered;
     private bool _busy;
 
-    public ClipboardMonitor(Dispatcher dispatcher, Func<string, Task> onUrl)
+    public ClipboardMonitor(
+        Dispatcher dispatcher,
+        Func<string, Task<bool>> onOffer,
+        Func<string?>? readClipboard = null)
     {
-        _onUrl = onUrl;
+        _onOffer = onOffer;
+        _readClipboard = readClipboard ?? ReadClipboardText;
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(700)
@@ -33,37 +38,49 @@ public sealed class ClipboardMonitor : IDisposable
     }
 
     public void Start() => _timer.Start();
+
     public void Stop() => _timer.Stop();
+
     internal bool IsRunning => _timer.IsEnabled;
 
     private async Task TickAsync()
     {
         if (_busy) return;
-        string? text;
-        try
-        {
-            text = Clipboard.GetText(); // clipboard can be locked by other apps
-        }
-        catch
-        {
-            return;
-        }
-        if (string.IsNullOrEmpty(text)) return;
-        var match = UrlRegex.Match(text);
-        if (!match.Success) return;
-        var url = match.Value.TrimEnd('.', ',', ';', ')', '>');
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || (uri.Scheme is not ("http" or "https") && !ReaDM.Core.Engine.FtpProtocol.IsFtp(uri))) return;
-        if (uri.AbsoluteUri == _lastOffered) return;
-        _lastOffered = uri.AbsoluteUri;
+        await ProcessTextAsync(_readClipboard());
+    }
+
+    /// <summary>
+    /// Runs one intake decision over the supplied text. Exposed so the smoke
+    /// can prove rule/gate/dedupe behavior without touching the real clipboard.
+    /// Returns true only when the caller accepted the offer.
+    /// </summary>
+    internal async Task<bool> ProcessTextAsync(string? text)
+    {
+        if (_busy) return false;
+        if (!ClipboardUrlExtractor.TryExtractFirst(text, out var url)) return false;
+        if (string.Equals(url, _lastOffered, StringComparison.Ordinal)) return false;
+
+        _lastOffered = url;
         _busy = true;
         try
         {
-            await _onUrl(uri.AbsoluteUri);
+            return await _onOffer(url);
         }
         finally
         {
             _busy = false;
+        }
+    }
+
+    private static string? ReadClipboardText()
+    {
+        try
+        {
+            return Clipboard.GetText(); // the clipboard can be locked by other apps
+        }
+        catch
+        {
+            return null;
         }
     }
 
