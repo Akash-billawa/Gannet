@@ -20,6 +20,8 @@ public static class SystemProxyReader
 
     public static SystemProxySettings Read()
     {
+        // The registry API is Windows-only; other platforms report no proxy.
+        if (!OperatingSystem.IsWindows()) return SystemProxySettings.None;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(SettingsKey);

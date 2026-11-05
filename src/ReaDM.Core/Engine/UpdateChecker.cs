@@ -70,11 +70,13 @@ public static class UpdateChecker
             };
         }
 
+        // A dedicated per-call client: neither the download client nor any
+        // cached credential-bearing client is ever reused for an update check.
         var ownsClient = client is null;
-        if (ownsClient) client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var http = client ?? new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         try
         {
-            using var response = await client.GetAsync(uri,
+            using var response = await http.GetAsync(uri,
                 HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
@@ -108,7 +110,7 @@ public static class UpdateChecker
         }
         finally
         {
-            if (ownsClient) client.Dispose();
+            if (ownsClient) http.Dispose();
         }
     }
 

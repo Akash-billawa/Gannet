@@ -469,6 +469,9 @@ public static class DashMuxer
 
     private static void MuxWithMediaFoundation(string videoPath, string? audioPath, string outputPath)
     {
+        // Media Foundation and the COM marshalling below are Windows-only.
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("DASH remuxing requires Windows Media Foundation.");
         EnsureStartup();
 
         IntPtr videoPointer = IntPtr.Zero;
