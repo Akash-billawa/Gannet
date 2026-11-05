@@ -4,6 +4,12 @@
         Title="Site Grabber" Width="960" Height="620"
         WindowStartupLocation="CenterOwner" Style="{StaticResource DialogWindowStyle}"
         Closing="OnClosing" AutomationProperties.Name="Site Grabber project">
+    <Window.Resources>
+        <!-- BooleanToVisibilityConverter lives at application scope (App.xaml);
+             this dialog also ships a null-safe converter so a thumbnail hint
+             can appear without a decoded image and disappear with one. -->
+        <BooleanToVisibilityConverter x:Key="BoolVis" />
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="40" />
@@ -65,6 +71,14 @@
                         Style="{StaticResource DialogSecondaryButtonStyle}"
                         Click="OnSchedule" AutomationProperties.Name="Grabber schedule"
                         ToolTip="Choose a one-time or periodic synchronization schedule for this project." />
+                <Button x:Name="ListToggle" Content="List" Margin="16,0,0,0" MinWidth="72"
+                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                        Click="OnListMode" AutomationProperties.Name="List view"
+                        ToolTip="Show files as a list with name, type, size and local path." />
+                <Button x:Name="ThumbnailsToggle" Content="Thumbnails" Margin="6,0,0,0" MinWidth="104"
+                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                        Click="OnThumbnailsMode" AutomationProperties.Name="Thumbnails view"
+                        ToolTip="Show image files as thumbnails. Files already downloaded are read from disk." />
             </WrapPanel>
         </Border>
 
@@ -116,39 +130,107 @@
             <Border Grid.Column="2" Background="{DynamicResource InputBrush}"
                     BorderBrush="{DynamicResource ModalInputBorderBrush}"
                     BorderThickness="1" CornerRadius="6" Padding="3" SnapsToDevicePixels="True">
-                <ListView x:Name="FilesList" Background="Transparent" BorderThickness="0"
-                          Foreground="{DynamicResource TextPrimaryBrush}"
-                          SelectionMode="Extended" SelectionChanged="OnFileSelectionChanged"
-                          AutomationProperties.Name="Grabber files">
-                    <ListView.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Header="Copy URL" Click="OnCopyFileUrl" />
-                            <MenuItem Header="Copy local path" Click="OnCopyLocalPath" />
-                        </ContextMenu>
-                    </ListView.ContextMenu>
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Width="34">
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Click="OnFileCheckClick" HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"
-                                                  AutomationProperties.Name="{Binding Name}" />
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                            <GridViewColumn Header="File" Width="250"
-                                            DisplayMemberBinding="{Binding Name}" />
-                            <GridViewColumn Header="Type" Width="105"
-                                            DisplayMemberBinding="{Binding TypeText}" />
-                            <GridViewColumn Header="Size" Width="90"
-                                            DisplayMemberBinding="{Binding SizeText}" />
-                            <GridViewColumn Header="Local path" Width="230"
-                                            DisplayMemberBinding="{Binding LocalPath}" />
-                        </GridView>
-                    </ListView.View>
-                </ListView>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Both views bind the same row collection, so check state
+                         and selection survive a view switch untouched. -->
+                    <ListView x:Name="FilesList" Background="Transparent" BorderThickness="0"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
+                              SelectionMode="Extended" SelectionChanged="OnFileSelectionChanged"
+                              AutomationProperties.Name="Grabber files">
+                        <ListView.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Copy URL" Click="OnCopyFileUrl" />
+                                <MenuItem Header="Copy local path" Click="OnCopyLocalPath" />
+                            </ContextMenu>
+                        </ListView.ContextMenu>
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Width="34">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      Click="OnFileCheckClick" HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      AutomationProperties.Name="{Binding Name}" />
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="File" Width="250"
+                                                DisplayMemberBinding="{Binding Name}" />
+                                <GridViewColumn Header="Type" Width="105"
+                                                DisplayMemberBinding="{Binding TypeText}" />
+                                <GridViewColumn Header="Size" Width="90"
+                                                DisplayMemberBinding="{Binding SizeText}" />
+                                <GridViewColumn Header="Local path" Width="230"
+                                                DisplayMemberBinding="{Binding LocalPath}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+
+                    <!-- Thumbnails: one tile per row, so the file count never
+                         diverges from the list. Tiles without a decoded image
+                         show the row's placeholder state instead of a hole. -->
+                    <ScrollViewer x:Name="ThumbPanel" Visibility="Collapsed"
+                                  Background="Transparent" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <ListBox x:Name="ThumbList" Background="Transparent" BorderThickness="0"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 SelectionMode="Extended" SelectionChanged="OnFileSelectionChanged"
+                                 AutomationProperties.Name="Grabber thumbnails">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Width="140" Margin="6" Padding="6"
+                                            Background="{DynamicResource ModalCanvasBrush}"
+                                            BorderBrush="{DynamicResource HairlineStrongBrush}"
+                                            BorderThickness="1" CornerRadius="6"
+                                            SnapsToDevicePixels="True">
+                                        <StackPanel>
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      Click="OnFileCheckClick" HorizontalAlignment="Left"
+                                                      Content="{Binding Name}"
+                                                      ToolTip="{Binding Url}"
+                                                      AutomationProperties.Name="{Binding Name}" />
+                                            <Border Width="126" Height="94" Margin="0,4,0,0"
+                                                    Background="{DynamicResource InputBrush}"
+                                                    BorderBrush="{DynamicResource ModalInputBorderBrush}"
+                                                    BorderThickness="1" CornerRadius="4">
+                                                <Grid>
+                                                    <Image Source="{Binding ThumbnailImage}"
+                                                           Stretch="Uniform" />
+                                                    <TextBlock Text="{Binding ThumbnailHint}"
+                                                               Style="{StaticResource DialogHelperTextStyle}"
+                                                               TextAlignment="Center" TextWrapping="Wrap"
+                                                               Margin="4" VerticalAlignment="Center"
+                                                               Visibility="{Binding HasThumbnail, Converter={StaticResource BoolVis}, ConverterParameter=invert}" />
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock Text="{Binding SizeText}" FontSize="10.5"
+                                                       Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource TextMutedBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </ScrollViewer>
+
+                    <!-- Shared empty state: whichever view is active shows the
+                         same text, so a zero-file result never looks broken. -->
+                    <TextBlock x:Name="EmptyHint" Grid.Row="1" Visibility="Collapsed"
+                               Style="{StaticResource DialogHelperTextStyle}"
+                               Text="No files yet. Choose Start exploring to scan the site."
+                               Margin="6,8,6,6" />
+                </Grid>
             </Border>
         </Grid>
 

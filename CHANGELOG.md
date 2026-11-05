@@ -47,6 +47,13 @@ public documentation only.
   automatic file-type/site rules still gate the offer, the same copied URL is
   offered once, and **Options > General > Watch the clipboard** is the off
   switch.
+- **Site Grabber thumbnails**: a List / Thumbnails view switch shows each
+  crawled file as a tile. Images already downloaded to the project folder are
+  decoded from disk with no network call; the rest are fetched one at a time
+  under a 512 KiB cap with an 8 s timeout and a 256 px decode ceiling, then
+  cached per project so reopening the view fetches nothing. SVG and animated
+  formats are documented placeholders, and a failed fetch names the reason
+  instead of showing a blank tile.
 - **Tray, drop target, drag-out, clipboard monitor**, completion sound events,
   a custom themed appearance dialog, named queue column, and an options dialog
   covering startup, browser integration, file types, downloads, sounds, and

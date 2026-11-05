@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -33,6 +35,10 @@ public partial class GrabberDialog : Window
     private bool _scheduledBusy;
     private bool _addedChecked;
     private int _lastCheckIndex = -1;
+    private bool _thumbnailsMode;
+    private CancellationTokenSource? _thumbCts;
+    private ThumbnailLoadSummary? _lastThumbSummary;
+    private System.Threading.Tasks.Task? _hydrationTask;
 
     public GrabberDialog(GrabberProject project, AppSettings settings, DownloadManager manager,
         Action persist, bool startOnOpen = false)
@@ -208,7 +214,9 @@ public partial class GrabberDialog : Window
 
         var files = _result?.Files ?? new List<GrabberFile>();
         _rows = files.Select(file => new GrabberFileRow(file, UpdateSummary)).ToList();
+        foreach (var row in _rows) row.ResetThumbnail();
         FilesList.ItemsSource = _rows;
+        ThumbList.ItemsSource = _rows;
         _lastCheckIndex = -1;
         UpdateSummary();
         UpdateActionState();
@@ -220,6 +228,12 @@ public partial class GrabberDialog : Window
         if (_result is null)
         {
             SummaryText.Text = "";
+            // A project with no cached result yet has no rows either; the hint
+            // must show before any explore, not only after an empty crawl.
+            if (EmptyHint is not null)
+            {
+                EmptyHint.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
             return;
         }
 
@@ -239,6 +253,10 @@ public partial class GrabberDialog : Window
         if (issues > 0) parts.Add($"{issues} issue{(issues == 1 ? "" : "s")}");
         if (_result.Truncated) parts.Add("limit reached");
         SummaryText.Text = string.Join(" · ", parts);
+        if (EmptyHint is not null)
+        {
+            EmptyHint.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void UpdateActionState()
@@ -259,6 +277,135 @@ public partial class GrabberDialog : Window
         AddCheckedButton.IsEnabled = hasChecked && idle;
         DownloadCheckedButton.IsEnabled = hasChecked && idle;
         StatisticsButton.IsEnabled = _result is not null;
+        if (ListToggle is not null && ThumbnailsToggle is not null)
+        {
+            ListToggle.IsEnabled = _thumbnailsMode;
+            ThumbnailsToggle.IsEnabled = !_thumbnailsMode;
+        }
+    }
+
+    // Both views read the same row collection, so switching never touches
+    // check state or selection - it only decides which control is visible.
+    private void OnListMode(object sender, RoutedEventArgs e) => SetThumbnailsMode(false);
+
+    private void OnThumbnailsMode(object sender, RoutedEventArgs e) => SetThumbnailsMode(true);
+
+    private void SetThumbnailsMode(bool thumbnails)
+    {
+        _thumbnailsMode = thumbnails;
+        FilesList.Visibility = thumbnails ? Visibility.Collapsed : Visibility.Visible;
+        ThumbPanel.Visibility = thumbnails ? Visibility.Visible : Visibility.Collapsed;
+        if (thumbnails)
+        {
+            // The panel starts collapsed, so item containers are only built on
+            // first show. Re-binding once forces the measure pass; ItemsSource
+            // is the same collection, so check state is untouched.
+            var rows = _rows;
+            ThumbList.ItemsSource = null;
+            ThumbList.ItemsSource = rows;
+            _hydrationTask = HydrateThumbnailsAsync();
+        }
+        else
+        {
+            _thumbCts?.Cancel();
+        }
+        UpdateActionState();
+    }
+
+    // Core decides what needs a thumbnail and where the cache lives; this only
+    // fetches and decodes. Local raster files are read from disk, the rest are
+    // fetched one at a time and cached, so the next open does no network call.
+    private async Task HydrateThumbnailsAsync()
+    {
+        var previous = _thumbCts;
+        previous?.Cancel();
+        _thumbCts = new CancellationTokenSource();
+        var cancellation = _thumbCts.Token;
+
+        try
+        {
+            var plans = GrabberThumbnails.Plan(_rows.Select(row => row.File), maxFetches: 12,
+                // Crawl results store the site-relative path; the file lives
+                // under the project's save folder.
+                relative => File.Exists(ResolveLocalPath(_project, relative)));
+            var loader = new GrabberThumbnailLoader(_project);
+            var summary = await loader.HydrateAsync(plans,
+                plan => _rows.FirstOrDefault(row =>
+                    string.Equals(row.File.Url, plan.Url, StringComparison.OrdinalIgnoreCase))!,
+                () => GrabberCrawler.CreateClient(_project.LoginUser, _project.LoginPassword),
+                cancellation);
+            if (cancellation.IsCancellationRequested) return;
+            _lastThumbSummary = summary;
+            ThumbnailError = null;
+        }
+        catch (Exception ex)
+        {
+            // A hydration failure must be visible, not swallowed: the smoke
+            // reports it and the operator sees it in the status line.
+            ThumbnailError = ex.Message;
+            StatusLine.Text = "Thumbnails could not be loaded: " + ex.Message;
+        }
+        finally
+        {
+            ThumbnailsHydrated?.Invoke();
+        }
+    }
+
+    /// <summary>Load summary of the last hydration, for the smoke harness.</summary>
+    internal ThumbnailLoadSummary? LastThumbnailSummary => _lastThumbSummary;
+
+    /// <summary>Hydration failure message, or null when the last pass succeeded.</summary>
+    internal string? ThumbnailError { get; private set; }
+
+    /// <summary>
+    /// The in-flight (or last finished) hydration task. Awaiting it is the
+    /// deterministic way to know every thumbnail decision has landed.
+    /// </summary>
+    internal System.Threading.Tasks.Task? HydrationTask => _hydrationTask;
+
+    /// <summary>True while the thumbnails grid is the visible file view.</summary>
+    internal bool IsThumbnailsMode => _thumbnailsMode;
+
+    /// <summary>
+    /// Resolves a crawl local path against the project's save folder, mirroring
+    /// the download planner. Absolute paths are returned untouched, so a smoke
+    /// or a future migration can supply a full path directly.
+    /// </summary>
+    internal static string ResolveLocalPath(GrabberProject project, string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative)) return "";
+        if (Path.IsPathRooted(relative)) return relative;
+        if (string.IsNullOrWhiteSpace(project.SaveDirectory)) return relative;
+        try
+        {
+            return Path.GetFullPath(Path.Combine(project.SaveDirectory, relative));
+        }
+        catch
+        {
+            return relative;
+        }
+    }
+
+    /// <summary>Fires when hydration finished, so scripted runs can wait for it.</summary>
+    internal event Action? ThumbnailsHydrated;
+
+    /// <summary>Tile count in the thumbnails view, or -1 when it is hidden.</summary>
+    internal int SmokeTileCount => _thumbnailsMode ? ThumbList.Items.Count : -1;
+
+    /// <summary>File count in the visible list, for view-parity assertions.</summary>
+    internal int SmokeVisibleFileCount => _thumbnailsMode ? ThumbList.Items.Count : FilesList.Items.Count;
+
+    /// <summary>Rows with a decoded thumbnail image.</summary>
+    internal int SmokeThumbnailsLoadedCount => _rows.Count(row => row.HasThumbnail);
+
+    /// <summary>Rows still showing a placeholder hint.</summary>
+    internal int SmokeThumbnailsPlaceholderCount => _rows.Count(row => !row.HasThumbnail);
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_thumbnailsMode) ThumbnailsHydrated?.Invoke();
+        _thumbCts?.Cancel();
+        base.OnClosed(e);
     }
 
     private void OnCheckAll(object sender, RoutedEventArgs e)
@@ -563,7 +710,59 @@ public sealed class GrabberFileRow : INotifyPropertyChanged
     public string Url => File.Url;
     public string LocalPath => File.LocalPath;
     public string TypeText => TypeLabel(File);
-    public string SizeText => File.Size is { } size ? GrabberDialog.FormatSize(size) : "—";
+    public string SizeText => File.Size is { } size ? GrabberDialog.FormatSize(size) : "-";
+
+    private System.Windows.Media.ImageSource? _thumbnailImage;
+    private string _thumbnailHint = "";
+
+    /// <summary>The decoded thumbnail, or null while none is available.</summary>
+    public System.Windows.Media.ImageSource? ThumbnailImage
+    {
+        get => _thumbnailImage;
+        private set
+        {
+            _thumbnailImage = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThumbnailImage)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasThumbnail)));
+        }
+    }
+
+    /// <summary>
+    /// Why the tile has no image. Non-raster formats (SVG, ICO) never get one;
+    /// raster images that cannot be read get a fetching/failed note.
+    /// </summary>
+    public string ThumbnailHint
+    {
+        get => _thumbnailHint;
+        private set
+        {
+            _thumbnailHint = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThumbnailHint)));
+        }
+    }
+
+    public bool HasThumbnail => ThumbnailImage is not null;
+
+    /// <summary>Sets a decoded image and clears the placeholder.</summary>
+    internal void SetThumbnail(System.Windows.Media.ImageSource image)
+    {
+        ThumbnailImage = image;
+        ThumbnailHint = "";
+    }
+
+    /// <summary>Clears any image and records why, so the tile is not a silent blank.</summary>
+    internal void ClearThumbnail(string hint)
+    {
+        ThumbnailImage = null;
+        ThumbnailHint = hint;
+    }
+
+    /// <summary>Restores the initial state: no image, no unexplained blank.</summary>
+    internal void ResetThumbnail()
+    {
+        ThumbnailImage = null;
+        ThumbnailHint = GrabberThumbnails.IsImageFile(Name) ? "Not available" : "Not an image file";
+    }
 
     public static string TypeLabel(GrabberFile file)
     {

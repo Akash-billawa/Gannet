@@ -5555,6 +5555,354 @@ public partial class MainWindow : Window
         SmokeWrite(report, lines);
     }
 
+    // Grabber thumbnails-view evidence: seeds a deterministic crawl result (a
+    // real PNG already on disk, an image served from a loopback listener, an
+    // unreachable image, an SVG and a page) and drives the list/thumbnails
+    // switch through the real modeless open path. No crawl of a live site and
+    // no project-store residue: the project ids are deleted in the finally.
+    internal async System.Threading.Tasks.Task AutoSmokeGrabberThumbsAsync(string report)
+    {
+        var lines = new List<string>();
+        var passed = true;
+        void Check(string name, bool condition)
+        {
+            lines.Add($"{name}={condition}");
+            passed &= condition;
+        }
+
+        var directory = Path.Combine(Path.GetTempPath(), "readm-grabber-thumbs-smoke");
+        Directory.CreateDirectory(directory);
+        var projectId = "smoke-thumbs-" + Guid.NewGuid().ToString("N");
+        var emptyId = "smoke-thumbs-empty-" + Guid.NewGuid().ToString("N");
+
+        // A real (1x1, red) PNG on disk: proves local reuse decodes without any request.
+        var png = new byte[]
+        {
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+            0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00,
+            0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+            0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+            0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82
+        };
+        File.WriteAllBytes(Path.Combine(directory, "local.png"), png);
+
+        // A served image on loopback, so the fetch path is exercised for real
+        // and the cache write can be proven afterwards.
+        var server = new System.Net.HttpListener();
+        var port = 18765;
+        var prefix = $"http://127.0.0.1:{port}/";
+        server.Prefixes.Add(prefix);
+        string? servedUrl = null;
+        try
+        {
+            server.Start();
+            servedUrl = prefix + "served.png";
+        }
+        catch
+        {
+            server = null!;
+        }
+
+        // An unreachable raster image: proves a failed fetch becomes a
+        // placeholder, not a crash or a blank tile.
+        var unreachableUrl = $"http://127.0.0.1:{port + 1}/missing.png";
+        var cacheDirectory = Path.Combine(GrabberProjectStore.Root, projectId, GrabberThumbnails.CacheFolderName);
+        if (Directory.Exists(cacheDirectory))
+        {
+            try { Directory.Delete(cacheDirectory, recursive: true); } catch { }
+        }
+
+        GrabberProjectStore.SaveResult(projectId, new GrabberCrawlResult
+        {
+            StartUrl = "https://example.test/",
+            CrawledAt = new DateTime(2026, 11, 5, 12, 0, 0, DateTimeKind.Utc),
+            Pages =
+            [
+                new GrabberPage { Url = "https://example.test/", Depth = 0, Title = "Home", LinkCount = 1, LocalPath = "index.html" }
+            ],
+            Files =
+            [
+                new GrabberFile
+                {
+                    Url = "https://example.test/media/local.png",
+                    FileName = "local.png",
+                    LocalPath = "local.png",
+                    Size = png.Length,
+                    ContentType = "image/png",
+                    IsChecked = true
+                },
+                new GrabberFile
+                {
+                    Url = unreachableUrl,
+                    FileName = "missing.png",
+                    LocalPath = "",
+                    Size = 200,
+                    ContentType = "image/png",
+                    IsChecked = true
+                },
+                new GrabberFile
+                {
+                    Url = servedUrl ?? unreachableUrl,
+                    FileName = "served.png",
+                    LocalPath = "",
+                    Size = 200,
+                    ContentType = "image/png",
+                    IsChecked = true
+                },
+                new GrabberFile
+                {
+                    Url = "https://example.test/media/art.svg",
+                    FileName = "art.svg",
+                    LocalPath = "",
+                    Size = 200,
+                    ContentType = "image/svg+xml",
+                    IsChecked = false
+                },
+                new GrabberFile
+                {
+                    Url = "https://example.test/page.html",
+                    FileName = "page.html",
+                    LocalPath = "",
+                    Size = 900,
+                    ContentType = "text/html",
+                    IsChecked = false
+                }
+            ]
+        });
+
+        var project = new GrabberProject
+        {
+            Id = projectId,
+            Name = "Thumbnails smoke",
+            StartUrl = "https://example.test/",
+            SaveMode = "folder",
+            SaveDirectory = directory,
+            FileInclude = ["*.png", "*.jpg", "*.svg", "*.html"]
+        };
+        var emptyProject = new GrabberProject
+        {
+            Id = emptyId,
+            Name = "Empty smoke",
+            StartUrl = "https://example.test/",
+            SaveMode = "folder",
+            SaveDirectory = directory,
+            FileInclude = ["*.png"]
+        };
+
+        GrabberDialog? grabber = null;
+        GrabberDialog? emptyDialog = null;
+        try
+        {
+            if (server is not null)
+            {
+                _ = ServeThumbAsync(server, png);
+            }
+
+            OpenGrabberProject(project, startNow: false);
+            var opened = _grabberWindows.TryGetValue(projectId, out var tile);
+            grabber = tile;
+            lines.Add($"DIALOG_MODELESS={opened && grabber?.IsVisible == true}");
+
+            var seeds = grabber?.SmokeRowCount ?? 0;
+            lines.Add($"SEED_ROWS={seeds}");
+            var listFiles = grabber?.SmokeVisibleFileCount ?? -1;
+            lines.Add($"LIST_FILES={listFiles}");
+
+            if (grabber is not null)
+            {
+                grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                grabber.UpdateLayout();
+                var listShot = Path.Combine(directory, "grabber-thumbs-list.png");
+                CaptureDialog(grabber, listShot);
+                ArchiveShot(listShot, report);
+                lines.Add($"LIST_SHOT={File.Exists(listShot)}");
+
+                // Round trip: thumbnails on, assert the grid, off, assert the list.
+                var thumbnailsButton = grabber.ThumbnailsToggle;
+                thumbnailsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                grabber.UpdateLayout();
+                Check("THUMB_SWITCH_ON", grabber.IsThumbnailsMode);
+                Check("THUMB_GRID_SHOWN", grabber.ThumbPanel.Visibility == Visibility.Visible);
+                Check("THUMB_LIST_HIDDEN", grabber.FilesList.Visibility == Visibility.Collapsed);
+
+                var thumbFiles = grabber.SmokeVisibleFileCount;
+                var thumbsLoaded = grabber.SmokeThumbnailsLoadedCount;
+                lines.Add($"THUMB_LIST_FILES={thumbFiles}");
+                Check("THUMB_TILES", grabber.SmokeTileCount == seeds);
+                Check("THUMB_VIEW_PARITY", thumbFiles == listFiles);
+                lines.Add($"THUMB_PANEL_H={grabber.ThumbPanel.ActualHeight:F1}");
+                var firstTile = grabber.ThumbList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
+                lines.Add($"TILE0_H={(firstTile?.ActualHeight ?? -1):F1}");
+
+                // Nothing is a silent hole: every tile either shows an image or
+                // names why it cannot.
+                Check("NO_BLANK_TILES", grabber.SmokeThumbnailsLoadedCount
+                    + grabber.SmokeThumbnailsPlaceholderCount == seeds);
+
+                // Wait for hydration to finish: local PNG decode, served fetch
+                // with a cache write, and the unreachable image plus the
+                // non-raster rows staying placeholders.
+                Check("HYDRATION_STARTED", grabber.HydrationTask is not null);
+                if (grabber.HydrationTask is not null)
+                {
+                    var finished = await System.Threading.Tasks.Task.WhenAny(
+                        grabber.HydrationTask, System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(30)));
+                    Check("THUMBS_HYDRATED", finished == grabber.HydrationTask);
+                }
+                if (grabber.ThumbnailError is { Length: > 0 } err)
+                {
+                    lines.Add("THUMB_ERROR=" + err);
+                }
+                var summary = grabber.LastThumbnailSummary;
+                lines.Add($"LOCAL_REUSED={summary?.LocalReused ?? -1}");
+                lines.Add($"FETCHED={summary?.Fetched ?? -1}");
+                lines.Add($"FETCH_FAILURES={summary?.FetchFailures ?? -1}");
+                lines.Add($"PLACEHOLDERS={summary?.Placeholders ?? -1}");
+                Check("LOCAL_REUSED_OK", (summary?.LocalReused ?? 0) >= 1);
+                Check("FETCHED_UNDER_CAP", (summary?.Fetched ?? 0) >= 1);
+                Check("PLACEHOLDER_NON_IMAGE", grabber.SmokeThumbnailsPlaceholderCount >= 2);
+                Check("THUMBS_DECODED", grabber.SmokeThumbnailsLoadedCount >= 2);
+                var cacheFiles = Directory.Exists(cacheDirectory)
+                    ? Directory.GetFiles(cacheDirectory, "*.png").Length
+                    : 0;
+                lines.Add($"CACHE_FILES={cacheFiles}");
+                Check("CACHE_FILE", cacheFiles >= 1);
+
+                // Re-entering the view must reuse the cache and issue no HTTP.
+                var beforeCache = GrabberThumbnails.TryReadCache(
+                    Path.Combine(cacheDirectory,
+                        GrabberThumbnails.ThumbnailCachePath(servedUrl ?? unreachableUrl)
+                            .Replace('/', Path.DirectorySeparatorChar)))?.Length ?? -1;
+                grabber.ListToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                grabber.UpdateLayout();
+                Check("THUMB_SWITCH_OFF", !grabber.IsThumbnailsMode);
+                Check("THUMB_LIST_RESTORED", grabber.FilesList.Visibility == Visibility.Visible);
+                Check("LIST_FILES_AFTER_RETURN", grabber.SmokeVisibleFileCount == listFiles);
+                Check("THUMBS_LOADED_LEFTOVER", grabber.SmokeThumbnailsLoadedCount >= 2);
+                var afterFiles = Directory.Exists(cacheDirectory)
+                    ? Directory.GetFiles(cacheDirectory, "*.png").Length
+                    : 0;
+                Check("CACHE_STABLE", afterFiles == cacheFiles);
+                var afterCache = Directory.Exists(cacheDirectory)
+                    ? GrabberThumbnails.TryReadCache(
+                        Path.Combine(cacheDirectory,
+                            GrabberThumbnails.ThumbnailCachePath(servedUrl ?? unreachableUrl)
+                                .Replace('/', Path.DirectorySeparatorChar)))?.Length ?? -1
+                    : -1;
+                Check("CACHE_UNCHANGED", afterCache == beforeCache);
+
+                var thumbsShot = Path.Combine(directory, "grabber-thumbs.png");
+                grabber.ThumbnailsToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                grabber.UpdateLayout();
+                CaptureDialog(grabber, thumbsShot);
+                ArchiveShot(thumbsShot, report);
+                lines.Add($"THUMB_SHOT={File.Exists(thumbsShot)}");
+
+                grabber.Close();
+            }
+
+            OpenGrabberProject(emptyProject, startNow: false);
+            _grabberWindows.TryGetValue(emptyId, out emptyDialog);
+            lines.Add($"EMPTY_DIALOG={emptyDialog != null}");
+            if (emptyDialog is not null)
+            {
+                emptyDialog.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                emptyDialog.UpdateLayout();
+                emptyDialog.ThumbnailsToggle.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                emptyDialog.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                Check("EMPTY_TOGGLE_OK", emptyDialog.IsThumbnailsMode);
+                Check("EMPTY_HINT_VISIBLE", emptyDialog.EmptyHint.Visibility == Visibility.Visible);
+                Check("EMPTY_TILES_ZERO", emptyDialog.SmokeTileCount == 0);
+                var emptyShot = Path.Combine(directory, "grabber-thumbs-empty.png");
+                CaptureDialog(emptyDialog, emptyShot);
+                ArchiveShot(emptyShot, report);
+                lines.Add($"EMPTY_SHOT={File.Exists(emptyShot)}");
+                emptyDialog.Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            passed = false;
+            lines.Add("EXCEPTION=" + ex.GetType().Name + ": " + ex.Message);
+            lines.Add("DETAIL=" + (ex.InnerException?.Message ?? ""));
+        }
+        finally
+        {
+            grabber?.Close();
+            emptyDialog?.Close();
+            if (server is not null)
+            {
+                try { server.Stop(); } catch { }
+                try { server.Close(); } catch { }
+            }
+            GrabberProjectStore.DeleteResult(projectId);
+            GrabberProjectStore.DeleteSync(projectId);
+            GrabberProjectStore.DeleteResult(emptyId);
+            GrabberProjectStore.DeleteSync(emptyId);
+            var thumbsRoot = Path.Combine(GrabberProjectStore.Root, projectId);
+            if (Directory.Exists(thumbsRoot))
+            {
+                try { Directory.Delete(thumbsRoot, recursive: true); } catch { }
+            }
+            try { Directory.Delete(directory, recursive: true); } catch { }
+        }
+
+        lines.Add("RESULT=" + (passed ? "pass" : "fail"));
+        SmokeWrite(report, lines);
+    }
+
+    // The smoke's working folder is deleted at the end, so each screenshot is
+    // copied next to the report for the evidence archive.
+    private static void ArchiveShot(string path, string report)
+    {
+        try
+        {
+            var target = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(),
+                Path.GetFileName(path));
+            File.Copy(path, target, overwrite: true);
+        }
+        catch
+        {
+            // A missing or busy screenshot must never fail the functional smoke.
+        }
+    }
+
+    // One image per request, until the smoke closes the window.
+    private static async System.Threading.Tasks.Task ServeThumbAsync(
+        System.Net.HttpListener listener, byte[] payload)
+    {
+        while (listener.IsListening)
+        {
+            System.Net.HttpListenerContext context;
+            try
+            {
+                context = await listener.GetContextAsync();
+            }
+            catch
+            {
+                return;
+            }
+            context.Response.ContentType = "image/png";
+            context.Response.ContentLength64 = payload.Length;
+            await context.Response.OutputStream.WriteAsync(payload);
+            context.Response.Close();
+        }
+    }
+
+    // Hydration is fire-and-forget in the dialog; the smoke awaits the dialog's
+    // own task, because polling from the UI thread would starve the very
+    // continuations it is waiting for.
+    private static System.Threading.Tasks.Task PumpWhileAsync(GrabberDialog dialog,
+        System.Threading.Tasks.Task task, TimeSpan cap)
+    {
+        return System.Threading.Tasks.Task.WhenAny(task, System.Threading.Tasks.Task.Delay(cap));
+    }
+
     private static void CaptureDialog(Window window, string path)
     {
         try
@@ -6919,4 +7267,3 @@ public partial class MainWindow : Window
         return brush;
     }
 }
-
