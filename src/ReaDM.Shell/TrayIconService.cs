@@ -49,11 +49,21 @@ internal sealed class TrayIconService : IDisposable
             uFlags = NifMessage | NifIcon | NifTip,
             uCallbackMessage = TrayCallback,
             hIcon = _hIcon,
-            szTip = "ReaDM - download manager"
+            szTip = Strings.Get("tray-tip")
         };
         _added = Shell_NotifyIcon(NimAdd, ref data);
         BuildMenu();
+        Strings.LanguageChanged += OnLanguageChanged;
         _visible = _added;
+    }
+
+    private void OnLanguageChanged()
+    {
+        // The tray menu is built in code, so it rebuilds itself on a language
+        // switch instead of keeping the old headers.
+        if (_menu is null) return;
+        BuildMenu();
+        SetTip(Strings.Get("tray-tip"));
     }
 
     public bool Visible => _visible;
@@ -165,12 +175,12 @@ internal sealed class TrayIconService : IDisposable
 
     private void BuildMenu()
     {
-        var open = new MenuItem { Header = "Open ReaDM" };
+        var open = new MenuItem { Header = Strings.Get("tray-open") };
         open.Click += (_, _) => ShowRequested?.Invoke();
 
         _dropItem = new MenuItem
         {
-            Header = "Drop target",
+            Header = Strings.Get("tray-drop-target"),
             IsCheckable = true,
             IsChecked = _dropChecked
         };
@@ -178,24 +188,27 @@ internal sealed class TrayIconService : IDisposable
 
         _cttItem = new MenuItem
         {
-            Header = "Close to tray",
+            Header = Strings.Get("tray-close-to-tray"),
             IsCheckable = true,
             IsChecked = _cttChecked
         };
         _cttItem.Click += (_, _) => CloseToTrayToggled?.Invoke(_cttItem.IsChecked == true);
 
-        var quit = new MenuItem { Header = "Quit" };
+        var quit = new MenuItem { Header = Strings.Get("tray-quit") };
         quit.Click += (_, _) => QuitRequested?.Invoke();
 
+        var previous = _menu;
         _menu = new ContextMenu();
         foreach (var item in new Control[] { open, _dropItem, _cttItem, new Separator(), quit })
         {
             _menu.Items.Add(item);
         }
+        if (previous is { IsOpen: true }) previous.IsOpen = false;
     }
 
     public void Dispose()
     {
+        Strings.LanguageChanged -= OnLanguageChanged;
         if (_added)
         {
             var delData = NewIconData();

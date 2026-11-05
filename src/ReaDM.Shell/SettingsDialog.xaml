@@ -1,7 +1,7 @@
 <Window x:Class="ReaDM.Shell.SettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ReaDM Configuration" Width="680" Height="460"
+        Title="{DynamicResource loc.readm-configuration}" Width="680" Height="460"
         WindowStartupLocation="CenterOwner"
         Style="{StaticResource DialogWindowStyle}"
         AutomationProperties.Name="ReaDM Configuration">
@@ -17,11 +17,11 @@
                 BorderBrush="{DynamicResource ModalDividerBrush}"
                 BorderThickness="0,0,0,1" SnapsToDevicePixels="True">
             <Grid>
-                <TextBlock Text="ReaDM Configuration" Style="{StaticResource DialogTitleTextStyle}"
+                <TextBlock Text="{DynamicResource loc.readm-configuration}" Style="{StaticResource DialogTitleTextStyle}"
                            Margin="16,0,0,0" />
                 <Button x:Name="CloseButton" Style="{StaticResource ModalCloseButtonStyle}"
                         HorizontalAlignment="Right" Margin="0,0,8,0"
-                        Click="OnClose" ToolTip="Close" AutomationProperties.Name="Close">
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}" AutomationProperties.Name="Close">
                     <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                           StrokeThickness="1.1" Width="11" Height="11" Stretch="Uniform" />
@@ -45,31 +45,31 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Text="SECTIONS" FontSize="10.5" FontWeight="SemiBold"
+                    <TextBlock Text="{DynamicResource loc.sections}" FontSize="10.5" FontWeight="SemiBold"
                                 Foreground="{DynamicResource TextMutedBrush}" Margin="10,2,0,10" />
                     <ListBox x:Name="SectionsList" Grid.Row="1"
                              Style="{StaticResource DialogRailListStyle}"
                              SelectionChanged="OnSectionChanged"
                              AutomationProperties.Name="Settings sections">
                         <ListBoxItem AutomationProperties.Name="General and startup">
-                            <TextBlock Text="General &amp; Startup" TextTrimming="CharacterEllipsis"
-                                       ToolTip="General &amp; Startup" />
+                            <TextBlock Text="{DynamicResource loc.general-and-startup}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource loc.general-and-startup}" />
                         </ListBoxItem>
                         <ListBoxItem AutomationProperties.Name="Browser integration">
-                            <TextBlock Text="Browser Integration" TextTrimming="CharacterEllipsis"
-                                       ToolTip="Browser Integration" />
+                            <TextBlock Text="{DynamicResource loc.browser-integration-2}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource loc.browser-integration-2}" />
                         </ListBoxItem>
                         <ListBoxItem AutomationProperties.Name="File types and rules">
-                            <TextBlock Text="File Types &amp; Rules" TextTrimming="CharacterEllipsis"
-                                       ToolTip="File Types &amp; Rules" />
+                            <TextBlock Text="{DynamicResource loc.file-types-and-rules}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource loc.file-types-and-rules}" />
                         </ListBoxItem>
                         <ListBoxItem AutomationProperties.Name="Downloads and paths">
-                            <TextBlock Text="Downloads &amp; Paths" TextTrimming="CharacterEllipsis"
-                                       ToolTip="Downloads &amp; Paths" />
+                            <TextBlock Text="{DynamicResource loc.downloads-and-paths}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource loc.downloads-and-paths}" />
                         </ListBoxItem>
                         <ListBoxItem AutomationProperties.Name="Network and proxy">
-                            <TextBlock Text="Network &amp; Proxy" TextTrimming="CharacterEllipsis"
-                                       ToolTip="Network &amp; Proxy" />
+                            <TextBlock Text="{DynamicResource loc.network-and-proxy}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource loc.network-and-proxy}" />
                         </ListBoxItem>
                     </ListBox>
                 </Grid>
@@ -82,32 +82,43 @@
                         <ScrollViewer x:Name="GeneralPane" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel>
-                                <TextBlock Text="General &amp; Startup" Style="{StaticResource DialogSectionTitleStyle}" />
+                                <TextBlock Text="{DynamicResource loc.general-and-startup}" Style="{StaticResource DialogSectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" />
 
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.language}" VerticalAlignment="Center"
+                                               Margin="0,0,12,0" />
+                                    <ComboBox x:Name="LanguageCombo" Grid.Column="1" MaxWidth="220"
+                                              HorizontalAlignment="Left" MinWidth="180" />
+                                </Grid>
+
                                 <CheckBox x:Name="AutoStartCheck"
-                                          Content="Launch ReaDM when Windows starts"
-                                          ToolTip="Register ReaDM in the current user's Windows startup list." />
+                                          Content="{DynamicResource loc.launch-readm-when-windows-starts}"
+                                          ToolTip="{DynamicResource loc.register-readm-in-the-current-user-s-windows-startup-list}" />
                                 <CheckBox x:Name="ClipboardCheck"
-                                          Content="Watch the clipboard for downloadable URLs"
+                                          Content="{DynamicResource loc.watch-the-clipboard-for-downloadable-urls}"
                                           Margin="0,12,0,0"
-                                          ToolTip="Watch the clipboard for http(s) links and ask with OK or Cancel before opening the download confirmation dialog." />
+                                          ToolTip="{DynamicResource loc.watch-the-clipboard-for-http-s-links-and-ask-with-ok-or-cancel-b}" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Clipboard intake follows the file type and exclusion rules in File Types &amp; Rules."
+                                           Text="{DynamicResource loc.clipboard-intake-follows-the-file-type-and-exclusion-rules-in-fi}"
                                            Margin="0,6,0,0" />
 
-                                <TextBlock Text="Updates" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.updates}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <CheckBox x:Name="AutoUpdateCheck"
-                                          Content="Check for updates once a day"
-                                          ToolTip="One silent check per day against the configured release feed. Nothing is sent beyond that single request, and no update is ever installed for you."
+                                          Content="{DynamicResource loc.check-for-updates-once-a-day}"
+                                          ToolTip="{DynamicResource loc.one-silent-check-per-day-against-the-configured-release-feed-not}"
                                           AutomationProperties.Name="Check for updates once a day" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Release notes always stay readable offline via About ReaDM &gt; View changelog. The check runs only when a release feed is configured; manual checks are always available from About."
+                                           Text="{DynamicResource loc.release-notes-always-stay-readable-offline-via-about-readm-view}"
                                            Margin="0,6,0,0" />
 
-                                <TextBlock Text="Sound events" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.sound-events}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <Border Style="{StaticResource DialogCardStyle}" Padding="8">
@@ -136,18 +147,18 @@
                                     </ListBox>
                                 </Border>
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button x:Name="BrowseSoundBtn" Content="Browse..."
+                                    <Button x:Name="BrowseSoundBtn" Content="{DynamicResource loc.browse}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             MinWidth="92" IsEnabled="False" Click="OnBrowseSound" />
-                                    <Button x:Name="PlaySoundBtn" Content="Play"
+                                    <Button x:Name="PlaySoundBtn" Content="{DynamicResource loc.play}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             MinWidth="92" Margin="8,0,0,0" IsEnabled="False" Click="OnPlaySound" />
-                                    <Button x:Name="DefaultSoundBtn" Content="Default"
+                                    <Button x:Name="DefaultSoundBtn" Content="{DynamicResource loc.default}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             MinWidth="92" Margin="8,0,0,0" IsEnabled="False" Click="OnDefaultSound" />
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Select an event to change its custom .wav sound file or play a sample."
+                                           Text="{DynamicResource loc.select-an-event-to-change-its-custom-wav-sound-file-or-play-a-sa}"
                                            Margin="0,8,0,0" />
                             </StackPanel>
                         </ScrollViewer>
@@ -157,7 +168,7 @@
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel>
-                                <TextBlock Text="Browser Integration" Style="{StaticResource DialogSectionTitleStyle}" />
+                                <TextBlock Text="{DynamicResource loc.browser-integration-2}" Style="{StaticResource DialogSectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" />
 
                                 <Border Style="{StaticResource DialogCardStyle}">
@@ -174,15 +185,15 @@
                                                 <TextBlock x:Name="BrowserStatusHeadline" Margin="8,0,0,0"
                                                            FontSize="13" FontWeight="SemiBold"
                                                            Foreground="{DynamicResource TextPrimaryBrush}"
-                                                           Text="Checking native messaging host..."
+                                                           Text="{DynamicResource loc.checking-native-messaging-host}"
                                                            VerticalAlignment="Center" />
                                             </StackPanel>
                                             <TextBlock x:Name="BrowserStatusText"
                                                        Style="{StaticResource DialogHelperTextStyle}"
-                                                       Text="browser integration: checking..."
+                                                       Text="{DynamicResource loc.browser-integration-checking}"
                                                        Margin="0,8,0,0" />
                                         </StackPanel>
-                                        <Button Grid.Column="1" Content="Register / Repair"
+                                        <Button Grid.Column="1" Content="{DynamicResource loc.register-repair}"
                                                 Style="{StaticResource DialogSecondaryButtonStyle}"
                                                 VerticalAlignment="Center" Margin="16,0,0,0"
                                                 Click="OnRegisterIntegration"
@@ -190,16 +201,16 @@
                                     </Grid>
                                 </Border>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Register / Repair writes a native-messaging manifest for every checked browser: Chrome, Edge, Opera and Firefox each get their own key. Reload the companion extension in the browser after an update."
+                                           Text="{DynamicResource loc.register-repair-writes-a-native-messaging-manifest-for-every-che}"
                                            Margin="0,12,0,0" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Legacy Internet Explorer cannot run an extension. There, capture with the clipboard monitor, Tasks &gt; Add URL, or the /d command line."
+                                           Text="{DynamicResource loc.legacy-internet-explorer-cannot-run-an-extension-there-capture-w}"
                                            Margin="0,8,0,0" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Browser takeovers still respect the file types and exclusions configured in File Types &amp; Rules."
+                                           Text="{DynamicResource loc.browser-takeovers-still-respect-the-file-types-and-exclusions-co}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Browsers" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.browsers}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <ItemsControl x:Name="BrowserTargetList"
@@ -232,29 +243,29 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <Button Content="Add browser..."
+                                <Button Content="{DynamicResource loc.add-browser}"
                                         Style="{StaticResource DialogSecondaryButtonStyle}"
                                         Height="28" Margin="0,12,0,0" Click="OnAddBrowser"
-                                        ToolTip="Pick a browser executable to register the native-messaging host for it."
+                                        ToolTip="{DynamicResource loc.pick-a-browser-executable-to-register-the-native-messaging-host}"
                                         AutomationProperties.Name="Add browser" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Enable a browser to write its native-messaging key; disabling removes only that browser's key. A browser that is not installed cannot be enabled."
+                                           Text="{DynamicResource loc.enable-a-browser-to-write-its-native-messaging-key-disabling-rem}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Media panel" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.media-panel}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
-                                <TextBlock Text="Minimum stream size (MB)" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <TextBlock Text="{DynamicResource loc.minimum-stream-size-mb}" Style="{StaticResource DialogFieldLabelStyle}" />
                                 <TextBox x:Name="MediaMinSizeBox" Style="{StaticResource DialogMonoInputStyle}"
                                          Width="120" HorizontalAlignment="Left"
                                          AutomationProperties.Name="Minimum media panel stream size in megabytes" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Hide the download pill when every known stream size is below this value. 0 always shows the pill."
+                                           Text="{DynamicResource loc.hide-the-download-pill-when-every-known-stream-size-is-below-thi}"
                                            Margin="0,6,0,0" />
                                 <CheckBox x:Name="MediaTsCheck" Margin="0,16,0,0"
-                                          Content="Allow transport stream (TS) downloads" />
+                                          Content="{DynamicResource loc.allow-transport-stream-ts-downloads}" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="When off, direct .ts streams are hidden from the media panel and HLS transport streams are saved as MP4. Fragmented MP4 streams are always MP4."
+                                           Text="{DynamicResource loc.when-off-direct-ts-streams-are-hidden-from-the-media-panel-and-h}"
                                            Margin="0,6,0,0" />
                             </StackPanel>
                         </ScrollViewer>
@@ -264,10 +275,10 @@
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel>
-                                <TextBlock Text="File Types &amp; Rules" Style="{StaticResource DialogSectionTitleStyle}" />
+                                <TextBlock Text="{DynamicResource loc.file-types-and-rules}" Style="{StaticResource DialogSectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" />
 
-                                <TextBlock Text="Auto-capture file types" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <TextBlock Text="{DynamicResource loc.auto-capture-file-types}" Style="{StaticResource DialogFieldLabelStyle}" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -279,16 +290,16 @@
                                              VerticalContentAlignment="Top"
                                              VerticalScrollBarVisibility="Auto"
                                              AutomationProperties.Name="Auto capture file types" />
-                                    <Button Grid.Column="1" Content="Default"
+                                    <Button Grid.Column="1" Content="{DynamicResource loc.default}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             VerticalAlignment="Top" Margin="8,0,0,0"
                                             Click="OnDefaultFileTypes" AutomationProperties.Name="Default file types" />
                                 </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Space-separated extensions, for example: zip exe mp4 pdf. An empty list disables automatic capture."
+                                           Text="{DynamicResource loc.space-separated-extensions-for-example-zip-exe-mp4-pdf-an-empty}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Excluded domains &amp; wildcards (*.example.com)"
+                                <TextBlock Text="{DynamicResource loc.excluded-domains-and-wildcards-example-com}"
                                            Style="{StaticResource DialogFieldLabelStyle}" Margin="0,20,0,0" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -301,17 +312,17 @@
                                              VerticalContentAlignment="Top"
                                              VerticalScrollBarVisibility="Auto"
                                              AutomationProperties.Name="Excluded domains and wildcards" />
-                                    <Button Grid.Column="1" Content="Default"
+                                    <Button Grid.Column="1" Content="{DynamicResource loc.default}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             VerticalAlignment="Top" Margin="8,0,0,0"
                                             Click="OnDefaultExclusions" AutomationProperties.Name="Default exclusions" />
                                 </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Space-separated hosts or URL fragments. Wildcards * and ? are allowed; entries that contain a path or scheme match full addresses."
+                                           Text="{DynamicResource loc.space-separated-hosts-or-url-fragments-wildcards-and-are-allowed}"
                                            Margin="0,8,0,0" />
 
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Category mapping for file types lives in Downloads &amp; Paths."
+                                           Text="{DynamicResource loc.category-mapping-for-file-types-lives-in-downloads-and-paths}"
                                            Margin="0,16,0,0" />
                             </StackPanel>
                         </ScrollViewer>
@@ -321,10 +332,10 @@
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel>
-                                <TextBlock Text="Downloads &amp; Paths" Style="{StaticResource DialogSectionTitleStyle}" />
+                                <TextBlock Text="{DynamicResource loc.downloads-and-paths}" Style="{StaticResource DialogSectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" />
 
-                                <TextBlock Text="Default download folder" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <TextBlock Text="{DynamicResource loc.default-download-folder}" Style="{StaticResource DialogFieldLabelStyle}" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -332,12 +343,12 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBox x:Name="DirBox" Style="{StaticResource DialogMonoInputStyle}"
                                              TextChanged="OnDirChanged" AutomationProperties.Name="Default download folder" />
-                                    <Button Grid.Column="1" Content="Browse..."
+                                    <Button Grid.Column="1" Content="{DynamicResource loc.browse}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             Margin="8,0,0,0" Click="OnBrowse" AutomationProperties.Name="Browse" />
                                 </Grid>
 
-                                <TextBlock Text="Category" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
+                                <TextBlock Text="{DynamicResource loc.category}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -346,51 +357,51 @@
                                     <ComboBox x:Name="CategoryCombo" Style="{StaticResource DialogComboBoxStyle}"
                                               SelectionChanged="OnCategoryChanged"
                                               AutomationProperties.Name="Category" />
-                                    <Button Grid.Column="1" Content="Manage..."
+                                    <Button Grid.Column="1" Content="{DynamicResource loc.manage}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             Margin="8,0,0,0" Click="OnCategoriesManage"
                                             AutomationProperties.Name="Manage categories" />
                                 </Grid>
                                 <CheckBox x:Name="CategoryDirMemoryCheck"
-                                          Content="Remember the folder last chosen for each category"
+                                          Content="{DynamicResource loc.remember-the-folder-last-chosen-for-each-category}"
                                           Margin="0,12,0,0"
-                                          ToolTip="When you pick a folder while adding a download, that folder becomes the default for its category." />
-                                <Button Content="Reset remembered folders..."
+                                          ToolTip="{DynamicResource loc.when-you-pick-a-folder-while-adding-a-download-that-folder-becom}" />
+                                <Button Content="{DynamicResource loc.reset-remembered-folders}"
                                         Style="{StaticResource DialogSecondaryButtonStyle}"
                                         Height="26" Margin="0,8,0,0" Click="OnResetCategoryDirs"
-                                        ToolTip="Forget the per-category folders and return to the category defaults."
+                                        ToolTip="{DynamicResource loc.forget-the-per-category-folders-and-return-to-the-category-defau}"
                                         AutomationProperties.Name="Reset remembered folders" />
 
-                                <TextBlock Text="File types in this category" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
+                                <TextBlock Text="{DynamicResource loc.file-types-in-this-category}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <TextBox x:Name="CategoryTypesBox" Style="{StaticResource DialogMonoInputStyle}"
                                          Height="44" Padding="10,0" IsReadOnly="True" Focusable="False"
                                          Background="{DynamicResource ModalCardBrush}"
                                          BorderBrush="{DynamicResource ModalCardBorderBrush}"
                                          TextWrapping="Wrap" VerticalContentAlignment="Center"
                                          AutomationProperties.Name="Category file types" />
-                                <TextBlock Text="Category folder" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <TextBlock Text="{DynamicResource loc.category-folder}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
                                 <TextBox x:Name="CategoryDirBox" Style="{StaticResource DialogMonoInputStyle}"
                                          IsReadOnly="True" Focusable="False"
                                          Background="{DynamicResource ModalCardBrush}"
                                          BorderBrush="{DynamicResource ModalCardBorderBrush}"
                                          AutomationProperties.Name="Category folder" />
                                 <CheckBox x:Name="StampCheck" Margin="0,16,0,0"
-                                          Content="Set file creation date as provided by the server" />
+                                          Content="{DynamicResource loc.set-file-creation-date-as-provided-by-the-server}" />
 
-                                <TextBlock Text="Temporary files" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.temporary-files}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
-                                <TextBlock Text="Journal &amp; partial files folder" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <TextBlock Text="{DynamicResource loc.journal-and-partial-files-folder}" Style="{StaticResource DialogFieldLabelStyle}" />
                                 <TextBox x:Name="TempDirBox" Style="{StaticResource DialogMonoInputStyle}"
                                          IsReadOnly="True" Focusable="False"
                                          Background="{DynamicResource ModalCardBrush}"
                                          BorderBrush="{DynamicResource ModalCardBorderBrush}"
                                          AutomationProperties.Name="Temporary folder" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Partial files and resume journals are stored here. ReaDM creates the folder automatically."
+                                           Text="{DynamicResource loc.partial-files-and-resume-journals-are-stored-here-readm-creates}"
                                            Margin="0,6,0,0" />
 
-                                <TextBlock Text="Download behavior" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.download-behavior}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <Grid>
@@ -398,87 +409,87 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Download progress window:" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.download-progress-window}" VerticalAlignment="Center" />
                                     <ComboBox x:Name="ProgressViewCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}" Width="200"
                                               AutomationProperties.Name="Download progress window">
-                                        <ComboBoxItem Content="Show" Tag="show" />
-                                        <ComboBoxItem Content="Show minimized" Tag="minimized" />
-                                        <ComboBoxItem Content="Don't show" Tag="never" />
+                                        <ComboBoxItem Content="{DynamicResource loc.show}" Tag="show" />
+                                        <ComboBoxItem Content="{DynamicResource loc.show-minimized}" Tag="minimized" />
+                                        <ComboBoxItem Content="{DynamicResource loc.don-t-show}" Tag="never" />
                                     </ComboBox>
                                 </Grid>
-                                <CheckBox x:Name="ShowStartCheck" Content="Show start download dialog"
+                                <CheckBox x:Name="ShowStartCheck" Content="{DynamicResource loc.show-start-download-dialog}"
                                           Margin="0,12,0,0" />
                                 <CheckBox x:Name="QueueOnlyCheck"
-                                          Content="Do not start downloading, only add files to the queue"
+                                          Content="{DynamicResource loc.do-not-start-downloading-only-add-files-to-the-queue}"
                                           Margin="18,8,0,0" />
-                                <CheckBox x:Name="ShowCompleteCheck" Content="Show download complete dialog"
+                                <CheckBox x:Name="ShowCompleteCheck" Content="{DynamicResource loc.show-download-complete-dialog}"
                                           Margin="0,8,0,0" />
                                 <CheckBox x:Name="EagerCheck"
-                                          Content="Start downloading while the 'Download File Info' dialog is open"
+                                          Content="{DynamicResource loc.start-downloading-while-the-download-file-info-dialog-is-open}"
                                           Margin="0,8,0,0" />
                                 <CheckBox x:Name="IgnoreModTimeCheck"
-                                          Content="Ignore file modification time changes when resuming"
+                                          Content="{DynamicResource loc.ignore-file-modification-time-changes-when-resuming}"
                                           Margin="0,8,0,0"
                                           AutomationProperties.Name="Ignore file modification time changes when resuming" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="When the start dialog is off, browser, clipboard and dropped links are added with their category and default folder. Queue-only leaves those adds waiting in the General queue."
+                                           Text="{DynamicResource loc.when-the-start-dialog-is-off-browser-clipboard-and-dropped-links}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="If a duplicate download link is added:"
+                                <TextBlock Text="{DynamicResource loc.if-a-duplicate-download-link-is-added}"
                                            Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <ComboBox x:Name="DuplicateLinkCombo" Style="{StaticResource DialogComboBoxStyle}"
                                           SelectedIndex="0" Width="320" HorizontalAlignment="Left"
                                           AutomationProperties.Name="Duplicate link policy">
-                                    <ComboBoxItem Content="Show a dialog and ask what to do" Tag="ask" />
-                                    <ComboBoxItem Content="Overwrite the existing file" Tag="overwrite" />
-                                    <ComboBoxItem Content="Rename the new file" Tag="rename" />
-                                    <ComboBoxItem Content="Skip the duplicate" Tag="skip" />
+                                    <ComboBoxItem Content="{DynamicResource loc.show-a-dialog-and-ask-what-to-do}" Tag="ask" />
+                                    <ComboBoxItem Content="{DynamicResource loc.overwrite-the-existing-file}" Tag="overwrite" />
+                                    <ComboBoxItem Content="{DynamicResource loc.rename-the-new-file}" Tag="rename" />
+                                    <ComboBoxItem Content="{DynamicResource loc.skip-the-duplicate}" Tag="skip" />
                                 </ComboBox>
 
-                                <TextBlock Text="User-Agent for manually added downloads:"
+                                <TextBlock Text="{DynamicResource loc.user-agent-for-manually-added-downloads}"
                                            Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <TextBox x:Name="ManualUserAgentBox" Style="{StaticResource DialogMonoInputStyle}"
-                                         ToolTip="Sent for manual adds. Leave empty to use the app default; browser captures keep their browser User-Agent."
+                                         ToolTip="{DynamicResource loc.sent-for-manual-adds-leave-empty-to-use-the-app-default-browser}"
                                          AutomationProperties.Name="Manual user agent" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Empty = app default. Browser-captured downloads are not affected."
+                                           Text="{DynamicResource loc.empty-app-default-browser-captured-downloads-are-not-affected}"
                                            Margin="0,6,0,0" />
 
-                                <TextBlock Text="Completion" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.completion}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <CheckBox x:Name="ConfirmDeleteCheck"
-                                          Content="Ask before deleting files from disk" />
+                                          Content="{DynamicResource loc.ask-before-deleting-files-from-disk}" />
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="When a download finishes:" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.when-a-download-finishes}" VerticalAlignment="Center" />
                                     <ComboBox x:Name="CompletedActionCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}" Width="200"
                                               AutomationProperties.Name="Completed action">
-                                        <ComboBoxItem Content="Do nothing" Tag="none" />
-                                        <ComboBoxItem Content="Open file" Tag="open-file" />
-                                        <ComboBoxItem Content="Open containing folder" Tag="open-folder" />
+                                        <ComboBoxItem Content="{DynamicResource loc.do-nothing}" Tag="none" />
+                                        <ComboBoxItem Content="{DynamicResource loc.open-file}" Tag="open-file" />
+                                        <ComboBoxItem Content="{DynamicResource loc.open-containing-folder}" Tag="open-folder" />
                                     </ComboBox>
                                 </Grid>
 
-                                <TextBlock Text="Virus checking" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.virus-checking}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
-                                <CheckBox x:Name="AvCheck" Content="Run a scanner on completed files" />
+                                <CheckBox x:Name="AvCheck" Content="{DynamicResource loc.run-a-scanner-on-completed-files}" />
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Command:" VerticalAlignment="Center"
+                                    <TextBlock Text="{DynamicResource loc.command}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                     <TextBox x:Name="AvCommandBox" Grid.Column="1" Margin="12,0,0,0"
                                              Style="{StaticResource DialogMonoInputStyle}"
-                                             ToolTip="Scanner executable, for example C:\AV\scan.exe"
+                                             ToolTip="{DynamicResource loc.scanner-executable-for-example-c-av-scan-exe}"
                                              AutomationProperties.Name="Scanner command" />
                                 </Grid>
                                 <Grid Margin="0,8,0,0">
@@ -486,7 +497,7 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Parameters:" VerticalAlignment="Center"
+                                    <TextBlock Text="{DynamicResource loc.parameters}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                     <TextBox x:Name="AvParamsBox" Grid.Column="1" Margin="12,0,0,0"
                                              Style="{StaticResource DialogMonoInputStyle}"
@@ -496,26 +507,26 @@
                                            Text="{}&#123;file&#125; is replaced with the downloaded file path."
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Scheduler" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.scheduler}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <StackPanel Orientation="Horizontal">
                                     <CheckBox x:Name="IdleCheck"
-                                              Content="Start paused or failed downloads when idle for"
+                                              Content="{DynamicResource loc.start-paused-or-failed-downloads-when-idle-for}"
                                               VerticalAlignment="Center" />
                                     <TextBox x:Name="IdleBox" Width="52" Margin="12,0,0,0"
                                              Style="{StaticResource DialogMonoInputStyle}"
                                              AutomationProperties.Name="Idle minutes" />
-                                    <TextBlock Text="minutes" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    <TextBlock Text="{DynamicResource loc.minutes}" Margin="8,0,0,0" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <CheckBox x:Name="DailyCheck" Content="Process the queue daily at"
+                                    <CheckBox x:Name="DailyCheck" Content="{DynamicResource loc.process-the-queue-daily-at}"
                                               VerticalAlignment="Center" />
                                     <TextBox x:Name="DailyBox" Width="60" Margin="12,0,0,0"
                                              Style="{StaticResource DialogMonoInputStyle}"
                                              AutomationProperties.Name="Daily time" />
-                                    <TextBlock Text="(HH:MM)" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    <TextBlock Text="{DynamicResource loc.hh-mm}" Margin="8,0,0,0" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                 </StackPanel>
                                 <Grid Margin="0,12,0,0">
@@ -523,12 +534,12 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="After a scheduled queue finishes:" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.after-a-scheduled-queue-finishes}" VerticalAlignment="Center" />
                                     <ComboBox x:Name="AfterActionCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}" Width="170"
                                               AutomationProperties.Name="After action">
-                                        <ComboBoxItem Content="Do nothing" Tag="none" />
-                                        <ComboBoxItem Content="Exit ReaDM" Tag="exit" />
+                                        <ComboBoxItem Content="{DynamicResource loc.do-nothing}" Tag="none" />
+                                        <ComboBoxItem Content="{DynamicResource loc.exit-readm}" Tag="exit" />
                                     </ComboBox>
                                 </Grid>
                             </StackPanel>
@@ -539,10 +550,10 @@
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel>
-                                <TextBlock Text="Network &amp; Proxy" Style="{StaticResource DialogSectionTitleStyle}" />
+                                <TextBlock Text="{DynamicResource loc.network-and-proxy}" Style="{StaticResource DialogSectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" />
 
-                                <TextBlock Text="Connections" Style="{StaticResource DialogSubsectionTitleStyle}" />
+                                <TextBlock Text="{DynamicResource loc.connections}" Style="{StaticResource DialogSubsectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -551,36 +562,36 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="Default max. connections" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBlock Text="{DynamicResource loc.default-max-connections}" Style="{StaticResource DialogFieldLabelStyle}" />
                                         <ComboBox x:Name="ConnsCombo" Style="{StaticResource DialogComboBoxStyle}"
                                                   Width="100" AutomationProperties.Name="Default connections" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Max concurrent downloads" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBlock Text="{DynamicResource loc.max-concurrent-downloads}" Style="{StaticResource DialogFieldLabelStyle}" />
                                         <TextBox x:Name="MaxBox" Style="{StaticResource DialogMonoInputStyle}"
                                                  Width="80" AutomationProperties.Name="Max concurrent downloads" />
                                     </StackPanel>
                                 </Grid>
-                                <TextBlock Text="Connection profile"
+                                <TextBlock Text="{DynamicResource loc.connection-profile}"
                                            Style="{StaticResource DialogFieldLabelStyle}"
                                            Margin="0,16,0,0" />
                                 <ComboBox x:Name="ConnectionProfileCombo"
                                           Style="{StaticResource DialogComboBoxStyle}"
                                           Width="260" HorizontalAlignment="Left"
                                           AutomationProperties.Name="Connection profile">
-                                    <ComboBoxItem Content="Choose automatically" Tag="auto" />
-                                    <ComboBoxItem Content="1 Mbps Ethernet" Tag="1mbps" />
-                                    <ComboBoxItem Content="10 Mbps Ethernet" Tag="10mbps" />
-                                    <ComboBoxItem Content="50 Mbps" Tag="50mbps" />
-                                    <ComboBoxItem Content="100 Mbps" Tag="100mbps" />
-                                    <ComboBoxItem Content="1 Gbps" Tag="1gbps" />
-                                    <ComboBoxItem Content="10 Gbps" Tag="10gbps" />
+                                    <ComboBoxItem Content="{DynamicResource loc.choose-automatically}" Tag="auto" />
+                                    <ComboBoxItem Content="{DynamicResource loc.1-mbps-ethernet}" Tag="1mbps" />
+                                    <ComboBoxItem Content="{DynamicResource loc.10-mbps-ethernet}" Tag="10mbps" />
+                                    <ComboBoxItem Content="{DynamicResource loc.50-mbps}" Tag="50mbps" />
+                                    <ComboBoxItem Content="{DynamicResource loc.100-mbps}" Tag="100mbps" />
+                                    <ComboBoxItem Content="{DynamicResource loc.1-gbps}" Tag="1gbps" />
+                                    <ComboBoxItem Content="{DynamicResource loc.10-gbps}" Tag="10gbps" />
                                 </ComboBox>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Saved as metadata, mirroring IDM's Options > Connection label; the engine always uses the connection count above."
+                                           Text="{DynamicResource loc.saved-as-metadata-mirroring-idm-s-options-connection-label-the-e}"
                                            Margin="0,6,0,0" />
 
-                                <TextBlock Text="Per-server exceptions" Style="{StaticResource DialogFieldLabelStyle}"
+                                <TextBlock Text="{DynamicResource loc.per-server-exceptions}" Style="{StaticResource DialogFieldLabelStyle}"
                                            Margin="0,16,0,0" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -593,34 +604,34 @@
                                               AutomationProperties.Name="Server exceptions">
                                         <ListView.View>
                                             <GridView>
-                                                <GridViewColumn Header="Server pattern" Width="200"
+                                                <GridViewColumn Header="{DynamicResource loc.server-pattern}" Width="200"
                                                                 DisplayMemberBinding="{Binding ServerPattern}" />
-                                                <GridViewColumn Header="Protocol" Width="80"
+                                                <GridViewColumn Header="{DynamicResource loc.protocol}" Width="80"
                                                                 DisplayMemberBinding="{Binding Protocol}" />
-                                                <GridViewColumn Header="Max conns" Width="80"
+                                                <GridViewColumn Header="{DynamicResource loc.max-conns}" Width="80"
                                                                 DisplayMemberBinding="{Binding MaxConnections}" />
                                             </GridView>
                                         </ListView.View>
                                     </ListView>
                                     <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Top">
-                                        <Button Content="New..." Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        <Button Content="{DynamicResource loc.new}" Style="{StaticResource DialogSecondaryButtonStyle}"
                                                 Width="88" Click="OnNewServerException"
                                                 AutomationProperties.Name="New server exception" />
-                                        <Button x:Name="EditServerExBtn" Content="Edit..."
+                                        <Button x:Name="EditServerExBtn" Content="{DynamicResource loc.edit}"
                                                 Style="{StaticResource DialogSecondaryButtonStyle}"
                                                 Width="88" Margin="0,8,0,0" IsEnabled="False"
                                                 Click="OnEditServerException" />
-                                        <Button x:Name="DeleteServerExBtn" Content="Delete"
+                                        <Button x:Name="DeleteServerExBtn" Content="{DynamicResource loc.delete}"
                                                 Style="{StaticResource DialogSecondaryButtonStyle}"
                                                 Width="88" Margin="0,8,0,0" IsEnabled="False"
                                                 Click="OnDeleteServerException" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Set maximum simultaneous connections for specific servers or host patterns, for example *.example.com."
+                                           Text="{DynamicResource loc.set-maximum-simultaneous-connections-for-specific-servers-or-hos}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Speed &amp; quota" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.speed-and-quota}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <Grid>
@@ -630,12 +641,12 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="Speed limit (KB/s, 0 = off)" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBlock Text="{DynamicResource loc.speed-limit-kb-s-0-off}" Style="{StaticResource DialogFieldLabelStyle}" />
                                         <TextBox x:Name="SpeedBox" Style="{StaticResource DialogMonoInputStyle}"
                                                  Width="90" AutomationProperties.Name="Speed limit" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Daily quota (MB, 0 = off)" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBlock Text="{DynamicResource loc.daily-quota-mb-0-off}" Style="{StaticResource DialogFieldLabelStyle}" />
                                         <TextBox x:Name="QuotaBox" Style="{StaticResource DialogMonoInputStyle}"
                                                  Width="90" AutomationProperties.Name="Daily quota" />
                                     </StackPanel>
@@ -645,26 +656,26 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Meter the limit per:" VerticalAlignment="Center"
+                                    <TextBlock Text="{DynamicResource loc.meter-the-limit-per}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                     <ComboBox x:Name="QuotaWindowCombo" Grid.Column="1" Width="180"
                                               HorizontalAlignment="Left" Margin="16,0,0,0"
                                               Style="{StaticResource DialogComboBoxStyle}"
                                               AutomationProperties.Name="Quota window">
-                                        <ComboBoxItem Content="Day" Tag="day" />
-                                        <ComboBoxItem Content="Hour" Tag="hour" />
+                                        <ComboBoxItem Content="{DynamicResource loc.day}" Tag="day" />
+                                        <ComboBoxItem Content="{DynamicResource loc.hour}" Tag="hour" />
                                     </ComboBox>
                                 </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="The quota stops new downloads and pauses running ones once reached for the selected window."
+                                           Text="{DynamicResource loc.the-quota-stops-new-downloads-and-pauses-running-ones-once-reach}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Proxy profiles" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.proxy-profiles}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
-                                <RadioButton x:Name="ProxyNoneRadio" Content="No proxy"
+                                <RadioButton x:Name="ProxyNoneRadio" Content="{DynamicResource loc.no-proxy}"
                                              GroupName="ProxyMode" Checked="OnProxyModeChanged" />
-                                <RadioButton x:Name="ProxyProfileRadio" Content="Use a ReaDM proxy profile"
+                                <RadioButton x:Name="ProxyProfileRadio" Content="{DynamicResource loc.use-a-readm-proxy-profile}"
                                              GroupName="ProxyMode" Margin="0,8,0,0"
                                              Checked="OnProxyModeChanged" />
                                 <Grid Margin="0,12,0,0">
@@ -674,28 +685,28 @@
                                     </Grid.ColumnDefinitions>
                                     <ComboBox x:Name="ProxyCombo" Style="{StaticResource DialogComboBoxStyle}"
                                              AutomationProperties.Name="Proxy profile" />
-                                    <Button Grid.Column="1" Content="Manage..."
+                                    <Button Grid.Column="1" Content="{DynamicResource loc.manage}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}"
                                             Margin="8,0,0,0" Click="OnProxyManage"
                                             AutomationProperties.Name="Manage proxy profiles" />
                                 </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Profiles are applied to new downloads only. Existing rows keep the route they started with."
+                                           Text="{DynamicResource loc.profiles-are-applied-to-new-downloads-only-existing-rows-keep-th}"
                                            Margin="0,8,0,0" />
 
-                                <TextBlock Text="Per-protocol routing"
+                                <TextBlock Text="{DynamicResource loc.per-protocol-routing}"
                                            Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Pick a profile per protocol. Empty uses the shared default above."
+                                           Text="{DynamicResource loc.pick-a-profile-per-protocol-empty-uses-the-shared-default-above}"
                                            Margin="0,0,0,8" />
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="140" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="HTTP proxy" VerticalAlignment="Center"
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.http-proxy}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                     <ComboBox x:Name="ProxyHttpCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}"
@@ -706,7 +717,7 @@
                                         <ColumnDefinition Width="140" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="HTTPS proxy" VerticalAlignment="Center"
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.https-proxy}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                     <ComboBox x:Name="ProxyHttpsCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}"
@@ -717,7 +728,7 @@
                                         <ColumnDefinition Width="140" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="FTP proxy" VerticalAlignment="Center"
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.ftp-proxy}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextPrimaryBrush}" />
                                     <ComboBox x:Name="ProxyFtpCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}"
@@ -728,7 +739,7 @@
                                         <ColumnDefinition Width="140" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="SOCKS proxy" VerticalAlignment="Center"
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.socks-proxy}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
                                     <ComboBox x:Name="ProxySocksCombo" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}"
@@ -736,16 +747,16 @@
                                 </Grid>
 
                                 <CheckBox x:Name="UseSystemProxyCheck"
-                                          Content="Use the Windows system proxy (honours PAC and WPAD)"
+                                          Content="{DynamicResource loc.use-the-windows-system-proxy-honours-pac-and-wpad}"
                                           Margin="0,20,0,0"
-                                          ToolTip="Overrides the profiles above while on. The proxy configured for this machine is used, including a PAC script." />
-                                <Button Content="Get System..."
+                                          ToolTip="{DynamicResource loc.overrides-the-profiles-above-while-on-the-proxy-configured-for-t}" />
+                                <Button Content="{DynamicResource loc.get-system}"
                                         Style="{StaticResource DialogSecondaryButtonStyle}"
                                         Height="28" Margin="0,10,0,0" Click="OnGetSystemProxy"
-                                        ToolTip="Read the Windows system proxy for this user and pick matching profiles above."
+                                        ToolTip="{DynamicResource loc.read-the-windows-system-proxy-for-this-user-and-pick-matching-pr}"
                                         AutomationProperties.Name="Get system proxy" />
 
-                                <TextBlock Text="Site logins" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.site-logins}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <ListView x:Name="LoginsList" Height="120" SelectionMode="Single"
@@ -754,11 +765,11 @@
                                           AutomationProperties.Name="Site logins">
                                     <ListView.View>
                                         <GridView>
-                                            <GridViewColumn Header="Site/path" Width="220"
+                                            <GridViewColumn Header="{DynamicResource loc.site-path}" Width="220"
                                                             DisplayMemberBinding="{Binding HostPattern}" />
-                                            <GridViewColumn Header="User" Width="140"
+                                            <GridViewColumn Header="{DynamicResource loc.user}" Width="140"
                                                             DisplayMemberBinding="{Binding Username}" />
-                                            <GridViewColumn Header="Password" Width="80">
+                                            <GridViewColumn Header="{DynamicResource loc.password}" Width="80">
                                                 <GridViewColumn.CellTemplate>
                                                     <DataTemplate>
                                                         <TextBlock Text="********" />
@@ -769,18 +780,18 @@
                                     </ListView.View>
                                 </ListView>
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button x:Name="NewLoginBtn" Content="New..."
+                                    <Button x:Name="NewLoginBtn" Content="{DynamicResource loc.new}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}" MinWidth="88"
                                             Click="OnNewLogin" />
-                                    <Button x:Name="EditLoginBtn" Content="Edit..."
+                                    <Button x:Name="EditLoginBtn" Content="{DynamicResource loc.edit}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}" MinWidth="88"
                                             Margin="8,0,0,0" IsEnabled="False" Click="OnEditLogin" />
-                                    <Button x:Name="DeleteLoginBtn" Content="Remove"
+                                    <Button x:Name="DeleteLoginBtn" Content="{DynamicResource loc.remove}"
                                             Style="{StaticResource DialogSecondaryButtonStyle}" MinWidth="88"
                                             Margin="8,0,0,0" IsEnabled="False" Click="OnDeleteLogin" />
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Logins are matched by host pattern and applied to new downloads. New... opens the login manager."
+                                           Text="{DynamicResource loc.logins-are-matched-by-host-pattern-and-applied-to-new-downloads}"
                                            Margin="0,8,0,0" />
                             </StackPanel>
                         </ScrollViewer>
@@ -798,13 +809,13 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Style="{StaticResource DialogHelperTextStyle}" FontSize="11"
-                           Text="Settings apply when you choose Save." VerticalAlignment="Center"
+                           Text="{DynamicResource loc.settings-apply-when-you-choose-save}" VerticalAlignment="Center"
                            TextWrapping="NoWrap"
                            TextTrimming="CharacterEllipsis" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Content="Cancel" Style="{StaticResource DialogSecondaryButtonStyle}"
+                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
                             IsCancel="True" MinWidth="88" AutomationProperties.Name="Cancel" />
-                    <Button Content="Save" Style="{StaticResource DialogPrimaryButtonStyle}"
+                    <Button Content="{DynamicResource loc.save}" Style="{StaticResource DialogPrimaryButtonStyle}"
                             Margin="8,0,0,0" IsDefault="True" Click="OnOk" MinWidth="88"
                             AutomationProperties.Name="Save" />
                 </StackPanel>

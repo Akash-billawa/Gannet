@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
+using ReaDM.Core.Localization;
 using ReaDM.Core.Models;
 using ReaDM.Core.Networking;
 
@@ -285,6 +286,12 @@ public partial class SettingsDialog : Window
 
     public bool IgnoreModificationTimeOnResume => IgnoreModTimeCheck.IsChecked == true;
 
+    // Selected shipped locale code ("" only if the picker was never built).
+    public string UiLanguage =>
+        LanguageCombo.SelectedItem is ComboBoxItem { Tag: string code } ? code : "";
+
+    internal int LanguageOptionCount => LanguageCombo.Items.Count;
+
     public SettingsDialog(AppSettings settings)
     {
         InitializeComponent();
@@ -304,6 +311,25 @@ public partial class SettingsDialog : Window
         DirBox.Text = settings.DefaultDirectory;
         AutoStartCheck.IsChecked = StartupRegistration.IsEnabled(settings.AutoStartWithWindows);
         ClipboardCheck.IsChecked = settings.ClipboardMonitoring;
+
+        // Language picker: endonyms only, tagged with the shipped locale code.
+        // The selection is applied when the dialog is saved, like every other
+        // value on this page.
+        LanguageCombo.Items.Clear();
+        foreach (var locale in LocaleCodes.Shipped)
+        {
+            LanguageCombo.Items.Add(new ComboBoxItem { Content = locale.Endonym, Tag = locale.Code });
+        }
+        var activeLanguage = Strings.IsReady ? Strings.Current : LocaleCodes.English;
+        LanguageCombo.SelectedIndex = 0;
+        foreach (ComboBoxItem item in LanguageCombo.Items)
+        {
+            if (string.Equals(item.Tag as string, activeLanguage, StringComparison.OrdinalIgnoreCase))
+            {
+                LanguageCombo.SelectedItem = item;
+                break;
+            }
+        }
         if (AutoUpdateCheck is not null) AutoUpdateCheck.IsChecked = settings.CheckForUpdatesDaily;
         MediaMinSizeBox.Text = Math.Clamp(settings.MediaPanelMinSizeMb, 0, 10240).ToString();
         MediaTsCheck.IsChecked = settings.MediaPanelAllowTs;

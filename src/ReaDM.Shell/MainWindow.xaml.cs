@@ -62,6 +62,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = AppSettings.Load();
+        // Placeholder text and every runtime-built string follow the active
+        // locale; the language picker raises LanguageChanged so an open window
+        // re-renders without a restart.
+        SearchBox.Tag = Strings.Get("search-placeholder");
+        Strings.LanguageChanged += OnUiLanguageChanged;
         RestoreWindowPlacement();
         CategoryTaxonomy.SetUserCategories(_settings.CategoryTree);
         _manager = new DownloadManager(() => _settings, Persist, s => s.Save(), allowEmpty => Persist(allowEmpty));
@@ -95,6 +100,19 @@ public partial class MainWindow : Window
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowDropTarget);
         }
+    }
+
+    // Re-renders every string this window builds in code after the user
+    // changes language in Options. XAML attributes update through the merged
+    // resource dictionary; these projections need an explicit refresh.
+    private void OnUiLanguageChanged()
+    {
+        SearchBox.Tag = Strings.Get("search-placeholder");
+        foreach (var row in _manager.Rows) row.RefreshUi();
+        RebuildTree();
+        UpdateSortLabel();
+        UpdateViewState();
+        UpdateStatusSummary();
     }
 
     // --- Tray (M13) ---------------------------------------------------------
@@ -227,13 +245,13 @@ public partial class MainWindow : Window
 
     private static string SortLabel(string? id) => id switch
     {
-        "file" => "File name",
-        "size" => "Size",
-        "speed" => "Transfer rate",
-        "progress" => "Progress",
-        "status" => "Status",
-        "lastatt" => "Last try",
-        _ => "Default"
+        "file" => Strings.Get("file-name"),
+        "size" => Strings.Get("size"),
+        "speed" => Strings.Get("transfer-rate"),
+        "progress" => Strings.Get("progress"),
+        "status" => Strings.Get("status"),
+        "lastatt" => Strings.Get("last-try"),
+        _ => Strings.Get("default")
     };
 
     private void UpdateSortLabel()
@@ -242,7 +260,7 @@ public partial class MainWindow : Window
         var id = _tableSort?.Id;
         SortButtonLabel.Text = _tableSort is { } sort
             ? $"{SortLabel(id)} {(sort.Asc ? "\u2191" : "\u2193")}"
-            : "Default";
+            : Strings.Get("default");
         if (SortButton?.ContextMenu is not { } menu) return;
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
@@ -308,7 +326,7 @@ public partial class MainWindow : Window
 
         var categories = new List<NavigationItem>
         {
-            CreateNavItem("All Categories", "All", CategoryGlyphs.All, CategoryGlyphs.AccentFor("All")),
+            CreateNavItem(Strings.Get("all-categories"), "All", CategoryGlyphs.All, CategoryGlyphs.AccentFor("All")),
             CreateNavItem("Compressed", "Compressed", CategoryGlyphs.Compressed, CategoryGlyphs.AccentFor("Compressed")),
             CreateNavItem("Documents", "Documents", CategoryGlyphs.Documents, CategoryGlyphs.AccentFor("Documents")),
             CreateNavItem("Music", "Music", CategoryGlyphs.Music, CategoryGlyphs.AccentFor("Music")),
@@ -404,13 +422,13 @@ public partial class MainWindow : Window
     private NavigationItem CreateGrabberHeaderItem()
     {
         var menu = new ContextMenu();
-        var create = new MenuItem { Header = "New Grabber project…" };
+        var create = new MenuItem { Header = Strings.Get("new-grabber-project") };
         create.Click += (_, _) => NewGrabberProjectInteractive();
         menu.Items.Add(create);
 
         return new NavigationItem
         {
-            Label = "Grabber Projects",
+            Label = Strings.Get("grabber-projects"),
             Tag = "Grabber",
             IconData = CategoryGlyphs.Grabber,
             Accent = CategoryGlyphs.AccentFor("Grabber"),
@@ -667,8 +685,18 @@ public partial class MainWindow : Window
     {
         var item = _categoryNav.Concat(_queueNav)
             .FirstOrDefault(i => string.Equals(i.Tag, _categoryFilter, StringComparison.Ordinal));
-        return item?.Label ?? (_categoryFilter == "All" ? "All Downloads" : _categoryFilter);
+        return item?.Label ?? (_categoryFilter == "All" ? Strings.Get("all-downloads") : _categoryFilter);
     }
+
+    // Segment filters are model values ("All", "Unfinished", "Finished"); the
+    // header shows their translated labels.
+    private static string StatusFilterLabel(string filter) => filter switch
+    {
+        "All" => Strings.Get("all"),
+        "Unfinished" => Strings.Get("unfinished"),
+        "Finished" => Strings.Get("finished"),
+        _ => filter
+    };
 
     private void UpdateViewState()
     {
@@ -677,17 +705,17 @@ public partial class MainWindow : Window
         var total = _manager.Rows.Count;
         var visible = _view.Cast<DownloadRow>().Count();
         var label = string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
-            ? "All Downloads"
+            ? Strings.Get("all-downloads")
             : CurrentNavLabel();
         ViewTitle.Text = string.Equals(_statusFilter, "All", StringComparison.Ordinal)
             ? label
             : string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
-                ? _statusFilter
-                : $"{label} · {_statusFilter}";
+                ? StatusFilterLabel(_statusFilter)
+                : $"{label} · {StatusFilterLabel(_statusFilter)}";
         // The rail already owns the total count. Only surface the badge when a
         // filter hides rows, so the same number never appears twice on screen.
         ViewCountBadge.Visibility = visible == total ? Visibility.Collapsed : Visibility.Visible;
-        ViewCount.Text = $"{visible} of {total}";
+        ViewCount.Text = Strings.Format("x-of-y", visible, total);
 
         if (EmptyState is null || EmptyStateTitle is null || EmptyStateBody is null) return;
         if (visible > 0)
@@ -699,28 +727,28 @@ public partial class MainWindow : Window
         EmptyState.Visibility = Visibility.Visible;
         if (total == 0)
         {
-            EmptyStateTitle.Text = "Nothing here yet";
-            EmptyStateBody.Text = "Add a URL or drop a link to start downloading.";
+            EmptyStateTitle.Text = Strings.Get("nothing-here-yet");
+            EmptyStateBody.Text = Strings.Get("empty-no-downloads");
         }
         else if (_searchText.Length > 0)
         {
-            EmptyStateTitle.Text = "No matches";
-            EmptyStateBody.Text = $"Nothing matches \u201c{_searchText}\u201d. Try a shorter search or clear it.";
+            EmptyStateTitle.Text = Strings.Get("empty-no-matches");
+            EmptyStateBody.Text = Strings.Format("empty-nothing-matches-query", _searchText);
         }
         else if (string.Equals(_statusFilter, "Finished", StringComparison.Ordinal))
         {
-            EmptyStateTitle.Text = "Nothing finished yet";
-            EmptyStateBody.Text = "Completed downloads will appear here.";
+            EmptyStateTitle.Text = Strings.Get("empty-nothing-finished");
+            EmptyStateBody.Text = Strings.Get("empty-completed-here");
         }
         else if (string.Equals(_statusFilter, "Unfinished", StringComparison.Ordinal))
         {
-            EmptyStateTitle.Text = "All caught up";
-            EmptyStateBody.Text = "Nothing is queued or transferring in this view.";
+            EmptyStateTitle.Text = Strings.Get("empty-all-caught-up");
+            EmptyStateBody.Text = Strings.Get("empty-nothing-queued");
         }
         else
         {
-            EmptyStateTitle.Text = "Nothing in this view";
-            EmptyStateBody.Text = "Try another category, queue, or search.";
+            EmptyStateTitle.Text = Strings.Get("empty-nothing-view");
+            EmptyStateBody.Text = Strings.Get("empty-try-another");
         }
     }
 
@@ -1650,11 +1678,18 @@ public partial class MainWindow : Window
     private void Persist(bool allowEmpty)
     {
         DownloadStore.Save(_manager.Rows, allowEmpty);
+        UpdateStatusSummary();
+    }
+
+    // The status bar's idle line is built at runtime, so it is refreshed both
+    // after each save and on a language switch.
+    private void UpdateStatusSummary()
+    {
         var running = _manager.ActiveRuns;
         var queued = _manager.QueuedCount;
         StatusLine.Text = running == 0 && queued == 0
-            ? "Ready"
-            : $"{running} running \u00b7 {queued} queued";
+            ? Strings.Get("ready")
+            : Strings.Format("status-running-queued", running, queued);
     }
 
     private void OnRefreshTick(object? sender, EventArgs e)
@@ -3566,6 +3601,7 @@ public partial class MainWindow : Window
         _settings.MaxConcurrentDownloads = dialog.MaxConcurrentDownloads;
         _settings.AutoStartWithWindows = dialog.AutoStartWithWindows;
         _settings.ClipboardMonitoring = dialog.ClipboardMonitoring;
+        _settings.UiLanguage = dialog.UiLanguage;
         _settings.CheckForUpdatesDaily = dialog.CheckForUpdatesDaily;
         _settings.ScheduleIdleEnabled = dialog.ScheduleIdleEnabled;
         _settings.ScheduleIdleMinutes = dialog.ScheduleIdleMinutes;
@@ -3611,6 +3647,9 @@ public partial class MainWindow : Window
             _settings.CategoryDirOverrides[pair.Key] = pair.Value;
         }
         _settings.Save();
+        // Re-render every open window (main shell, tray menu) in the chosen
+        // language; the setting is already persisted above.
+        Strings.SetLocale(_settings.UiLanguage);
         (Application.Current as App)?.SetClipboardMonitoring(dialog.ClipboardMonitoring);
         // Browser Integration: persist any browser the user added, then apply
         // the whole per-browser selection to the registry in one pass.
@@ -3679,6 +3718,164 @@ public partial class MainWindow : Window
             lines.Add($"ERR={ex.Message}");
         }
         SmokeWrite(report, lines);
+    }
+
+    // --- Localisation smoke hook ---------------------------------------------
+    // Proves the shipped catalogs, full key coverage, English fallback, a live
+    // (restart-free) language switch on the real toolbar, persistence through
+    // the real settings file, the Options picker, and that the migrated XAML
+    // has no untranslated literal left. Saves a German screenshot; the settings
+    // file and the active locale are restored before returning.
+    internal async System.Threading.Tasks.Task AutoSmokeLocalizationAsync(string report)
+    {
+        var lines = new List<string>();
+        var passed = true;
+        void Check(string name, bool condition)
+        {
+            lines.Add($"{name}={condition}");
+            passed &= condition;
+        }
+
+        var catalogDirectory = Path.Combine(AppContext.BaseDirectory, "local");
+        var shipped = new[] { "en", "es", "de", "fr", "ru" };
+        var files = shipped.Count(code => File.Exists(Path.Combine(catalogDirectory, code + ".json")));
+        lines.Add($"CATALOG_COUNT={files}");
+        lines.Add($"CATALOGS={string.Join(",", Strings.Locales)}");
+        lines.Add($"KEY_COUNT={Strings.KeyCount}");
+        var coverage = Strings.Coverage();
+        foreach (var locale in shipped)
+            lines.Add($"COVERAGE_{locale}={(coverage.TryGetValue(locale, out var missing) ? missing : -1)}");
+        Check("FIVE_CATALOGS", files == 5 && Strings.Locales.Count == 5);
+        Check("KEYS_AT_LEAST_200", Strings.KeyCount >= 200);
+        Check("COVERAGE_COMPLETE", coverage.Count == 5 && coverage.Values.All(value => value == 0));
+
+        // Unknown keys must never reach the user as a bare token.
+        var unknown = Strings.Get("no-such-localization-key");
+        lines.Add($"FALLBACK={unknown}");
+        Check("FALLBACK_HUMAN", unknown != "no-such-localization-key" && unknown.StartsWith("("));
+
+        var original = Strings.Current;
+        var englishLabel = ToolbarSettingsLabel.Text;
+        Strings.SetLocale("es");
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        var spanishLabel = ToolbarSettingsLabel.Text;
+        lines.Add($"ES_LABEL={spanishLabel}");
+        Check("SWITCH_ES", spanishLabel == Strings.Get("settings") && spanishLabel != englishLabel);
+
+        Strings.SetLocale("de");
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        var germanLabel = ToolbarSettingsLabel.Text;
+        lines.Add($"DE_LABEL={germanLabel}");
+        Check("SWITCH_DE", germanLabel == "Einstellungen" && germanLabel != spanishLabel);
+
+        var shot = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(), "localization-de.png");
+        UpdateLayout();
+        CaptureDialog(this, shot);
+        Check("SHOT", File.Exists(shot));
+
+        Strings.SetLocale("en");
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        lines.Add($"EN_LABEL={ToolbarSettingsLabel.Text}");
+        Check("RESTORE_EN", ToolbarSettingsLabel.Text == englishLabel);
+
+        // Persist through the real file, then restore the pre-smoke bytes so a
+        // developer's own language choice is never left changed.
+        var settingsPath = AppSettings.SettingsFilePath;
+        var backup = File.Exists(settingsPath) ? File.ReadAllBytes(settingsPath) : null;
+        var before = _settings.UiLanguage;
+        try
+        {
+            _settings.UiLanguage = "de";
+            _settings.Save();
+            var reloaded = AppSettings.Load().UiLanguage;
+            lines.Add($"PERSISTED={reloaded}");
+            Check("PERSIST", reloaded == "de");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"PERSIST_ERR={ex.Message}");
+            Check("PERSIST", false);
+        }
+        finally
+        {
+            _settings.UiLanguage = before;
+            try
+            {
+                if (backup is not null) File.WriteAllBytes(settingsPath, backup);
+                else if (File.Exists(settingsPath)) File.Delete(settingsPath);
+            }
+            catch
+            {
+            }
+        }
+
+        // The Options picker lists exactly the shipped locales.
+        try
+        {
+            var dialog = new SettingsDialog(_settings);
+            lines.Add($"PICKER_OPTIONS={dialog.LanguageOptionCount}");
+            Check("PICKER", dialog.LanguageOptionCount == shipped.Length);
+            dialog.Close();
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"PICKER_ERR={ex.Message}");
+            Check("PICKER", false);
+        }
+
+        // No user-visible literal remains in the migrated XAML files.
+        var root = FindRepositoryRoot();
+        if (root is null)
+        {
+            lines.Add("SOURCE_ROOT=missing");
+            Check("ZERO_LITERALS", false);
+        }
+        else
+        {
+            var attribute = new Regex("\\b(Text|Content|Header|ToolTip|Title)=\"([^\"]*)\"");
+            var leftovers = new List<string>();
+            foreach (var name in new[] { "MainWindow.xaml", "SettingsDialog.xaml" })
+            {
+                var file = Path.Combine(root, "src", "ReaDM.Shell", name);
+                if (!File.Exists(file))
+                {
+                    leftovers.Add(name + ":missing");
+                    continue;
+                }
+                foreach (Match match in attribute.Matches(File.ReadAllText(file)))
+                {
+                    var raw = match.Groups[2].Value;
+                    if (raw.StartsWith("{")) continue;
+                    var decoded = System.Net.WebUtility.HtmlDecode(raw);
+                    if (string.IsNullOrWhiteSpace(decoded)) continue;
+                    var trimmed = decoded.Trim();
+                    if (trimmed is "•" or "********") continue; // separator / password mask
+                    leftovers.Add(name + ":" + decoded);
+                }
+            }
+            lines.Add($"LITERALS={leftovers.Count}");
+            foreach (var leftover in leftovers.Take(5)) lines.Add($"LITERAL={leftover}");
+            Check("ZERO_LITERALS", leftovers.Count == 0);
+        }
+
+        Strings.SetLocale(original);
+        lines.Add($"RESULT={(passed ? "pass" : "fail")}");
+        SmokeWrite(report, lines);
+    }
+
+    // Walks up from the build output to the checkout that owns the sources.
+    // The literal scan is a developer smoke, so a missing checkout is a clear
+    // reported failure rather than a silent pass.
+    private static string? FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "src", "ReaDM.Shell", "MainWindow.xaml")))
+                return directory.FullName;
+            directory = directory.Parent;
+        }
+        return null;
     }
 
     private void OnExit(object sender, RoutedEventArgs e) => QuitApp(force: true);

@@ -245,6 +245,10 @@ public sealed class AppSettings
     public string ProgressStartView { get; set; } = "show";
     public bool ShowDownloadCompleteDialog { get; set; } = true;
 
+    // UI language: one of the shipped locale codes (en, es, de, fr, ru).
+    // Empty means English, so existing settings files stay valid.
+    public string UiLanguage { get; set; } = "";
+
     // Appearance: task-table font family/size (0 = unset) and a "dark"/"light"
     // color scheme for the chrome surfaces named in ApplyAppearance.
     public string AppearanceFontFamily { get; set; } = "Segoe UI";
@@ -312,6 +316,10 @@ public sealed class AppSettings
 
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "settings.json");
+
+    // The localisation smoke snapshots and restores this exact file so proving
+    // the persisted language never changes the user's real settings.
+    internal static string SettingsFilePath => SettingsPath;
 
     public static AppSettings Load()
     {
@@ -831,37 +839,39 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public string TimelineText => State switch
     {
         DownloadState.Running => TimeLeftText is "--" or ""
-            ? $"{Connections} connections"
-            : $"{TimeLeftText} left",
-        DownloadState.Paused when IsHeld => "Waiting for confirmation",
-        DownloadState.Paused => "Resumable",
+            ? Strings.Format("connections-count", Connections)
+            : Strings.Format("time-left", TimeLeftText),
+        DownloadState.Paused when IsHeld => Strings.Get("waiting-confirmation"),
+        DownloadState.Paused => Strings.Get("timeline-resumable"),
         DownloadState.Completed => string.IsNullOrEmpty(CompletedAgoText)
-            ? "Completed"
-            : $"Completed {CompletedAgoText}",
-        DownloadState.Queued => $"In {QueueDisplayShort}",
+            ? Strings.Get("timeline-completed")
+            : Strings.Format("timeline-completed-ago", CompletedAgoText),
+        DownloadState.Queued => Strings.Format("timeline-in-queue", QueueDisplayShort),
         DownloadState.Error => ErrorLogText,
-        DownloadState.Cancelled => "Cancelled",
-        DownloadState.Probing => "Contacting server",
+        DownloadState.Cancelled => Strings.Get("timeline-cancelled"),
+        DownloadState.Probing => Strings.Get("timeline-contacting"),
         _ => ""
     };
     // The payload track shows the total on top and the live percentage beneath
     // it only while a transfer has meaningful progress to report.
     public bool ShowInlinePercent => (State is DownloadState.Running or DownloadState.Paused
         or DownloadState.Probing) && Percent > 0;
-    public string ErrorLogText => string.IsNullOrWhiteSpace(_errorMessage) ? "Download failed" : _errorMessage!;
+    public string ErrorLogText => string.IsNullOrWhiteSpace(_errorMessage)
+        ? Strings.Get("download-failed") : _errorMessage!;
     public bool HasReferrer => !string.IsNullOrWhiteSpace(Referrer);
-    public string ReferrerTooltipText => HasReferrer ? Referrer : "No referrer captured";
+    public string ReferrerTooltipText => HasReferrer ? Referrer : Strings.Get("no-referrer");
 
     public string StateLabel => State switch
     {
-        DownloadState.Probing => "Probing",
-        DownloadState.Running => _errorMessage is null ? "Downloading" : "Retrying",
-        DownloadState.Paused => IsHeld ? "Held" : "Paused",
-        DownloadState.Completed => "Complete",
-        DownloadState.Cancelled => "Cancelled",
-        DownloadState.Error => "Error",
-        DownloadState.Queued => "Queued",
-        _ => "Unknown"
+        DownloadState.Probing => Strings.Get("state-probing"),
+        DownloadState.Running => _errorMessage is null
+            ? Strings.Get("state-downloading") : Strings.Get("state-retrying"),
+        DownloadState.Paused => IsHeld ? Strings.Get("state-held") : Strings.Get("state-paused"),
+        DownloadState.Completed => Strings.Get("state-complete"),
+        DownloadState.Cancelled => Strings.Get("state-cancelled"),
+        DownloadState.Error => Strings.Get("state-error"),
+        DownloadState.Queued => Strings.Get("state-queued"),
+        _ => Strings.Get("state-unknown")
     };
 
     public Brush StateBrush => State switch
@@ -906,10 +916,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
         {
             if (CompletedUtc is not { } completed) return "";
             var span = DateTime.UtcNow - completed;
-            if (span.TotalMinutes < 1) return "just now";
-            if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}m ago";
-            if (span.TotalDays < 1) return $"{(int)span.TotalHours}h ago";
-            return $"{(int)span.TotalDays}d ago";
+            if (span.TotalMinutes < 1) return Strings.Get("just-now");
+            if (span.TotalHours < 1) return Strings.Format("minutes-ago", (int)span.TotalMinutes);
+            if (span.TotalDays < 1) return Strings.Format("hours-ago", (int)span.TotalHours);
+            return Strings.Format("days-ago", (int)span.TotalDays);
         }
     }
 

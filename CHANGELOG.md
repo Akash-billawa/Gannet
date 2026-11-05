@@ -54,6 +54,18 @@ public documentation only.
   cached per project so reopening the view fetches nothing. SVG and animated
   formats are documented placeholders, and a failed fetch names the reason
   instead of showing a blank tile.
+- **UI languages**: English, Spanish, German, French, and Russian ship as
+  plain UTF-8 JSON catalogs in `local/`, selectable in
+  **Options > General > Language**. A choice applies on **Save** and re-renders
+  open windows without a restart (localized XAML attributes use
+  `DynamicResource`, and runtime strings plus the tray menu refresh in place).
+  English is the reference catalog and the fallback: a missing key, an empty
+  value, or a damaged catalog falls back instead of showing a blank or a bare
+  key. Main-window chrome, menus, toolbar, status line, row state/timeline
+  labels, empty states, the Options dialog, and the tray menu are translated;
+  built-in category names, queue names, and browser-integration diagnostics
+  intentionally stay English as stable identifiers, and secondary dialog
+  bodies and error wording remain English.
 - **Tray, drop target, drag-out, clipboard monitor**, completion sound events,
   a custom themed appearance dialog, named queue column, and an options dialog
   covering startup, browser integration, file types, downloads, sounds, and

@@ -18,6 +18,10 @@
          readable offline, with no feed fetch (see ChangelogDigest). -->
     <Content Include="..\..\CHANGELOG.md" Link="CHANGELOG.md"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- Shipped UI language catalogs. Strings.Load reads this folder beside
+         the executable, so an installer only has to carry the output tree. -->
+    <Content Include="..\..\local\*.json" Link="local\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

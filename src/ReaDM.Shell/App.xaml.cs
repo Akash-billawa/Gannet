@@ -38,6 +38,9 @@ public partial class App : Application
         // Resolve the saved appearance before the main window is constructed so
         // the first frame already has the right palette and type scale.
         var startupSettings = AppSettings.Load();
+        // Resolve the UI language before the first window is built, so the
+        // opening frame already renders in the saved locale.
+        Strings.Initialize(startupSettings.UiLanguage);
         ThemeManager.Apply(startupSettings.AppearanceTheme);
         ThemeManager.SetTypography(
             startupSettings.AppearanceFontFamily,
@@ -81,6 +84,7 @@ public partial class App : Application
         string? browserIntegrationReport = null;
         string? clipboardPopupReport = null;
         string? grabberThumbsReport = null;
+        string? localizationReport = null;
         bool? smokeAutoStart = null, smokeClipboard = null;
         bool? smokeShowStart = null, smokeQueueOnly = null;
         string? smokeCaptureTypes = null, smokeExcludedSites = null, smokeExcludedAddresses = null;
@@ -182,6 +186,7 @@ public partial class App : Application
                 case "--smoke-browser-integration" when i + 1 < e.Args.Length: browserIntegrationReport = e.Args[++i]; break;
                 case "--smoke-clipboard-popup" when i + 1 < e.Args.Length: clipboardPopupReport = e.Args[++i]; break;
                 case "--smoke-grabber-thumbs" when i + 1 < e.Args.Length: grabberThumbsReport = e.Args[++i]; break;
+                case "--smoke-localization" when i + 1 < e.Args.Length: localizationReport = e.Args[++i]; break;
                 case "--smoke-settings-autostart" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sas):
                     smokeAutoStart = sas; i++; break;
                 case "--smoke-settings-clipboard" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var scb):
@@ -630,6 +635,14 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                     await window.AutoSmokeGrabberThumbsAsync(grabberThumbsReport!);
+            }));
+        }
+        if (localizationReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                if (MainWindow is MainWindow window)
+                    await window.AutoSmokeLocalizationAsync(localizationReport!);
             }));
         }
         if (grabberReport is not null)
