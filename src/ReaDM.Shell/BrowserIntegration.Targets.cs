@@ -34,7 +34,15 @@ public static partial class BrowserIntegration
             FindExe("Opera Software", "opera.exe")
             ?? FindExe("Programs", "Opera", "opera.exe"),
             Chromium: true, IsCustom: false)
-        { VendorPath = "Opera Software" }
+        { VendorPath = "Opera Software" },
+        // Legacy Internet Explorer has neither a Chromium engine nor a
+        // WebExtension host, so no native-messaging key can ever exist for it.
+        // The row stays visible (as IDM shows IE) and states the real fallback:
+        // clipboard monitoring, Add URL, or the /d command line.
+        new BrowserTarget("ie", "Internet Explorer (legacy)", FindExe(
+                "Internet Explorer", "iexplore.exe"),
+            Chromium: false, IsCustom: false)
+        { VendorPath = "", ExtensionCapable = false }
     };
 
     private static string? FindExe(params string[] segments)
@@ -70,21 +78,22 @@ public static partial class BrowserIntegration
         return all;
     }
 
-    // Registers the manifest, then enables exactly <paramref name="enabledIds"/>
-    // and removes the host key for every other browser the user can see. The
-    // manifest file is shared; only the per-browser keys differ.
+    // Registers both manifests, then enables exactly <paramref name="enabledIds"/>
+    // and removes the host key for every other extension-capable browser. Each
+    // Chromium browser's key points at the allowed_origins manifest; Firefox's
+    // key points at the allowed_extensions one. Internet Explorer has no key.
     public static string RegisterTargets(AppSettings settings, IEnumerable<string> enabledIds)
     {
         var wanted = new HashSet<string>(enabledIds, StringComparer.Ordinal);
-        var every = Targets(settings);
-        var manifestResult = RegisterAll();
+        var manifestResult = WriteManifests();
+        if (manifestResult.Length > 0) return manifestResult;
         var enabled = new List<string>();
-        foreach (var target in every)
+        foreach (var target in Targets(settings))
         {
-            var on = wanted.Contains(target.Id);
-            if (on && target.Installed)
+            if (!target.ExtensionCapable) continue;
+            if (wanted.Contains(target.Id) && target.Installed)
             {
-                SetKey(target.HostKeyPath);
+                SetKey(target.HostKeyPath, target.ManifestPath);
                 enabled.Add(target.Name);
             }
             else
@@ -92,10 +101,7 @@ public static partial class BrowserIntegration
                 RemoveKey(target.HostKeyPath);
             }
         }
-        if (enabled.Count == 0)
-            return manifestResult.StartsWith("registered", StringComparison.OrdinalIgnoreCase)
-                ? manifestResult + " (no browser selected)"
-                : manifestResult;
+        if (enabled.Count == 0) return "manifest written; no browser selected";
         return "registered for " + string.Join(" + ", enabled);
     }
 

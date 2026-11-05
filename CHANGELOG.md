@@ -31,9 +31,12 @@ public documentation only.
   byte quota per day with day-roll persistence.
 - **Site grabber, batch wizard, import/export**: URL-template batch adds,
   URL-list import/export, and the grabber wizard with project persistence.
-- **Browser integration**: MV3 extension plus a native messaging host,
-  media-panel format picking for HLS/DASH, typed stream detection, and
-  AES-128 HLS and DASH downloaders (DRM is refused by design).
+- **Browser integration**: MV3 extension plus a native messaging host for
+  Chrome, Edge, Opera, and Firefox (separate Firefox build with a stable gecko
+  id), per-browser registration from Options, media-panel format picking for
+  HLS/DASH, typed stream detection, and AES-128 HLS and DASH downloaders (DRM
+  is refused by design). Legacy Internet Explorer is documented as a
+  clipboard / Add URL / `/d` fallback because it has no extension API.
 - **Torrent listing**: strict metadata-only `.torrent` listing in a read-only
   dialog (no torrent engine, no tracker/peer contact, no payload download).
 - **ZIP preview**: read-only archive listing via HTTP ranges without

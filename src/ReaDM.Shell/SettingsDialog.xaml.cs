@@ -54,6 +54,12 @@ public partial class SettingsDialog : Window
         public bool Installed { get; init; }
         public bool IsCustom { get; init; }
 
+        // False only for a browser that cannot host an extension at all
+        // (legacy Internet Explorer). The row is informational: no checkbox.
+        public bool ExtensionCapable { get; init; } = true;
+
+        public bool CanToggle => ExtensionCapable && Installed;
+
         public bool Enabled
         {
             get => _enabled;
@@ -64,6 +70,7 @@ public partial class SettingsDialog : Window
         {
             get
             {
+                if (!ExtensionCapable) return "no extension host - use clipboard monitor, Add URL or /d";
                 if (!Installed) return "not installed";
                 return Enabled ? "registered" : "not registered";
             }
@@ -74,6 +81,10 @@ public partial class SettingsDialog : Window
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop));
     }
     private const string NoProxyName = "(No proxy)";
+
+    // The settings snapshot this dialog was opened with; "Register / Repair"
+    // re-applies the currently checked browsers against it.
+    private readonly AppSettings _settingsTemplate = new();
 
     // The exclusions field unifies site patterns and URL-fragment address
     // patterns. Original membership is remembered so an existing address
@@ -247,7 +258,7 @@ public partial class SettingsDialog : Window
     public IReadOnlyList<BrowserTargetRow> BrowserTargetRows => _browserTargets;
 
     public IEnumerable<string> EnabledBrowserIds =>
-        _browserTargets.Where(r => r.Enabled && r.Installed).Select(r => r.Id);
+        _browserTargets.Where(r => r.ExtensionCapable && r.Enabled && r.Installed).Select(r => r.Id);
 
     public IReadOnlyList<UserBrowserTarget> NewBrowserTargets =>
         _browserTargets.Where(r => r.IsCustom).Select(r => new UserBrowserTarget
@@ -277,6 +288,7 @@ public partial class SettingsDialog : Window
     public SettingsDialog(AppSettings settings)
     {
         InitializeComponent();
+        _settingsTemplate = settings;
 
         var connectionValues = new List<int> { 1, 2, 4, 8, 16, 24, 32 };
         if (settings.DefaultConnections is >= 1 and <= 32 && !connectionValues.Contains(settings.DefaultConnections))
@@ -378,7 +390,8 @@ public partial class SettingsDialog : Window
                 Chromium = t.Chromium,
                 Installed = t.Installed,
                 IsCustom = t.IsCustom,
-                Enabled = t.Installed && t.Ready
+                ExtensionCapable = t.ExtensionCapable,
+                Enabled = t.ExtensionCapable && t.Installed && t.Ready
             })
             .ToList();
         if (BrowserTargetList is not null)
@@ -418,6 +431,14 @@ public partial class SettingsDialog : Window
     public void SelectSection(int index)
     {
         if (index >= 0 && index < SectionsList.Items.Count) SectionsList.SelectedIndex = index;
+    }
+
+    // Smoke/UI evidence: bring the whole per-browser list into view without
+    // changing any state, so a screenshot shows every row (including IE).
+    internal void ScrollBrowserTargetsIntoView()
+    {
+        BrowserTargetList.BringIntoView();
+        BrowserPane.UpdateLayout();
     }
 
     private void OnSectionChanged(object sender, SelectionChangedEventArgs e) => ShowSection(SectionsList.SelectedIndex);
@@ -471,7 +492,9 @@ public partial class SettingsDialog : Window
     // ---- browser integration ------------------------------------------------
     private void RefreshBrowserStatus(string? detail = null)
     {
-        var registered = BrowserIntegration.HostRegistered();
+        // The dot follows the rows the user can see, so a browser registered by
+        // an earlier session and a browser toggled on both read as ready.
+        var registered = _browserTargets.Any(r => r.ExtensionCapable && r.Enabled);
         BrowserStatusDot.Fill = (Brush)FindResource(registered ? "EmeraldBrush" : "AmberBrush");
         BrowserStatusHeadline.Text = registered
             ? "Native Messaging Host: Registered"
@@ -769,7 +792,16 @@ public partial class SettingsDialog : Window
     {
         try
         {
-            var result = BrowserIntegration.RegisterAll();
+            // Repair honours the checkboxes: exactly the enabled browsers get a
+            // key, everything else has its key removed (never Chrome+Edge blindly).
+            var result = BrowserIntegration.RegisterTargets(_settingsTemplate, EnabledBrowserIds);
+            var registeredById = BrowserIntegration.Targets(_settingsTemplate)
+                .ToDictionary(t => t.Id, t => t.Installed && t.Ready);
+            foreach (var row in _browserTargets)
+            {
+                if (!row.ExtensionCapable) continue;
+                if (registeredById.TryGetValue(row.Id, out var registered)) row.Enabled = registered;
+            }
             RefreshBrowserStatus(result);
         }
         catch (Exception ex)

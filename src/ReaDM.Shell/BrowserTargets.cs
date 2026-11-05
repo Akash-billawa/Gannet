@@ -14,17 +14,31 @@ public sealed record BrowserTarget(
     bool IsCustom)
 {
     // HKCU path that maps the host id to the manifest, per Microsoft's
-    // native-messaging convention. Firefox honours the same key on Windows.
-    public string HostKeyPath =>
-        "Software\\" + VendorPath + "\\NativeMessagingHosts\\" + BrowserIntegration.HostId;
+    // native-messaging convention. Firefox honours the same layout on Windows
+    // (Software\Mozilla\NativeMessagingHosts\com.readm.host).
+    public string HostKeyPath => ExtensionCapable
+        ? "Software\\" + VendorPath + "\\NativeMessagingHosts\\" + BrowserIntegration.HostId
+        : string.Empty;
 
     // Vendor component of the HKCU path ("Google\\Chrome", "Opera Software", ...).
     public string VendorPath { get; init; } = "";
 
-    public bool Registered => BrowserIntegration.KeyIsManifest(HostKeyPath);
+    // Internet Explorer has no extension API at all - no Chromium engine and no
+    // WebExtension host - so no native-messaging key can ever be written for it.
+    // The row stays in the list as an informational fallback, never a toggle.
+    public bool ExtensionCapable { get; init; } = true;
+
+    public bool Registered => ExtensionCapable && File.Exists(ManifestPath) &&
+                              BrowserIntegration.KeyIsManifest(HostKeyPath, ManifestPath);
 
     public bool Installed => ExePath is { } p && File.Exists(p);
 
     // Windows needs the manifest to exist before the key is useful.
-    public bool Ready => Registered && File.Exists(BrowserIntegration.ManifestPath);
+    public bool Ready => Registered && File.Exists(ManifestPath);
+
+    // Chromium browsers read allowed_origins, Firefox reads allowed_extensions;
+    // both manifests point at the same ReaDM.Host.exe in the same data directory.
+    public string ManifestPath => Chromium
+        ? BrowserIntegration.ChromiumManifestPath
+        : BrowserIntegration.FirefoxManifestPath;
 }

@@ -4016,6 +4016,142 @@ public partial class MainWindow : Window
         dialog.Close();
     }
 
+    // Options > Browser Integration round-trip through the Save path: toggles
+    // the dialog rows, feeds EnabledBrowserIds to the same RegisterTargets call
+    // MainWindow makes after OK, proves the HKCU key names the allowed_origins
+    // manifest, unchecks everything and proves the key is gone, then restores
+    // the exact pre-run registration in a finally block. Also proves the
+    // Firefox-shape manifest and key path exist, that IE has no host, and
+    // captures the Browser Integration pane.
+    internal void AutoSmokeBrowserIntegration(string report)
+    {
+        var lines = new List<string>();
+        var every = BrowserIntegration.Targets(_settings);
+        var prior = every.Where(t => t.ExtensionCapable && t.Ready).Select(t => t.Id).ToList();
+        var priorValues = every
+            .Where(t => t.ExtensionCapable && !string.IsNullOrEmpty(t.HostKeyPath))
+            .ToDictionary(t => t.Id, t => BrowserIntegration.ReadKeyValue(t.HostKeyPath));
+        lines.Add("PRIOR=" + string.Join(",", prior));
+        lines.Add("TARGETS=" + string.Join("|", every.Select(t =>
+            $"{t.Id}:{t.Name}:capable={t.ExtensionCapable}:installed={t.Installed}:registered={t.Registered}")));
+
+        var ie = every.FirstOrDefault(t => t.Id == "ie");
+        lines.Add("IE_ROW=" + (ie is null ? "<missing>" : ie.Name));
+        lines.Add("IE_CAPABLE=" + (ie?.ExtensionCapable ?? true));
+        lines.Add("IE_KEYPATH=" + (ie?.HostKeyPath ?? "<missing>"));
+
+        var firefox = every.FirstOrDefault(t => t.Id == "firefox");
+        lines.Add("FIREFOX_KEY=" + (firefox?.HostKeyPath ?? ""));
+        lines.Add("FIREFOX_MANIFEST=" + (firefox?.ManifestPath ?? ""));
+        var opera = every.FirstOrDefault(t => t.Id == "opera");
+        lines.Add("OPERA_KEY=" + (opera?.HostKeyPath ?? ""));
+        lines.Add("OPERA_MANIFEST=" + (opera?.ManifestPath ?? ""));
+
+        SettingsDialog? dialog = null;
+        var passed = true;
+        try
+        {
+            // Dialog evidence: IE is an informational, disabled row; Firefox
+            // points at the allowed_extensions manifest; both manifests are
+            // written by RegisterTargets below, not assumed to pre-exist.
+            dialog = new SettingsDialog(_settings) { Owner = this };
+            dialog.Show();
+            dialog.SelectSection(1);
+            dialog.UpdateLayout();
+            var ieRow = dialog.BrowserTargetRows.FirstOrDefault(r => r.Id == "ie");
+            var firefoxRow = dialog.BrowserTargetRows.FirstOrDefault(r => r.Id == "firefox");
+            lines.Add("DIALOG_ROWS=" + dialog.BrowserTargetRows.Count);
+            lines.Add("DIALOG_IE_ROW=" + (ieRow?.Name ?? "<missing>"));
+            lines.Add("DIALOG_IE_CANTOGGLE=" + (ieRow?.CanToggle ?? true));
+            lines.Add("DIALOG_IE_STATUS=" + (ieRow?.StatusLine ?? ""));
+            lines.Add("DIALOG_FIREFOX_INSTALLED=" + (firefoxRow?.Installed ?? false));
+            lines.Add("DIALOG_FIREFOX_CANTOGGLE=" + (firefoxRow?.CanToggle ?? true));
+            var shot = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(),
+                "browser-integration.png");
+            CaptureDialog(dialog, shot);
+            lines.Add("SHOT=" + File.Exists(shot));
+
+            // Second frame: the full browser list including the IE fallback row.
+            dialog.ScrollBrowserTargetsIntoView();
+            dialog.UpdateLayout();
+            var rowsShot = Path.Combine(Path.GetDirectoryName(report) ?? Path.GetTempPath(),
+                "browser-integration-browsers.png");
+            CaptureDialog(dialog, rowsShot);
+            lines.Add("SHOT_BROWSERS=" + File.Exists(rowsShot));
+
+            var chromium = every.FirstOrDefault(t => t.ExtensionCapable && t.Chromium && t.Installed);
+            if (chromium is null)
+            {
+                passed = false;
+                lines.Add("NO_CHROMIUM=True");
+            }
+            else
+            {
+                lines.Add("BROWSER=" + chromium.Name);
+                lines.Add("KEY=" + chromium.HostKeyPath);
+
+                // Save path: exactly one checkbox checked.
+                foreach (var row in dialog.BrowserTargetRows)
+                    row.Enabled = row.ExtensionCapable && row.Installed && row.Id == chromium.Id;
+                var enabledIds = dialog.EnabledBrowserIds.ToList();
+                lines.Add("SAVE_ENABLE_IDS=" + string.Join(",", enabledIds));
+                lines.Add("ENABLE=" + BrowserIntegration.RegisterTargets(_settings, enabledIds));
+                passed &= enabledIds.Count == 1 && enabledIds[0] == chromium.Id;
+                passed &= BrowserIntegration.ManifestHasArray(
+                    BrowserIntegration.ChromiumManifestPath, "allowed_origins");
+                passed &= BrowserIntegration.ManifestHasArray(
+                    BrowserIntegration.FirefoxManifestPath, "allowed_extensions");
+                lines.Add("FIREFOX_MANIFEST_OK=" + BrowserIntegration.ManifestHasArray(
+                    BrowserIntegration.FirefoxManifestPath, "allowed_extensions"));
+                lines.Add("CHROMIUM_MANIFEST_OK=" + BrowserIntegration.ManifestHasArray(
+                    BrowserIntegration.ChromiumManifestPath, "allowed_origins"));
+                var afterEnable = BrowserIntegration.ReadKeyValue(chromium.HostKeyPath);
+                lines.Add("KEY_AFTER_ENABLE=" + afterEnable);
+                lines.Add("KEY_MATCHES_MANIFEST=" + string.Equals(
+                    afterEnable, BrowserIntegration.ChromiumManifestPath, StringComparison.OrdinalIgnoreCase));
+                passed &= string.Equals(afterEnable, BrowserIntegration.ChromiumManifestPath,
+                    StringComparison.OrdinalIgnoreCase);
+
+                // Save path: everything unchecked.
+                foreach (var row in dialog.BrowserTargetRows) row.Enabled = false;
+                var disabledIds = dialog.EnabledBrowserIds.ToList();
+                lines.Add("SAVE_DISABLE_IDS=" + string.Join(",", disabledIds));
+                lines.Add("DISABLE=" + BrowserIntegration.RegisterTargets(_settings, disabledIds));
+                passed &= disabledIds.Count == 0;
+                var afterDisable = BrowserIntegration.ReadKeyValue(chromium.HostKeyPath);
+                lines.Add("KEY_AFTER_DISABLE=" + afterDisable);
+                lines.Add("KEY_REMOVED=" + afterDisable.Length.Equals(0));
+                passed &= afterDisable.Length == 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            passed = false;
+            lines.Add("ERROR=" + ex.Message);
+        }
+        finally
+        {
+            dialog?.Close();
+            lines.Add("RESTORE=" + BrowserIntegration.RegisterTargets(_settings, prior));
+            var restored = BrowserIntegration.Targets(_settings)
+                .Where(t => t.ExtensionCapable && t.Ready)
+                .Select(t => t.Id)
+                .ToList();
+            lines.Add("RESTORED=" + string.Join(",", restored));
+            var restoredTargets = BrowserIntegration.Targets(_settings).ToDictionary(t => t.Id);
+            var sameIds = restored.Count == prior.Count && !restored.Except(prior).Any();
+            var sameValues = restored.All(id =>
+                priorValues.TryGetValue(id, out var old) &&
+                restoredTargets.TryGetValue(id, out var target) &&
+                string.Equals(old, BrowserIntegration.ReadKeyValue(target.HostKeyPath),
+                    StringComparison.OrdinalIgnoreCase));
+            lines.Add("RESTORED_EXACT=" + (sameIds && sameValues));
+            passed &= sameIds && sameValues;
+            lines.Add("RESULT=" + (passed ? "pass" : "fail"));
+            SmokeWrite(report, lines);
+        }
+    }
+
     // Loads the persisted automatic-capture policy and reports the gate result
     // for each URL. Used by the M35 E2E after the settings dialog has committed;
     // a fresh process proves the policy was written to settings.json.

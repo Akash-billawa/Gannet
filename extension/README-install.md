@@ -7,6 +7,21 @@ anything itself - it forwards candidates (plus the browser's cookies,
 User-Agent and page Referer for the exact URL) to the ReaDM native messaging
 host, which hands them to the running ReaDM shell.
 
+Supported browsers without store publishing:
+
+| Browser | Engine | Install | Native host key |
+| --- | --- | --- | --- |
+| Chrome | Chromium | `chrome://extensions` → Developer mode → Load unpacked | `HKCU\Software\Google\Chrome\NativeMessagingHosts` |
+| Edge | Chromium | `edge://extensions` → Developer mode → Load unpacked | `HKCU\Software\Microsoft\Edge\NativeMessagingHosts` |
+| Opera | Chromium | `opera://extensions` → Developer mode → Load unpacked | `HKCU\Software\Opera Software\NativeMessagingHosts` |
+| Firefox | Gecko | `about:debugging#/runtime/this-firefox` → Load Temporary Add-on | `HKCU\Software\Mozilla\NativeMessagingHosts` |
+| IE (legacy) | Trident | not possible (no extension API) | — |
+
+The Options dialog's **Browser Integration** list writes the same keys as
+"Register / Repair" and this script; use whichever is convenient. IE has no
+row toggle because no extension can run there - the clipboard monitor, Tasks →
+Add URL, and the `/d` command line are its capture paths.
+
 ## 1. Build the host
 
 The native host is `src\ReaDM.Host` — a tiny stdio wrapper speaking the
@@ -32,24 +47,47 @@ the registration script's `-HostExe`.
 
 ## 2. Load the extension
 
-1. Chrome / Edge / Firefox: Extensions page -> enable developer mode.
+Chromium (Chrome, Edge, Opera):
+
+1. Extensions page (`chrome://extensions`, `edge://extensions`,
+   `opera://extensions`) -> enable developer mode.
 2. "Load unpacked" -> select this `extension/` folder.
 3. Copy the extension ID shown on the card.
 
-## 3. Register the host manifest
+Firefox needs its own build because the manifest carries a stable add-on id:
 
-`register-host.ps1` generates the real manifest (built exe path + your
-extension id) into `%LOCALAPPDATA%\ReaDM.Host\com.readm.host.json` and writes the
-per-user (HKCU, no admin) registry key for the browsers you choose:
+1. `pwsh extension\build-firefox.ps1` (writes `extension-firefox/` plus
+   sideload zips under `dist/`).
+2. `about:debugging#/runtime/this-firefox` -> **Load Temporary Add-on...** ->
+   pick `extension-firefox/manifest.json`.
+3. The add-on id is `readm-connector@example.com`; a temporary load survives
+   until Firefox restarts. Permanent unsigned installs are not possible, so a
+   store listing (and signing) is the only way past that - out of scope here.
+
+## 3. Register the host manifests
+
+`register-host.ps1` generates the real manifests (built exe path + your
+extension ids) into `%LOCALAPPDATA%\ReaDM` — the same directory the shell writes —
+and writes the per-user (HKCU, no admin) registry key for the browsers you
+choose:
 
     pwsh extension\register-host.ps1 -ExtensionId "your28charExtensionId"
-    pwsh extension\register-host.ps1 -ExtensionId "..." -Browsers Chrome,Edge,Firefox
+    pwsh extension\register-host.ps1 -ExtensionId "..." -Browsers Chrome,Edge,Opera
+    pwsh extension\register-host.ps1 -Browsers Firefox
 
-It auto-detects `src\ReaDM.Host\bin\{Debug,Release}\net8.0\ReaDM.Host.exe`
+Two files are used because the browsers validate different allow-lists:
+
+* `com.readm.host.json` — `allowed_origins` (`chrome-extension://<id>/`), read by
+  Chrome, Edge, Opera and Chromium forks.
+* `com.readm.host.firefox.json` — `allowed_extensions` (`<addon id>`), read by
+  Firefox only.
+
+It auto-detects `src\ReaDM.Host\bin\{Release,Debug}\net8.0\ReaDM.Host.exe`
 (or take `-HostExe`), and accepts comma-separated values (also works via
 `pwsh -File`, which does not split arrays). `extension\com.readm.host.json`
-stays as the placeholder template; the live copy is the generated one. Re-run
-the script any time the id or binary location changes.
+stays as the placeholder template; the live copies are the generated ones.
+Re-run the script any time an id or binary location changes. The Options dialog
+writes the same two manifests when you press Save.
 
 ## 4. Use
 
@@ -127,7 +165,7 @@ The shell downloads both tracks and remuxes them into a playable MP4. DRM
 representations are refused. `blob:` and `data:` URLs are still skipped by the
 DOM pass. Detection runs in the top frame, so media inside cross-origin
 Iframes is not offered. Reload the unpacked extension after updating (current
-version 0.5.7). If an already-open profile keeps the previous behavior, fully
+version 0.5.8). If an already-open profile keeps the previous behavior, fully
 quit the browser — including its background processes — and reopen it: an open
 Chromium profile can keep the old service worker script cache even after a
 Reload, and only a full exit registers the new worker. Connector 0.5.4 labels

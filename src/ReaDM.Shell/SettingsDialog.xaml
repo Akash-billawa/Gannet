@@ -190,8 +190,11 @@
                                     </Grid>
                                 </Border>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Register / Repair writes the native-messaging manifest for the Chromium browsers that are installed (Chrome, Edge). Reload the companion extension in the browser after an update."
+                                           Text="Register / Repair writes a native-messaging manifest for every checked browser: Chrome, Edge, Opera and Firefox each get their own key. Reload the companion extension in the browser after an update."
                                            Margin="0,12,0,0" />
+                                <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                                           Text="Legacy Internet Explorer cannot run an extension. There, capture with the clipboard monitor, Tasks &gt; Add URL, or the /d command line."
+                                           Margin="0,8,0,0" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
                                            Text="Browser takeovers still respect the file types and exclusions configured in File Types &amp; Rules."
                                            Margin="0,8,0,0" />
@@ -215,6 +218,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                          IsEnabled="{Binding CanToggle}"
                                                           VerticalAlignment="Center"
                                                           Content="{Binding Name}"
                                                           AutomationProperties.Name="{Binding Name}"

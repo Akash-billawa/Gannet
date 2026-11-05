@@ -78,6 +78,7 @@ public partial class App : Application
         string? searchReport = null, searchText = null;
         string? appearanceReport = null, appearanceFont = null, appearanceTheme = null;
         string? settingsReport = null;
+        string? browserIntegrationReport = null;
         bool? smokeAutoStart = null, smokeClipboard = null;
         bool? smokeShowStart = null, smokeQueueOnly = null;
         string? smokeCaptureTypes = null, smokeExcludedSites = null, smokeExcludedAddresses = null;
@@ -176,6 +177,7 @@ public partial class App : Application
                 case "--smoke-appearance-size" when i + 1 < e.Args.Length && double.TryParse(e.Args[i + 1], out var asz): appearanceSize = asz; i++; break;
                 case "--smoke-appearance-theme" when i + 1 < e.Args.Length: appearanceTheme = e.Args[++i]; break;
                 case "--smoke-settings-report" when i + 1 < e.Args.Length: settingsReport = e.Args[++i]; break;
+                case "--smoke-browser-integration" when i + 1 < e.Args.Length: browserIntegrationReport = e.Args[++i]; break;
                 case "--smoke-settings-autostart" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sas):
                     smokeAutoStart = sas; i++; break;
                 case "--smoke-settings-clipboard" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var scb):
@@ -487,6 +489,14 @@ public partial class App : Application
                         smokeShowStart, smokeQueueOnly, smokeCaptureTypes, smokeExcludedSites,
                         smokeExcludedAddresses, smokeMediaMin, smokeMediaTs,
                         smokeQuotaWindow, smokeConnectionProfile, smokeUseSystemProxy, smokeCategoryDirMemory);
+            }));
+        }
+        if (browserIntegrationReport is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeBrowserIntegration(browserIntegrationReport!);
             }));
         }
         if (filterReport is not null)

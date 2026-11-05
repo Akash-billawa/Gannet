@@ -2,24 +2,36 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Win32;
+using ReaDM.Core.Networking;
 
 namespace ReaDM.Shell;
 
 // Chromium native messaging is a public per-user protocol: an HKCU registry key
 // maps the host id to a manifest JSON that points at the host exe and lists the
-// extension origins allowed to talk to it. Same on-disk conventions as the
-// installer, implemented independently so a dev-run shell can self-integrate.
+// extension origins allowed to talk to it. Firefox uses the same registry
+// layout on Windows but reads a different allow-list key, so two manifests are
+// written and each browser's key points at its own. Same on-disk conventions as
+// the installer, implemented independently so a dev-run shell can self-integrate.
 public static partial class BrowserIntegration
 {
-    public const string HostId = "com.readm.host";
-    public const string DevExtensionId = "haeddpbbkachpmpefgcpcpifedljcicm";
+    public const string HostId = NativeMessagingHost.HostId;
+    public const string DevExtensionId = NativeMessagingHost.DefaultChromiumExtensionId;
 
     public static string DataRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM");
 
-    public static string ManifestPath => Path.Combine(DataRoot, HostId + ".json");
+    // Two manifests, one directory: the Chromium shape (allowed_origins) and
+    // the Firefox shape (allowed_extensions). Both name the same host exe.
+    public static string ChromiumManifestPath =>
+        Path.Combine(DataRoot, NativeMessagingHost.ChromiumManifestFile);
+
+    public static string FirefoxManifestPath =>
+        Path.Combine(DataRoot, NativeMessagingHost.FirefoxManifestFile);
+
+    // Historical single-manifest accessor; kept so older call sites and the
+    // settings summary keep reading the Chromium manifest.
+    public static string ManifestPath => ChromiumManifestPath;
 
     public static string IdsFile => Path.Combine(DataRoot, "extension-ids.json");
 
@@ -40,13 +52,18 @@ public static partial class BrowserIntegration
         return File.Exists(ManifestPath) && (KeyIsManifest(ChromeKey) || KeyIsManifest(EdgeKey));
     }
 
-    internal static bool KeyIsManifest(string keyPath)
+    internal static bool KeyIsManifest(string keyPath) => KeyIsManifest(keyPath, ChromiumManifestPath);
+
+    // True only when the key exists and its default value names this manifest -
+    // a key pointing at a different host's manifest is not ours and stays alone.
+    internal static bool KeyIsManifest(string keyPath, string manifestPath)
     {
+        if (string.IsNullOrEmpty(keyPath)) return false;
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(keyPath);
             return k is not null &&
-                string.Equals(Convert.ToString(k.GetValue(null)), ManifestPath, StringComparison.OrdinalIgnoreCase);
+                string.Equals(Convert.ToString(k.GetValue(null)), manifestPath, StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
@@ -74,49 +91,36 @@ public static partial class BrowserIntegration
         return string.Empty;
     }
 
-    // allowed_origins: the persisted ids file wins (the owner appends store
-    // ids without a rebuild); otherwise the dev key-derived id.
-    public static List<string> GetOrigins()
-    {
-        try
-        {
-            if (File.Exists(IdsFile))
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(IdsFile));
-                if (doc.RootElement.TryGetProperty("allowed_origins", out var arr) &&
-                    arr.ValueKind == JsonValueKind.Array && arr.GetArrayLength() > 0)
-                {
-                    var list = new List<string>();
-                    foreach (var e in arr.EnumerateArray())
-                    {
-                        if (e.ValueKind == JsonValueKind.String) list.Add(e.GetString()!);
-                    }
-                    if (list.Count > 0) return list;
-                }
-            }
-        }
-        catch
-        {
-        }
-        return new List<string> { "chrome-extension://" + DevExtensionId + "/" };
-    }
-
-    public static string RegisterAll()
+    // Writes both manifests (Chromium + Firefox shapes) and returns "" or an
+    // error string; the caller decides how to report. Never writes registry
+    // keys for browsers - that is RegisterTargets' job.
+    public static string WriteManifests()
     {
         Directory.CreateDirectory(DataRoot);
         var hostExe = ResolveHostExe();
         if (hostExe.Length == 0) return "host exe not found beside shell";
-        var manifest = new HostManifest
+        var host = NativeMessagingHost.Load(hostExe, ReadIdsFile());
+        File.WriteAllText(ChromiumManifestPath, host.ChromiumManifestJson());
+        File.WriteAllText(FirefoxManifestPath, host.FirefoxManifestJson());
+        return string.Empty;
+    }
+
+    private static string? ReadIdsFile()
+    {
+        try
         {
-            Name = HostId,
-            Description = "ReaDM native messaging host",
-            Path = hostExe,
-            Type = "stdio",
-            AllowedOrigins = GetOrigins()
-        };
-        File.WriteAllText(
-            ManifestPath,
-            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            return File.Exists(IdsFile) ? File.ReadAllText(IdsFile) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string RegisterAll()
+    {
+        var manifestResult = WriteManifests();
+        if (manifestResult.Length > 0) return manifestResult;
         var parts = new List<string>();
         if (ChromeDetected())
         {
@@ -133,10 +137,46 @@ public static partial class BrowserIntegration
             : "registered for " + string.Join(" + ", parts);
     }
 
-    static void SetKey(string keyPath)
+    static void SetKey(string keyPath) => SetKey(keyPath, ChromiumManifestPath);
+
+    static void SetKey(string keyPath, string manifestPath)
     {
         using var k = Registry.CurrentUser.CreateSubKey(keyPath, true);
-        k.SetValue(null, ManifestPath);
+        k.SetValue(null, manifestPath);
+    }
+
+    // Default value of a native-messaging key, or "" when the key is absent.
+    // Used by the smoke harness to prove a Save wrote what the UI promised.
+    internal static string ReadKeyValue(string keyPath)
+    {
+        if (string.IsNullOrEmpty(keyPath)) return string.Empty;
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(keyPath);
+            return Convert.ToString(k?.GetValue(null)) ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    // True when the manifest JSON exists and carries a non-empty array under the
+    // given browser-specific key ("allowed_origins" or "allowed_extensions").
+    internal static bool ManifestHasArray(string manifestPath, string propertyName)
+    {
+        try
+        {
+            if (!File.Exists(manifestPath)) return false;
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            return doc.RootElement.TryGetProperty(propertyName, out var arr) &&
+                   arr.ValueKind == JsonValueKind.Array &&
+                   arr.GetArrayLength() > 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // Locate the developer register script in both the installed layout and a
@@ -188,7 +228,10 @@ public static partial class BrowserIntegration
         if (registered.Count > 0)
             return "Extension ready · " + string.Join(" + ", registered);
 
-        var known = Targets(settings).Where(t => t.Installed).Select(t => t.Name).ToList();
+        var known = Targets(settings)
+            .Where(t => t.ExtensionCapable && t.Installed)
+            .Select(t => t.Name)
+            .ToList();
         return known.Count == 0
             ? "No supported browser detected"
             : "Extension not registered";
@@ -221,21 +264,15 @@ public static partial class BrowserIntegration
         }
         if (registered.Count == 0)
         {
-            var known = Targets(settings).Where(t => t.Installed).Select(t => t.Name).ToList();
+            var known = Targets(settings)
+                .Where(t => t.ExtensionCapable && t.Installed)
+                .Select(t => t.Name)
+                .ToList();
             if (known.Count == 0) return "browser integration: no supported browser detected";
             return "browser integration: not registered (" + string.Join(" + ", known) +
                    " detected) - press Register";
         }
         return "browser integration: ready for " + string.Join(" + ", registered) +
                " - load the extension in the browser (see install README)";
-    }
-
-    public sealed class HostManifest
-    {
-        [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
-        [JsonPropertyName("description")] public string Description { get; set; } = string.Empty;
-        [JsonPropertyName("path")] public string Path { get; set; } = string.Empty;
-        [JsonPropertyName("type")] public string Type { get; set; } = string.Empty;
-        [JsonPropertyName("allowed_origins")] public List<string> AllowedOrigins { get; set; } = new();
     }
 }
