@@ -128,7 +128,6 @@
  "set-file-creation-date-as-provided-by-the-server": "Set file creation date as provided by the server",
  "temporary-files": "Temporary files",
  "journal-and-partial-files-folder": "Journal & partial files folder",
- "partial-files-and-resume-journals-are-stored-here-readm-creates": "Partial files and resume journals are stored here. ReaDM creates the folder automatically.",
  "download-behavior": "Download behavior",
  "download-progress-window": "Download progress window:",
  "show": "Show",
@@ -258,5 +257,18 @@
  "hours-ago": "%1h ago",
  "days-ago": "%1d ago",
  "empty-nothing-matches-query": "Nothing matches “%1”. Try a shorter search or clear it.",
- "new-grabber-project": "New Grabber project…"
+ "new-grabber-project": "New Grabber project…",
+ "special-keys": "Special keys",
+ "keys-button": "Keys...",
+ "special-keys-summary": "%1 forces downloads, %2 lets the browser handle them.",
+ "special-keys-hint": "Held while clicking a link in the browser. Ctrl behaves as Cmd on macOS; an off row lets the browser manage the click.",
+ "force-capture-key": "Force download with",
+ "prevent-capture-key": "Let the browser download with",
+ "key-none": "None",
+ "key-ctrl": "Ctrl",
+ "key-shift": "Shift",
+ "key-alt": "Alt",
+ "keys-conflict": "Choose different modifiers, or turn one of them off.",
+ "ok": "OK",
+ "temp-dir-hint": "Partial files and resume journals are stored here. Leave empty to use %1."
 }

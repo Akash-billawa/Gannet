@@ -165,7 +165,7 @@ The shell downloads both tracks and remuxes them into a playable MP4. DRM
 representations are refused. `blob:` and `data:` URLs are still skipped by the
 DOM pass. Detection runs in the top frame, so media inside cross-origin
 Iframes is not offered. Reload the unpacked extension after updating (current
-version 0.5.8). If an already-open profile keeps the previous behavior, fully
+version 0.5.9). If an already-open profile keeps the previous behavior, fully
 quit the browser — including its background processes — and reopen it: an open
 Chromium profile can keep the old service worker script cache even after a
 Reload, and only a full exit registers the new worker. Connector 0.5.4 labels
@@ -180,3 +180,6 @@ left out and the queue still measures exactly when the download starts.
 Connector 0.5.7 takes over Drive's virus-scan warning form, settles opaque
 browser downloads for `Content-Disposition`, and names a Drive capture from
 the warning page or the server response instead of a generic `download`.
+Connector 0.5.9 loads `special-keys.js` before `takeover.js`; Options > General
+> Keys chooses the modifiers that force a download or let the browser manage
+the click (defaults Ctrl and Alt).

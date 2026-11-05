@@ -128,7 +128,6 @@
  "set-file-creation-date-as-provided-by-the-server": "Устанавливать дату создания по данным сервера",
  "temporary-files": "Временные файлы",
  "journal-and-partial-files-folder": "Папка журналов и частичных файлов",
- "partial-files-and-resume-journals-are-stored-here-readm-creates": "Частичные файлы и журналы возобновления хранятся здесь. ReaDM создаёт папку автоматически.",
  "download-behavior": "Поведение загрузки",
  "download-progress-window": "Окно хода загрузки:",
  "show": "Показать",
@@ -258,5 +257,18 @@
  "hours-ago": "%1 ч назад",
  "days-ago": "%1 дн. назад",
  "empty-nothing-matches-query": "Ничего не совпадает с «%1». Попробуйте более короткий запрос или очистите его.",
- "new-grabber-project": "Новый проект Grabber…"
+ "new-grabber-project": "Новый проект Grabber…",
+ "special-keys": "Специальные клавиши",
+ "keys-button": "Клавиши...",
+ "special-keys-summary": "%1 принудительно загружает, %2 отдаёт ссылку браузеру.",
+ "special-keys-hint": "Удерживайте при нажатии на ссылку в браузере. Ctrl соответствует Cmd в macOS; выключенная строка оставляет щелчок браузеру.",
+ "force-capture-key": "Принудительно загружать с помощью",
+ "prevent-capture-key": "Позволить браузеру загружать с помощью",
+ "key-none": "Нет",
+ "key-ctrl": "Ctrl",
+ "key-shift": "Shift",
+ "key-alt": "Alt",
+ "keys-conflict": "Выберите разные клавиши или отключите одну из них.",
+ "ok": "ОК",
+ "temp-dir-hint": "Здесь хранятся незавершённые файлы и журналы возобновления. Оставьте пустым, чтобы использовать %1."
 }

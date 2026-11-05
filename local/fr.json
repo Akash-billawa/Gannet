@@ -128,7 +128,6 @@
  "set-file-creation-date-as-provided-by-the-server": "Définir la date de création fournie par le serveur",
  "temporary-files": "Fichiers temporaires",
  "journal-and-partial-files-folder": "Dossier des journaux et fichiers partiels",
- "partial-files-and-resume-journals-are-stored-here-readm-creates": "Les fichiers partiels et journaux de reprise sont stockés ici. ReaDM crée le dossier automatiquement.",
  "download-behavior": "Comportement de téléchargement",
  "download-progress-window": "Fenêtre de progression du téléchargement :",
  "show": "Afficher",
@@ -258,5 +257,18 @@
  "hours-ago": "il y a %1 h",
  "days-ago": "il y a %1 j",
  "empty-nothing-matches-query": "Rien ne correspond à « %1 ». Essayez une recherche plus courte ou effacez-la.",
- "new-grabber-project": "Nouveau projet Captureur…"
+ "new-grabber-project": "Nouveau projet Captureur…",
+ "special-keys": "Touches spéciales",
+ "keys-button": "Touches...",
+ "special-keys-summary": "%1 force les téléchargements, %2 laisse le navigateur gérer.",
+ "special-keys-hint": "Maintenue enfoncée lors d'un clic sur un lien dans le navigateur. Ctrl agit comme Cmd sur macOS ; une ligne désactivée laisse le navigateur gérer le clic.",
+ "force-capture-key": "Forcer le téléchargement avec",
+ "prevent-capture-key": "Laisser le navigateur télécharger avec",
+ "key-none": "Aucune",
+ "key-ctrl": "Ctrl",
+ "key-shift": "Maj",
+ "key-alt": "Alt",
+ "keys-conflict": "Choisissez des touches différentes, ou désactivez l'une des deux.",
+ "ok": "OK",
+ "temp-dir-hint": "Les fichiers partiels et les journaux de reprise sont conservés ici. Laissez vide pour utiliser %1."
 }

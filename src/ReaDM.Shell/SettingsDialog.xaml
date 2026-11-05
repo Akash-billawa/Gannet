@@ -107,6 +107,27 @@
                                            Text="{DynamicResource loc.clipboard-intake-follows-the-file-type-and-exclusion-rules-in-fi}"
                                            Margin="0,6,0,0" />
 
+                                <TextBlock Text="{DynamicResource loc.special-keys}" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                           Margin="0,28,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="SpecialKeysSummary"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               TextWrapping="Wrap"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,12,0" />
+                                    <Button x:Name="KeysButton" Grid.Column="1"
+                                            Content="{DynamicResource loc.keys-button}"
+                                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                                            MinWidth="92"
+                                            Click="OnSpecialKeys"
+                                            AutomationProperties.Name="Special keys" />
+                                </Grid>
+
                                 <TextBlock Text="{DynamicResource loc.updates}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,28,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
@@ -392,14 +413,26 @@
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <TextBlock Text="{DynamicResource loc.journal-and-partial-files-folder}" Style="{StaticResource DialogFieldLabelStyle}" />
-                                <TextBox x:Name="TempDirBox" Style="{StaticResource DialogMonoInputStyle}"
-                                         IsReadOnly="True" Focusable="False"
-                                         Background="{DynamicResource ModalCardBrush}"
-                                         BorderBrush="{DynamicResource ModalCardBorderBrush}"
-                                         AutomationProperties.Name="Temporary folder" />
-                                <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="{DynamicResource loc.partial-files-and-resume-journals-are-stored-here-readm-creates}"
-                                           Margin="0,6,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TempDirBox" Style="{StaticResource DialogMonoInputStyle}"
+                                             TextChanged="OnTempDirChanged"
+                                             AutomationProperties.Name="Temporary folder" />
+                                    <Button x:Name="BrowseTempBtn" Grid.Column="1"
+                                            Content="{DynamicResource loc.browse}"
+                                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                                            MinWidth="92" Margin="8,0,0,0" Click="OnBrowseTemp" />
+                                    <Button x:Name="DefaultTempBtn" Grid.Column="2"
+                                            Content="{DynamicResource loc.default}"
+                                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                                            MinWidth="92" Margin="8,0,0,0" Click="OnDefaultTemp" />
+                                </Grid>
+                                <TextBlock x:Name="TempDirHint" Style="{StaticResource DialogHelperTextStyle}"
+                                           TextWrapping="Wrap" Margin="0,6,0,0" />
 
                                 <TextBlock Text="{DynamicResource loc.download-behavior}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />

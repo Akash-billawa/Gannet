@@ -128,7 +128,6 @@
  "set-file-creation-date-as-provided-by-the-server": "Establecer la fecha de creación según el servidor",
  "temporary-files": "Archivos temporales",
  "journal-and-partial-files-folder": "Carpeta de diarios y archivos parciales",
- "partial-files-and-resume-journals-are-stored-here-readm-creates": "Los archivos parciales y los diarios de reanudación se guardan aquí. ReaDM crea la carpeta automáticamente.",
  "download-behavior": "Comportamiento de descarga",
  "download-progress-window": "Ventana de progreso de descarga:",
  "show": "Mostrar",
@@ -258,5 +257,18 @@
  "hours-ago": "hace %1 h",
  "days-ago": "hace %1 d",
  "empty-nothing-matches-query": "Nada coincide con «%1». Prueba una búsqueda más corta o bórrala.",
- "new-grabber-project": "Nuevo proyecto de Grabber…"
+ "new-grabber-project": "Nuevo proyecto de Grabber…",
+ "special-keys": "Teclas especiales",
+ "keys-button": "Teclas...",
+ "special-keys-summary": "%1 fuerza las descargas, %2 permite al navegador gestionarlas.",
+ "special-keys-hint": "Mantenga pulsada al hacer clic en un enlace del navegador. Ctrl equivale a Cmd en macOS; una fila desactivada hace que el navegador gestione el clic.",
+ "force-capture-key": "Forzar la descarga con",
+ "prevent-capture-key": "Permitir la descarga con",
+ "key-none": "Ninguna",
+ "key-ctrl": "Ctrl",
+ "key-shift": "Shift",
+ "key-alt": "Alt",
+ "keys-conflict": "Elija modificadores distintos o desactive uno de ellos.",
+ "ok": "Aceptar",
+ "temp-dir-hint": "Aquí se guardan los archivos parciales y los diarios de reanudación. Deje vacío para usar %1."
 }

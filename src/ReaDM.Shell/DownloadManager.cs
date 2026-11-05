@@ -12,20 +12,22 @@ using ReaDM.Core.Models;
 namespace ReaDM.Shell;
 
 // Wires UI rows to real engine downloads: probe -> run -> pause/resume/cancel,
-// with per-download crash journals under %LOCALAPPDATA%\ReaDM\journal and a
+// with per-download crash journals under the configured temporary folder's journal subfolder and a
 // downloads.json list persisted safely on every lifecycle change.
 // Concurrency: new/resumed rows enter a FIFO queue; the pump starts journal
 // runs while ActiveRuns < MaxConcurrentDownloads (fresh rows probe first while
 // holding their slot). Manual smoke paths may bypass the gate deliberately.
 public sealed class DownloadManager
 {
-    private static readonly string JournalDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "journal");
+    // New crash journals and HLS/DASH work directories live under the
+    // configurable temporary folder. Existing rows keep their recorded paths.
+    private string TempRoot =>
+        DownloadStorage.ResolveTempRoot(_settings().TempDirectory, DownloadStorage.DefaultRoot);
+    private string JournalDir => Path.Combine(TempRoot, "journal");
     // Stable scratch space for resumable HLS/DASH runs (completed parts and a
     // plan signature). Unlike the old per-run temp directory it survives a
     // pause or a restart, and is deleted when the row completes or is removed.
-    private static readonly string StreamWorkRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "streams");
+    private string StreamWorkRoot => Path.Combine(TempRoot, "streams");
 
     private readonly HttpClient _http = BuildClient(null, "", "", null);
     // Per-proxy-profile clients, cached by profile name: journal-resumed runs
@@ -876,7 +878,7 @@ public sealed class DownloadManager
         }
     }
 
-    internal static string StreamWorkDirectoryFor(DownloadRow row)
+    internal string StreamWorkDirectoryFor(DownloadRow row)
     {
         // The per-row journal name is the stable identity across restarts.
         var stamp = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(row.JournalPath));
@@ -891,7 +893,7 @@ public sealed class DownloadManager
     // A stream work directory belongs to one row and is never shared. Callers
     // remove it when the row is removed or explicitly cancelled; a pause keeps
     // it so the next Resume can skip completed segments.
-    internal static void DiscardStreamWork(DownloadRow row)
+    internal void DiscardStreamWork(DownloadRow row)
     {
         if (row.StreamType is not ("hls" or "dash")) return;
         StreamWorkStore.DeleteDirectory(StreamWorkDirectoryFor(row));

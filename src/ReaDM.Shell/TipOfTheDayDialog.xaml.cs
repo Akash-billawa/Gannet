@@ -9,9 +9,9 @@ public partial class TipOfTheDayDialog : Window
     {
         "ReaDM takes over a download from any browser if its type matches the list of types/extensions. You may edit the list of extensions in \"ReaDM Options -> File types\".",
         "If you have problems downloading a file from a server (like busy server, multiple timeouts, other server or network related problems), you may leave this file alone in the queue of ReaDM scheduler and start the queue. ReaDM scheduler will retry downloading the file every 30 seconds.",
-        "ReaDM will take over any download if you hold down a special key while clicking its download link in a browser. (you need to set this key in ReaDM options, General Tab, Keys button. Note that \"Insert\" key should work with most browsers)",
+        "ReaDM will take over any download if you hold down the configured force key while clicking its download link in a browser. (The default force key is Ctrl; you can change the key in ReaDM Options -> General -> Keys.)",
         "If you hold down the ALT key while clicking on a download link in a browser, ReaDM will not take over the download and let the browser download the file. (you may change this key in ReaDM options, General Tab, Keys button)",
-        "If you don't understand something, just try to press F1 key and the context sensitive help will appear.",
+        "You can read the release notes for every build from About ReaDM -> View changelog. The changelog ships with the app, so it works offline.",
         "If you don't want ReaDM to take over any downloads from a browser, turn off the browser integration in ReaDM options.",
         "You may disable the download complete dialog that suggests opening the file. Just uncheck \"Show download complete dialog\" box in \"ReaDM Options -> Downloads\"",
         "You may disable the start download dialog that asks where to save the file. Just uncheck \"Show start download dialog\" box in \"ReaDM Options -> Downloads\"",

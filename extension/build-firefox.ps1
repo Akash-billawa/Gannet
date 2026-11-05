@@ -32,6 +32,7 @@ if (-not $FirefoxId -or $FirefoxId -notmatch "@") {
 }
 
 $runtimeFiles = @(
+    "special-keys.js",
     "background.js",
     "takeover.js",
     "yt_main.js",

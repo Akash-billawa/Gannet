@@ -112,6 +112,42 @@ const CAPTURE_RULES_RETRY_MS = 15000;
 // settings.json, so it shares the same fetch, clamp, cache, and TTL.
 const DEFAULT_MEDIA_MIN_SIZE_MB = 1;
 const MAX_MEDIA_MIN_SIZE_MB = 10240;
+const DEFAULT_FORCE_KEY = "ctrl";
+const DEFAULT_PREVENT_KEY = "alt";
+
+function normalizeSpecialKey(raw) {
+  const value = String(raw == null ? "" : raw).trim().toLowerCase();
+  switch (value) {
+    case "":
+    case "none":
+    case "off":
+    case "disabled":
+      return "none";
+    case "ctrl":
+    case "control":
+    case "ctl":
+    case "cmd":
+    case "command":
+    case "meta":
+    case "win":
+      return "ctrl";
+    case "shift":
+      return "shift";
+    case "alt":
+    case "option":
+    case "opt":
+      return "alt";
+    default:
+      return "none";
+  }
+}
+
+function resolveSpecialKeys(forceRaw, preventRaw) {
+  const force = normalizeSpecialKey(forceRaw);
+  let prevent = normalizeSpecialKey(preventRaw);
+  if (force === prevent && force !== "none") prevent = "none";
+  return { forceKey: force, preventKey: prevent };
+}
 let captureRules = null;
 let captureRulesLoad = null;
 let captureRulesFetch = null;
@@ -331,6 +367,8 @@ function defaultCaptureRules() {
     excludedAddresses: [],
     mediaPanelMinSizeMb: DEFAULT_MEDIA_MIN_SIZE_MB,
     mediaPanelAllowTs: true,
+    forceKey: DEFAULT_FORCE_KEY,
+    preventKey: DEFAULT_PREVENT_KEY,
     fetchedAt: 0
   };
 }
@@ -348,6 +386,9 @@ function normalizeCaptureRules(raw) {
       : [],
     mediaPanelMinSizeMb: normalizeMediaMinSizeMb(source.mediaPanelMinSizeMb),
     mediaPanelAllowTs: normalizeMediaAllowTs(source.mediaPanelAllowTs),
+    ...resolveSpecialKeys(
+      source.forceKey == null ? DEFAULT_FORCE_KEY : source.forceKey,
+      source.preventKey == null ? DEFAULT_PREVENT_KEY : source.preventKey),
     fetchedAt: Number(source.fetchedAt) || 0
   };
 }
@@ -394,6 +435,8 @@ async function getCaptureRules() {
           excludedAddresses: reply.excludedAddresses,
           mediaPanelMinSizeMb: reply.mediaPanelMinSizeMb,
           mediaPanelAllowTs: reply.mediaPanelAllowTs,
+          forceKey: reply.forceCaptureKey,
+          preventKey: reply.preventCaptureKey,
           fetchedAt: Date.now()
         });
       }
@@ -412,6 +455,8 @@ async function getCaptureRules() {
             excludedAddresses: next.excludedAddresses,
             mediaPanelMinSizeMb: next.mediaPanelMinSizeMb,
             mediaPanelAllowTs: next.mediaPanelAllowTs,
+            forceKey: next.forceKey,
+            preventKey: next.preventKey,
             fetchedAt: next.fetchedAt
           }
         });
@@ -434,7 +479,9 @@ function captureRulesReply(rules) {
     excludedSites: rules.excludedSites.slice(),
     excludedAddresses: rules.excludedAddresses.slice(),
     mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
-    mediaPanelAllowTs: rules.mediaPanelAllowTs
+    mediaPanelAllowTs: rules.mediaPanelAllowTs,
+    forceCaptureKey: rules.forceKey,
+    preventCaptureKey: rules.preventKey
   };
 }
 

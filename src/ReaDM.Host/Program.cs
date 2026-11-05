@@ -220,6 +220,17 @@ static CaptureConfigReply LoadCaptureConfig()
         {
             reply.MediaPanelAllowTs = allowTs.GetBoolean();
         }
+        var forceKey = (string?)null;
+        var preventKey = (string?)null;
+        if (TryProperty(doc.RootElement, "ForceCaptureKey", out var force)
+            && force.ValueKind == JsonValueKind.String)
+            forceKey = force.GetString();
+        if (TryProperty(doc.RootElement, "PreventCaptureKey", out var prevent)
+            && prevent.ValueKind == JsonValueKind.String)
+            preventKey = prevent.GetString();
+        (reply.ForceCaptureKey, reply.PreventCaptureKey) = SpecialKeyPolicy.Resolve(
+            forceKey ?? SpecialKeyPolicy.DefaultForce,
+            preventKey ?? SpecialKeyPolicy.DefaultPrevent);
 
         if (!TryProperty(doc.RootElement, "CaptureRules", out var rules)
             || rules.ValueKind != JsonValueKind.Object) return reply;
@@ -595,6 +606,8 @@ internal sealed class CaptureConfigReply
     public List<string> ExcludedAddresses { get; set; } = new();
     public int MediaPanelMinSizeMb { get; set; } = 1;
     public bool MediaPanelAllowTs { get; set; } = true;
+    public string ForceCaptureKey { get; set; } = SpecialKeyPolicy.DefaultForce;
+    public string PreventCaptureKey { get; set; } = SpecialKeyPolicy.DefaultPrevent;
 }
 
 // Browser JSON is camelCase and ours is case-insensitive on parse; replies go

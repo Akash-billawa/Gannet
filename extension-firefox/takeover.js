@@ -1,8 +1,9 @@
 // Automatic link-download handoff. Runs at document_start in every frame so a
 // trusted left-click on a downloadable link is offered to ReaDM before the
-// browser starts its own download. Ctrl (or Cmd) forces capture of any http(s)
-// link, Alt lets the browser handle it. The Options -> File types policy is
-// fetched from the background worker so excluded types/sites are left alone.
+// browser starts its own download. Options -> General -> Keys chooses the
+// modifiers that force a capture (default Ctrl / Cmd) or pass the click to the
+// browser (default Alt). The Options -> File types policy is fetched from the
+// background worker so excluded types/sites are left alone.
 // If the native host is unavailable the click falls back to normal navigation
 // instead of losing the download.
 (() => {
@@ -20,6 +21,30 @@
   let captureTypes = DEFAULT_TYPES;
   let excludedSites = [];
   let excludedAddresses = [];
+  // Options -> General -> Keys: the modifiers that force a capture or pass
+  // the click to the browser. Fetched from the background worker; the compiled
+  // defaults match the shell's defaults.
+  let forceKey = "ctrl";
+  let preventKey = "alt";
+  const SpecialKeys = typeof globalThis.ReadmSpecialKeys !== "undefined"
+    ? globalThis.ReadmSpecialKeys
+    : null;
+
+  function keyDecision(event) {
+    const modifiers = {
+      ctrl: !!(event.ctrlKey || event.metaKey),
+      shift: !!event.shiftKey,
+      alt: !!event.altKey
+    };
+    if (SpecialKeys) {
+      return SpecialKeys.decide(modifiers, forceKey, preventKey);
+    }
+    // The manifest always loads special-keys.js before takeover.js; this
+    // fallback keeps the shipped defaults if the package is ever mixed.
+    if (modifiers.alt) return "prevent";
+    if (modifiers.ctrl) return "force";
+    return "default";
+  }
   // Google Drive's virus-scan warning page. The form action may point at
   // drive.google.com/uc, docs.google.com/uc, or drive.usercontent.google.com/
   // download; all of them resolve to the same usercontent endpoint.
@@ -127,6 +152,14 @@
     excludedAddresses = Array.isArray(reply.excludedAddresses)
       ? reply.excludedAddresses.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean)
       : [];
+    if (SpecialKeys
+        && (reply.forceCaptureKey !== undefined || reply.preventCaptureKey !== undefined)) {
+      const resolved = SpecialKeys.resolve(
+        reply.forceCaptureKey == null ? SpecialKeys.DEFAULT_FORCE : reply.forceCaptureKey,
+        reply.preventCaptureKey == null ? SpecialKeys.DEFAULT_PREVENT : reply.preventCaptureKey);
+      forceKey = resolved.force;
+      preventKey = resolved.prevent;
+    }
   }
 
   try {
@@ -307,8 +340,8 @@
       const control = node.closest("#uc-download-link, input[type=submit], button[type=submit], button:not([type])");
       if (!control || (control.form && control.form !== driveForm)) return false;
     }
-    if (event.altKey) {
-      // Alt means "let the browser do it"; skip the matching submit event too.
+    if (keyDecision(event) === "prevent") {
+      // The configured prevent modifier lets the browser handle Drive too.
       driveBypassUntil = Date.now() + 1000;
       return false;
     }
@@ -330,9 +363,10 @@
 
   function shouldCapture(event, anchor) {
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return false;
-    if (event.altKey || event.shiftKey) return false; // Alt = browser, Shift = new window
+    const decision = keyDecision(event);
+    if (decision === "prevent") return false;
     if (!/^https?:/i.test(anchor.href)) return false;
-    if (event.ctrlKey || event.metaKey) return true; // force any http(s) link
+    if (decision === "force") return true; // force any http(s) link
     if (excludedTarget(anchor.href)) return false;
     return anchor.hasAttribute("download") || isCapturable(anchor.href);
   }
@@ -355,7 +389,7 @@
   }
 
   document.addEventListener("click", (event) => {
-    if (event.ctrlKey && event.altKey) return;
+    if (keyDecision(event) === "prevent") return;
     if (handleDriveControlClick(event)) return;
     const anchor = anchorFrom(event);
     if (!anchor || !shouldCapture(event, anchor)) return;
@@ -369,7 +403,7 @@
         url,
         referrer: location.href,
         name: anchor.getAttribute("download") || "",
-        forced: anchor.hasAttribute("download") || event.ctrlKey || event.metaKey
+        forced: anchor.hasAttribute("download") || keyDecision(event) === "force"
       }, (reply) => {
         if (chrome.runtime.lastError || !reply || !reply.ok) {
           if (reply && reply.ignored) navigate(anchor, url);

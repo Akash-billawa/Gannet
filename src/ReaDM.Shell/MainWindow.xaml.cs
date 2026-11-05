@@ -2635,7 +2635,7 @@ public partial class MainWindow : Window
             row = added;
         }
 
-        var work = DownloadManager.StreamWorkDirectoryFor(row);
+        var work = _manager.StreamWorkDirectoryFor(row);
         var partsAtStart = CountStreamParts(work);
         var bytesAtStart = CountStreamPartBytes(work);
         var canResume = row.CanResume;
@@ -3601,6 +3601,9 @@ public partial class MainWindow : Window
         _settings.MaxConcurrentDownloads = dialog.MaxConcurrentDownloads;
         _settings.AutoStartWithWindows = dialog.AutoStartWithWindows;
         _settings.ClipboardMonitoring = dialog.ClipboardMonitoring;
+        _settings.ForceCaptureKey = dialog.ForceCaptureKey;
+        _settings.PreventCaptureKey = dialog.PreventCaptureKey;
+        _settings.TempDirectory = dialog.TempDirectory;
         _settings.UiLanguage = dialog.UiLanguage;
         _settings.CheckForUpdatesDaily = dialog.CheckForUpdatesDaily;
         _settings.ScheduleIdleEnabled = dialog.ScheduleIdleEnabled;
@@ -4141,7 +4144,8 @@ public partial class MainWindow : Window
         string? excludedSites = null, string? excludedAddresses = null,
         int? mediaMinSize = null, bool? mediaAllowTs = null,
         string? quotaWindow = null, string? connectionProfile = null,
-        bool? useSystemProxy = null, bool? categoryDirMemory = null)
+        bool? useSystemProxy = null, bool? categoryDirMemory = null,
+        string? forceCaptureKey = null, string? preventCaptureKey = null, string? tempDirectory = null)
     {
         var before = StartupRegistration.IsEnabled();
         var dialog = new SettingsDialog(_settings) { Owner = this };
@@ -4149,7 +4153,8 @@ public partial class MainWindow : Window
         dialog.UpdateLayout();
         dialog.SmokeFill(autoStart ?? dialog.AutoStartWithWindows, clipboard ?? dialog.ClipboardMonitoring,
             showStart, queueOnly, captureTypes, excludedSites, excludedAddresses,
-            mediaMinSize, mediaAllowTs, quotaWindow, connectionProfile, useSystemProxy, categoryDirMemory);
+            mediaMinSize, mediaAllowTs, quotaWindow, connectionProfile, useSystemProxy, categoryDirMemory,
+            null, forceCaptureKey, preventCaptureKey, tempDirectory);
         // M35 evidence: when file-type policy fields are exercised, capture the
         // File Types & Rules section rather than General & Startup.
         if (captureTypes is not null || excludedSites is not null || excludedAddresses is not null)
@@ -4190,6 +4195,8 @@ public partial class MainWindow : Window
             $"QUOTA_WINDOW_UI={dialog.QuotaWindow}",
             $"USE_SYSTEM_PROXY_UI={dialog.UseSystemProxy}",
             $"CATEGORY_DIR_MEMORY_UI={dialog.CategoryDirMemory}",
+            $"KEYS_UI={dialog.ForceCaptureKey},{dialog.PreventCaptureKey}",
+            $"TEMP_UI={dialog.TempDirectory}",
             $"PROXY_HTTP_UI={dialog.ProxyProfileHttp}",
             $"PROXY_HTTPS_UI={dialog.ProxyProfileHttps}",
             $"PROXY_FTP_UI={dialog.ProxyProfileFtp}",
@@ -4216,6 +4223,13 @@ public partial class MainWindow : Window
             lines.Add($"QUOTA_WINDOW_SAVED={_settings.QuotaWindow}");
             lines.Add($"USE_SYSTEM_PROXY_SAVED={_settings.UseSystemProxy}");
             lines.Add($"CATEGORY_DIR_MEMORY_SAVED={_settings.CategoryDirMemory}");
+            lines.Add($"KEYS_SAVED={_settings.ForceCaptureKey},{_settings.PreventCaptureKey}");
+            lines.Add($"TEMP_SAVED={_settings.TempDirectory}");
+            lines.Add($"TEMP_EFFECTIVE={DownloadStorage.ResolveTempRoot(_settings.TempDirectory, DownloadStorage.DefaultRoot)}");
+            var reloaded = new SettingsDialog(AppSettings.Load()) { Owner = this };
+            lines.Add($"KEYS_RELOADED={reloaded.ForceCaptureKey},{reloaded.PreventCaptureKey}");
+            lines.Add($"TEMP_RELOADED={reloaded.TempDirectory}");
+            reloaded.Close();
             lines.Add($"PROXY_HTTP_SAVED={_settings.ProxyProfileHttp}");
             lines.Add($"PROXY_HTTPS_SAVED={_settings.ProxyProfileHttps}");
             lines.Add($"PROXY_FTP_SAVED={_settings.ProxyProfileFtp}");

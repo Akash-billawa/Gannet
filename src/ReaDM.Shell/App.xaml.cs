@@ -93,6 +93,7 @@ public partial class App : Application
         // Options > Connection + Proxy/Socks + Save To evidence (FF-0013).
         string? smokeQuotaWindow = null, smokeConnectionProfile = null;
         bool? smokeUseSystemProxy = null, smokeCategoryDirMemory = null;
+        string? smokeForceCaptureKey = null, smokePreventCaptureKey = null, smokeTempDir = null;
         string? captureReport = null, captureUrl = null, captureDir = null;
         string? filterReport = null, filterUrls = null;
         string? dupReport = null, dupPolicy = null;
@@ -208,6 +209,9 @@ public partial class App : Application
                     smokeUseSystemProxy = ssp; i++; break;
                 case "--smoke-settings-category-dir-memory" when i + 1 < e.Args.Length && bool.TryParse(e.Args[i + 1], out var sdm):
                     smokeCategoryDirMemory = sdm; i++; break;
+                case "--smoke-settings-force-key" when i + 1 < e.Args.Length: smokeForceCaptureKey = e.Args[++i]; break;
+                case "--smoke-settings-prevent-key" when i + 1 < e.Args.Length: smokePreventCaptureKey = e.Args[++i]; break;
+                case "--smoke-settings-temp-dir" when i + 1 < e.Args.Length: smokeTempDir = e.Args[++i]; break;
                 case "--smoke-filter-report" when i + 1 < e.Args.Length: filterReport = e.Args[++i]; break;
                 case "--smoke-filter-urls" when i + 1 < e.Args.Length: filterUrls = e.Args[++i]; break;
                 case "--smoke-capture-report" when i + 1 < e.Args.Length: captureReport = e.Args[++i]; break;
@@ -497,7 +501,8 @@ public partial class App : Application
                     window.AutoSmokeSettings(settingsReport!, smokeAutoStart, smokeClipboard,
                         smokeShowStart, smokeQueueOnly, smokeCaptureTypes, smokeExcludedSites,
                         smokeExcludedAddresses, smokeMediaMin, smokeMediaTs,
-                        smokeQuotaWindow, smokeConnectionProfile, smokeUseSystemProxy, smokeCategoryDirMemory);
+                        smokeQuotaWindow, smokeConnectionProfile, smokeUseSystemProxy,
+                        smokeCategoryDirMemory, smokeForceCaptureKey, smokePreventCaptureKey, smokeTempDir);
             }));
         }
         if (browserIntegrationReport is not null)

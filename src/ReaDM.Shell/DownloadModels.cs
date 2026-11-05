@@ -81,6 +81,15 @@ public sealed class AppSettings
             ? Path.Combine(profile, "Downloads")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM");
 
+    // Browser link takeover modifiers (Options > General > Keys). Defaults
+    // match the connector's built-in behavior; Control == Ctrl/Cmd on Windows.
+    public string ForceCaptureKey { get; set; } = SpecialKeyPolicy.DefaultForce;
+    public string PreventCaptureKey { get; set; } = SpecialKeyPolicy.DefaultPrevent;
+
+    // Blank means %LOCALAPPDATA%\ReaDM. Only fresh work goes here; existing
+    // rows keep the journal path they already recorded.
+    public string TempDirectory { get; set; } = "";
+
     public bool FirstRunDone { get; set; }
     public bool ShowTipsOnStartup { get; set; } = true;
     public int NextTipIndex { get; set; }

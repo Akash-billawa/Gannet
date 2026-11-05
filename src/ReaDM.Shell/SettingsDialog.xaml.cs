@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
+using ReaDM.Core.Engine;
 using ReaDM.Core.Localization;
 using ReaDM.Core.Models;
 using ReaDM.Core.Networking;
@@ -87,6 +88,11 @@ public partial class SettingsDialog : Window
     // re-applies the currently checked browsers against it.
     private readonly AppSettings _settingsTemplate = new();
 
+    // The two modifiers for browser link clicks. The persisted values pass
+    // through SpecialKeyPolicy once here so the dialog and the connector agree.
+    private string _forceCaptureKey = SpecialKeyPolicy.DefaultForce;
+    private string _preventCaptureKey = SpecialKeyPolicy.DefaultPrevent;
+
     // The exclusions field unifies site patterns and URL-fragment address
     // patterns. Original membership is remembered so an existing address
     // pattern that happens to look like a bare host is never silently
@@ -106,6 +112,15 @@ public partial class SettingsDialog : Window
     public int MaxConcurrentDownloads => int.TryParse(MaxBox.Text, out var m) ? Math.Clamp(m, 1, 20) : 3;
 
     public string DefaultDirectory => DirBox.Text.Trim();
+
+    public string ForceCaptureKey => _forceCaptureKey;
+
+    public string PreventCaptureKey => _preventCaptureKey;
+
+    public string TempDirectory => TempDirBox.Text.Trim();
+
+    public string TempDirectoryEffective =>
+        DownloadStorage.ResolveTempRoot(TempDirectory, DownloadStorage.DefaultRoot);
 
     public bool AutoStartWithWindows => AutoStartCheck.IsChecked == true;
 
@@ -252,6 +267,29 @@ public partial class SettingsDialog : Window
     public bool CategoryDirMemory => CategoryDirMemoryCheck?.IsChecked != false;
 
     public IReadOnlyDictionary<string, string> CategoryDirOverrides => _categoryDirOverrides;
+
+    private void UpdateSpecialKeysSummary()
+    {
+        if (SpecialKeysSummary is null) return;
+        SpecialKeysSummary.Text = Strings.Format("special-keys-summary",
+            Strings.Get(KeyLabel(_forceCaptureKey)),
+            Strings.Get(KeyLabel(_preventCaptureKey)));
+    }
+
+    private void UpdateTempDirHint()
+    {
+        if (TempDirHint is null) return;
+        TempDirHint.Text = Strings.Format("temp-dir-hint",
+            DownloadStorage.DefaultRoot);
+    }
+
+    private static string KeyLabel(string key) => key switch
+    {
+        SpecialKeyPolicy.CtrlKey => "key-ctrl",
+        SpecialKeyPolicy.ShiftKey => "key-shift",
+        SpecialKeyPolicy.AltKey => "key-alt",
+        _ => "key-none"
+    };
 
     // Options > Browser Integration: the user's per-browser selection plus any
     // browsers they added during this session (returned so MainWindow can
@@ -446,7 +484,12 @@ public partial class SettingsDialog : Window
             CaptureRuleSet.ParsePatterns(string.Join(" ", settings.CaptureRules?.ExcludedAddresses ?? new List<string>())));
 
         RefreshBrowserStatus();
-        TempDirBox.Text = Path.Combine(BrowserIntegration.DataRoot, "journal");
+        _forceCaptureKey = SpecialKeyPolicy.Normalize(settings.ForceCaptureKey);
+        _preventCaptureKey = SpecialKeyPolicy.Normalize(settings.PreventCaptureKey);
+        (_forceCaptureKey, _preventCaptureKey) = SpecialKeyPolicy.Resolve(_forceCaptureKey, _preventCaptureKey);
+        UpdateSpecialKeysSummary();
+        TempDirBox.Text = settings.TempDirectory ?? "";
+        UpdateTempDirHint();
 
         SectionsList.SelectedIndex = 0;
     }
@@ -739,6 +782,38 @@ public partial class SettingsDialog : Window
         if (folder.ShowDialog(this) == true) DirBox.Text = folder.FolderName;
     }
 
+    private void OnSpecialKeys(object sender, RoutedEventArgs e)
+    {
+        var dialog = new KeysDialog(_forceCaptureKey, _preventCaptureKey) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        _forceCaptureKey = dialog.ForceKey;
+        _preventCaptureKey = dialog.PreventKey;
+        UpdateSpecialKeysSummary();
+    }
+
+    private void OnBrowseTemp(object sender, RoutedEventArgs e)
+    {
+        var initial = TempDirBox.Text.Trim();
+        if (!Path.IsPathFullyQualified(initial) || !Directory.Exists(initial))
+            initial = DownloadStorage.DefaultRoot;
+
+        var folder = new OpenFolderDialog { InitialDirectory = initial };
+        if (folder.ShowDialog(this) == true)
+        {
+            TempDirBox.Text = folder.FolderName;
+            UpdateTempDirHint();
+        }
+    }
+
+    private void OnDefaultTemp(object sender, RoutedEventArgs e)
+    {
+        TempDirBox.Text = "";
+        UpdateTempDirHint();
+    }
+
+    private void OnTempDirChanged(object sender, TextChangedEventArgs e) => UpdateTempDirHint();
+
     private void OnDirChanged(object sender, TextChangedEventArgs e) => UpdateCategoryDetails();
 
     private void OnCategoryChanged(object sender, SelectionChangedEventArgs e) => UpdateCategoryDetails();
@@ -868,6 +943,13 @@ public partial class SettingsDialog : Window
             return;
         }
 
+        if (!DownloadStorage.TryCreateConfigured(TempDirectory, out _, out var tempError))
+        {
+            MessageBox.Show(this, tempError + " Set an absolute path, or leave the field empty to use the default.", "Settings",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         if (ScheduleDailyEnabled &&
             (!TimeSpan.TryParse(ScheduleDailyTime, out var t) ||
              t < TimeSpan.Zero || t >= TimeSpan.FromHours(24)))
@@ -885,7 +967,8 @@ public partial class SettingsDialog : Window
         string? captureTypes = null, string? excludedSites = null, string? excludedAddresses = null,
         int? mediaMinSizeMb = null, bool? mediaAllowTs = null,
         string? quotaWindow = null, string? connectionProfile = null, bool? useSystemProxy = null,
-        bool? categoryDirMemory = null, bool? checkUpdatesDaily = null)
+        bool? categoryDirMemory = null, bool? checkUpdatesDaily = null,
+        string? forceCaptureKey = null, string? preventCaptureKey = null, string? tempDirectory = null)
     {
         AutoStartCheck.IsChecked = autoStart;
         ClipboardCheck.IsChecked = clipboard;
@@ -899,6 +982,14 @@ public partial class SettingsDialog : Window
         if (connectionProfile is not null) SelectTag(ConnectionProfileCombo, connectionProfile);
         if (useSystemProxy.HasValue) UseSystemProxyCheck.IsChecked = useSystemProxy.Value;
         if (categoryDirMemory.HasValue) CategoryDirMemoryCheck.IsChecked = categoryDirMemory.Value;
+        if (forceCaptureKey is not null || preventCaptureKey is not null)
+        {
+            (_forceCaptureKey, _preventCaptureKey) = SpecialKeyPolicy.Resolve(
+                forceCaptureKey ?? _forceCaptureKey,
+                preventCaptureKey ?? _preventCaptureKey);
+            UpdateSpecialKeysSummary();
+        }
+        if (tempDirectory is not null) TempDirBox.Text = tempDirectory;
         if (captureTypes is not null)
         {
             FileTypesBox.Text = string.Join("   ", CaptureRuleSet.ParseTypes(captureTypes));
@@ -915,7 +1006,8 @@ public partial class SettingsDialog : Window
         }
     }
 
-    internal bool SmokeCommit() => ApplyAutoStart();
+    internal bool SmokeCommit() =>
+        DownloadStorage.TryCreateConfigured(TempDirectory, out _, out _) && ApplyAutoStart();
 
     internal void SmokeSetIgnoreModTime(bool value) => IgnoreModTimeCheck.IsChecked = value;
 

@@ -128,7 +128,6 @@
  "set-file-creation-date-as-provided-by-the-server": "Dateierstellungsdatum vom Server übernehmen",
  "temporary-files": "Temporäre Dateien",
  "journal-and-partial-files-folder": "Ordner für Journale & Teildateien",
- "partial-files-and-resume-journals-are-stored-here-readm-creates": "Teildateien und Fortsetzungsjournale werden hier gespeichert. ReaDM erstellt den Ordner automatisch.",
  "download-behavior": "Downloadverhalten",
  "download-progress-window": "Download-Fortschrittsfenster:",
  "show": "Anzeigen",
@@ -258,5 +257,18 @@
  "hours-ago": "vor %1 Std.",
  "days-ago": "vor %1 Tagen",
  "empty-nothing-matches-query": "Nichts entspricht „%1“. Versuchen Sie eine kürzere Suche oder löschen Sie sie.",
- "new-grabber-project": "Neues Grabber-Projekt…"
+ "new-grabber-project": "Neues Grabber-Projekt…",
+ "special-keys": "Sondertasten",
+ "keys-button": "Tasten...",
+ "special-keys-summary": "%1 erzwingt den Download, %2 überlässt ihn dem Browser.",
+ "special-keys-hint": "Beim Klick auf einen Link im Browser gedrückt halten. Strg verhält sich unter macOS wie Cmd; eine abgeschaltete Zeile überlässt den Klick dem Browser.",
+ "force-capture-key": "Download erzwingen mit",
+ "prevent-capture-key": "Browser herunterladen lassen mit",
+ "key-none": "Keine",
+ "key-ctrl": "Strg",
+ "key-shift": "Umschalt",
+ "key-alt": "Alt",
+ "keys-conflict": "Wählen Sie unterschiedliche Tasten oder deaktivieren Sie eine davon.",
+ "ok": "OK",
+ "temp-dir-hint": "Teildateien und Wiederherstellungsprotokolle werden hier gespeichert. Leer lassen, um %1 zu verwenden."
 }

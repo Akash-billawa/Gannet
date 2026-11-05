@@ -7,6 +7,24 @@ semantic versioning.
 This changelog is bundled with the installer and shown in-app from
 **About ReaDM → View changelog**.
 
+## [Unreleased] - 2026-11-05
+
+### Added
+
+- **Special keys**: **Options > General > Keys** opens a focused editor for
+  the two browser link-click modifiers. **Force download** defaults to Ctrl,
+  **let the browser download** defaults to Alt, and each can be moved among
+  Ctrl, Shift, Alt and None. The dialog prevents an equal non-None pair,
+  persists the choice in `settings.json`, and the Chromium and Firefox
+  connectors honor it (prevent wins when both match); the temporary Firefox
+  package ships the same `special-keys.js` as the Chromium connector.
+- **Temporary folder**: the read-only temporary-folder row is now editable
+  with **Browse** and **Default**. A blank value means `%LOCALAPPDATA%\ReaDM`;
+  a valid absolute path is created and used for new crash journals and
+  stable HLS/DASH work directories. An invalid or unwritable folder falls
+  back to the default instead of failing a download. Existing rows keep
+  their recorded journal paths.
+
 ## [1.0.0] - Initial public parity build
 
 First complete feature build. ReaDM is a free, no-trial, no-telemetry Windows
