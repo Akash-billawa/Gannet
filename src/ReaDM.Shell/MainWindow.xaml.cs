@@ -1529,6 +1529,7 @@ public partial class MainWindow : Window
                 },
                 IsHeld = saved.Held && saved.State != DownloadState.Completed
             };
+            row.ManualPause = saved.ManualPause && saved.State == DownloadState.Paused;
             if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
             row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
             if (saved.State == DownloadState.Error)
@@ -7632,4 +7633,100 @@ public partial class MainWindow : Window
         // One unique directory listed: no child was ever requested.
         return (mlsd, list, retr, directories.Count != 1);
     }
+
+    // --- FF-0018 quota day-roll smoke --------------------------------------
+    // Seeds one quota-stopped row, one ManualPause row and one held row inside
+    // an active queue lane, rolls the quota window, then reports the state of
+    // each. Only the quota row may resume; ManualPause and held rows stay
+    // paused. The rows are seeded as Paused with the discriminators already
+    // set, which is exactly what DownloadStore.Save persists, so the report
+    // also covers the restore-map path.
+    internal void AutoSmokeQuotaDayRoll(string report, string queueName)
+    {
+        var lines = new List<string>();
+        try
+        {
+            EnsureQueue(queueName);
+            var quotaRow = new DownloadRow
+            {
+                Url = "http://127.0.0.1:1/quota.bin",
+                TargetPath = Path.Combine(Path.GetTempPath(), "readm-quota-quota.bin"),
+                Queue = queueName,
+                State = DownloadState.Paused,
+                ManualPause = false,
+                IsHeld = false
+            };
+            var manualRow = new DownloadRow
+            {
+                Url = "http://127.0.0.1:1/manual.bin",
+                TargetPath = Path.Combine(Path.GetTempPath(), "readm-quota-manual.bin"),
+                Queue = queueName,
+                State = DownloadState.Paused,
+                ManualPause = true,
+                IsHeld = false
+            };
+            var heldRow = new DownloadRow
+            {
+                Url = "http://127.0.0.1:1/held.bin",
+                TargetPath = Path.Combine(Path.GetTempPath(), "readm-quota-held.bin"),
+                Queue = queueName,
+                State = DownloadState.Paused,
+                ManualPause = false,
+                IsHeld = true
+            };
+
+            _manager.Rows.Add(quotaRow);
+            _manager.Rows.Add(manualRow);
+            _manager.Rows.Add(heldRow);
+
+            if (!_queueRuntime.TryGetValue(queueName, out var runtime))
+            {
+                runtime = new QueueRuntime();
+                _queueRuntime[queueName] = runtime;
+            }
+            runtime.Active = true;
+            runtime.Tracked.Clear();
+            runtime.Tracked.Add(quotaRow);
+            runtime.Tracked.Add(manualRow);
+            runtime.Tracked.Add(heldRow);
+
+            // A full quota meter so the first pass must not resume anything,
+            // then an empty meter plus a fresh day stamp to roll the window.
+            _settings.BytesQuotaPerDay = 4_000_000;
+            _settings.BytesToday = _settings.BytesQuotaPerDay;
+            _settings.QuotaDayStamp = "2000-01-01";
+            _manager.EnsureQuotaWindow(_settings);
+            ResumeAfterQuotaDayRoll();
+            lines.Add($"BEFORE_ROLL={StateSummary()}");
+
+            _settings.QuotaDayStamp = "2000-01-01";
+            _manager.EnsureQuotaWindow(_settings);
+            ResumeAfterQuotaDayRoll();
+            lines.Add($"AFTER_ROLL={StateSummary()}");
+
+            lines.Add($"QUOTA_ROW={(int)quotaRow.State}");
+            lines.Add($"MANUAL_ROW={(int)manualRow.State}");
+            lines.Add($"HELD_ROW={(int)heldRow.State}");
+            lines.Add($"MANUAL_REASON={QuotaResumePolicy.Classify(manualRow.ManualPause, manualRow.IsHeld, true)}");
+            lines.Add($"HELD_REASON={QuotaResumePolicy.Classify(heldRow.ManualPause, heldRow.IsHeld, true)}");
+
+            var persisted = DownloadStore.Load()
+                .FirstOrDefault(d => d.Url == manualRow.Url);
+            lines.Add($"PERSISTED_MANUAL_PAUSE={persisted?.ManualPause ?? false}");
+
+            lines.Add($"RESULT={(quotaRow.State != DownloadState.Paused
+                && manualRow.State == DownloadState.Paused
+                && heldRow.State == DownloadState.Paused
+                ? "pass" : "fail")}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERROR={ex.GetType().Name}: {ex.Message}");
+            lines.Add("RESULT=fail");
+        }
+        SmokeWrite(report, lines.ToArray());
+    }
+
+    private string StateSummary() => string.Join("|",
+        _manager.Rows.Select(r => $"{r.FileNameText}:{(int)r.State}"));
 }

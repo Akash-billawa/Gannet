@@ -1371,6 +1371,10 @@ public sealed class PersistedDownload
     public string DashTextId { get; set; } = "";
     // Unconfirmed browser batch row. Older stores omit this field (false).
     public bool Held { get; set; }
+    // A pause the user asked for by hand. The quota day-roll must never resume
+    // it, so it has to survive a restart. Older stores omit this field (false),
+    // which reproduces the old behaviour for rows saved before it existed.
+    public bool ManualPause { get; set; }
 }
 
 // Persisted task-table layout: column order, hidden columns and widths,
@@ -1438,7 +1442,8 @@ public static class DownloadStore
                 DashVideoId = row.DashVideoId,
                 DashAudioId = row.DashAudioId,
                 DashTextId = row.DashTextId,
-                Held = row.IsHeld
+                Held = row.IsHeld,
+                ManualPause = row.ManualPause
             });
         }
         if (list.Count == 0 && !allowEmpty)

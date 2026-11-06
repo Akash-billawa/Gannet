@@ -132,6 +132,7 @@ public partial class App : Application
         bool? smokeSaveLogin = null;
         string? catReport = null;
         string? grabberReport = null, grabberDir = null;
+        string? quotaRollReport = null, quotaRollQueue = null;
         string? grabberFtpReport = null, grabberFtpUrl = null, grabberFtpOutDir = null,
             grabberFtpServerLog = null;
         string? resumeGuardReport = null, resumeGuardDir = null, resumeGuardSource = null;
@@ -302,6 +303,8 @@ public partial class App : Application
                 case "--smoke-cat-report" when i + 1 < e.Args.Length: catReport = e.Args[++i]; break;
                 case "--smoke-grabber-report" when i + 1 < e.Args.Length: grabberReport = e.Args[++i]; break;
                 case "--smoke-grabber-dir" when i + 1 < e.Args.Length: grabberDir = e.Args[++i]; break;
+                case "--smoke-quota-roll-report" when i + 1 < e.Args.Length: quotaRollReport = e.Args[++i]; break;
+                case "--smoke-quota-roll-queue" when i + 1 < e.Args.Length: quotaRollQueue = e.Args[++i]; break;
                 case "--smoke-grabber-ftp-report" when i + 1 < e.Args.Length: grabberFtpReport = e.Args[++i]; break;
                 case "--smoke-grabber-ftp-url" when i + 1 < e.Args.Length: grabberFtpUrl = e.Args[++i]; break;
                 case "--smoke-grabber-ftp-dir" when i + 1 < e.Args.Length: grabberFtpOutDir = e.Args[++i]; break;
@@ -654,6 +657,15 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                     await window.AutoSmokeLocalizationAsync(localizationReport!);
+            }));
+        }
+        if (quotaRollReport is not null)
+        {
+            // FF-0018: quota day-roll may resume only quota-stopped rows.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeQuotaDayRoll(quotaRollReport!, quotaRollQueue ?? "smokeQuota");
             }));
         }
         if (grabberReport is not null)

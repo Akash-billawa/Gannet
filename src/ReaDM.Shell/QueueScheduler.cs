@@ -71,11 +71,13 @@ public partial class MainWindow
 
     private void ResumeAfterQuotaDayRoll()
     {
-        var today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var today = QuotaResumePolicy.WindowKey(DateTime.Today);
         _manager.EnsureQuotaWindow(_settings);
-        // A new window (day, or hour when the hourly meter is selected) frees the
-        // paused and held rows the quota had stopped.
-        if (!_manager.QuotaReached(_settings))
+        // A new window (day, or hour when the hourly meter is selected) frees
+        // only the rows the quota itself stopped. A user paused row and a row
+        // held for a browser click stay paused regardless of the quota.
+        var quotaReached = _manager.QuotaReached(_settings);
+        if (!quotaReached)
         {
             _manager.PumpQueued();
             foreach (var pair in _queueRuntime)
@@ -83,7 +85,21 @@ public partial class MainWindow
                 if (!pair.Value.Active) continue;
                 foreach (var row in pair.Value.Tracked.ToList())
                 {
-                    if (row.State == DownloadState.Paused && _manager.Rows.Contains(row)) _manager.Resume(row);
+                    if (QuotaResumePolicy.ShouldResumeOnWindowRoll(
+                            isTracked: true,
+                            isPresent: _manager.Rows.Contains(row),
+                            isPaused: row.State == DownloadState.Paused,
+                            manualPause: row.ManualPause,
+                            isHeld: row.IsHeld,
+                            quotaReached: quotaReached))
+                    {
+                        _manager.Resume(row);
+                    }
+                    else if (row.State == DownloadState.Paused)
+                    {
+                        LogQueueScheduler($"QUOTA_KEEP queue={row.Queue} file={row.FileNameText} " +
+                            $"reason={QuotaResumePolicy.Classify(row.ManualPause, row.IsHeld, true)}");
+                    }
                 }
             }
         }
