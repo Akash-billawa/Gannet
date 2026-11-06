@@ -102,6 +102,7 @@ public partial class App : Application
         string? exportReport = null, exportPath = null, exportUrl = null;
         string? finishReport = null, finishUrl = null, finishProof = null;
         string? restoreSoundReport = null;
+        string? restoreStatesReport = null;
         string? failureSoundReport = null, failureSoundUrl = null;
         string? eventSoundReport = null, eventSoundUrl = null, eventSoundDir = null;
         int? eventSoundConns = null;
@@ -236,6 +237,7 @@ public partial class App : Application
                 case "--smoke-finishers-url" when i + 1 < e.Args.Length: finishUrl = e.Args[++i]; break;
                 case "--smoke-finishers-proof" when i + 1 < e.Args.Length: finishProof = e.Args[++i]; break;
                 case "--smoke-restore-sound-report" when i + 1 < e.Args.Length: restoreSoundReport = e.Args[++i]; break;
+                case "--smoke-restore-states-report" when i + 1 < e.Args.Length: restoreStatesReport = e.Args[++i]; break;
                 case "--smoke-failure-sound-report" when i + 1 < e.Args.Length: failureSoundReport = e.Args[++i]; break;
                 case "--smoke-failure-sound-url" when i + 1 < e.Args.Length: failureSoundUrl = e.Args[++i]; break;
                 case "--smoke-event-sound-report" when i + 1 < e.Args.Length: eventSoundReport = e.Args[++i]; break;
@@ -587,6 +589,16 @@ public partial class App : Application
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 if (MainWindow is MainWindow window) window.AutoSmokeRestoreSound(restoreSoundReport!);
+            }));
+        }
+        if (restoreStatesReport is not null)
+        {
+            // FF-0018: Completed/Cancelled/Error rows restore to their own
+            // states, Error keeps its message, and nothing replays a sound.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeRestoreStates(restoreStatesReport!);
             }));
         }
         if (failureSoundReport is not null)

@@ -1446,6 +1446,16 @@ public static class DownloadStore
                 ManualPause = row.ManualPause
             });
         }
+        return SaveRows(list, allowEmpty);
+    }
+
+    /// <summary>
+    /// Writes already-mapped rows. The restore-state smoke uses this to seed
+    /// the store with terminal states the live row collection cannot produce.
+    /// </summary>
+    public static bool SaveRows(List<PersistedDownload> list, bool allowEmpty = false)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
         if (list.Count == 0 && !allowEmpty)
         {
             Audit(StoreHasRows() ? "skip-empty" : "skip-empty-clean");

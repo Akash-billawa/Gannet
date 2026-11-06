@@ -11,6 +11,37 @@ This changelog is bundled with the installer and shown in-app from
 
 ### Added
 
+- **Site Grabber: read-only FTP directory listing.** An `ftp://` address is now
+  accepted as the Grabber start page. The crawler requests one directory listing
+  (MLSD first, LIST only when the server refuses MLSD), lists the entries with
+  type, size and modification time, applies the existing file and URL masks, and
+  lets you download only the files you check, through the unchanged FTP download
+  path. Directories are never followed automatically, so this is a listing rather
+  than a recursive crawl, and the wizard says so. An unreadable listing is
+  reported as an issue instead of appearing as an empty result.
+- **Last-Modified and ETag change detection** for repeated Grabber runs gained
+  explicit unit coverage for each validator, including servers that drop them.
+
+### Fixed
+
+- **Quota day-roll no longer releases manual pauses.** When the daily (or
+  hourly) transfer quota window rolls over, the scheduler resumes only the rows
+  the quota itself stopped. Rows you paused by hand, and rows waiting for a
+  browser confirmation click, stay paused. A manual pause is also remembered
+  across a restart, so it can no longer be silently released on the next roll.
+- **Startup restore keeps row states exactly.** Completed, cancelled and failed
+  rows restore to their own states (a restored failed row keeps its error
+  message), and no completion or failure sound is replayed for restored rows.
+
+### Known limitations
+
+- Cleartext HTTP/2 (`h2c`) is not supported; .NET's HTTP stack cannot negotiate
+  it and downloads over plain HTTP continue to use HTTP/1.1.
+- FTP covers downloads and the read-only directory listing only: no FTPS/SFTP,
+  no FTP through a proxy, and no recursive mirroring of a whole FTP tree.
+
+### Added
+
 - **Special keys**: **Options > General > Keys** opens a focused editor for
   the two browser link-click modifiers. **Force download** defaults to Ctrl,
   **let the browser download** defaults to Alt, and each can be moved among

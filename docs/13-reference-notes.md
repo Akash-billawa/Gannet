@@ -2503,3 +2503,54 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   project; UI paths are proven by the runtime smokes, not unit tests. The
   `--smoke-torrent-*` harness flags extend the existing `--smoke-*` namespace
   only.
+
+## 2026-11-06 - FF-0018: read-only FTP listing + scheduler correctness
+
+- OBSERVED: IDM's Site Grabber takes a start page of protocol HTTP, HTTPS or FTP
+  and can crawl a whole site including FTP trees. Our implementation takes the
+  owner-approved reduced scope: one read-only directory listing per ftp:// start.
+- PLAN (approved, supersedes the earlier recursive-crawl note):
+  ReaDM.Core.Engine.FtpListing carries a pure parser (`FtpListingParser`, MLSD
+  facts plus Unix and Windows/IIS LIST, malformed lines as issues, 5000-entry
+  and 8 KiB-line caps) and `FtpListingClient` over the existing
+  `FtpControlConnection`/`FtpDataChannel`, MLSD first and LIST only on 500/502/504.
+  `GrabberCrawler.NormalizeStartUrl` accepts ftp (http and https unchanged, other
+  schemes still rejected) and `CrawlAsync` branches to `FtpListingCrawl`: one
+  listing, one directory page, file candidates with the existing file/URL masks
+  and size range. Directories are never followed; symlinks never download; an
+  unreadable listing is an issue, not an empty success.
+- PLAN (scheduler): `ResumeAfterQuotaDayRoll` delegates to
+  `ReaDM.Core.Engine.QuotaResumePolicy.ShouldResumeOnWindowRoll`, which requires a
+  tracked, present, still-paused row that is neither ManualPause nor IsHeld and
+  only when the quota freed. `PersistedDownload.ManualPause` (additive) is
+  restored by `OnLoaded` only for Paused rows.
+- SEAM: `--smoke-grabber-ftp-report/--smoke-grabber-ftp-url/--smoke-grabber-ftp-dir/
+  --smoke-grabber-ftp-log` runs the real Grabber against the harness fixture
+  `--ftp-serve-dir <dir>` (MLSD/LIST/RETR over real files, per-command log),
+  checks one file, starts its download, and reports `LISTING_MODE`,
+  `DIRECTORIES`, `FILES`, `SELECTED`, `ROW_STATE`, `ROW_BYTES`, `FILE_BYTES`,
+  `BYTES_MATCH`, `MLSD_COMMANDS`, `LIST_COMMANDS`, `RETR_COMMANDS`,
+  `DIRECTORY_LISTED_ONE`, `RECURSIVE` and `RESULT`. Zero recursion is proven from
+  the fixture command log: only the start directory is ever listed.
+- SEAM: `--smoke-quota-roll-report <path>` seeds one quota-paused, one ManualPause
+  and one held row in an active queue lane, rolls the quota window and reports
+  each row's state plus `PERSISTED_MANUAL_PAUSE` from `DownloadStore.Load`.
+- SEAM: `--smoke-restore-states-report <path>` seeds one Completed, one
+  Cancelled, one Error and one zero-byte Error row; the next launch reports
+  `STORE_ROWS`, `RESTORED_ROWS`, `COMPLETED`, `CANCELLED`, `ERROR`, `DEADEND`,
+  `ERROR_TEXT`, `DEADEND_TEXT`, `SOUND_EVENTS`, `SOUND_NAMES` and `RESULT`.
+- VERIFY: LIST-mode smoke `LISTING_MODE=LIST`, `DIRECTORIES=2`, `FILES=2`,
+  `SELECTED=data.bin`, `ROW_STATE=3`, `ROW_BYTES=1026`, `FILE_BYTES=1026`,
+  `BYTES_MATCH=True`, `MLSD_COMMANDS=1`, `LIST_COMMANDS=1`, `RETR_COMMANDS=1`,
+  `RECURSIVE=False`, `RESULT=pass`. Restore smoke `STORE_ROWS=4`,
+  `RESTORED_ROWS=4`, `COMPLETED=3`, `CANCELLED=4`, `ERROR=5`, `DEADEND=5`,
+  `ERROR_TEXT=seeded failure: restore must keep this text`, `SOUND_EVENTS=0`,
+  `RESULT=pass`. Quota roll: `QUOTA_ROW` resumed, `MANUAL_ROW=2` and
+  `HELD_ROW=2` stayed paused, `PERSISTED_MANUAL_PAUSE=True`. Core suite
+  454/454 with the 12 FTP-listing, 9 quota-policy and 4 new GrabberSync cases.
+- LIMIT: no recursive FTP mirroring; no FTPS/SFTP; no FTP proxy; a server without
+  SIZE is still refused for downloads; h2c (cleartext prior knowledge HTTP/2) is
+  unsupported and documented, because .NET SocketsHttpHandler cannot negotiate
+  it and enabling it would replace the download client's HTTP stack; no
+  per-site HTTP-version toggle. Shell paths are proven by runtime smokes, since
+  there is no Shell test project.

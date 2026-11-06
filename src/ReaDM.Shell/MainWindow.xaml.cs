@@ -7729,4 +7729,117 @@ public partial class MainWindow : Window
 
     private string StateSummary() => string.Join("|",
         _manager.Rows.Select(r => $"{r.FileNameText}:{(int)r.State}"));
+
+    // --- FF-0018 startup-restore smoke -------------------------------------
+    // Seeds downloads.json with one Completed, one Cancelled and one Error
+    // row, re-opens the window (OnLoaded restores from the store) and reports
+    // the states, the restored error text, and whether any failure sound was
+    // replayed. Proves restore does not rewrite Error into Paused and does not
+    // replay the startup failure sound.
+    internal void AutoSmokeRestoreStates(string report)
+    {
+        var allLoaded = DownloadStore.Load();
+        var seeded = allLoaded
+            .Where(d => d.Url.Contains("restore-seed-", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (seeded.Count == 0)
+        {
+            // A first launch seeds; every later launch (which restores those
+            // rows in OnLoaded) verifies.
+            SeedRestoreStates();
+            SmokeWrite(report, new[]
+            {
+                "SEEDED=1",
+                $"LOADED={allLoaded.Count}",
+                "RESULT=pending-restart"
+            });
+            return;
+        }
+
+        var lines = new List<string>();
+        var events = new List<string>();
+        SoundService.PlayHook = name => events.Add(name);
+
+        // OnLoaded has already restored the store into live rows, so the live
+        // collection is what proves the mapping.
+        var persisted = seeded.ToDictionary(d => d.Url, StringComparer.OrdinalIgnoreCase);
+        var live = _manager.Rows.ToList();
+
+        var completed = live.FirstOrDefault(r => r.FileNameText == "restore-seed-completed.txt");
+        var cancelled = live.FirstOrDefault(r => r.FileNameText == "restore-seed-cancelled.txt");
+        var error = live.FirstOrDefault(r => r.FileNameText == "restore-seed-error.txt");
+        var deadend = live.FirstOrDefault(r => r.FileNameText == "restore-seed-deadend.bin");
+        var restoredCount = live.Count(r => persisted.ContainsKey(r.Url));
+
+        lines.Add($"STORE_ROWS={seeded.Count}");
+        lines.Add($"RESTORED_ROWS={restoredCount}");
+        lines.Add($"COMPLETED={(completed is null ? "missing" : ((int)completed.State).ToString())}");
+        lines.Add($"CANCELLED={(cancelled is null ? "missing" : ((int)cancelled.State).ToString())}");
+        lines.Add($"ERROR={(error is null ? "missing" : ((int)error.State).ToString())}");
+        lines.Add($"DEADEND={(deadend is null ? "missing" : ((int)deadend.State).ToString())}");
+        lines.Add($"ERROR_TEXT={error?.ErrorMessage ?? ""}");
+        lines.Add($"DEADEND_TEXT={deadend?.ErrorMessage ?? ""}");
+
+        var verdict = error is not null
+            && deadend is not null
+            && error.State == DownloadState.Error
+            && !string.IsNullOrEmpty(error.ErrorMessage)
+            && deadend.State == DownloadState.Error
+            && completed is not null
+            && completed.State == DownloadState.Completed
+            && cancelled is not null
+            && cancelled.State == DownloadState.Cancelled
+            && restoredCount == 4;
+        lines.Add($"SOUND_EVENTS={events.Count}");
+        lines.Add($"SOUND_NAMES={string.Join("|", events)}");
+        SoundService.PlayHook = null;
+        lines.Add($"RESULT={(verdict && events.Count == 0 ? "pass" : "fail")}");
+        SmokeWrite(report, lines.ToArray());
+    }
+
+    private void SeedRestoreStates()
+    {
+        var rows = new List<PersistedDownload>
+        {
+            new()
+            {
+                Url = "http://127.0.0.1:1/restore-seed-completed.txt",
+                TargetPath = Path.Combine(Path.GetTempPath(), "restore-seed-completed.txt"),
+                FileName = "restore-seed-completed.txt",
+                TotalSize = 24,
+                State = DownloadState.Completed,
+                AllowOverwrite = true,
+                Description = "restore seed",
+                CompletedUtc = DateTime.UtcNow
+            },
+            new()
+            {
+                Url = "http://127.0.0.1:1/restore-seed-cancelled.txt",
+                TargetPath = Path.Combine(Path.GetTempPath(), "restore-seed-cancelled.txt"),
+                FileName = "restore-seed-cancelled.txt",
+                TotalSize = 8,
+                State = DownloadState.Cancelled
+            },
+            new()
+            {
+                Url = "http://127.0.0.1:1/restore-seed-error.txt",
+                TargetPath = Path.Combine(Path.GetTempPath(), "restore-seed-error.txt"),
+                FileName = "restore-seed-error.txt",
+                TotalSize = 12,
+                State = DownloadState.Error,
+                Error = "seeded failure: restore must keep this text"
+            },
+            new()
+            {
+                // A dead-end restore candidate: no bytes, error state, must
+                // not silently become Paused.
+                Url = "http://127.0.0.1:1/restore-seed-deadend.bin",
+                TargetPath = Path.Combine(Path.GetTempPath(), "restore-seed-deadend.bin"),
+                FileName = "restore-seed-deadend.bin",
+                State = DownloadState.Error,
+                Error = "seeded failure"
+            }
+        };
+        DownloadStore.SaveRows(rows);
+    }
 }

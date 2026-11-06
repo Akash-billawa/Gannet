@@ -24,6 +24,42 @@ public class GrabberSyncTests
     }
 
     [Fact]
+    public void LastModifiedOnlyChangeIsDownloaded()
+    {
+        var stamp = new GrabberFileStamp(100, "Thu, 29 Oct 2026 09:00:00 GMT", "",
+            "downloads/file.bin");
+
+        Assert.False(GrabberSync.NeedsDownload(
+            File(100, "Thu, 29 Oct 2026 09:00:00 GMT", ""),
+            "downloads/file.bin", 100, stamp));
+        Assert.True(GrabberSync.NeedsDownload(
+            File(100, "Thu, 29 Oct 2026 10:00:00 GMT", ""),
+            "downloads/file.bin", 100, stamp));
+    }
+
+    [Fact]
+    public void ETagOnlyChangeIsDownloaded()
+    {
+        var stamp = new GrabberFileStamp(100, "", "abc", "downloads/file.bin");
+
+        Assert.False(GrabberSync.NeedsDownload(
+            File(100, "", "abc"), "downloads/file.bin", 100, stamp));
+        Assert.True(GrabberSync.NeedsDownload(
+            File(100, "", "def"), "downloads/file.bin", 100, stamp));
+    }
+
+    [Fact]
+    public void SizeOperatorsAndSeparatorsDoNotMatterForPaths()
+    {
+        var stamp = new GrabberFileStamp(100, "Thu, 29 Oct 2026 09:00:00 GMT", "abc",
+            "downloads/file.bin");
+
+        Assert.False(GrabberSync.NeedsDownload(
+            File(100, "Thu, 29 Oct 2026 09:00:00 GMT", "abc"),
+            "downloads\\file.bin", 100, stamp));
+    }
+
+    [Fact]
     public void MissingLocalFile_IsAlwaysReportedByTheShellButTheCoreUsesSize()
     {
         // The Core rule is size based; the Shell checks File.Exists before it
@@ -76,6 +112,30 @@ public class GrabberSyncTests
 
         Assert.True(GrabberSync.NeedsDownload(
             File(100), "downloads/file.bin", 100, stamp));
+    }
+
+    [Fact]
+    public void DroppedValidatorsWithAnUnchangedSizeStillDownloads()
+    {
+        var previous = new GrabberFileStamp(100,
+            "Thu, 29 Oct 2026 09:00:00 GMT", "abc", "downloads/file.bin");
+
+        // Both the ETag and the Last-Modified disappear but the size is
+        // identical: the change state is unverifiable, so it downloads once.
+        Assert.True(GrabberSync.NeedsDownload(
+            File(100, "", ""), "downloads/file.bin", 100, previous));
+    }
+
+    [Fact]
+    public void DroppingOneValidatorButKeepingTheOtherIsComparable()
+    {
+        var previous = new GrabberFileStamp(100,
+            "Thu, 29 Oct 2026 09:00:00 GMT", "abc", "downloads/file.bin");
+
+        // The ETag is gone but Last-Modified survives and is unchanged.
+        Assert.False(GrabberSync.NeedsDownload(
+            File(100, "Thu, 29 Oct 2026 09:00:00 GMT", ""),
+            "downloads/file.bin", 100, previous));
     }
 
     [Fact]
