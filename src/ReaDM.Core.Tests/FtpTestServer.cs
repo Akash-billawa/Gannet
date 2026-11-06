@@ -18,6 +18,12 @@ public sealed class FtpTestServer : IAsyncDisposable
     private readonly bool _refusePassive;
     private readonly bool _refuseSize;
     private readonly bool _replyEpsv;
+    private readonly IReadOnlyList<FtpTestEntry> _entries;
+    private readonly bool _refuseMlsd;
+    private readonly bool _refuseList;
+    private readonly int _mlsdRefusalCode;
+    private readonly int _listingDelayMs;
+    private readonly string? _listingOverride;
     private readonly object _gate = new();
 
     private int _transfers;
@@ -25,6 +31,8 @@ public sealed class FtpTestServer : IAsyncDisposable
     private int _restCommands;
     private long _restMax;
     private int _passiveCommands;
+    private int _mlsdCommands;
+    private int _listCommands;
     private readonly List<string> _users = new();
     private readonly List<string> _passwords = new();
 
@@ -35,17 +43,28 @@ public sealed class FtpTestServer : IAsyncDisposable
     public int Transfers => Volatile.Read(ref _transfers);
     public int PortCommands => Volatile.Read(ref _portCommands);
     public int PassiveCommands => Volatile.Read(ref _passiveCommands);
+    public int MlsdCommands => Volatile.Read(ref _mlsdCommands);
+    public int ListCommands => Volatile.Read(ref _listCommands);
+    public int ListingCommands => MlsdCommands + ListCommands;
     public IReadOnlyList<string> Users { get { lock (_gate) return _users.ToList(); } }
     public IReadOnlyList<string> Passwords { get { lock (_gate) return _passwords.ToList(); } }
 
     public FtpTestServer(byte[] content, bool supportRest = true, bool refusePassive = false,
-        bool refuseSize = false, bool replyEpsv = false)
+        bool refuseSize = false, bool replyEpsv = false,
+        IReadOnlyList<FtpTestEntry>? entries = null, bool refuseMlsd = false, bool refuseList = false,
+        int mlsdRefusalCode = 502, int listingDelayMs = 0, string? listingOverride = null)
     {
         _content = content;
         _supportRest = supportRest;
         _refusePassive = refusePassive;
         _refuseSize = refuseSize;
         _replyEpsv = replyEpsv;
+        _entries = entries ?? Array.Empty<FtpTestEntry>();
+        _refuseMlsd = refuseMlsd;
+        _refuseList = refuseList;
+        _mlsdRefusalCode = mlsdRefusalCode;
+        _listingDelayMs = listingDelayMs;
+        _listingOverride = listingOverride;
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -93,6 +112,21 @@ public sealed class FtpTestServer : IAsyncDisposable
             long restOffset = 0;
             TcpListener? passive = null;
             IPEndPoint? activeTarget = null;
+
+            async Task<TcpClient?> OpenDataAsync()
+            {
+                if (passive is not null)
+                {
+                    return await passive.AcceptTcpClientAsync(_cts.Token);
+                }
+                if (activeTarget is not null)
+                {
+                    var data = new TcpClient();
+                    await data.ConnectAsync(activeTarget.Address, activeTarget.Port, _cts.Token);
+                    return data;
+                }
+                return null;
+            }
 
             try
             {
@@ -157,22 +191,66 @@ public sealed class FtpTestServer : IAsyncDisposable
                             activeTarget = ParsePort(argument);
                             await ReplyAsync(activeTarget is null ? "501 Bad PORT" : "200 PORT command successful");
                             break;
+                        case "MLSD":
+                        case "LIST":
+                        {
+                            var isMlsd = command == "MLSD";
+                            if (isMlsd) Interlocked.Increment(ref _mlsdCommands);
+                            else Interlocked.Increment(ref _listCommands);
+                            if (isMlsd && _refuseMlsd)
+                            {
+                                await ReplyAsync($"{_mlsdRefusalCode} MLSD not implemented");
+                                break;
+                            }
+                            if (!isMlsd && _refuseList)
+                            {
+                                await ReplyAsync("502 LIST not implemented");
+                                break;
+                            }
+
+                            await ReplyAsync("150 Opening ASCII mode data connection");
+                            TcpClient? listingData = null;
+                            try
+                            {
+                                listingData = await OpenDataAsync();
+                                if (listingData is null)
+                                {
+                                    await ReplyAsync("425 Use PASV or PORT first");
+                                    break;
+                                }
+                                var text = isMlsd ? BuildMlsd() : BuildList();
+                                if (_listingOverride is not null) text = _listingOverride;
+                                if (_listingDelayMs > 0)
+                                {
+                                    await Task.Delay(_listingDelayMs, _cts.Token);
+                                }
+                                var bytes = Encoding.UTF8.GetBytes(text);
+                                var dataStream = listingData.GetStream();
+                                await dataStream.WriteAsync(bytes);
+                                await dataStream.FlushAsync();
+                            }
+                            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
+                            {
+                                return;
+                            }
+                            finally
+                            {
+                                listingData?.Dispose();
+                                try { passive?.Stop(); } catch { }
+                                passive = null;
+                                activeTarget = null;
+                            }
+                            await ReplyAsync("226 Transfer complete");
+                            break;
+                        }
                         case "RETR":
                         {
                             TcpClient? data = null;
                             try
                             {
                                 await ReplyAsync("150 Opening binary mode data connection");
-                                if (passive is not null)
-                                {
-                                    data = await passive.AcceptTcpClientAsync(_cts.Token);
-                                }
-                                else if (activeTarget is not null)
-                                {
-                                    data = new TcpClient();
-                                    await data.ConnectAsync(activeTarget.Address, activeTarget.Port, _cts.Token);
-                                }
-                                else
+                                data = await OpenDataAsync();
+                                if (data is null)
                                 {
                                     await ReplyAsync("425 Use PASV or PORT first");
                                     break;
@@ -235,6 +313,54 @@ public sealed class FtpTestServer : IAsyncDisposable
                 try { passive?.Stop(); } catch { }
             }
         }
+    }
+
+    public sealed record FtpTestEntry(
+        string Name,
+        bool IsDirectory,
+        long Size = 0,
+        DateTime? Modified = null,
+        bool IsSymlink = false);
+
+    private string BuildMlsd()
+    {
+        var builder = new StringBuilder();
+        foreach (var entry in _entries)
+        {
+            var type = entry.IsSymlink ? "OS.unix=slink" : entry.IsDirectory ? "dir" : "file";
+            var modified = (entry.Modified ?? new DateTime(2026, 10, 28, 12, 0, 0, DateTimeKind.Utc))
+                .ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            builder.Append("type=").Append(type)
+                .Append(";size=").Append(entry.Size)
+                .Append(";modify=").Append(modified)
+                .Append("; ").Append(entry.Name).Append("\r\n");
+        }
+        return builder.ToString();
+    }
+
+    private string BuildList()
+    {
+        var builder = new StringBuilder();
+        builder.Append("total ").Append(_entries.Count).Append("\r\n");
+        foreach (var entry in _entries)
+        {
+            if (entry.IsSymlink)
+            {
+                builder.Append("lrwxrwxrwx 1 owner group ").Append(entry.Size)
+                    .Append(" Oct 28 12:00 ").Append(entry.Name).Append(" -> target\r\n");
+            }
+            else if (entry.IsDirectory)
+            {
+                builder.Append("drwxr-xr-x 1 owner group 0 Oct 28 12:00 ")
+                    .Append(entry.Name).Append("\r\n");
+            }
+            else
+            {
+                builder.Append("-rw-r--r-- 1 owner group ").Append(entry.Size)
+                    .Append(" Oct 28 12:00 ").Append(entry.Name).Append("\r\n");
+            }
+        }
+        return builder.ToString();
     }
 
     private static IPEndPoint? ParsePort(string argument)
