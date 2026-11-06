@@ -2554,3 +2554,30 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   it and enabling it would replace the download client's HTTP stack; no
   per-site HTTP-version toggle. Shell paths are proven by runtime smokes, since
   there is no Shell test project.
+
+## 2026-11-06 - deferred and unsupported gaps (explicit register)
+
+- REGISTER: the following gaps are documented as deferred or unsupported by
+  design. None of them is claimed done anywhere, and none is a known defect.
+- update feed: no public release feed exists; `UpdateFeedUrl` is empty by
+  default and the owner sets it at publish time. The checker performs one
+  plain-HTTPS GET with no telemetry.
+- h2c (cleartext prior-knowledge HTTP/2): unsupported. .NET's
+  SocketsHttpHandler cannot negotiate it (prior knowledge is TLS-only and the
+  handler models no cleartext upgrade), and enabling it would replace the
+  download client's HTTP stack.
+- FTPS/SFTP: unsupported; plain `ftp://` only.
+- recursive FTP mirroring: out of scope by the owner's decision; the Site
+  Grabber's ftp:// start lists one read-only directory and never follows
+  child directories.
+- FTP-crawl injection into HTTP pages: the crawler never inventing FTP
+  candidates from HTML text.
+- per-site HTTP-version toggle: unsupported; the version policy is global.
+- right-to-left (RTL) layouts: unaddressed. All surfaces and the
+  `FormattedText` call sites in ScheduleGrid/TrackingText/MainWindow hardcode
+  FlowDirection.LeftToRight, so no RTL language is offered.
+- secondary dialog bodies and error wording: remain English (the i18n scope
+  covers the primary surfaces only).
+- locale-specific number/date/currency formatting: not applied; values use
+  invariant culture.
+- Torrent category default save directory: not added.

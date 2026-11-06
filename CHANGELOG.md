@@ -39,6 +39,14 @@ This changelog is bundled with the installer and shown in-app from
   it and downloads over plain HTTP continue to use HTTP/1.1.
 - FTP covers downloads and the read-only directory listing only: no FTPS/SFTP,
   no FTP through a proxy, and no recursive mirroring of a whole FTP tree.
+- Right-to-left (RTL) layouts are not implemented: every surface, and the
+  three text-measuring call sites, assume left-to-right order, so an
+  Arabic/Hebrew/Farsi/Urdu UI is not offered. The five shipped languages are
+  all left-to-right.
+- Secondary dialog bodies and error wording remain English, and number, date
+  and currency formatting is not locale-specific.
+- The opt-in update check works but no public release feed is published yet;
+  the owner sets the feed address in settings.
 
 ### Added
 
