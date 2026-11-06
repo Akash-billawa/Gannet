@@ -228,6 +228,12 @@ public sealed class GrabberCrawlResult
     public List<GrabberIssue> Issues { get; set; } = [];
     public bool Truncated { get; set; }
     public DateTime CrawledAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Which FTP listing command answered an ftp:// start page ("MLSD" or
+    /// "LIST"); empty for an HTTP(S) crawl. Purely informational.
+    /// </summary>
+    public string ListingMode { get; set; } = "";
 }
 
 public sealed record GrabberProgress(int Pages, int Files, string CurrentUrl);

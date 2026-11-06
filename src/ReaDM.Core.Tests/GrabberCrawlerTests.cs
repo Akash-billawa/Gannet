@@ -466,11 +466,13 @@ public class GrabberCrawlerTests
     }
 
     [Fact]
-    public void NormalizeStartUrl_AssumesHttpAndRejectsOtherSchemes()
+    public void NormalizeStartUrl_AssumesHttpAcceptsFtpAndRejectsOthers()
     {
         Assert.Equal("http://example.com/", GrabberCrawler.NormalizeStartUrl("example.com"));
         Assert.Equal("https://example.com/a", GrabberCrawler.NormalizeStartUrl("https://example.com/a"));
-        Assert.Throws<ArgumentException>(() => GrabberCrawler.NormalizeStartUrl("ftp://example.com/"));
+        Assert.Equal("ftp://example.com/", GrabberCrawler.NormalizeStartUrl("ftp://example.com/"));
+        Assert.Throws<ArgumentException>(() => GrabberCrawler.NormalizeStartUrl("file:///C:/pages/"));
+        Assert.Throws<ArgumentException>(() => GrabberCrawler.NormalizeStartUrl("javascript:alert(1)"));
         Assert.Throws<ArgumentException>(() => GrabberCrawler.NormalizeStartUrl(""));
     }
 }

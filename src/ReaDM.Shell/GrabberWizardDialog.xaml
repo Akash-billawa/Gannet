@@ -61,7 +61,7 @@
                                 <TextBlock Text="Start page" Style="{StaticResource DialogSectionTitleStyle}" />
                                 <Border Style="{StaticResource DialogDividerStyle}" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
-                                           Text="Enter the address where the Grabber should start. If no scheme is given, http is assumed." />
+                                           Text="Enter the address where the Grabber should start. If no scheme is given, http is assumed. An ftp:// address lists that directory; it is read-only and is not followed deeper." />
                                 <TextBox x:Name="StartUrlBox" Padding="6,4" Margin="0,6,0,12"
                                          AutomationProperties.Name="Start page"
                                          LostFocus="OnStartUrlLostFocus"

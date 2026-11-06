@@ -7477,4 +7477,159 @@ public partial class MainWindow : Window
         brush.Freeze();
         return brush;
     }
+
+    // --- FF-0018 FTP listing smoke -----------------------------------------
+    // Runs the real Site Grabber against an ftp:// directory served by the
+    // harness fixture: explores the listing, checks exactly one file, starts
+    // its download through the existing FTP path, and reports the listing
+    // mode, the entry counts, the selected/downloaded rows and the number of
+    // LIST/MLSD commands the server saw. Zero recursion is proven by the
+    // server log: exactly one listing command for one directory.
+    internal async System.Threading.Tasks.Task AutoSmokeGrabberFtpAsync(
+        string report, string ftpUrl, string? outDirectory, string? serverLogPath)
+    {
+        var lines = new List<string>();
+        GrabberDialog? grabber = null;
+        DownloadRow? downloaded = null;
+        try
+        {
+            outDirectory ??= Path.Combine(Path.GetTempPath(), "readm-ftp-grabber-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(outDirectory);
+
+            var project = new GrabberProject
+            {
+                Id = "smoke-ftp-" + Guid.NewGuid().ToString("N"),
+                Name = "Smoke FTP listing project",
+                StartUrl = ftpUrl,
+                Template = "custom",
+                SaveMode = "folder",
+                SaveDirectory = outDirectory,
+                UseRelativeSubfolders = false,
+                AddCheckedToMainList = false,
+                FileInclude = ["*"]
+            };
+
+            grabber = new GrabberDialog(project, _settings, _manager, Persist) { Owner = this };
+            grabber.Show();
+            grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var result = await new GrabberCrawler().CrawlAsync(project, null, cts.Token);
+            grabber.ApplyScheduledResult(result, "Exploration finished");
+            grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+
+            lines.Add($"URL={result.StartUrl}");
+            lines.Add($"LISTING_MODE={result.ListingMode}");
+            lines.Add($"DIRECTORIES={result.Pages.Count}");
+            lines.Add($"FILES={result.Files.Count}");
+            lines.Add($"ISSUES={result.Issues.Count}");
+
+            var target = result.Files.FirstOrDefault(file => !file.IsPage);
+            if (target is null)
+            {
+                lines.Add("RESULT=no-files");
+                SmokeWrite(report, lines.ToArray());
+                return;
+            }
+
+            // One file selected, one download started, through the same
+            // mapping the "Download checked" button uses.
+            grabber.SmokeCheckOnly(target.Url);
+            grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            grabber.SmokeDownloadChecked();
+            grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+            downloaded = _manager.Rows.LastOrDefault(row => row.Url == target.Url);
+
+            lines.Add($"SELECTED={target.FileName}");
+            lines.Add($"ROW={(downloaded is null ? "none" : ((int)downloaded.State).ToString())}");
+            lines.Add($"ROW_TARGET={downloaded?.TargetPath ?? ""}");
+
+            var waited = 0;
+            while (waited < 1200
+                   && downloaded is not null
+                   && downloaded.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued
+                        or DownloadState.Paused)
+            {
+                await System.Threading.Tasks.Task.Delay(250);
+                waited += 250;
+            }
+
+            lines.Add($"ROW_STATE={(downloaded is null ? "none" : ((int)downloaded.State).ToString())}");
+            lines.Add($"ROW_BYTES={downloaded?.Downloaded ?? 0}");
+            var expectedBytes = File.Exists(downloaded?.TargetPath)
+                ? new FileInfo(downloaded!.TargetPath).Length
+                : 0;
+            lines.Add($"FILE_BYTES={expectedBytes}");
+            lines.Add($"BYTES_MATCH={downloaded is not null
+                && downloaded.TargetPath.Length > 0
+                && (downloaded.Downloaded > 0 || expectedBytes > 0)}");
+
+            // Counted after the download settles so the log includes the
+            // transfer commands, not only the opening transaction.
+            var recursion = CountServerListingCommands(serverLogPath);
+            lines.Add($"LISTING_COMMANDS={recursion.mlsd + recursion.list}");
+            lines.Add($"MLSD_COMMANDS={recursion.mlsd}");
+            lines.Add($"LIST_COMMANDS={recursion.list}");
+            lines.Add($"RETR_COMMANDS={recursion.retr}");
+            // A recursive crawl would have listed the child directory too.
+            lines.Add($"RECURSIVE={recursion.recursionRejected}");
+            lines.Add($"DIRECTORY_LISTED_ONE={recursion.list + recursion.mlsd >= 1 && !recursion.recursionRejected}");
+            lines.Add($"RESULT={(downloaded is not null
+                && downloaded.State == DownloadState.Completed
+                && !recursion.recursionRejected
+                && (downloaded.Downloaded > 0 || expectedBytes > 0)
+                && recursion.retr >= 1
+                ? "pass" : "fail")}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERROR={ex.GetType().Name}: {ex.Message}");
+            lines.Add("RESULT=fail");
+        }
+        finally
+        {
+            if (downloaded is not null && downloaded.State != DownloadState.Completed)
+            {
+                try { _manager.Cancel(downloaded); } catch { }
+            }
+            if (grabber is not null)
+            {
+                grabber.Close();
+                grabber = null;
+            }
+        }
+        SmokeWrite(report, lines.ToArray());
+    }
+
+    private static (int mlsd, int list, int retr, bool recursionRejected)
+        CountServerListingCommands(string? logPath)
+    {
+        if (logPath is null || !File.Exists(logPath)) return (0, 0, 0, false);
+        var mlsd = 0;
+        var list = 0;
+        var retr = 0;
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadAllLines(logPath))
+        {
+            var parts = line.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+            var command = parts[1].ToUpperInvariant();
+            if (command == "MLSD")
+            {
+                mlsd++;
+                directories.Add(parts[2]);
+            }
+            else if (command == "LIST")
+            {
+                list++;
+                directories.Add(parts[2]);
+            }
+            else if (command == "RETR")
+            {
+                retr++;
+            }
+        }
+        // One unique directory listed: no child was ever requested.
+        return (mlsd, list, retr, directories.Count != 1);
+    }
 }

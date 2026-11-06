@@ -42,6 +42,22 @@ if (hlsIdx >= 0)
     return;
 }
 
+var ftpDir = GetArg(args, "--ftp-serve-dir");
+if (ftpDir is not null)
+{
+    // Directory-listing fixture: a small RFC-naive FTP server that answers
+    // MLSD (or LIST only, with --ftp-refuse-mlsd) and RETR from real files on
+    // disk. It logs one line per command so a smoke can prove how many
+    // listings were requested.
+    var ftpPort = int.TryParse(GetArg(args, "--port"), out var fpr) ? fpr : 8794;
+    var ftpRefuse = args.Contains("--ftp-refuse-mlsd");
+    var ftpLog = GetArg(args, "--ftp-log");
+    var ftpUser = GetArg(args, "--ftp-user");
+    var ftpPass = GetArg(args, "--ftp-pass");
+    await ServeFtpAsync(ftpDir, ftpPort, ftpRefuse, ftpLog, ftpUser, ftpPass);
+    return;
+}
+
 var serveIdx = Array.FindIndex(args, a => a == "--serve");
 if (serveIdx >= 0)
 {
@@ -305,6 +321,278 @@ static async Task HandleSocks5Async(TcpClient client, string? reportPath)
     {
         try { stream.Write(new byte[] { 0x05, b, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, 0, 10); } catch { }
     }
+}
+
+/// <summary>
+/// FTP fixture used by the Site Grabber FTP-listing smoke. Serves a single
+/// read-only directory as MLSD (or LIST when --ftp-refuse-mlsd), streams files
+/// with RETR, and appends one log line per command so the report can prove how
+/// many listings happened.
+/// </summary>
+static async Task ServeFtpAsync(string directory, int port, bool refuseMlsd,
+    string? logPath, string? user, string? password)
+{
+    var root = Path.GetFullPath(directory);
+    var listener = new TcpListener(IPAddress.Any, port);
+    listener.Start();
+    Console.WriteLine($"FTP_SERVE port={port} dir={root} refuse_mlsd={refuseMlsd}");
+
+    void Log(string command, string arg)
+    {
+        if (logPath is null) return;
+        try
+        {
+            var line = $"{DateTime.UtcNow:O} {command}{(arg.Length == 0 ? "" : " " + arg)}";
+            File.AppendAllText(logPath, line + "\n");
+        }
+        catch { }
+    }
+
+    while (true)
+    {
+        TcpClient client;
+        try { client = await listener.AcceptTcpClientAsync(); }
+        catch (Exception) { return; }
+
+        _ = Task.Run(async () =>
+        {
+            using (client)
+            {
+                client.NoDelay = true;
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+
+                async Task Reply(string text)
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(text + "\r\n"));
+                    await stream.FlushAsync();
+                }
+
+                await Reply("220 ReaDM FTP smoke fixture");
+
+                TcpListener? passive = null;
+                IPEndPoint? activeTarget = null;
+                long restOffset = 0;
+                var authenticated = false;
+
+                async Task<TcpClient?> OpenDataAsync()
+                {
+                    if (passive is not null) return await passive.AcceptTcpClientAsync();
+                    if (activeTarget is not null)
+                    {
+                        var data = new TcpClient();
+                        await data.ConnectAsync(activeTarget.Address, activeTarget.Port);
+                        return data;
+                    }
+                    return null;
+                }
+
+                try
+                {
+                    while (true)
+                    {
+                        var line = await reader.ReadLineAsync();
+                        if (line is null) break;
+                        var space = line.IndexOf(' ');
+                        var command = (space < 0 ? line : line[..space]).ToUpperInvariant();
+                        var argument = space < 0 ? "" : line[(space + 1)..];
+                        Log(command, argument);
+
+                        if (command is "USER" or "PASS")
+                        {
+                            // No credentials requested: the classic anonymous
+                            // dance (331 then 230) is answered so both
+                            // credentialed and anonymous clients work.
+                            if (user is null)
+                            {
+                                await Reply(command == "USER" ? "331 Password required" : "230 Logged in");
+                                continue;
+                            }
+                            authenticated = command == "USER" || argument.Length > 0;
+                            await Reply("230 Logged in");
+                            continue;
+                        }
+                        if (user is not null && !authenticated)
+                        {
+                            await Reply("530 Not logged in");
+                            continue;
+                        }
+
+                        switch (command)
+                        {
+                            case "TYPE":
+                                await Reply("200 Type set to I");
+                                break;
+                            case "SIZE":
+                                var sizePath = SafeResolve(root, argument);
+                                await Reply(sizePath is not null && File.Exists(sizePath)
+                                    ? $"213 {new FileInfo(sizePath).Length}"
+                                    : "550 No such file");
+                                break;
+                            case "MDTM":
+                                var mdtmPath = SafeResolve(root, argument);
+                                await Reply(mdtmPath is not null && File.Exists(mdtmPath)
+                                    ? "213 20261028120000"
+                                    : "550 No such file");
+                                break;
+                            case "MLSD":
+                                if (refuseMlsd) { await Reply("502 MLSD not implemented"); break; }
+                                await Reply("150 Opening ASCII mode data connection");
+                                var listingData = await OpenDataAsync();
+                                if (listingData is not null)
+                                {
+                                    var listStream = listingData.GetStream();
+                                    await listStream.WriteAsync(Encoding.UTF8.GetBytes(BuildMlsd(root, argument)));
+                                    await listStream.FlushAsync();
+                                    listingData.Dispose();
+                                }
+                                try { passive?.Stop(); } catch { }
+                                passive = null;
+                                activeTarget = null;
+                                await Reply("226 Transfer complete");
+                                break;
+                            case "LIST":
+                                await Reply("150 Opening ASCII mode data connection");
+                                var listData = await OpenDataAsync();
+                                if (listData is not null)
+                                {
+                                    var listStream = listData.GetStream();
+                                    await listStream.WriteAsync(Encoding.UTF8.GetBytes(BuildList(root, argument)));
+                                    await listStream.FlushAsync();
+                                    listData.Dispose();
+                                }
+                                try { passive?.Stop(); } catch { }
+                                passive = null;
+                                activeTarget = null;
+                                await Reply("226 Transfer complete");
+                                break;
+                            case "PASV":
+                                try { passive?.Stop(); } catch { }
+                                passive = new TcpListener(IPAddress.Loopback, 0);
+                                passive.Start();
+                                var p = ((IPEndPoint)passive.LocalEndpoint).Port;
+                                await Reply($"227 Entering Passive Mode (127,0,0,1,{p >> 8},{p & 0xFF})");
+                                break;
+                            case "PORT":
+                                var parts = argument.Split(',');
+                                if (parts.Length != 6) { await Reply("501 Bad PORT"); break; }
+                                var portBytes = parts.Select(int.Parse).ToArray();
+                                activeTarget = new IPEndPoint(
+                                    new IPAddress(new byte[] { (byte)portBytes[0], (byte)portBytes[1],
+                                        (byte)portBytes[2], (byte)portBytes[3] }),
+                                    (portBytes[4] << 8) | portBytes[5]);
+                                await Reply("200 PORT command successful");
+                                break;
+                            case "RETR":
+                                var retrPath = SafeResolve(root, argument);
+                                if (retrPath is null || !File.Exists(retrPath))
+                                {
+                                    await Reply("550 No such file");
+                                    break;
+                                }
+                                await Reply("150 Opening binary mode data connection");
+                                var retrData = await OpenDataAsync();
+                                if (retrData is not null)
+                                {
+                                    var bytes = await File.ReadAllBytesAsync(retrPath);
+                                    var dataStream = retrData.GetStream();
+                                    var start = (int)Math.Min(restOffset, bytes.Length);
+                                    await dataStream.WriteAsync(bytes.AsMemory(start));
+                                    await dataStream.FlushAsync();
+                                    retrData.Dispose();
+                                }
+                                try { passive?.Stop(); } catch { }
+                                passive = null;
+                                activeTarget = null;
+                                restOffset = 0;
+                                await Reply("226 Transfer complete");
+                                break;
+                            case "REST":
+                                restOffset = long.TryParse(argument, out var ro) && ro >= 0 ? ro : 0;
+                                await Reply("350 Restarting at offset");
+                                break;
+                            case "ABOR":
+                                await Reply("226 Abort successful");
+                                break;
+                            case "NOOP":
+                                await Reply("200 OK");
+                                break;
+                            case "QUIT":
+                                await Reply("221 Goodbye");
+                                return;
+                            default:
+                                await Reply("502 Command not implemented");
+                                break;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Client disconnected.
+                }
+                finally
+                {
+                    try { passive?.Stop(); } catch { }
+                }
+            }
+        });
+    }
+}
+
+/// <summary>Resolves an FTP command path under the fixture root, or null on traversal.</summary>
+static string? SafeResolve(string root, string commandPath)
+{
+    if (string.IsNullOrWhiteSpace(commandPath)) return root;
+    var decoded = Uri.UnescapeDataString(commandPath);
+    var normalized = Path.GetFullPath(Path.Combine(root, decoded.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
+    var rootFull = Path.GetFullPath(root);
+    if (!normalized.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return null;
+    return normalized;
+}
+
+static string BuildMlsd(string root, string commandPath)
+{
+    var target = SafeResolve(root, commandPath) ?? root;
+    var builder = new StringBuilder();
+    if (Directory.Exists(target))
+    {
+        foreach (var directory in Directory.EnumerateDirectories(target)
+                     .Select(d => new DirectoryInfo(d)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Append("type=dir;modify=20261028120000; ")
+                .Append(directory.Name).Append("\r\n");
+        }
+        foreach (var file in Directory.EnumerateFiles(target)
+                     .Select(f => new FileInfo(f)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Append("type=file;size=").Append(file.Length)
+                .Append(";modify=20261028120000; ").Append(file.Name).Append("\r\n");
+        }
+    }
+    return builder.ToString();
+}
+
+static string BuildList(string root, string commandPath)
+{
+    var target = SafeResolve(root, commandPath) ?? root;
+    var builder = new StringBuilder();
+    builder.Append("total ").Append(2).Append("\r\n");
+    if (Directory.Exists(target))
+    {
+        foreach (var directory in Directory.EnumerateDirectories(target)
+                     .Select(d => new DirectoryInfo(d)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Append("drwxr-xr-x 1 owner group 0 Oct 28 12:00 ")
+                .Append(directory.Name).Append("\r\n");
+        }
+        foreach (var file in Directory.EnumerateFiles(target)
+                     .Select(f => new FileInfo(f)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Append("-rw-r--r-- 1 owner group ").Append(file.Length)
+                .Append(" Oct 28 12:00 ").Append(file.Name).Append("\r\n");
+        }
+    }
+    return builder.ToString();
 }
 
 static async Task ServeHlsAsync(string directory, int port, string? requireReferer, int slowMs = 0)

@@ -132,6 +132,8 @@ public partial class App : Application
         bool? smokeSaveLogin = null;
         string? catReport = null;
         string? grabberReport = null, grabberDir = null;
+        string? grabberFtpReport = null, grabberFtpUrl = null, grabberFtpOutDir = null,
+            grabberFtpServerLog = null;
         string? resumeGuardReport = null, resumeGuardDir = null, resumeGuardSource = null;
         for (var i = 0; i < e.Args.Length; i++)
         {
@@ -300,6 +302,10 @@ public partial class App : Application
                 case "--smoke-cat-report" when i + 1 < e.Args.Length: catReport = e.Args[++i]; break;
                 case "--smoke-grabber-report" when i + 1 < e.Args.Length: grabberReport = e.Args[++i]; break;
                 case "--smoke-grabber-dir" when i + 1 < e.Args.Length: grabberDir = e.Args[++i]; break;
+                case "--smoke-grabber-ftp-report" when i + 1 < e.Args.Length: grabberFtpReport = e.Args[++i]; break;
+                case "--smoke-grabber-ftp-url" when i + 1 < e.Args.Length: grabberFtpUrl = e.Args[++i]; break;
+                case "--smoke-grabber-ftp-dir" when i + 1 < e.Args.Length: grabberFtpOutDir = e.Args[++i]; break;
+                case "--smoke-grabber-ftp-log" when i + 1 < e.Args.Length: grabberFtpServerLog = e.Args[++i]; break;
                 case "--smoke-resume-guard-report" when i + 1 < e.Args.Length: resumeGuardReport = e.Args[++i]; break;
                 case "--smoke-resume-guard-dir" when i + 1 < e.Args.Length: resumeGuardDir = e.Args[++i]; break;
                 case "--smoke-resume-guard-source" when i + 1 < e.Args.Length: resumeGuardSource = e.Args[++i]; break;
@@ -656,6 +662,18 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                     window.AutoSmokeGrabber(grabberReport!, grabberDir);
+            }));
+        }
+        if (grabberFtpReport is not null && grabberFtpUrl is not null)
+        {
+            // FF-0018: read-only FTP directory listing in the real Grabber.
+            // One listing (LIST mode when the fixture refuses MLSD), one file
+            // selected and downloaded, zero recursive traversal.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                if (MainWindow is MainWindow window)
+                    await window.AutoSmokeGrabberFtpAsync(grabberFtpReport!,
+                        grabberFtpUrl!, grabberFtpOutDir, grabberFtpServerLog);
             }));
         }
         if (resumeGuardReport is not null && resumeGuardSource is not null)

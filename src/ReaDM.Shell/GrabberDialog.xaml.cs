@@ -78,6 +78,23 @@ public partial class GrabberDialog : Window
         StatusLine.Text = "Seeded result for the dialog smoke.";
     }
 
+    /// <summary>
+    /// Checks one file row by its URL and unchecks the rest. The Grabber smoke
+    /// uses this to prove only the selected file is downloaded.
+    /// </summary>
+    internal void SmokeCheckOnly(string url)
+    {
+        foreach (var row in _rows)
+        {
+            row.IsChecked = string.Equals(row.Url, url, StringComparison.OrdinalIgnoreCase);
+        }
+        UpdateActionState();
+        UpdateSummary();
+    }
+
+    /// <summary>Runs the same path the "Download checked" button runs.</summary>
+    internal void SmokeDownloadChecked() => AddChecked(startNow: true);
+
     internal int SmokeRowCount => _rows.Count;
     internal int SmokePageCount => PageTree.Items.Count;
 
@@ -152,6 +169,9 @@ public partial class GrabberDialog : Window
 
             var crawler = new GrabberCrawler();
             var result = await crawler.CrawlAsync(_project, progress, cts.Token);
+            var listingNote = result.ListingMode.Length > 0
+                ? $" (FTP {result.ListingMode})"
+                : "";
 
             if (previousChecks is not null)
             {
@@ -169,7 +189,7 @@ public partial class GrabberDialog : Window
             BuildViews();
             StatusLine.Text = result.Truncated
                 ? $"Exploration stopped at a limit: {result.Pages.Count} pages, {result.Files.Count} files."
-                : $"Exploration finished: {result.Pages.Count} pages, {result.Files.Count} files.";
+                : $"Exploration finished: {result.Pages.Count} pages, {result.Files.Count} files.{listingNote}";
         }
         catch (OperationCanceledException)
         {
@@ -252,6 +272,7 @@ public partial class GrabberDialog : Window
         };
         if (issues > 0) parts.Add($"{issues} issue{(issues == 1 ? "" : "s")}");
         if (_result.Truncated) parts.Add("limit reached");
+        if (_result.ListingMode.Length > 0) parts.Add($"FTP {_result.ListingMode} listing");
         SummaryText.Text = string.Join(" · ", parts);
         if (EmptyHint is not null)
         {

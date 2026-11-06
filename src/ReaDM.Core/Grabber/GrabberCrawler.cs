@@ -12,7 +12,8 @@ namespace ReaDM.Core.Grabber;
 /// other sites), collects HTTP(S)/FTP file candidates, probes their size and
 /// type, and maps each result to a relative local path. Payloads are never
 /// written here: checked results are handed to the normal DownloadManager by
-/// the Shell.
+/// the Shell. An ftp:// start URL is a read-only directory listing: one listing
+/// becomes one page plus its file entries, and directories are never followed.
 /// </summary>
 public sealed class GrabberCrawler
 {
@@ -59,9 +60,10 @@ public sealed class GrabberCrawler
         }
 
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
+            || uri.Scheme is not ("http" or "https" or "ftp"))
         {
-            throw new ArgumentException("Start page must be an http or https URL.", nameof(input));
+            throw new ArgumentException(
+                "Start page must be an http, https or ftp URL.", nameof(input));
         }
         return uri.AbsoluteUri;
     }
@@ -98,6 +100,12 @@ public sealed class GrabberCrawler
         ArgumentNullException.ThrowIfNull(project);
         var start = new Uri(NormalizeStartUrl(project.StartUrl));
 
+        if (FtpProtocol.IsFtp(start))
+        {
+            return await FtpListingCrawl.RunAsync(this, project, start, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var owned = _client is null
             ? CreateClient(project.LoginUser, project.LoginPassword)
             : null;
@@ -109,6 +117,99 @@ public sealed class GrabberCrawler
         finally
         {
             owned?.Dispose();
+        }
+    }
+
+    /// <summary>Shared file-name mask test used by both crawl paths.</summary>
+    internal static bool FileMaskMatches(string pattern, Uri start, string startFileName,
+        string fileName, string url)
+    {
+        var expanded = ExpandStartPage(pattern, start, startFileName);
+        return Wildcard.IsMatch(expanded, fileName) || Wildcard.IsMatch(expanded, url);
+    }
+
+    /// <summary>Project include/exclude masks for download candidates.</summary>
+    internal static bool MatchesFileMasks(GrabberProject project, Uri start, string[] include,
+        string[] exclude, string fileName, string url)
+    {
+        var startFileName = FileNameFor(start);
+        if (include.Length > 0
+            && !include.Any(pattern => FileMaskMatches(pattern, start, startFileName, fileName, url)))
+        {
+            return false;
+        }
+        return !exclude.Any(pattern => FileMaskMatches(pattern, start, startFileName, fileName, url));
+    }
+
+    /// <summary>Project include/exclude masks applied to the whole URL.</summary>
+    internal static bool MatchesUrlMasks(string[] include, string[] exclude, string url)
+    {
+        if (include.Length > 0 && !include.Any(pattern => Wildcard.IsMatch(pattern, url))) return false;
+        return !exclude.Any(pattern => Wildcard.IsMatch(pattern, url));
+    }
+
+    /// <summary>Project min/max file size range, null = unknown and always kept.</summary>
+    /// <summary>File name of the last path segment of a URL.</summary>
+    internal static string FileNameFor(Uri uri)
+    {
+        var path = uri.AbsolutePath;
+        var name = path[(path.LastIndexOf('/') + 1)..];
+        name = Uri.UnescapeDataString(name);
+        return string.IsNullOrWhiteSpace(name) ? "index.html" : name;
+    }
+
+    internal static bool MatchesSizeRange(GrabberProject project, long? size)
+    {
+        if (size is null) return true;
+        if (project.MinFileSize > 0 && size < project.MinFileSize) return false;
+        if (project.MaxFileSize > 0 && size > project.MaxFileSize) return false;
+        return true;
+    }
+
+    internal static string ExpandStartPage(string pattern, Uri start, string startFileName)
+    {
+        if (!pattern.Contains("<start page>", StringComparison.OrdinalIgnoreCase)) return pattern;
+        var replacement = pattern.Contains('/') ? start.AbsoluteUri : startFileName;
+        return pattern.Replace("<start page>", replacement, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string MakeUniquePath(string relative, HashSet<string> used)
+    {
+        if (used.Add(relative)) return relative;
+
+        var directory = Path.GetDirectoryName(relative) ?? "";
+        var fileName = Path.GetFileName(relative);
+        var unique = GrabberPaths.MakeUniqueFileName(fileName, candidate =>
+        {
+            var path = directory.Length == 0 ? candidate : Path.Combine(directory, candidate);
+            return used.Contains(path);
+        });
+        var full = directory.Length == 0 ? unique : Path.Combine(directory, unique);
+        used.Add(full);
+        return full;
+    }
+
+    /// <summary>Assigns collision-free local paths to every file and page.</summary>
+    internal static void AssignLocalPaths(GrabberCrawlResult result, GrabberProject project)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in result.Files)
+        {
+            var relative = GrabberPaths.BuildRelativePath(file.Url, project.UseRelativeSubfolders,
+                file.IsPage, file.IsPage ? null : file.FileName);
+            file.LocalPath = MakeUniquePath(relative, used);
+        }
+
+        foreach (var page in result.Pages)
+        {
+            var match = result.Files.FirstOrDefault(file => file.IsPage && file.Url == page.Url);
+            if (match is not null && match.LocalPath.Length > 0)
+            {
+                page.LocalPath = match.LocalPath;
+                continue;
+            }
+            var relative = GrabberPaths.BuildRelativePath(page.Url, project.UseRelativeSubfolders, true);
+            page.LocalPath = MakeUniquePath(relative, used);
         }
     }
 
@@ -666,46 +767,13 @@ public sealed class GrabberCrawler
             return !_pageExclude.Any(pattern => Wildcard.IsMatch(pattern, url));
         }
 
-        private bool MatchesFileFilters(string fileName, string url)
-        {
-            if (_fileInclude.Length > 0
-                && !_fileInclude.Any(pattern => MatchesFileMask(pattern, fileName, url)))
-            {
-                return false;
-            }
-            return !_fileExclude.Any(pattern => MatchesFileMask(pattern, fileName, url));
-        }
+        private bool MatchesFileFilters(string fileName, string url) =>
+            MatchesFileMasks(_project, _start, _fileInclude, _fileExclude, fileName, url);
 
-        private bool MatchesFileMask(string pattern, string fileName, string url)
-        {
-            pattern = ExpandStartPage(pattern);
-            return Wildcard.IsMatch(pattern, fileName) || Wildcard.IsMatch(pattern, url);
-        }
+        private bool MatchesUrlFilters(string url) =>
+            MatchesUrlMasks(_urlInclude, _urlExclude, url);
 
-        private bool MatchesUrlFilters(string url)
-        {
-            if (_urlInclude.Length > 0
-                && !_urlInclude.Any(pattern => Wildcard.IsMatch(pattern, url)))
-            {
-                return false;
-            }
-            return !_urlExclude.Any(pattern => Wildcard.IsMatch(pattern, url));
-        }
-
-        private bool MatchesSize(long? size)
-        {
-            if (size is null) return true;
-            if (_project.MinFileSize > 0 && size < _project.MinFileSize) return false;
-            if (_project.MaxFileSize > 0 && size > _project.MaxFileSize) return false;
-            return true;
-        }
-
-        private string ExpandStartPage(string pattern)
-        {
-            if (!pattern.Contains("<start page>", StringComparison.OrdinalIgnoreCase)) return pattern;
-            var replacement = pattern.Contains('/') ? _start.AbsoluteUri : FileNameFor(_start);
-            return pattern.Replace("<start page>", replacement, StringComparison.OrdinalIgnoreCase);
-        }
+        private bool MatchesSize(long? size) => MatchesSizeRange(_project, size);
 
         private bool IsCurrentSite(Uri uri)
         {
@@ -736,44 +804,7 @@ public sealed class GrabberCrawler
                 || uri.AbsolutePath.Equals(prefix.TrimEnd('/'), StringComparison.Ordinal);
         }
 
-        private void AssignLocalPaths()
-        {
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in _result.Files)
-            {
-                var relative = GrabberPaths.BuildRelativePath(file.Url, _project.UseRelativeSubfolders,
-                    file.IsPage, file.IsPage ? null : file.FileName);
-                file.LocalPath = MakeUnique(relative, used);
-            }
-
-            foreach (var page in _result.Pages)
-            {
-                var match = _result.Files.FirstOrDefault(file => file.IsPage && file.Url == page.Url);
-                if (match is not null && match.LocalPath.Length > 0)
-                {
-                    page.LocalPath = match.LocalPath;
-                    continue;
-                }
-                var relative = GrabberPaths.BuildRelativePath(page.Url, _project.UseRelativeSubfolders, true);
-                page.LocalPath = MakeUnique(relative, used);
-            }
-        }
-
-        private static string MakeUnique(string relative, HashSet<string> used)
-        {
-            if (used.Add(relative)) return relative;
-
-            var directory = Path.GetDirectoryName(relative) ?? "";
-            var fileName = Path.GetFileName(relative);
-            var unique = GrabberPaths.MakeUniqueFileName(fileName, candidate =>
-            {
-                var path = directory.Length == 0 ? candidate : Path.Combine(directory, candidate);
-                return used.Contains(path);
-            });
-            var full = directory.Length == 0 ? unique : Path.Combine(directory, unique);
-            used.Add(full);
-            return full;
-        }
+        private void AssignLocalPaths() => GrabberCrawler.AssignLocalPaths(_result, _project);
 
         private void Report(Uri url) =>
             _progress?.Report(new GrabberProgress(_result.Pages.Count, _result.Files.Count,
@@ -984,6 +1015,195 @@ public sealed class GrabberCrawler
             length = pattern.Length;
             return true;
         }
+    }
+
+    /// <summary>
+    /// One ftp:// start URL listing. Exactly one listing is requested (MLSD, or
+    /// LIST when the server refuses MLSD); the directory becomes one page, its
+    /// file entries become candidates, and directories are never followed.
+    /// </summary>
+    private sealed class FtpListingCrawl
+    {
+        private readonly GrabberProject _project;
+        private readonly Uri _start;
+        private readonly IProgress<GrabberProgress>? _progress;
+        private readonly Action<string>? _log;
+        private readonly GrabberCrawlResult _result = new();
+        private readonly string[] _fileInclude;
+        private readonly string[] _fileExclude;
+        private readonly string[] _urlInclude;
+        private readonly string[] _urlExclude;
+
+        private FtpListingCrawl(GrabberProject project, Uri start,
+            IProgress<GrabberProgress>? progress, Action<string>? log)
+        {
+            _project = project;
+            _start = start;
+            _progress = progress;
+            _log = log;
+            _fileInclude = Expand(project.FileInclude);
+            _fileExclude = Expand(project.FileExclude);
+            _urlInclude = Expand(project.DownloadUrlInclude);
+            _urlExclude = Expand(project.DownloadUrlExclude);
+        }
+
+        public static async Task<GrabberCrawlResult> RunAsync(GrabberCrawler crawler,
+            GrabberProject project, Uri start, IProgress<GrabberProgress>? progress,
+            CancellationToken ct)
+        {
+            var crawl = new FtpListingCrawl(project, start, progress, crawler._log);
+            return await crawl.RunAsync(ct).ConfigureAwait(false);
+        }
+
+        private async Task<GrabberCrawlResult> RunAsync(CancellationToken ct)
+        {
+            _result.StartUrl = _start.AbsoluteUri;
+
+            var directoryTitle = FileNameFor(_start);
+            _result.Pages.Add(new GrabberPage
+            {
+                Url = _start.AbsoluteUri,
+                Depth = 0,
+                Title = directoryTitle,
+                LinkCount = 0,
+                LocalPath = directoryTitle
+            });
+            Report(_start);
+
+            FtpListingResult listing;
+            try
+            {
+                var credentials = FtpCredentials.Resolve(_start,
+                    _project.LoginUser, _project.LoginPassword);
+                listing = await FtpListingClient.ListAsync(_start, credentials, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancellation is the caller's decision, not a crawl issue.
+                throw;
+            }
+            catch (Exception ex) when (ex is FtpProtocolException or IOException or UriFormatException)
+            {
+                // An unreadable directory is an issue, never an empty success.
+                AddIssue(_start, ex.Message);
+                return Finish();
+            }
+
+            _result.ListingMode = listing.Mode == FtpListingMode.Mlsd ? "MLSD" : "LIST";
+            _log?.Invoke($"{_start.AbsoluteUri}: listing answered by {_result.ListingMode}");
+            foreach (var issue in listing.Issues) AddIssue(_start, issue);
+
+            foreach (var entry in listing.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                // Read-only listing: directories are shown as pages but are
+                // never requested, so there is no traversal at all.
+                if (entry.IsDirectory)
+                {
+                    _result.Pages.Add(new GrabberPage
+                    {
+                        Url = BuildEntryUri(entry).AbsoluteUri,
+                        ParentUrl = _start.AbsoluteUri,
+                        Depth = 1,
+                        Title = entry.Name,
+                        LinkCount = 0,
+                        IsExternal = false,
+                        LocalPath = GrabberPaths.SanitizeSegment(entry.Name)
+                    });
+                    continue;
+                }
+
+                if (entry.IsSymbolicLink) continue;
+                if (_result.Files.Count >= MaxFiles) { _result.Truncated = true; continue; }
+
+                AddFile(entry);
+            }
+
+            if (listing.Entries.Count == 0 && listing.Issues.Count > 0)
+            {
+                // Every line was unreadable: report the directory as failed
+                // rather than claiming an empty listing.
+                AddIssue(_start, "The directory listing could not be parsed.");
+            }
+
+            return Finish();
+        }
+
+        private void AddFile(FtpListingEntry entry)
+        {
+            var url = BuildEntryUri(entry).AbsoluteUri;
+            if (!MatchesUrlMasks(_urlInclude, _urlExclude, url)) return;
+            if (!MatchesFileMasks(_project, _start, _fileInclude, _fileExclude, entry.Name, url))
+            {
+                return;
+            }
+            if (!MatchesSizeRange(_project, entry.Size)) return;
+
+            _result.Files.Add(new GrabberFile
+            {
+                Url = url,
+                FileName = entry.Name,
+                Referrer = _start.AbsoluteUri,
+                Description = entry.Name,
+                Size = entry.Size,
+                ContentType = GuessContentType(entry.Name),
+                LastModified = entry.LastModifiedText,
+                IsPage = false,
+                IsChecked = true,
+                LocalPath = GrabberPaths.BuildRelativePath(url,
+                    _project.UseRelativeSubfolders, false, entry.Name)
+            });
+            Report(new Uri(url));
+        }
+
+        private Uri BuildEntryUri(FtpListingEntry entry)
+        {
+            var builder = new UriBuilder(_start) { Path = entry.Path, Query = "", Fragment = "" };
+            return builder.Uri;
+        }
+
+        private GrabberCrawlResult Finish()
+        {
+            AssignLocalPaths(_result, _project);
+            _result.CrawledAt = DateTime.UtcNow;
+            return _result;
+        }
+
+        private const int MaxFiles = 5000;
+
+        private static string GuessContentType(string fileName) =>
+            Path.GetExtension(fileName).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".png" => "image/png",
+                ".gif" => "image/gif",
+                ".bmp" => "image/bmp",
+                ".webp" => "image/webp",
+                ".tif" or ".tiff" => "image/tiff",
+                ".pdf" => "application/pdf",
+                ".zip" => "application/zip",
+                ".txt" => "text/plain",
+                ".mp3" => "audio/mpeg",
+                ".mp4" => "video/mp4",
+                ".html" or ".htm" => "text/html",
+                _ => ""
+            };
+
+        private void Report(Uri url) => _progress?.Report(
+            new GrabberProgress(_result.Pages.Count, _result.Files.Count, url.AbsoluteUri));
+
+        private void AddIssue(Uri url, string message)
+        {
+            _result.Issues.Add(new GrabberIssue { Url = url.AbsoluteUri, Message = message });
+            _log?.Invoke($"{url.AbsoluteUri}: {message}");
+        }
+
+        private static string[] Expand(IEnumerable<string> masks) =>
+            masks.SelectMany(mask => mask.Split(','))
+                .Select(mask => mask.Trim())
+                .Where(mask => mask.Length > 0)
+                .ToArray();
     }
 
     private static class Wildcard
