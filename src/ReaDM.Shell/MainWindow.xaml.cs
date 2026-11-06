@@ -1530,6 +1530,7 @@ public partial class MainWindow : Window
                 IsHeld = saved.Held && saved.State != DownloadState.Completed
             };
             row.ManualPause = saved.ManualPause && saved.State == DownloadState.Paused;
+            row.IsDeferred = saved.IsDeferred && saved.State == DownloadState.Queued;
             if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
             row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
             if (saved.State == DownloadState.Error)

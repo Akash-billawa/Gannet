@@ -392,6 +392,9 @@ public sealed class DownloadManager
     public void EnqueueDeferred(DownloadRow row)
     {
         row.IsHeld = false;
+        // "Add Later" parks the row in the lane queue without ever opening the
+        // limiter, so it must also be immune to the periodic PumpQueued tick.
+        row.IsDeferred = true;
         lock (_gate)
         {
             if (_queue.Contains(row)) return;
@@ -404,8 +407,10 @@ public sealed class DownloadManager
     public void Enqueue(DownloadRow row, bool jumpFront = false)
     {
         // Any explicit start path ends the unconfirmed-batch hold. Automatic
-        // scheduling filters held rows out before it calls Enqueue.
+        // scheduling filters held rows out before it calls Enqueue. An explicit
+        // enqueue is also an explicit start, so the deferred flag goes away.
         row.IsHeld = false;
+        row.IsDeferred = false;
         lock (_gate)
         {
             if (_queue.Contains(row)) return;
@@ -423,14 +428,18 @@ public sealed class DownloadManager
             var max = Math.Clamp(_settings().MaxConcurrentDownloads, 1, 20);
             while (ActiveRuns < max && _queue.Count > 0)
             {
-                var row = _queue[0];
                 if (QuotaReached(_settings()))
                 {
                     // Daily quota consumed: the queued row keeps its place in
                     // line and the pump waits for the day to roll over.
                     break;
                 }
-                _queue.RemoveAt(0);
+                // Deferred rows hold their place in line but are never started
+                // by a pump: they run only on an explicit Resume or lane Start.
+                var next = _queue.FindIndex(r => !r.IsDeferred);
+                if (next < 0) break;
+                var row = _queue[next];
+                _queue.RemoveAt(next);
                 ActiveRuns++;
                 row.SetTerminated(DownloadState.Running);
                 _persist();
@@ -1790,6 +1799,13 @@ public sealed class DownloadManager
         // EnqueueDeferred intentionally never opened the limiter. Starting the
         // lane must pump them, otherwise a queue containing only deferred work
         // is marked active and then never runs.
+        foreach (var row in Rows)
+        {
+            if (string.Equals(row.Queue, queue, StringComparison.OrdinalIgnoreCase) && row.IsDeferred)
+            {
+                row.IsDeferred = false;
+            }
+        }
         Pump();
         return tracked.ToList();
     }
@@ -1816,6 +1832,8 @@ public sealed class DownloadManager
         // this because the row already sits in _queue.
         if (row.State == DownloadState.Queued)
         {
+            // An explicit resume is an explicit start: the deferred flag goes.
+            row.IsDeferred = false;
             lock (_gate)
             {
                 if (_queue.Remove(row)) _queue.Insert(0, row);

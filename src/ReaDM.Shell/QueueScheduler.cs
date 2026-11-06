@@ -72,14 +72,19 @@ public partial class MainWindow
     private void ResumeAfterQuotaDayRoll()
     {
         var today = QuotaResumePolicy.WindowKey(DateTime.Today);
+        // Only a genuine window roll frees the queue. Re-pumping on every tick
+        // would start deferred (Add Later / CLI /a) rows within a second of them
+        // being added, which is exactly what "deferred" promises not to do.
+        var before = QuotaWindowStamp(_settings);
         _manager.EnsureQuotaWindow(_settings);
+        var rolled = !string.Equals(before, QuotaWindowStamp(_settings), StringComparison.Ordinal);
         // A new window (day, or hour when the hourly meter is selected) frees
         // only the rows the quota itself stopped. A user paused row and a row
         // held for a browser click stay paused regardless of the quota.
         var quotaReached = _manager.QuotaReached(_settings);
         if (!quotaReached)
         {
-            _manager.PumpQueued();
+            if (rolled) _manager.PumpQueued();
             foreach (var pair in _queueRuntime)
             {
                 if (!pair.Value.Active) continue;
@@ -105,6 +110,12 @@ public partial class MainWindow
         }
         LogQueueScheduler($"QUOTA_DAY={today}");
     }
+
+    /// <summary>The stamp the active quota window is keyed on (day or hour).</summary>
+    private static string QuotaWindowStamp(AppSettings settings)
+        => string.Equals(settings.QuotaWindow, "hour", StringComparison.OrdinalIgnoreCase)
+            ? settings.QuotaHourStamp
+            : settings.QuotaDayStamp;
 
     private void EvaluateQueue(QueueDefinition def, DateTime now)
     {

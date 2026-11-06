@@ -572,6 +572,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // decision that stays out of the queue's reach: the lane can drain, but the
     // row is never retried or resumed by the scheduler.
     internal bool ManualPause { get; set; }
+    // True while the row waits in the lane queue without ever being started
+    // (Add Later / CLI /a). A deferred row holds its place in the queue but the
+    // pump must not start it: it runs only on an explicit Resume or lane Start.
+    internal bool IsDeferred { get; set; }
     // Non-persisted one-shot: set when a running row is paused only so a
     // delete or overwrite can settle it before removal. The pause sound is a
     // user-facing cue for a real pause, not for a row that is going away.
@@ -1375,6 +1379,9 @@ public sealed class PersistedDownload
     // it, so it has to survive a restart. Older stores omit this field (false),
     // which reproduces the old behaviour for rows saved before it existed.
     public bool ManualPause { get; set; }
+    // A row added with Add Later / CLI /a: queued but not started, so it must
+    // survive a restart without being pumped. Older stores omit it (false).
+    public bool IsDeferred { get; set; }
 }
 
 // Persisted task-table layout: column order, hidden columns and widths,
@@ -1443,7 +1450,8 @@ public static class DownloadStore
                 DashAudioId = row.DashAudioId,
                 DashTextId = row.DashTextId,
                 Held = row.IsHeld,
-                ManualPause = row.ManualPause
+                ManualPause = row.ManualPause,
+                IsDeferred = row.IsDeferred
             });
         }
         return SaveRows(list, allowEmpty);
