@@ -57,8 +57,8 @@ public partial class GrabberDialog : Window
         if (_result is { } loaded)
         {
             StatusLine.Text = loaded.Pages.Count > 0
-                ? $"Loaded the saved results from {loaded.CrawledAt.ToLocalTime():g}."
-                : "Choose Start exploring to scan the site.";
+                ? Strings.Format("g-saved-results", loaded.CrawledAt.ToLocalTime().ToString("g"))
+                : Strings.Get("g-choose-start-explore");
         }
     }
 
@@ -75,7 +75,7 @@ public partial class GrabberDialog : Window
         _result = result;
         BuildViews();
         UpdateActionState();
-        StatusLine.Text = "Seeded result for the dialog smoke.";
+        StatusLine.Text = Strings.Get("g-seeded-smoke");
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public partial class GrabberDialog : Window
         if (_isExploring)
         {
             _crawlCts?.Cancel();
-            StatusLine.Text = "Stopping exploration…";
+            StatusLine.Text = Strings.Get("g-stopping");
             return;
         }
         await ExploreAsync(preserveChecks: false);
@@ -163,7 +163,7 @@ public partial class GrabberDialog : Window
         {
             var progress = new Progress<GrabberProgress>(value =>
             {
-                StatusLine.Text = $"Exploring… {value.Pages} pages, {value.Files} files · " +
+                StatusLine.Text = Strings.Format("g-exploring", value.Pages, value.Files) +
                     Shorten(value.CurrentUrl);
             });
 
@@ -188,16 +188,16 @@ public partial class GrabberDialog : Window
             TrySaveResult();
             BuildViews();
             StatusLine.Text = result.Truncated
-                ? $"Exploration stopped at a limit: {result.Pages.Count} pages, {result.Files.Count} files."
-                : $"Exploration finished: {result.Pages.Count} pages, {result.Files.Count} files.{listingNote}";
+                ? Strings.Format("g-stopped-at-limit", result.Pages.Count, result.Files.Count)
+                : Strings.Format("g-finished", result.Pages.Count, result.Files.Count, listingNote);
         }
         catch (OperationCanceledException)
         {
-            StatusLine.Text = "Exploration stopped.";
+            StatusLine.Text = Strings.Get("g-stopped");
         }
         catch (Exception ex)
         {
-            StatusLine.Text = "Exploration failed: " + ex.Message;
+            StatusLine.Text = Strings.Format("g-failed", ex.Message);
         }
         finally
         {
@@ -265,14 +265,14 @@ public partial class GrabberDialog : Window
 
         var parts = new List<string>
         {
-            $"{pageCount} page{(pageCount == 1 ? "" : "s")}",
-            $"{fileCount} file{(fileCount == 1 ? "" : "s")}",
-            $"{checkedCount} checked",
+            Strings.Format("g-summary-pages", pageCount),
+            Strings.Format("g-summary-files", fileCount),
+            Strings.Format("g-summary-checked", checkedCount),
             FormatSize(bytes)
         };
-        if (issues > 0) parts.Add($"{issues} issue{(issues == 1 ? "" : "s")}");
-        if (_result.Truncated) parts.Add("limit reached");
-        if (_result.ListingMode.Length > 0) parts.Add($"FTP {_result.ListingMode} listing");
+        if (issues > 0) parts.Add(Strings.Format("g-summary-issues", issues));
+        if (_result.Truncated) parts.Add(Strings.Get("g-summary-limit"));
+        if (_result.ListingMode.Length > 0) parts.Add(Strings.Format("g-summary-ftp", _result.ListingMode));
         SummaryText.Text = string.Join(" · ", parts);
         if (EmptyHint is not null)
         {
@@ -287,10 +287,10 @@ public partial class GrabberDialog : Window
         var hasRows = _rows.Count > 0;
         var hasChecked = _rows.Any(row => row.IsChecked);
         var idle = !_isExploring && !_scheduledBusy;
-        ExploreButton.Content = _isExploring ? "Stop exploring" : "Start exploring";
+        ExploreButton.Content = _isExploring ? Strings.Get("g-stop-exploring") : Strings.Get("g-start-exploring");
         ExploreButton.ToolTip = _isExploring
-            ? "Stop the current exploration; already explored pages stay listed."
-            : "Explore the project's start page and collect matching files.";
+            ? Strings.Get("g-stop-explore-tip")
+            : Strings.Get("g-start-explore-tip");
         ExploreButton.IsEnabled = !_scheduledBusy;
         CheckAllButton.IsEnabled = hasRows && idle;
         UncheckAllButton.IsEnabled = hasChecked && idle;
@@ -474,7 +474,7 @@ public partial class GrabberDialog : Window
         var checkedRows = _rows.Where(row => row.IsChecked).ToList();
         if (checkedRows.Count == 0)
         {
-            StatusLine.Text = "No files are checked.";
+            StatusLine.Text = Strings.Get("g-no-checked");
             return;
         }
 
@@ -482,7 +482,7 @@ public partial class GrabberDialog : Window
             _manager.Rows.Select(row => row.TargetPath));
         if (!planner.CanPlace)
         {
-            StatusLine.Text = "Choose a save folder in the Grabber wizard first.";
+            StatusLine.Text = Strings.Get("g-choose-save");
             return;
         }
 
@@ -542,10 +542,10 @@ public partial class GrabberDialog : Window
 
         var parts = new List<string>
         {
-            $"{(startNow ? "Started" : "Added")} {added} checked file{(added == 1 ? "" : "s")}"
+            Strings.Format("g-checked-started-added", Strings.Get(startNow ? "g-started-word" : "g-added-word"), added, (added == 1 ? "" : "s"))
         };
-        if (skipped > 0) parts.Add($"{skipped} already in the list");
-        if (failed > 0) parts.Add($"{failed} failed");
+        if (skipped > 0) parts.Add(Strings.Format("g-already-list", skipped));
+        if (failed > 0) parts.Add(Strings.Format("g-failed-count", failed));
         StatusLine.Text = string.Join(" · ", parts) + ".";
     }
 
@@ -567,11 +567,11 @@ public partial class GrabberDialog : Window
             _project.Name,
             _project.StartUrl,
             "",
-            $"Pages explored: {_result.Pages.Count}",
-            $"Files found: {files.Count} ({checkedCount} checked)",
-            $"Total size: {FormatSize(bytes)}",
-            $"Issues: {_result.Issues.Count}",
-            $"Explored: {_result.CrawledAt.ToLocalTime():g}"
+            Strings.Format("g-stats-pages", _result.Pages.Count),
+            Strings.Format("g-stats-files", files.Count, checkedCount),
+            Strings.Format("g-stats-total-size", FormatSize(bytes)),
+            Strings.Format("g-stats-issues", _result.Issues.Count),
+            Strings.Format("g-stats-explored", _result.CrawledAt.ToLocalTime().ToString("g"))
         };
 
         var byType = files
@@ -583,18 +583,18 @@ public partial class GrabberDialog : Window
         if (byType.Count > 0)
         {
             lines.Add("");
-            lines.Add("Top types:");
+            lines.Add(Strings.Get("g-stats-top-types"));
             lines.AddRange(byType.Select(group => $"  {group.Key}: {group.Count()}"));
         }
         if (_result.Issues.Count > 0)
         {
             lines.Add("");
-            lines.Add("First issues:");
+            lines.Add(Strings.Get("g-stats-first-issues"));
             lines.AddRange(_result.Issues.Take(5).Select(issue =>
                 $"  {issue.Message} — {Shorten(issue.Url)}"));
         }
 
-        MessageBox.Show(this, string.Join(Environment.NewLine, lines), "Grabber statistics",
+        MessageBox.Show(this, string.Join(Environment.NewLine, lines), Strings.Get("g-stats-title"),
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
@@ -628,7 +628,7 @@ public partial class GrabberDialog : Window
         try
         {
             Clipboard.SetText(text);
-            StatusLine.Text = "Copied to the clipboard.";
+            StatusLine.Text = Strings.Get("g-copied-clipboard");
         }
         catch (Exception ex)
         {
@@ -782,7 +782,7 @@ public sealed class GrabberFileRow : INotifyPropertyChanged
     internal void ResetThumbnail()
     {
         ThumbnailImage = null;
-        ThumbnailHint = GrabberThumbnails.IsImageFile(Name) ? "Not available" : "Not an image file";
+        ThumbnailHint = GrabberThumbnails.IsImageFile(Name) ? Strings.Get("g-thumbnail-not-available") : Strings.Get("g-thumbnail-not-image");
     }
 
     public static string TypeLabel(GrabberFile file)
@@ -793,7 +793,7 @@ public sealed class GrabberFileRow : INotifyPropertyChanged
         var contentType = file.ContentType;
         var slash = contentType.IndexOf('/');
         if (slash >= 0 && slash + 1 < contentType.Length) return contentType[(slash + 1)..].ToUpperInvariant();
-        return contentType.Length > 0 ? contentType.ToUpperInvariant() : "File";
+        return contentType.Length > 0 ? contentType.ToUpperInvariant() : Strings.Get("g-col-file");
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

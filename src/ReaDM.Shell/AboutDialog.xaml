@@ -1,7 +1,7 @@
 <Window x:Class="ReaDM.Shell.AboutDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="About ReaDM" Icon="app.ico" Width="380" Height="210"
+        Title="About ReaDM" Icon="app.ico" Width="380" SizeToContent="Height" MinHeight="230"
         WindowStartupLocation="CenterOwner"
         Style="{StaticResource DialogWindowStyle}"
         AutomationProperties.Name="About ReaDM">
@@ -38,8 +38,11 @@
                 </Button>
             </Grid>
 
-            <!-- Body: 44pt identity mark + title/version + two-line manifesto. -->
-            <Grid Grid.Row="1" Margin="20">
+            <!-- Body: 44pt identity mark + title/version + two-line manifesto.
+                 A ScrollViewer keeps every line visible regardless of DPI, scale or
+                 wrapped-status length; the footer stays pinned below. -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="20">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="44" />
                     <ColumnDefinition Width="16" />
@@ -78,6 +81,7 @@
                                Text="Checking for updates is optional." />
                 </StackPanel>
             </Grid>
+            </ScrollViewer>
 
             <!-- Footer: the single commit action, plus the opt-in update check
                  and the bundled changelog. The download link only appears when

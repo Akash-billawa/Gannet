@@ -194,7 +194,7 @@ public partial class GrabberWizardDialog : Window
             }
             if (string.IsNullOrWhiteSpace(ProjectNameBox.Text))
             {
-                ErrorLabel.Text = "Enter a project name.";
+                ErrorLabel.Text = Strings.Get("gw-err-project-name");
                 ProjectNameBox.Focus();
                 return false;
             }
@@ -205,13 +205,13 @@ public partial class GrabberWizardDialog : Window
         {
             if (FolderRadio.IsChecked == true && string.IsNullOrWhiteSpace(FolderBox.Text))
             {
-                ErrorLabel.Text = "Choose the folder that receives the downloaded files.";
+                ErrorLabel.Text = Strings.Get("gw-err-folder");
                 FolderBox.Focus();
                 return false;
             }
             if (OneCategoryRadio.IsChecked == true && CategoryBox.SelectedItem is not string)
             {
-                ErrorLabel.Text = "Choose a category for the downloaded files.";
+                ErrorLabel.Text = Strings.Get("gw-err-category");
                 CategoryBox.Focus();
                 return false;
             }
@@ -229,19 +229,19 @@ public partial class GrabberWizardDialog : Window
     {
         if (!TryParseKb(MinSizeBox.Text, out var minimum))
         {
-            ErrorLabel.Text = "Minimum size must be a whole number of kilobytes.";
+            ErrorLabel.Text = Strings.Get("gw-err-min-size");
             MinSizeBox.Focus();
             return false;
         }
         if (!TryParseKb(MaxSizeBox.Text, out var maximum))
         {
-            ErrorLabel.Text = "Maximum size must be a whole number of kilobytes.";
+            ErrorLabel.Text = Strings.Get("gw-err-max-size");
             MaxSizeBox.Focus();
             return false;
         }
         if (minimum > 0 && maximum > 0 && minimum > maximum)
         {
-            ErrorLabel.Text = "Minimum size cannot be greater than maximum size.";
+            ErrorLabel.Text = Strings.Get("gw-err-min-gt-max");
             MinSizeBox.Focus();
             return false;
         }
@@ -262,10 +262,10 @@ public partial class GrabberWizardDialog : Window
         FinishButton.IsDefault = _step == 3;
         StepLabel.Text = _step switch
         {
-            0 => "Step 1 of 4 — start page",
-            1 => "Step 2 of 4 — save location",
-            2 => "Step 3 of 4 — explored pages",
-            _ => "Step 4 of 4 — downloaded files"
+            0 => Strings.Format("gw-step-x-of-4", 1, Strings.Get("gw-step-1")),
+            1 => Strings.Format("gw-step-x-of-4", 2, Strings.Get("gw-step-2")),
+            2 => Strings.Format("gw-step-x-of-4", 3, Strings.Get("gw-step-3")),
+            _ => Strings.Format("gw-step-x-of-4", 4, Strings.Get("gw-step-4"))
         };
         ErrorLabel.Text = "";
     }
@@ -337,7 +337,7 @@ public partial class GrabberWizardDialog : Window
             : _settings.DefaultDirectory;
         var dialog = new OpenFolderDialog
         {
-            Title = "Choose the Grabber output folder",
+            Title = Strings.Get("gw-browse-title"),
             InitialDirectory = initial
         };
         if (dialog.ShowDialog(this) == true)

@@ -94,6 +94,7 @@ public partial class MainWindow : Window
         };
         _scheduleClockTimer.Start();
         ScheduleGrid.BlockClicked += OnScheduleBlockClicked;
+        ScheduleGrid.PaintedSlotsChanged += OnSchedulePaintedSlotsChanged;
         PreviewKeyDown += OnWindowKeyDown;
         InitTray();
         if (_settings.DropTargetVisible)
@@ -327,11 +328,11 @@ public partial class MainWindow : Window
         var categories = new List<NavigationItem>
         {
             CreateNavItem(Strings.Get("all-categories"), "All", CategoryGlyphs.All, CategoryGlyphs.AccentFor("All")),
-            CreateNavItem("Compressed", "Compressed", CategoryGlyphs.Compressed, CategoryGlyphs.AccentFor("Compressed")),
-            CreateNavItem("Documents", "Documents", CategoryGlyphs.Documents, CategoryGlyphs.AccentFor("Documents")),
-            CreateNavItem("Music", "Music", CategoryGlyphs.Music, CategoryGlyphs.AccentFor("Music")),
-            CreateNavItem("Programs", "Programs", CategoryGlyphs.Programs, CategoryGlyphs.AccentFor("Programs")),
-            CreateNavItem("Video", "Video", CategoryGlyphs.Video, CategoryGlyphs.AccentFor("Video"))
+            CreateNavItem(Strings.Get("nav-compressed"), "Compressed", CategoryGlyphs.Compressed, CategoryGlyphs.AccentFor("Compressed")),
+            CreateNavItem(Strings.Get("nav-documents"), "Documents", CategoryGlyphs.Documents, CategoryGlyphs.AccentFor("Documents")),
+            CreateNavItem(Strings.Get("nav-music"), "Music", CategoryGlyphs.Music, CategoryGlyphs.AccentFor("Music")),
+            CreateNavItem(Strings.Get("nav-programs"), "Programs", CategoryGlyphs.Programs, CategoryGlyphs.AccentFor("Programs")),
+            CreateNavItem(Strings.Get("nav-video"), "Video", CategoryGlyphs.Video, CategoryGlyphs.AccentFor("Video"))
         };
 
         // User-defined categories render between the built-ins and Grabber
@@ -2149,6 +2150,8 @@ public partial class MainWindow : Window
                 .GetAwaiter().GetResult();
         };
         dialog.EagerDiscardHook = DiscardEagerRow;
+        dialog.FtpDirectoryRequested = (directory, user, pass) =>
+            OpenFtpDirectoryBrowser(directory, user, pass);
         if (primeDir is { Length: > 0 })
         {
             dialog.PrimeSaveDir(primeDir);
@@ -2354,6 +2357,11 @@ public partial class MainWindow : Window
             if (row.State == DownloadState.Running) _manager.Pause(row);
             for (var i = 0; i < 100 && row.State is DownloadState.Running or DownloadState.Probing; i++)
                 await System.Threading.Tasks.Task.Delay(50);
+            // A row that reached a terminal state owns its files: cancelling the
+            // hosting dialog must never delete a finished/errored/cancelled download.
+            // Only a still-active eager row may be torn down with its partials.
+            if (row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error)
+                return;
             var target = row.TargetPath;
             var journal = row.JournalPath;
             _manager.RemoveAt(row, allowEmptyStore: true);
@@ -2868,6 +2876,40 @@ public partial class MainWindow : Window
 
     // --- Site Grabber -----------------------------------------------------
     private void OnOpenGrabberWizard(object sender, RoutedEventArgs e) => NewGrabberProjectInteractive();
+
+    // Ephemeral browser entry point for an FTP directory URL. The project is
+    // never written to Grabber Projects: this is the File Info URL path, not a
+    // new saved synchronization. Downloads still flow through the normal Add
+    // checked path, with the existing save folder rules.
+    private void OpenFtpDirectoryBrowser(Uri directory, string? user, string? password)
+    {
+        var authProbe = directory.AbsoluteUri;
+        var login = _settings.ResolveLoginForUrl(
+            authProbe,
+            string.IsNullOrWhiteSpace(user) ? null : user.Trim(),
+            string.IsNullOrWhiteSpace(password) ? null : password);
+
+        var safeName = directory.AbsolutePath.Trim('/').Replace('/', '-');
+        if (safeName.Length == 0) safeName = "root";
+        var project = new GrabberProject
+        {
+            Name = $"FTP {directory.Host} {safeName}",
+            StartUrl = directory.AbsoluteUri,
+            Template = "custom",
+            FileInclude = new List<string> { "*" },
+            SaveDirectory = string.IsNullOrWhiteSpace(_settings.DefaultDirectory)
+                ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+                : _settings.DefaultDirectory,
+            SaveMode = "folder",
+            UseRelativeSubfolders = true,
+            StartAllMatched = false,
+            AddCheckedToMainList = false,
+            RespectRobots = false,
+            LoginUser = login.user,
+            LoginPassword = login.pass
+        };
+        OpenGrabberProject(project, startNow: true);
+    }
 
     private void NewGrabberProjectInteractive()
     {
@@ -6402,7 +6444,7 @@ public partial class MainWindow : Window
             var changelog = new ChangelogDigest { Owner = this, ShowInTaskbar = false };
             changelog.Show();
             changelog.UpdateLayout();
-            var text = changelog.NotesBox.Text;
+            var text = changelog.PlainText;
             lines.Add($"CHANGELOG_CHARS={text.Length}");
             lines.Add($"CHANGELOG_LINES={text.Split('\n').Length}");
             lines.Add($"CHANGELOG_HAS_1_0_0={text.Contains("[1.0.0]", StringComparison.Ordinal)}");
@@ -7318,8 +7360,27 @@ public partial class MainWindow : Window
 
         var blocks = BuildScheduleBlocks();
         ScheduleGrid.Now = DateTime.Now;
-        ScheduleGrid.SetSchedule(_scheduleWeekStart, blocks);
+        var keepRecurring = ScheduledPainterMigration.HasRecurring(_settings.ScheduledPainters);
+        ScheduleGrid.SetSchedule(_scheduleWeekStart, blocks, preservePaintedAcrossWeeks: keepRecurring);
+        if (!keepRecurring)
+        {
+            var persisted = ScheduledPainterMigration.Find(_settings.ScheduledPainters, _scheduleWeekStart);
+            ScheduleGrid.RestorePaintedState(persisted);
+        }
         ScheduleEmpty.Visibility = blocks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnSchedulePaintedSlotsChanged(object? sender, EventArgs e)
+    {
+        // Persistence is the explicit contract of this grid: the painted mask
+        // survives closing/reopening ReaDM. Recurring masks are replaced as one
+        // unit; a one-time mask is keyed to its Monday-based week.
+        var recurring = ScheduledPainterMigration.HasRecurring(_settings.ScheduledPainters);
+        var kind = recurring ? "recurring-weekly" : "one-time";
+        var snapshot = ScheduleGrid.CapturePaintedState(kind, DateTimeOffset.UtcNow);
+        _settings.ScheduledPainters = ScheduledPainterMigration.Replace(
+            _settings.ScheduledPainters, snapshot, replaceRecurring: recurring);
+        _settings.Save();
     }
 
     private static string FormatScheduleRange(DateTime weekStart)

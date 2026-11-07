@@ -366,12 +366,30 @@ public partial class FileInfoDialog : Window
         EagerDiscardHook?.Invoke(row);
     }
 
+    internal Action<Uri, string, string>? FtpDirectoryRequested { get; set; }
+
     private async void BeginProbe()
     {
         var tick = ++_probeTick;
         try
         {
             var probeUri = new Uri(_probeTarget!);
+            if (Uri.TryCreate(_probeTarget, UriKind.Absolute, out var directoryProbe)
+                && IsFtpDirectoryUrl(directoryProbe))
+            {
+                // An FTP directory is a browser surface, not a byte stream.
+                // Open it with the user's dialog credentials and leave the
+                // direct FTP file path untouched.
+                FtpDirectoryRequested?.Invoke(
+                    directoryProbe,
+                    AuthUserBox.Text.Trim(),
+                    AuthPassBox.Password);
+                ProbeText.Text = "Opening FTP directory…";
+                ProbeText.ToolTip = null;
+                ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+                DialogResult = false;
+                return;
+            }
             // FTP login is not an HttpClient credential: hand the dialog's
             // fields to the protocol client so the probe sees the same file
             // the confirmed transfer will request.
@@ -449,6 +467,14 @@ public partial class FileInfoDialog : Window
     private const string TorrentExtension = ".torrent";
 
     private static bool IsSupportedUrl(Uri uri) => uri.Scheme is "http" or "https" or "ftp";
+
+    // Trailing '/' marks an FTP directory URL. A query or fragment does not
+    // make the directory request different, and no guess is made for URLs
+    // without the slash because a file and a directory would be impossible to
+    // distinguish safely before the listing answers.
+    private static bool IsFtpDirectoryUrl(Uri uri) =>
+        string.Equals(uri.Scheme, "ftp", StringComparison.OrdinalIgnoreCase)
+        && uri.AbsolutePath.EndsWith("/", StringComparison.Ordinal);
 
     private void UpdatePreviewState()
     {

@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 using ReaDM.Core.CommandLine;
 
@@ -54,6 +55,19 @@ public partial class App : Application
                 if (sender is Window window)
                     ThemeManager.ApplyWindowChrome(window, ThemeManager.CurrentTheme);
             }));
+        // App-wide Escape routing for the clipboard suggestion popup: the popup
+        // is intentionally non-activating (so it never steals focus), which
+        // also means it never receives keyboard input. Reject the offer at the
+        // application level without moving focus anywhere.
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.PreviewKeyDownEvent,
+            new KeyEventHandler((sender, e) =>
+            {
+                if (e.Key == Key.Escape && ClipboardCapturePopup.Current is { } suggest)
+                {
+                    suggest.HandleKey(Key.Escape);
+                    e.Handled = true;
+                }
+            }), true);
         SmokeMode = HasSmokeArgs(e.Args);
         DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
         if (!AcquireSingleInstance(useMessageBox: !HasSmokeArgs(e.Args) && !cliArgs.HasCli, cliArgs))

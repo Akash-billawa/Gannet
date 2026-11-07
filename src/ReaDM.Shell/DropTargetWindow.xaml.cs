@@ -11,6 +11,24 @@ public partial class DropTargetWindow : Window
     {
         InitializeComponent();
         _owner = owner;
+        // The basket only needs to be interactive while a drag is over it. A
+        // transparent topmost window that eats clicks blocks every other window
+        // underneath (and the dialogs a dropped URL opens), so it stays
+        // hit-test invisible until a drag enters, then back to invisible on
+        // leave/drop.
+        IsHitTestVisible = false;
+    }
+
+    private void OnDragEnter(object sender, DragEventArgs e)
+    {
+        IsHitTestVisible = true;
+        e.Handled = true;
+    }
+
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        IsHitTestVisible = false;
+        e.Handled = true;
     }
 
     private void OnDragOver(object sender, DragEventArgs e)
@@ -21,8 +39,17 @@ public partial class DropTargetWindow : Window
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        // Same offer path as main-window drops: one pipeline, no side logic.
-        _owner.OfferDroppedData(e.Data);
+        try
+        {
+            // Same offer path as main-window drops: one pipeline, no side logic.
+            _owner.OfferDroppedData(e.Data);
+        }
+        finally
+        {
+            // Always release pointer capture so the window underneath (the drop
+            // result, the download dialog) receives input again.
+            IsHitTestVisible = false;
+        }
     }
 
     private void OnWindowDragMove(object sender, MouseButtonEventArgs e) => DragMove();

@@ -90,7 +90,64 @@ public partial class GrabberScheduleDialog : Window
         UpdateTypeUi();
         UpdateStartStopUi();
         UpdateAfterActionUi();
-        StatusLine.Text = GrabberSchedule.Describe(_project);
+        StatusLine.Text = DescribeProject();
+    }
+
+    /// <summary>
+    /// Builds a localized one-line summary from the project fields without
+    /// round-tripping through the English-only core description.
+    /// </summary>
+    private string DescribeProject()
+    {
+        var mode = GrabberSchedule.ParseMode(_project.ScheduleMode);
+        if (mode == GrabberScheduleMode.None) return Strings.Get("gs-status-no-schedule");
+
+        var action = GrabberSchedule.ActionFor(_project) switch
+        {
+            GrabberScheduleAction.ExploreOnly => Strings.Get("gs-action-noun-explore-only"),
+            GrabberScheduleAction.DownloadChecked => Strings.Get("gs-action-noun-checked"),
+            _ => Strings.Get("gs-action-noun-all")
+        };
+
+        if (mode == GrabberScheduleMode.Periodic)
+        {
+            if (!GrabberSchedule.TryParseClock(_project.ScheduleStart, out var start))
+                return Strings.Get("gs-status-no-schedule");
+            GrabberSchedule.TryParseClock(_project.ScheduleStop, out var stop);
+            var hasStop = stop > TimeSpan.Zero;
+            var endOfDay = Strings.Get("gs-end-of-day");
+            var window = hasStop
+                ? $"{start:hh\\:mm}-{stop:hh\\:mm}"
+                : $"{start:hh\\:mm}-{endOfDay}";
+            var days = string.IsNullOrWhiteSpace(_project.ScheduleDays)
+                ? Strings.Get("gs-daily")
+                : DescribeDays(_project.ScheduleDays);
+            var period = Math.Clamp(_project.SchedulePeriodMinutes, 1, 1440);
+            return Strings.Format("gs-status-periodic", window, period, days, action);
+        }
+
+        if (!GrabberSchedule.TryParseOnceStart(_project.ScheduleStart, out var once))
+            return Strings.Get("gs-status-no-schedule");
+        var stopText = GrabberSchedule.TryParseClock(_project.ScheduleStop, out var onceStop)
+            ? Strings.Format("gs-status-until", $"{onceStop:hh\\:mm}")
+            : "";
+        return Strings.Format("gs-status-one-time",
+            once.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), stopText, action);
+    }
+
+    private string DescribeDays(string storedDays)
+    {
+        var keys = new[] { "gs-sun", "gs-mon", "gs-tue", "gs-wed", "gs-thu", "gs-fri", "gs-sat" };
+        var names = new List<string>();
+        foreach (var part in storedDays.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out var day)
+                && day is >= 0 and <= 6)
+            {
+                names.Add(Strings.Get(keys[day]));
+            }
+        }
+        return names.Count == 0 ? Strings.Get("gs-daily") : string.Join(", ", names);
     }
 
     private bool IsPeriodic => PeriodicRadio.IsChecked == true;
@@ -112,8 +169,8 @@ public partial class GrabberScheduleDialog : Window
         var periodic = IsPeriodic;
         PeriodicOptions.Visibility = periodic ? Visibility.Visible : Visibility.Collapsed;
         StartDateBox.Visibility = periodic ? Visibility.Collapsed : Visibility.Visible;
-        StartFormatHint.Text = periodic ? "time HH:mm" : "date yyyy-MM-dd · time HH:mm";
-        StartCheck.Content = periodic ? "Start synchronization at" : "Start download at";
+        StartFormatHint.Text = periodic ? Strings.Get("gs-time-only") : Strings.Get("gs-time-format-note");
+        StartCheck.Content = periodic ? Strings.Get("gs-start-sync-at") : Strings.Get("gs-start-at");
         ExploreOnlyRadio.IsEnabled = !periodic;
         if (periodic && ExploreOnlyRadio.IsChecked == true)
         {
@@ -174,8 +231,8 @@ public partial class GrabberScheduleDialog : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Select the file to open when the Grabber project finishes",
-            Filter = "All files (*.*)|*.*"
+            Title = Strings.Get("gs-browse-open-title"),
+            Filter = Strings.Get("file-dialog-all-files")
         };
         if (dialog.ShowDialog(this) == true) AfterActionFileBox.Text = dialog.FileName;
     }
@@ -196,35 +253,46 @@ public partial class GrabberScheduleDialog : Window
         var action = SelectedAction;
 
         var startEnabled = StartCheck.IsChecked == true;
+        var stopEnabled = StopCheck.IsChecked == true;
+        if (startEnabled && string.IsNullOrWhiteSpace(StartTimeBox.Text))
+            return Fail(Strings.Get("gs-err-start-time"));
+        if (stopEnabled && string.IsNullOrWhiteSpace(StopTimeBox.Text))
+            return Fail(Strings.Get("gs-err-stop-time"));
         var timeValid = GrabberSchedule.TryParseClock(StartTimeBox.Text, out var start);
         if (periodic && !startEnabled)
-            return Fail("Periodic synchronization needs a start time.");
+            return Fail(Strings.Get("gs-err-period-start"));
         if (startEnabled && !timeValid)
-            return Fail("Start time must be HH:mm.");
+            return Fail(Strings.Get("gs-err-start-time"));
 
         var dateText = (StartDateBox.Text ?? "").Trim();
         var dateValid = DateTime.TryParseExact(dateText, "yyyy-MM-dd",
             CultureInfo.InvariantCulture, DateTimeStyles.None, out var startDate);
         if (!periodic && startEnabled && dateText.Length > 0 && !dateValid)
-            return Fail("Start date must be yyyy-MM-dd.");
+            return Fail(Strings.Get("gs-err-start-date"));
+        if (!periodic && startEnabled)
+        {
+            var dateForSchedule = dateValid ? startDate.Date : DateTime.Today;
+            var scheduled = dateForSchedule + start;
+            if (scheduled < DateTime.Now.AddMinutes(-1))
+                return Fail(Strings.Get("gs-err-one-time-past"));
+        }
 
-        var stopEnabled = StopCheck.IsChecked == true;
         var stopValid = GrabberSchedule.TryParseClock(StopTimeBox.Text, out var stop);
         if (stopEnabled && !stopValid)
-            return Fail("Stop time must be HH:mm, or clear the stop checkbox.");
+            return Fail(Strings.Get("gs-err-stop-time"));
         if (periodic && startEnabled && stopEnabled && stop == start)
-            return Fail("Start and stop time must differ.");
+            return Fail(Strings.Get("gs-err-times-differ"));
 
         var period = Math.Clamp(_project.SchedulePeriodMinutes, 1, 1440);
         if (periodic && (!int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out period) || period < 1 || period > 1440))
         {
-            return Fail("Repeat interval must be 1-1440 minutes.");
+            return Fail(Strings.Get("gs-err-repeat-range"));
         }
 
         var days = SelectedDays();
         if (periodic && days.Count == 0)
-            return Fail("Select at least one weekday.");
+            return Fail(Strings.Get("gs-err-weekday"));
 
         var previousMode = GrabberSchedule.ParseMode(_project.ScheduleMode);
         if (periodic)
@@ -264,7 +332,7 @@ public partial class GrabberScheduleDialog : Window
         var newMode = GrabberSchedule.ParseMode(_project.ScheduleMode);
         if (previousMode != newMode) _project.ScheduleLastRun = "";
 
-        StatusLine.Text = GrabberSchedule.Describe(_project);
+        StatusLine.Text = DescribeProject();
         return true;
     }
 

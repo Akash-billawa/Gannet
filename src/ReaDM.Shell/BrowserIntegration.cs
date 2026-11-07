@@ -98,7 +98,7 @@ public static partial class BrowserIntegration
     {
         Directory.CreateDirectory(DataRoot);
         var hostExe = ResolveHostExe();
-        if (hostExe.Length == 0) return "host exe not found beside shell";
+        if (hostExe.Length == 0) return Strings.Get("bi-host-not-found");
         var host = NativeMessagingHost.Load(hostExe, ReadIdsFile());
         File.WriteAllText(ChromiumManifestPath, host.ChromiumManifestJson());
         File.WriteAllText(FirefoxManifestPath, host.FirefoxManifestJson());
@@ -133,8 +133,8 @@ public static partial class BrowserIntegration
             parts.Add("Edge");
         }
         return parts.Count == 0
-            ? "manifest written; no supported browser detected"
-            : "registered for " + string.Join(" + ", parts);
+            ? Strings.Get("bi-manifest-no-browser")
+            : Strings.Format("bi-registered", string.Join(" + ", parts));
     }
 
     static void SetKey(string keyPath) => SetKey(keyPath, ChromiumManifestPath);
@@ -207,14 +207,14 @@ public static partial class BrowserIntegration
         if (KeyIsManifest(ChromeKey)) registered.Add("Chrome");
         if (KeyIsManifest(EdgeKey)) registered.Add("Edge");
         if (registered.Count > 0)
-            return "Extension ready · " + string.Join(" + ", registered);
+            return Strings.Format("bi-ready", string.Join(" + ", registered));
 
         var known = new List<string>();
         if (ChromeDetected()) known.Add("Chrome");
         if (EdgeDetected()) known.Add("Edge");
         return known.Count == 0
-            ? "No supported browser detected"
-            : "Extension not registered";
+            ? Strings.Get("bi-no-browser")
+            : Strings.Get("bi-not-registered");
     }
 
     // Same, including the browsers the user added (their keys carry the host id).
@@ -226,15 +226,15 @@ public static partial class BrowserIntegration
             if (target.Registered) registered.Add(target.Name);
         }
         if (registered.Count > 0)
-            return "Extension ready · " + string.Join(" + ", registered);
+            return Strings.Format("bi-ready", string.Join(" + ", registered));
 
         var known = Targets(settings)
             .Where(t => t.ExtensionCapable && t.Installed)
             .Select(t => t.Name)
             .ToList();
         return known.Count == 0
-            ? "No supported browser detected"
-            : "Extension not registered";
+            ? Strings.Get("bi-no-browser")
+            : Strings.Get("bi-not-registered");
     }
 
     public static string StatusText()
@@ -247,11 +247,10 @@ public static partial class BrowserIntegration
             var known = new List<string>();
             if (ChromeDetected()) known.Add("Chrome");
             if (EdgeDetected()) known.Add("Edge");
-            if (known.Count == 0) return "browser integration: no supported browser detected";
-            return "browser integration: not registered (" + string.Join(" + ", known) + " detected) - press Register";
+            if (known.Count == 0) return Strings.Get("bi-no-browser-full");
+            return Strings.Format("bi-not-registered-full", string.Join(" + ", known));
         }
-        return "browser integration: ready for " + string.Join(" + ", parts) +
-               " - load the extension in the browser (see install README)";
+        return Strings.Format("bi-ready-full", string.Join(" + ", parts));
     }
 
     // Same, including the browsers the user added.
@@ -268,11 +267,9 @@ public static partial class BrowserIntegration
                 .Where(t => t.ExtensionCapable && t.Installed)
                 .Select(t => t.Name)
                 .ToList();
-            if (known.Count == 0) return "browser integration: no supported browser detected";
-            return "browser integration: not registered (" + string.Join(" + ", known) +
-                   " detected) - press Register";
+            if (known.Count == 0) return Strings.Get("bi-no-browser-full");
+            return Strings.Format("bi-not-registered-full", string.Join(" + ", known));
         }
-        return "browser integration: ready for " + string.Join(" + ", registered) +
-               " - load the extension in the browser (see install README)";
+        return Strings.Format("bi-ready-full", string.Join(" + ", registered));
     }
 }

@@ -5,6 +5,7 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         Topmost="True" AllowsTransparency="True" Background="Transparent"
         AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop"
+        DragEnter="OnDragEnter" DragLeave="OnDragLeave"
         MouseLeftButtonDown="OnWindowDragMove"
         MouseDoubleClick="OnShowMain">
     <Border x:Name="BasketBorder" Margin="8"

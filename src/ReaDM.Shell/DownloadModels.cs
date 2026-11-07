@@ -149,6 +149,12 @@ public sealed class AppSettings
     public bool CloseToTray { get; set; }
     public bool DropTargetVisible { get; set; }
 
+    // Painted ScheduleGrid state. Additive and normalized on every access;
+    // older settings.json files simply have no entries. Snapshots keep their
+    // own week boundaries and local weekday/slot mask, so opening the schedule
+    // after a restart restores exactly what the user painted.
+    public List<ScheduledPainter> ScheduledPainters { get; set; } = new();
+
     // Main window placement saved from RestoreBounds on close; null means use
     // the XAML default (1135x719 centered). Maximized restores the saved
     // normal bounds, not the full-screen rectangle.
@@ -336,7 +342,9 @@ public sealed class AppSettings
         {
             if (File.Exists(SettingsPath))
             {
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath)) ?? new AppSettings();
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath)) ?? new AppSettings();
+                loaded.ScheduledPainters ??= new List<ScheduledPainter>();
+                return loaded;
             }
         }
         catch
@@ -347,6 +355,7 @@ public sealed class AppSettings
 
     public void Save()
     {
+        ScheduledPainters ??= new List<ScheduledPainter>();
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
         File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
     }

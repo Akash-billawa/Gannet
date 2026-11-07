@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using ReaDM.Core.Scheduling;
 
 namespace ReaDM.Shell.Controls;
 
@@ -127,15 +128,20 @@ public sealed class ScheduleGrid : Canvas
         }
     }
 
-    public void SetSchedule(DateTime weekStart, IEnumerable<ScheduleBlock> blocks)
+    public void SetSchedule(DateTime weekStart, IEnumerable<ScheduleBlock> blocks, bool preservePaintedAcrossWeeks = false)
     {
         _weekStart = weekStart.Date;
-        // Painted slots belong to one week; a new week starts with a clean
-        // canvas, while re-renders of the same week keep the user's paint.
-        if (_paintedWeek != _weekStart)
+        // Painted slots belong to one week unless they are an explicitly
+        // recurring weekly mask; a new week starts with a clean canvas, while
+        // re-renders of the same week keep the user's paint.
+        if (!preservePaintedAcrossWeeks && _paintedWeek != _weekStart)
         {
             _paintedWeek = _weekStart;
             _paintedSlots.Clear();
+        }
+        else
+        {
+            _paintedWeek = _weekStart;
         }
         _blocks = blocks.OrderBy(block => block.Start).ToList();
         RebuildBlocks();
@@ -163,6 +169,66 @@ public sealed class ScheduleGrid : Canvas
             }
         }
         return ranges.OrderBy(r => r.Item1).ToList();
+    }
+
+    // Snapshot helpers persist the painted mask in local wall-clock terms.
+    // Week-of-weekday ordering (Monday first) derives from the frozen week
+    // anchor, so a recurring mask remains valid when the user navigates to a
+    // later Monday-based week.
+    public ScheduledPainter CapturePaintedState(string kind, DateTimeOffset savedUtc)
+    {
+        var slots = new Dictionary<int, List<int>>();
+        foreach (var (dayIndex, painted) in _paintedSlots)
+        {
+            if (painted.Count == 0) continue;
+            var dayOfWeek = (int)_weekStart.AddDays(Math.Clamp(dayIndex, 0, 6)).DayOfWeek;
+            slots[dayOfWeek] = painted
+                .Where(slot => slot is >= 0 and <= (HourCount * 2 - 1))
+                .Distinct()
+                .OrderBy(slot => slot)
+                .ToList();
+        }
+
+        return new ScheduledPainter
+        {
+            SchemaVersion = ScheduledPainterMigration.CurrentSchemaVersion,
+            WeekStart = _paintedWeek == DateTime.MinValue ? _weekStart : _paintedWeek,
+            Days = slots.Keys.OrderBy(day => day).ToList(),
+            Slots = slots,
+            Kind = string.Equals(kind, "recurring-weekly", StringComparison.Ordinal)
+                ? "recurring-weekly"
+                : "one-time",
+            TimeZoneId = TimeZoneInfo.Local.Id,
+            SavedUtc = savedUtc
+        };
+    }
+
+    public void RestorePaintedState(ScheduledPainter? state)
+    {
+        _paintedSlots.Clear();
+        if (state?.Slots is not { Count: > 0 } saved) return;
+
+        var recurring = string.Equals(state.Kind, "recurring-weekly", StringComparison.Ordinal);
+        var weekAnchor = ScheduleTimeline.WeekStart(_weekStart);
+        if (!recurring && state.WeekStart is { } savedWeek
+            && ScheduleTimeline.WeekStart(savedWeek.Date) != weekAnchor)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        foreach (var (savedDay, savedSlots) in saved)
+        {
+            if (savedDay is < 0 or > 6) continue;
+            var dayIndex = ((savedDay - (int)DayOfWeek.Monday) % 7 + 7) % 7;
+            var slots = savedSlots
+                .Where(slot => slot is >= 0 and <= (HourCount * 2 - 1))
+                .Distinct()
+                .ToHashSet();
+            if (slots.Count > 0) _paintedSlots[dayIndex] = slots;
+        }
+        _paintedWeek = _weekStart;
+        InvalidateVisual();
     }
 
     public void ClearPaintedSlots()
