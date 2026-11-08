@@ -16,6 +16,8 @@ namespace ReaDM.Shell;
 // the URL and hands the composed values back via TryGetResult. SmokeAutoStart
 // closes the dialog automatically once the first probe lands after the window
 // is shown, so automated tests traverse the same path as a user click.
+internal enum EagerDiscardReason { Retarget, Cancel }
+
 public partial class FileInfoDialog : Window
 {
     public record Result(string Url, string Category, string SaveDir, int Connections, string? Description,
@@ -65,7 +67,7 @@ public partial class FileInfoDialog : Window
     // its partial file). The dialog snapshots the provisional fields so the
     // owner can tell an adoption (same URL/dir/name/auth) from a restart.
     internal Func<Result, DownloadRow?>? EagerStartHook { get; set; }
-    internal Action<DownloadRow>? EagerDiscardHook { get; set; }
+    internal Action<DownloadRow, EagerDiscardReason>? EagerDiscardHook { get; set; }
     internal DownloadRow? EagerRow { get; private set; }
     internal bool EagerStarted { get; private set; }
     internal long EagerBytesAtClose { get; private set; }
@@ -379,11 +381,11 @@ public partial class FileInfoDialog : Window
         ProbeText.Text += " - download started";
     }
 
-    internal void DiscardEager()
+    internal void DiscardEager(EagerDiscardReason reason = EagerDiscardReason.Retarget)
     {
         if (EagerRow is not { } row) return;
         EagerRow = null;
-        EagerDiscardHook?.Invoke(row);
+        EagerDiscardHook?.Invoke(row, reason);
     }
 
     internal Action<Uri, string, string>? FtpDirectoryRequested { get; set; }

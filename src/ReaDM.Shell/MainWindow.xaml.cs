@@ -2171,7 +2171,9 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog() != true)
             {
                 // Cancel: the eager transfer and any partial file go with it.
-                dialog.DiscardEager();
+                // If it already reached a terminal state the row is dropped from
+                // Downloads but the bytes and journal are left untouched.
+                dialog.DiscardEager(EagerDiscardReason.Cancel);
                 return dialog;
             }
             if (dialog.TryGetResult(out var result))
@@ -2373,10 +2375,15 @@ public partial class MainWindow : Window
 
     // Discards a provisional eager row: pause a live run, wait for the writer
     // to release the file, then remove the row, its journal and its partial
-    // file. Fire-and-forget; failures are swallowed (nothing to clean).
-    private void DiscardEagerRow(DownloadRow row) => _ = DiscardEagerRowAsync(row);
+    // file. Retargeting the probe keeps finished rows intact (a finished file
+    // is never destroyed here); cancelling the hosting dialog additionally
+    // drops a terminal row from the library - bytes and journal are still
+    // preserved, nothing is deleted off disk. Fire-and-forget; failures are
+    // swallowed (nothing to clean).
+    private void DiscardEagerRow(DownloadRow row, EagerDiscardReason reason) =>
+        _ = DiscardEagerRowAsync(row, reason);
 
-    private async System.Threading.Tasks.Task DiscardEagerRowAsync(DownloadRow row)
+    private async System.Threading.Tasks.Task DiscardEagerRowAsync(DownloadRow row, EagerDiscardReason reason)
     {
         try
         {
@@ -2385,19 +2392,33 @@ public partial class MainWindow : Window
             if (row.State == DownloadState.Running) _manager.Pause(row);
             for (var i = 0; i < 100 && row.State is DownloadState.Running or DownloadState.Probing; i++)
                 await System.Threading.Tasks.Task.Delay(50);
-            // A row that reached a terminal state owns its files: cancelling the
-            // hosting dialog must never delete a finished/errored/cancelled download.
-            // Only a still-active eager row may be torn down with its partials.
+            // A row that reached a terminal state owns its files: retargeting
+            // the hosting dialog must never destroy them. When the user
+            // actively cancels the dialog they never confirmed the download, so
+            // the provisional row is removed from Downloads - but the bytes and
+            // the journal are left untouched, so nothing is deleted off disk.
             if (row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error)
+            {
+                if (reason == EagerDiscardReason.Cancel)
+                {
+                    var target = row.TargetPath;
+                    _manager.RemoveAt(row, allowEmptyStore: true);
+                    SetStatusNote($"Download had already finished when you cancelled; removed the provisional entry from Downloads. The finished file remains at '{target}'.");
+                }
                 return;
-            var target = row.TargetPath;
+            }
+            var targetPath = row.TargetPath;
             var journal = row.JournalPath;
             _manager.RemoveAt(row, allowEmptyStore: true);
-            try { if (File.Exists(target)) File.Delete(target); } catch { }
+            try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { }
             try { if (File.Exists(journal)) File.Delete(journal); } catch { }
+            SetStatusNote("Discarded the provisional download that started while the File Info dialog was open.");
         }
         catch { }
     }
+
+    private void SetStatusNote(string message) =>
+        Dispatcher.BeginInvoke(new Action(() => StatusLine.Text = message));
 
     // URL history commit: most-recent-first, case-insensitive dedupe, hard cap.
     private void CommitUrlHistory(string url)

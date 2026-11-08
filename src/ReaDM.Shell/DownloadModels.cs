@@ -185,9 +185,11 @@ public sealed class AppSettings
     public bool ConfirmDeleteFiles { get; set; } = true;
 
     // Eager pre-transfer: while the File Info dialog is open the download
-    // already starts, so bytes accumulate before Start is pressed. Default ON
-    // (the reference behavior); Start adopts the in-flight row.
-    public bool StartImmediatelyWhileInfo { get; set; } = true;
+    // already starts, so bytes accumulate before Start is pressed. Default OFF:
+    // bytes must not accumulate before an explicit Start/Download action
+    // (owner decision 2026-11-08). Opt in via Options; Start still adopts an
+    // in-flight row.
+    public bool StartImmediatelyWhileInfo { get; set; } = false;
 
     // Start-dialog behavior for implicit intakes (browser capture, clipboard,
     // dropped links). Manual Add URL always opens the dialog because that is
