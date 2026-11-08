@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using ReaDM.Core.Drop;
 using ReaDM.Core.Engine;
 using ReaDM.Core.Grabber;
 using ReaDM.Core.Models;
@@ -7002,10 +7003,12 @@ public partial class MainWindow : Window
         _ = _manager.RunRowAsync(row);
     }
 
-    // --- Drag-drop intake (M2) ---------------------------------------------
-    // Accepted drags: browser URL text (address bar, a link) or a .url
-    // shortcut file. They enter the same offer path as a manual Add — the
-    // File Info dialog with suggestion machinery — so no separate UI logic.
+    // --- Drag-drop intake (M2, structured in docs/14-drop-acceptance.md) ---
+    // Accepted drags enter the same offer path as a manual Add - the File
+    // Info dialog with suggestion machinery - so no separate intake UI logic.
+    // Rejection is always explicit: DragOver shows a no-drop cursor plus a
+    // red basket shell with the reason, and OnDrop/Drop answers with the
+    // status bar + an alert sound instead of silently swallowing the item.
 
     private void OnListDragOver(object sender, DragEventArgs e)
     {
@@ -7013,15 +7016,20 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private static bool HasLocalFileDrop(IDataObject data) =>
-        data.GetDataPresent(DataFormats.FileDrop)
-        && data.GetData(DataFormats.FileDrop) is string[] files
-        && files.Length > 0
-        && files.All(File.Exists);
+    internal static DropClassification EvaluateDrop(IDataObject data) =>
+        DropPayloadClassifier.Classify(GetDropText(data), GetDropPaths(data), IsFileInfoOpen());
 
-    internal static bool CanHandleDrop(IDataObject data) =>
-        !IsFileInfoOpen()
-        && (DropUrl(data) is not null || HasLocalFileDrop(data));
+    internal static bool CanHandleDrop(IDataObject data) => EvaluateDrop(data).Accepted;
+
+    private static string? GetDropText(IDataObject data) =>
+        data.GetDataPresent(DataFormats.Text, true) && data.GetData(DataFormats.Text, true) is string text
+            ? text
+            : null;
+
+    private static string[]? GetDropPaths(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files
+            ? files
+            : null;
 
     private async System.Threading.Tasks.Task CopyLocalFilesAsync(IReadOnlyList<string> paths)
     {
@@ -7084,14 +7092,16 @@ public partial class MainWindow : Window
 
     internal void OfferDroppedData(IDataObject data, bool smokeAutoStart = false, Window? basketOwner = null)
     {
-        if (IsFileInfoOpen())
+        var verdict = EvaluateDrop(data);
+        if (!verdict.Accepted)
         {
-            ShowDropHint("Finish the pending File Info dialog before adding another item.");
+            // Rejection is explicit: status bar text + alert sound. The
+            // basket hot path shows the same reason as a red drag-over shell.
+            ShowDropHint(verdict.Detail ?? "That item isn't a supported download.");
             return;
         }
 
-        // Browser/link URLs take precedence over a raw file-drop payload.
-        if (DropUrl(data) is { } url)
+        if (verdict.Url is { } url)
         {
             // Dropped links are implicit captures, so they follow the start-dialog
             // preference too; a manual Add URL still always opens the dialog.
@@ -7104,72 +7114,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (HasUrlShortcutDrop(data))
+        if (verdict.Files is { } files)
         {
-            ShowDropHint("That .url shortcut does not contain a valid HTTP(S) link. Use a supported link or drag the file directly as a document.");
-            return;
+            if (verdict.Detail is { } note)
+            {
+                StatusLine.Text = note;
+            }
+            _ = CopyLocalFilesAsync(files);
         }
-
-        if (HasLocalFileDrop(data) && data.GetData(DataFormats.FileDrop) is string[] files)
-        {
-            _ = CopyLocalFilesAsync(files.Where(File.Exists).ToArray());
-            return;
-        }
-
-        ShowDropHint("That item is not a supported download. Drag an HTTP(S) URL, a .url shortcut, or a file from Explorer.");
     }
 
     private void ShowDropHint(string message)
     {
         StatusLine.Text = message;
         try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
-    }
-
-    private static bool HasUrlShortcutDrop(IDataObject data) =>
-        data.GetDataPresent(DataFormats.FileDrop)
-        && data.GetData(DataFormats.FileDrop) is string[] files
-        && files.Any(path => string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase));
-
-    internal static string? DropUrl(IDataObject data)
-    {
-        if (data.GetDataPresent(DataFormats.Text, true)
-            && data.GetData(DataFormats.Text, true) is string text)
-        {
-            var token = FirstHttpUrl(text);
-            if (token is not null) return token;
-        }
-        if (data.GetDataPresent(DataFormats.FileDrop)
-            && data.GetData(DataFormats.FileDrop) is string[] files)
-        {
-            foreach (var path in files)
-            {
-                if (string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase))
-                {
-                    try
-                    {
-                        foreach (var line in File.ReadAllLines(path))
-                        {
-                            if (line.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)
-                                && FirstHttpUrl(line[4..].Trim()) is { } parsed)
-                            {
-                                return parsed;
-                            }
-                        }
-                    }
-                    catch (IOException)
-                    {
-                        // unreadable shortcut: just decline silently below
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static string? FirstHttpUrl(string text)
-    {
-        var match = Regex.Match(text, @"https?://[^\s""'<>]+", RegexOptions.IgnoreCase);
-        return match.Success ? match.Value.TrimEnd('.', ',', ';', ')', '>') : null;
     }
 
     // IDM's grid behavior: a right-click operates on the row under the

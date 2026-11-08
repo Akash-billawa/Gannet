@@ -42,6 +42,11 @@ internal static class ThemeManager
         ["DropBasketBorderBrush"] = ("#33FFFFFF", "#26000000"),
         ["DropBasketAccentBrush"] = ("#FF60A5FA", "#FF2563EB"),
         ["DropBasketTextBrush"] = ("#FFF3F4F6", "#FF0F172A"),
+        // Drop-over rejection: solid error red while dragging something the
+        // basket will not take. Distinct from the muted blocked tint so the
+        // user can tell "wrong payload" from "dialog pending".
+        ["DropBasketRejectBrush"] = ("#FFF87171", "#FFDC2626"),
+        ["DropBasketBlockedBrush"] = ("#22EF4444", "#1FEF4444"),
         // Menus float above the canvas and header, so they get their own
         // elevation surface rather than reusing the row/card Surface2 pair.
         ["MenuSurfaceBrush"] = ("#FF181C24", "#FFFFFFFF"),
