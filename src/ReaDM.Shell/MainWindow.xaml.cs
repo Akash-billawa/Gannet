@@ -7016,7 +7016,8 @@ public partial class MainWindow : Window
     private static bool HasLocalFileDrop(IDataObject data) =>
         data.GetDataPresent(DataFormats.FileDrop)
         && data.GetData(DataFormats.FileDrop) is string[] files
-        && files.Any(path => File.Exists(path));
+        && files.Length > 0
+        && files.All(File.Exists);
 
     internal static bool CanHandleDrop(IDataObject data) =>
         !IsFileInfoOpen()
@@ -7085,7 +7086,7 @@ public partial class MainWindow : Window
     {
         if (IsFileInfoOpen())
         {
-            StatusLine.Text = "Finish the pending File Info dialog before adding another item.";
+            ShowDropHint("Finish the pending File Info dialog before adding another item.");
             return;
         }
 
@@ -7103,11 +7104,31 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (HasUrlShortcutDrop(data))
+        {
+            ShowDropHint("That .url shortcut does not contain a valid HTTP(S) link. Use a supported link or drag the file directly as a document.");
+            return;
+        }
+
         if (HasLocalFileDrop(data) && data.GetData(DataFormats.FileDrop) is string[] files)
         {
             _ = CopyLocalFilesAsync(files.Where(File.Exists).ToArray());
+            return;
         }
+
+        ShowDropHint("That item is not a supported download. Drag an HTTP(S) URL, a .url shortcut, or a file from Explorer.");
     }
+
+    private void ShowDropHint(string message)
+    {
+        StatusLine.Text = message;
+        try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+    }
+
+    private static bool HasUrlShortcutDrop(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop)
+        && data.GetData(DataFormats.FileDrop) is string[] files
+        && files.Any(path => string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase));
 
     internal static string? DropUrl(IDataObject data)
     {

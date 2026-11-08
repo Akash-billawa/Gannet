@@ -2,6 +2,7 @@ using System.IO;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ReaDM.Core.Engine;
@@ -210,6 +211,25 @@ public partial class FileInfoDialog : Window
             _pendingProbe = false;
             BeginProbe();
         }
+        // A dropped basket link is user input, but OLE can leave the main UI in
+        // an odd foreground state. Retry activation/focus until the modal is
+        // actually foreground; just typing without Activate can leave keyboard
+        // messages on the browser/Explorer window behind it.
+        var attempts = 0;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        timer.Tick += (_, _) =>
+        {
+            attempts++;
+            Activate();
+            if (IsActive)
+            {
+                Keyboard.Focus(UrlBox);
+                timer.Stop();
+                return;
+            }
+            if (attempts >= 15) timer.Stop();
+        };
+        timer.Start();
     }
 
     private void OnUrlLostFocus(object sender, RoutedEventArgs e)
