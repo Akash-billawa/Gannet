@@ -159,6 +159,51 @@ const downloadTakeovers = new Set();
 const cookieCache = new Map();
 const COOKIE_CACHE_MS = 30000;
 
+// Attachment-disposition tracking: a response declaring `Content-Disposition:
+// attachment` is a file download by definition, even without a file extension.
+// ABDM/IDM capture these unconditionally; gating by File-types policy meant an
+// extensionless authenticated download never reached the desktop app. URLs
+// noted here are handed to ReaDM as capturable downloads regardless of file
+// type. Query strings are never kept in the cache key beyond what we already
+// have in memory (we store the full url for lookup) - diagnostics redact it.
+const attachmentUrlCache = new Map();
+const ATTACHMENT_CACHE_CAP = 256;
+const ATTACHMENT_CACHE_TTL_MS = 2 * 60 * 1000;
+function noteAttachment(url) {
+  if (typeof url !== "string" || !/^https?:/i.test(url)) return;
+  const now = Date.now();
+  attachmentUrlCache.set(url, now);
+  try { console.info("[ReaDM] attachment noted", redactUrlForLog(url)); } catch (_) {}
+  if (attachmentUrlCache.size > ATTACHMENT_CACHE_CAP) {
+    for (const [key, at] of attachmentUrlCache) {
+      if (now - at > ATTACHMENT_CACHE_TTL_MS) attachmentUrlCache.delete(key);
+    }
+    while (attachmentUrlCache.size > ATTACHMENT_CACHE_CAP) {
+      attachmentUrlCache.delete(attachmentUrlCache.keys().next().value);
+    }
+  }
+}
+function attachmentNoted(url) {
+  if (typeof url !== "string" || !url) return false;
+  const at = attachmentUrlCache.get(url);
+  if (!at) return false;
+  if (Date.now() - at > ATTACHMENT_CACHE_TTL_MS) {
+    attachmentUrlCache.delete(url);
+    return false;
+  }
+  return true;
+}
+// Origin + path only: query strings (signed tokens, auth material) are never
+// written to the log.
+function redactUrlForLog(raw) {
+  try {
+    const u = new URL(raw);
+    return u.origin + u.pathname;
+  } catch (_) {
+    return "invalid-url";
+  }
+}
+
 // Media panel size measurement: the host probes real segment sizes so the menu
 // stops promising peak-bitrate totals. Successes are cached per variant; the
 // panel itself rate-limits retries, so failures are not cached here.
@@ -565,7 +610,7 @@ function mimeExtension(mime) {
   return CAPTURE_MIME_MAP[type] || "";
 }
 
-function isCapturableUrl(rawUrl, mime, suggestedName, rules) {
+function isCapturableUrl(rawUrl, mime, suggestedName, rules, forceAttachment) {
   let parsed;
   try {
     parsed = new URL(rawUrl);
@@ -575,6 +620,7 @@ function isCapturableUrl(rawUrl, mime, suggestedName, rules) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
   const active = rules || defaultCaptureRules();
   if (excludedFromCapture(parsed, active)) return false;
+  if (forceAttachment === true) return true;
   let type = extensionFromName(suggestedName);
   if (!type) type = extensionFromName(parsed.pathname);
   if (!type) type = mimeExtension(mime);
@@ -855,6 +901,22 @@ chrome.webRequest.onHeadersReceived.addListener(observeManifestResponse, {
   urls: ["http://*/*", "https://*/*"],
   types: ["xmlhttprequest", "media", "other", "sub_frame", "main_frame"]
 }, ["responseHeaders"]);
+// Record any response declaring Content-Disposition: attachment so the
+// downloads.onCreated path can hand extensionless authenticated files to
+// ReaDM. Deliberately a separate listener: the media classifier does not
+// cover the download case and must not grow one either.
+chrome.webRequest.onHeadersReceived.addListener((details) => {
+  if (!details || typeof details.url !== "string") return;
+  const headers = Array.isArray(details.responseHeaders) ? details.responseHeaders : [];
+  for (const h of headers) {
+    if (h && /content-disposition/i.test(String(h.name || "")) && /attachment/i.test(String(h.value || ""))) {
+      noteAttachment(details.url);
+      return;
+    }
+  }
+}, {
+  urls: ["http://*/*", "https://*/*"]
+}, ["responseHeaders"]);
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading" && changeInfo.url) {
     streamsByTab.delete(tabId);
@@ -1007,6 +1069,12 @@ async function onBrowserDownload(item) {
   }
   const startedAt = Date.parse(item.startTime);
   if (!Number.isFinite(startedAt) || Date.now() - startedAt > 60000) {
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "ignored",
+      reason: "stale",
+      host: originOf(item.finalUrl || item.url || ""),
+      attachment: attachmentNoted(item.finalUrl || "") || attachmentNoted(item.url || "")
+    }));
     await rememberDownloadId(item.id);
     return;
   }
@@ -1014,13 +1082,16 @@ async function onBrowserDownload(item) {
   let current = item;
   let url = current.finalUrl || current.url || "";
   const rules = await getCaptureRules();
-  let capturable = isCapturableUrl(url, current.mime, current.filename, rules);
+  const attachmentFor = (u) => attachmentNoted(u);
+  let attachment = attachmentFor(url) || attachmentFor(current.finalUrl || "");
+  let capturable = isCapturableUrl(url, current.mime, current.filename, rules, attachment);
   if (!capturable && isOpaqueDownload(current)) {
     // Chrome fills filename/mime only after the response headers arrive. Give
     // an extensionless octet-stream a moment so Content-Disposition can decide.
     current = await settleOpaqueDownload(current);
     url = current.finalUrl || current.url || "";
-    capturable = isCapturableUrl(url, current.mime, current.filename, rules);
+    attachment = attachmentFor(url) || attachment;
+    capturable = isCapturableUrl(url, current.mime, current.filename, rules, attachment);
   }
   if (!capturable && isDriveDownloadUrl(url)) {
     // Drive's /download endpoint is a file even when it answers with a generic
@@ -1032,6 +1103,12 @@ async function onBrowserDownload(item) {
     }
   }
   if (!capturable) {
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "ignored",
+      reason: "not-capturable",
+      host: originOf(url),
+      attachment
+    }));
     await rememberDownloadId(item.id);
     return;
   }
@@ -1045,17 +1122,31 @@ async function onBrowserDownload(item) {
   }
   if (fallbackUntil.has(url)) {
     fallbackUntil.delete(url);
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "fallback-pass",
+      reason: "fallback-marked-url",
+      host: originOf(url),
+      attachment
+    }));
     await rememberDownloadId(item.id);
     return;
   }
   const tabId = Number.isInteger(current.tabId) ? current.tabId : item.tabId;
   if (tabId >= 0 && fallbackTabs.has(tabId)) {
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "fallback-pass",
+      reason: "fallback-marked-tab",
+      host: originOf(url),
+      attachment
+    }));
     await rememberDownloadId(item.id);
     return;
   }
   // Mark before the host call: if ReaDM is unavailable the browser keeps its
   // download, but a later worker start must not replay that same item.
-  if (!(await rememberDownloadId(item.id))) return;
+  if (!(await rememberDownloadId(item.id))) {
+    return;
+  }
   const name = current.filename ? current.filename.split(/[\\/]/).pop() : downloadName(url);
   let reply;
   try {
@@ -1067,10 +1158,30 @@ async function onBrowserDownload(item) {
       browserStartedAt: current.startTime || item.startTime,
       browserDownloadId: item.id
     }, tabId, "browser");
-  } catch (_) {
+  } catch (err) {
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "handoff-failed",
+      reason: "host-unreachable",
+      host: originOf(url),
+      attachment
+    }));
     return;
   }
-  if (!reply || !reply.ok) return;
+  if (!reply || !reply.ok) {
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "handoff-failed",
+      reason: (reply && reply.error) ? String(reply.error).slice(0, 64) : "empty-reply",
+      host: originOf(url),
+      attachment
+    }));
+    return;
+  }
+  console.info("[ReaDM] download decision", JSON.stringify({
+    decision: "accepted",
+    reason: attachment ? "attachment" : "type-match",
+    host: originOf(url),
+    attachment
+  }));
   downloadTakeovers.add(item.id);
   try {
     await chrome.downloads.cancel(item.id);

@@ -122,6 +122,6 @@ check(/mediaPanelMinSizeMb: next\.mediaPanelMinSizeMb/.test(background), "policy
 
 const mediaScript = manifest.content_scripts.find((entry) => entry.js.includes("media.js"));
 equal(mediaScript.js, ["media-policy.js", "media.js"], "policy helpers load before media.js");
-equal(manifest.version, "0.5.8", "connector version tracks the panel policy release");
+equal(manifest.version, "0.5.10", "connector version tracks the panel policy release");
 
 console.log(`media-policy: ${checks} checks passed`);
