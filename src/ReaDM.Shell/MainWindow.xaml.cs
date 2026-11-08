@@ -2122,7 +2122,7 @@ public partial class MainWindow : Window
         string? smokeAuthUser = null, string? smokeAuthPass = null, bool? smokeSaveLogin = null,
         string? smokeMode = null, string? presetQueue = null, int smokeEagerHoldMs = 0,
         bool smokeCancelEager = false, string? smokeEagerMoveDir = null, bool smokePreview = false,
-        CaptureItem? capture = null, string? primeFileName = null)
+        CaptureItem? capture = null, string? primeFileName = null, Window? ownerOverride = null)
     {
         var dialog = new FileInfoDialog(_settings, _manager.Http, url, smokeAutoStart: smokeAutoStart,
             smokeAuthUser: smokeAuthUser, smokeAuthPass: smokeAuthPass, smokeSaveLogin: smokeSaveLogin,
@@ -2134,7 +2134,7 @@ public partial class MainWindow : Window
             browserCookies: capture?.BrowserCookies, browserUserAgent: capture?.UserAgent,
             browserReferrer: capture?.Referrer)
         {
-            Owner = this
+            Owner = ownerOverride ?? this
         };
         // Eager pre-transfer: the dialog asks the shell to start a real row as
         // soon as the probe lands, so data accumulates while it is still open.
@@ -2164,17 +2164,25 @@ public partial class MainWindow : Window
         {
             dialog.ConnectionsBox.SelectedItem = c;
         }
-        if (dialog.ShowDialog() != true)
+        SetBasketIntakeBlocked(true);
+        try
         {
-            // Cancel: the eager transfer and any partial file go with it.
-            dialog.DiscardEager();
+            if (dialog.ShowDialog() != true)
+            {
+                // Cancel: the eager transfer and any partial file go with it.
+                dialog.DiscardEager();
+                return dialog;
+            }
+            if (dialog.TryGetResult(out var result))
+            {
+                RunFileInfoResult(result, dialog.StartNow, dialog);
+            }
             return dialog;
         }
-        if (dialog.TryGetResult(out var result))
+        finally
         {
-            RunFileInfoResult(result, dialog.StartNow, dialog);
+            SetBasketIntakeBlocked(false);
         }
-        return dialog;
     }
 
     private sealed record AddDownloadRequest(
@@ -4555,6 +4563,12 @@ public partial class MainWindow : Window
 
     private static bool IsFileInfoOpen() =>
         Application.Current.Windows.OfType<FileInfoDialog>().Any(w => w.IsVisible);
+
+    // Dim/lock the floating basket while any File Info modal is open. The
+    // drop target itself remains visible and movable, but it refuses drops
+    // until a pending URL choice has been dismissed.
+    private void SetBasketIntakeBlocked(bool blocked) =>
+        _dropTarget?.SetDropEnabled(!blocked);
 
     private static void ClickPopupButton(Window popup, string name)
     {
@@ -7005,7 +7019,8 @@ public partial class MainWindow : Window
         && files.Any(path => File.Exists(path));
 
     internal static bool CanHandleDrop(IDataObject data) =>
-        DropUrl(data) is not null || HasLocalFileDrop(data);
+        !IsFileInfoOpen()
+        && (DropUrl(data) is not null || HasLocalFileDrop(data));
 
     private async System.Threading.Tasks.Task CopyLocalFilesAsync(IReadOnlyList<string> paths)
     {
@@ -7066,8 +7081,14 @@ public partial class MainWindow : Window
         });
     }
 
-    internal void OfferDroppedData(IDataObject data, bool smokeAutoStart = false)
+    internal void OfferDroppedData(IDataObject data, bool smokeAutoStart = false, Window? basketOwner = null)
     {
+        if (IsFileInfoOpen())
+        {
+            StatusLine.Text = "Finish the pending File Info dialog before adding another item.";
+            return;
+        }
+
         // Browser/link URLs take precedence over a raw file-drop payload.
         if (DropUrl(data) is { } url)
         {
@@ -7078,7 +7099,7 @@ public partial class MainWindow : Window
                 CaptureUrl(url);
                 return;
             }
-            OpenFileInfoDialog(url, null, null, smokeAutoStart);
+            OpenFileInfoDialog(url, null, null, smokeAutoStart, ownerOverride: basketOwner);
             return;
         }
 
