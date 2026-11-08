@@ -25,7 +25,7 @@ public partial class AboutDialog : Window
         if (string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl))
         {
             UpdateStatusText.Text =
-                "You're on the latest version. Update checks are disabled until a release feed is configured.";
+                "Online update checks are unavailable until a release feed is configured. You can still view the bundled changelog.";
         }
         else
         {
@@ -87,7 +87,7 @@ public partial class AboutDialog : Window
             {
                 case UpdateCheckKind.NotConfigured:
                     UpdateStatusText.Text =
-                        "Update checks are disabled until a release feed is configured.";
+                        "Online update checks are unavailable until a release feed is configured. You can still view the bundled changelog.";
                     OpenDownloadButton.Visibility = Visibility.Collapsed;
                     break;
                 case UpdateCheckKind.Available:

@@ -2303,6 +2303,25 @@ public partial class MainWindow : Window
             dialog.DiscardEager();
             discardedEager = eager;
         }
+        if (!startNow && dialog?.EagerRow is { } deferredEager)
+        {
+            // Add Later reuses the provisional row instead of discarding it and
+            // re-adding a second row. The download may pause at its current
+            // byte count and resume later through the normal queue path. A
+            // row that happened to complete while the dialog sat open remains
+            // that one completed entry; it is never torn down just because
+            // the user chose Add Later.
+            var deferredQueue = ApplyResultMeta(result);
+            _manager.AdoptEagerRow(deferredEager, result.Description ?? "", result.Category, deferredQueue);
+            if (deferredEager.State is DownloadState.Running or DownloadState.Probing)
+                _manager.Pause(deferredEager);
+            if (deferredEager.State != DownloadState.Completed)
+                _manager.EnqueueDeferred(deferredEager);
+            StatusLine.Text = deferredEager.State == DownloadState.Completed
+                ? $"Download completed while File Info was open ({deferredEager.Downloaded:N0} bytes)."
+                : $"Download queued for {deferredQueue}.";
+            return;
+        }
         var queue = ApplyResultMeta(result);
         await AddDownloadAsync(new AddDownloadRequest(
             result.Url, result.SaveDir, result.Connections, result.Description, result.Category, result.FileName,
@@ -5171,13 +5190,15 @@ public partial class MainWindow : Window
         _settings.StartImmediatelyWhileInfo = true;
         _settings.Save();
         var cancel = string.Equals(mode, "cancel", StringComparison.OrdinalIgnoreCase);
+        var later = string.Equals(mode, "later", StringComparison.OrdinalIgnoreCase);
         var dialog = OpenFileInfoDialog(url, null, null,
             smokeEagerHoldMs: holdMs <= 0 ? 700 : holdMs,
-            smokeCancelEager: cancel, smokeEagerMoveDir: moveDir);
+            smokeMode: later ? "later" : "cancel", smokeCancelEager: cancel,
+            smokeEagerMoveDir: moveDir);
         var initial = new List<string>
         {
             $"URL={url}",
-            $"MODE={(cancel ? "cancel" : moveDir is null ? "start" : "move")}",
+            $"MODE={(later ? "later" : cancel ? "cancel" : moveDir is null ? "start" : "move")}",
             $"EAGER_STARTED={dialog?.EagerStarted == true}",
             $"BYTES_BEFORE_CLOSE={dialog?.EagerBytesAtClose ?? 0}",
             $"EAGER_TARGET={dialog?.EagerTarget ?? "none"}"
@@ -5203,6 +5224,28 @@ public partial class MainWindow : Window
                 {
                     $"ROWS_AFTER_CANCEL={rows.Count}",
                     $"STORE_ROWS={storeRows}"
+                });
+                return;
+            }
+            if (later)
+            {
+                if (rows.Count == 0 && ticks < 10) return;
+                timer.Stop();
+                var deferred = rows.FirstOrDefault(r => r.IsDeferred
+                    && string.Equals(r.Url, url, StringComparison.OrdinalIgnoreCase));
+                var storeRows = DownloadStore.Load()
+                    .Count(d => string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase));
+                var passed = rows.Count == 1 && deferred is not null && deferred.State == DownloadState.Queued;
+                SmokeAppend(report, new[]
+                {
+                    $"ROWS={rows.Count}",
+                    $"DEFERRED_ROWS={rows.Count(r => r.IsDeferred)}",
+                    $"COMPLETED_ROWS={rows.Count(r => r.State == DownloadState.Completed)}",
+                    $"QUEUED_ROWS={rows.Count(r => r.State == DownloadState.Queued)}",
+                    $"STATE_FINAL={(rows.Count == 0 ? -1 : (int)rows[0].State)}",
+                    $"DEFER_FLAG={(deferred is not null)}",
+                    $"STORE_ROWS={storeRows}",
+                    $"RESULT={(passed ? "pass" : "fail")}"
                 });
                 return;
             }
