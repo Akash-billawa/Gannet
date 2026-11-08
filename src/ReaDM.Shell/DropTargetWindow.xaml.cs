@@ -11,29 +11,33 @@ public partial class DropTargetWindow : Window
     {
         InitializeComponent();
         _owner = owner;
-        // The basket only needs to be interactive while a drag is over it. A
-        // transparent topmost window that eats clicks blocks every other window
-        // underneath (and the dialogs a dropped URL opens), so it stays
-        // hit-test invisible until a drag enters, then back to invisible on
-        // leave/drop.
-        IsHitTestVisible = false;
     }
 
     private void OnDragEnter(object sender, DragEventArgs e)
     {
-        IsHitTestVisible = true;
+        // Thicken the theme-provided border instead of recoloring it directly.
+        // This gives an unambiguous local drop affordance without replacing
+        // the app's themed surface binding.
+        BasketBorder.BorderThickness = new Thickness(2);
+        BasketBorder.Opacity = 0.82;
         e.Handled = true;
     }
 
     private void OnDragLeave(object sender, DragEventArgs e)
     {
-        IsHitTestVisible = false;
+        ResetBasketVisual();
         e.Handled = true;
+    }
+
+    private void ResetBasketVisual()
+    {
+        BasketBorder.BorderThickness = new Thickness(1);
+        BasketBorder.Opacity = 1.0;
     }
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = MainWindow.DropUrl(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = MainWindow.CanHandleDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -46,9 +50,7 @@ public partial class DropTargetWindow : Window
         }
         finally
         {
-            // Always release pointer capture so the window underneath (the drop
-            // result, the download dialog) receives input again.
-            IsHitTestVisible = false;
+            ResetBasketVisual();
         }
     }
 

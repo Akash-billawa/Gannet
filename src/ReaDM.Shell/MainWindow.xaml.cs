@@ -2281,6 +2281,25 @@ public partial class MainWindow : Window
     private async void RunFileInfoResult(FileInfoDialog.Result result, bool startNow = true, FileInfoDialog? dialog = null)
     {
         DownloadRow? discardedEager = null;
+        if (dialog?.EagerRow is { } deferredEager && !startNow)
+        {
+            // Add Later reuses the provisional row instead of discarding it and
+            // re-adding a second row. The download can pause at its current
+            // byte count and resume later through the normal queue path. A
+            // row that happened to complete while the dialog sat open remains
+            // that one completed entry; it is never torn down just because
+            // the user chose Add Later.
+            var deferredQueue = ApplyResultMeta(result);
+            _manager.AdoptEagerRow(deferredEager, result.Description ?? "", result.Category, deferredQueue);
+            if (deferredEager.State is DownloadState.Running or DownloadState.Probing)
+                _manager.Pause(deferredEager);
+            if (deferredEager.State != DownloadState.Completed)
+                _manager.EnqueueDeferred(deferredEager);
+            StatusLine.Text = deferredEager.State == DownloadState.Completed
+                ? $"Download completed while File Info was open ({deferredEager.Downloaded:N0} bytes)."
+                : $"Download queued for {deferredQueue}.";
+            return;
+        }
         if (dialog?.EagerRow is { } eager)
         {
             // Adoption when the operator confirmed the download the dialog had
@@ -2302,25 +2321,6 @@ public partial class MainWindow : Window
             }
             dialog.DiscardEager();
             discardedEager = eager;
-        }
-        if (!startNow && dialog?.EagerRow is { } deferredEager)
-        {
-            // Add Later reuses the provisional row instead of discarding it and
-            // re-adding a second row. The download may pause at its current
-            // byte count and resume later through the normal queue path. A
-            // row that happened to complete while the dialog sat open remains
-            // that one completed entry; it is never torn down just because
-            // the user chose Add Later.
-            var deferredQueue = ApplyResultMeta(result);
-            _manager.AdoptEagerRow(deferredEager, result.Description ?? "", result.Category, deferredQueue);
-            if (deferredEager.State is DownloadState.Running or DownloadState.Probing)
-                _manager.Pause(deferredEager);
-            if (deferredEager.State != DownloadState.Completed)
-                _manager.EnqueueDeferred(deferredEager);
-            StatusLine.Text = deferredEager.State == DownloadState.Completed
-                ? $"Download completed while File Info was open ({deferredEager.Downloaded:N0} bytes)."
-                : $"Download queued for {deferredQueue}.";
-            return;
         }
         var queue = ApplyResultMeta(result);
         await AddDownloadAsync(new AddDownloadRequest(
@@ -6995,8 +6995,37 @@ public partial class MainWindow : Window
 
     private void OnListDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = DropUrl(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = CanHandleDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+    }
+
+    private static bool HasLocalFileDrop(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop)
+        && data.GetData(DataFormats.FileDrop) is string[] files
+        && files.Any(path => File.Exists(path));
+
+    internal static bool CanHandleDrop(IDataObject data) =>
+        DropUrl(data) is not null || HasLocalFileDrop(data);
+
+    private async System.Threading.Tasks.Task CopyLocalFilesAsync(IReadOnlyList<string> paths)
+    {
+        var copied = 0;
+        var failed = 0;
+        foreach (var path in paths)
+        {
+            try
+            {
+                await _manager.AddLocalFileCopyAsync(path);
+                copied++;
+            }
+            catch
+            {
+                failed++;
+            }
+        }
+        StatusLine.Text = failed == 0
+            ? $"Copied {copied} local file{(copied == 1 ? "" : "s")} into Downloads."
+            : $"Copied {copied} local file{(copied == 1 ? "" : "s")}; {failed} failed.";
     }
 
     private void OnListDrop(object sender, DragEventArgs e) => OfferDroppedData(e.Data);
@@ -7039,15 +7068,24 @@ public partial class MainWindow : Window
 
     internal void OfferDroppedData(IDataObject data, bool smokeAutoStart = false)
     {
-        if (DropUrl(data) is not { } url) return;
-        // Dropped links are implicit captures, so they follow the start-dialog
-        // preference too; a manual Add URL still always opens the dialog.
-        if (!_settings.ShowStartDialog)
+        // Browser/link URLs take precedence over a raw file-drop payload.
+        if (DropUrl(data) is { } url)
         {
-            CaptureUrl(url);
+            // Dropped links are implicit captures, so they follow the start-dialog
+            // preference too; a manual Add URL still always opens the dialog.
+            if (!_settings.ShowStartDialog)
+            {
+                CaptureUrl(url);
+                return;
+            }
+            OpenFileInfoDialog(url, null, null, smokeAutoStart);
             return;
         }
-        OpenFileInfoDialog(url, null, null, smokeAutoStart);
+
+        if (HasLocalFileDrop(data) && data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            _ = CopyLocalFilesAsync(files.Where(File.Exists).ToArray());
+        }
     }
 
     internal static string? DropUrl(IDataObject data)

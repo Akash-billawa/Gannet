@@ -122,15 +122,10 @@ public static partial class BrowserIntegration
         var manifestResult = WriteManifests();
         if (manifestResult.Length > 0) return manifestResult;
         var parts = new List<string>();
-        if (ChromeDetected())
+        foreach (var target in BuiltIns().Where(target => target.ExtensionCapable && target.Installed))
         {
-            SetKey(ChromeKey);
-            parts.Add("Chrome");
-        }
-        if (EdgeDetected())
-        {
-            SetKey(EdgeKey);
-            parts.Add("Edge");
+            SetKey(target.HostKeyPath, target.ManifestPath);
+            parts.Add(target.Name);
         }
         return parts.Count == 0
             ? Strings.Get("bi-manifest-no-browser")

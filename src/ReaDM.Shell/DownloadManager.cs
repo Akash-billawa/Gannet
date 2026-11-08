@@ -304,6 +304,64 @@ public sealed class DownloadManager
         return Task.FromResult(row);
     }
 
+    // Local-file basket intake: the source is read-only. A new destination row
+    // is allocated exactly once, copied in the background, and marked complete
+    // only after the destination file is closed. Incomplete destinations are
+    // newly created owned targets and are removed on failure; the source is
+    // never deleted or modified.
+    public async Task<DownloadRow> AddLocalFileCopyAsync(string sourcePath, string? directory = null,
+        string? queue = null, string? description = null)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            throw new ArgumentException("source path is required", nameof(sourcePath));
+
+        var source = new FileInfo(sourcePath);
+        if (!source.Exists) throw new FileNotFoundException("source file was not found", sourcePath);
+
+        var sourceUri = new Uri(source.FullName).AbsoluteUri;
+        var row = AddPendingRow(sourceUri, directory, connections: null, description,
+            categoryOverride: null, fileNameOverride: source.Name, queue: queue);
+        row.NeedsFreshProbe = false;
+        var journal = row.JournalPath;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(row.TargetPath)!);
+            row.SetTerminated(DownloadState.Running);
+            await System.Threading.Tasks.Task.Run(async () =>
+            {
+                const int bufferSize = 1024 * 1024;
+                var total = source.Length;
+                row.NoteProgress(0, Math.Max(total, 1));
+                await using var input = new FileStream(source.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                await using var output = new FileStream(row.TargetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                var buffer = new byte[bufferSize];
+                long copied = 0;
+                while (true)
+                {
+                    var read = await input.ReadAsync(buffer).ConfigureAwait(false);
+                    if (read <= 0) break;
+                    await output.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+                    copied += read;
+                    row.NoteProgress(copied, Math.Max(total, copied));
+                }
+                await output.FlushAsync().ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            row.NoteProgress(source.Length, Math.Max(source.Length, 1));
+            row.SetTerminated(DownloadState.Completed);
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(row.TargetPath)) File.Delete(row.TargetPath); } catch { }
+            try { if (File.Exists(journal)) File.Delete(journal); } catch { }
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            _persist();
+        }
+        return row;
+    }
+
     // Deferred add ("Add Later" in the File Info dialog): the row joins its
     // lane's queue WITHOUT opening the limiter now. Unlike Enqueue there is no
     // pump call, so the row waits for a user Resume or for the pump that fires
