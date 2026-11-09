@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -2367,7 +2368,9 @@ public partial class MainWindow : Window
             }
             _settings.Save();
         }
-        CommitUrlHistory(result.Url);
+        // History holds what the user typed — the original landing/input URL,
+        // not the resolved destination — so re-pasting the same input works.
+        CommitUrlHistory(string.IsNullOrWhiteSpace(result.SourceUrl) ? result.Url : result.SourceUrl);
         var queue = string.IsNullOrWhiteSpace(result.Queue) ? "General" : result.Queue.Trim();
         EnsureQueue(queue);
         return queue;
@@ -2496,9 +2499,45 @@ public partial class MainWindow : Window
     {
         try
         {
-            var name = string.IsNullOrWhiteSpace(item.Name) ? null : CleanMediaName(item.Name);
+            // Same resolution engine as Add URL and the basket: a landing or
+            // thank-you page the browser hands us must not be queued as the
+            // "file". Resolution failure falls back to the legacy behavior —
+            // the capture came from a real browser download and must never
+            // be dropped because metadata could not be verified.
+            var effectiveUrl = item.Url;
+            string? resolvedName = null;
+            var hasContext = item.BrowserCookies is { Count: > 0 }
+                || item.Referrer.Length > 0
+                || item.UserAgent.Length > 0;
+            HttpClient? ownedClient = null;
+            try
+            {
+                HttpClient client = _manager.Http;
+                if (hasContext)
+                {
+                    ownedClient = DownloadManager.BuildClient(null, "", "",
+                        item.Referrer.Length > 0 ? item.Referrer : null,
+                        item.BrowserCookies,
+                        item.UserAgent.Length > 0 ? item.UserAgent : null,
+                        item.Url);
+                    client = ownedClient;
+                }
+                if (Uri.TryCreate(item.Url, UriKind.Absolute, out var captureUri))
+                {
+                    var resolution = await DownloadResolver.ResolveAsync(client, captureUri);
+                    if (resolution.Kind is DownloadResolutionKind.Direct or DownloadResolutionKind.LandingResolved)
+                    {
+                        effectiveUrl = resolution.FinalUrl;
+                        resolvedName = resolution.FileName;
+                    }
+                }
+            }
+            catch { /* metadata is best-effort on the silent path; the legacy behavior stands */ }
+            finally { ownedClient?.Dispose(); }
+
+            var name = resolvedName ?? (string.IsNullOrWhiteSpace(item.Name) ? null : CleanMediaName(item.Name));
             var row = await AddDownloadAsync(new AddDownloadRequest(
-                item.Url, null, null, FileNameOverride: name,
+                effectiveUrl, null, null, FileNameOverride: name,
                 Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
                 StreamType: item.Stream.Length > 0 ? item.Stream : null,
                 DashVideoId: item.DashVideoId.Length > 0 ? item.DashVideoId : null,

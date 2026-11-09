@@ -6,7 +6,7 @@
         Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
-        Loaded="OnLoaded">
+        Loaded="OnLoaded" SourceInitialized="OnSourceInitialized">
     <Window.Resources>
         <!-- Editable URL field: the shared 34pt input shell, with a real
              PART_EditableTextBox so history suggestions remain typeable. -->
@@ -106,7 +106,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootLayout">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="56" />
@@ -133,6 +133,50 @@
                           AutomationProperties.Name="URL"
                           LostFocus="OnUrlLostFocus" />
             </Grid>
+
+            <!-- Row 1b: download identification. Fixed height — asynchronous
+                 resolution updates never reflow the window. -->
+            <Border x:Name="ResolutionBorder" Height="64" Margin="0,10,0,0"
+                    Background="{DynamicResource ModalCardBrush}"
+                    BorderBrush="{DynamicResource ModalCardBorderBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="10,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid VerticalAlignment="Center">
+                        <StackPanel x:Name="ResolutionTextPanel" VerticalAlignment="Center">
+                            <TextBlock x:Name="ResolutionStateText" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       Text="Enter a URL to identify the file"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ResolutionDetailText" FontSize="11" Margin="0,2,0,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ComboBox x:Name="CandidatesBox" Visibility="Collapsed"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource DialogComboBoxStyle}"
+                                  AutomationProperties.Name="Download candidate"
+                                  SelectionChanged="OnCandidateSelectionChanged" />
+                    </Grid>
+                    <StackPanel x:Name="ResolutionActions" Grid.Column="1"
+                                Orientation="Horizontal" VerticalAlignment="Center"
+                                Visibility="Collapsed" Margin="10,0,0,0">
+                        <Button x:Name="RetryButton" Content="_Retry"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="28" Padding="12,0" Click="OnRetryResolution"
+                                AutomationProperties.Name="Retry resolution" />
+                        <Button x:Name="FallbackButton" Content="Page _anyway"
+                                Style="{StaticResource DialogTertiaryButtonStyle}"
+                                Height="28" Padding="12,0" Margin="8,0,0,0"
+                                Click="OnDownloadPageAnyway"
+                                ToolTip="Queue the landing page itself instead of the identified file"
+                                AutomationProperties.Name="Download the page anyway" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
             <!-- Row 2: File (68%) + Category (32%) -->
             <Grid Margin="0,14,0,0">
