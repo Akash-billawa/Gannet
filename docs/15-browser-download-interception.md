@@ -277,3 +277,29 @@ Evidence is consolidated under FF-0013's Release sign-off document; it is not
 committed under the repo's `.featureforge/` convention.
 
 FF-0013 remains OPEN for explicit human closure.
+
+
+## Owner sign-off (2026-11-09)
+
+**FF-0013: PASS - OWNER ACCEPTED.**
+
+Owner decision (this session, after fresh-sandbox acceptance):
+
+- Release scope and verification gates remain as documented here.
+- FF-0005 (YouTube media): PASS.
+- FF-0002 (floating basket drop): PASS.
+- FF-0013 primary path: attachment.pdf click opens File Info in front of Edge
+  (owner-verified at HEAD 595aa3d / 850a529).
+- Nine-fixture matrix: PASS.
+- FF-0006: previously accepted; not rerun this cycle.
+- AC-126, AC-127, AC-128, AC-129, AC-132 remain flagged as requiring fresh
+  manual evidence; they have not been re-verified at this HEAD and must stay
+  labeled as needing fresh manual runs before any future audit is treated as
+  clean.
+- Firefox runtime, Opera runtime, ABDM coexistence, and FF-0006 fresh check:
+  NOT claimed, NOT signed off.
+- Package acceptance was validated against the portable build shipped in
+  `C:\REA\ReaDM-Manual-Testing.zip` (565 files, SHA-256
+  B3339A891EDC712690F23A6D1886AC8C0B70AFFEC12B6868DB9E773239D3877F).
+
+FF-0013 closure is approved for the current 0.5.11 line.
