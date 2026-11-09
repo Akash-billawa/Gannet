@@ -252,3 +252,28 @@ strings are never printed. Full-token logging is intentionally impossible.
    run.
 5. Record `Results/screenshots/FF-0013-*.png` and report — no criterion will be
    closed automatically.
+
+
+## Fresh-sandbox acceptance (owner, 2026-11-09)
+
+The rebuilt portable package launched from Windows Sandbox with the corrected
+PDF fixture (670 B valid structure), exposes 9/9 FF-0013 routes, and the launcher
+auto-registers the Edge native host (manifest verified: name/type/path/origins
+all present, HKCU key points at the correct manifest).
+
+Owner-verified passes in this sandbox:
+
+- **Primary FF-0013 takeover**: clicking `attachment.pdf` on the FF-0013 fixture
+  page opens the ReaDM Download File Info dialog in front of Edge with the
+  correct URL, filename (`attachment.pdf`), 670 B size, populated category and
+  save location, and Start Download available.
+- **FF-0005 regression** (YouTube panel) - still works with this connector.
+- **FF-0002 regression** (drop browser link on the floating basket -> File
+  Info opens in front of the browser) - still works.
+- **FF-0006** (Add Later reuses provisional row; Cancel leaves no provisional
+  row) - previously accepted and unchanged on this build; not re-run.
+
+Evidence is consolidated under FF-0013's Release sign-off document; it is not
+committed under the repo's `.featureforge/` convention.
+
+FF-0013 remains OPEN for explicit human closure.
