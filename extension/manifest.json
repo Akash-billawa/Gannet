@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ReaDM connector",
   "description": "Automatic browser download takeover, page media (video/music) capture, and authenticated handoff to ReaDM.",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "permissions": [
     "contextMenus",
     "cookies",

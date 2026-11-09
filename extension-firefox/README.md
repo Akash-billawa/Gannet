@@ -5,7 +5,7 @@ Do not edit this folder; edit `extension/` and rebuild.
 
 * add-on id: `readm-connector@example.com`
 * minimum Firefox: `128.0`
-* version: `0.5.10`
+* version: `0.5.11`
 
 ## Load it
 

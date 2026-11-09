@@ -30,6 +30,15 @@
     ? globalThis.ReadmSpecialKeys
     : null;
 
+  function redactHost(raw) {
+    try {
+      const u = new URL(raw);
+      return u.origin + u.pathname;
+    } catch (_) {
+      return "invalid-url";
+    }
+  }
+
   function keyDecision(event) {
     const modifiers = {
       ctrl: !!(event.ctrlKey || event.metaKey),
@@ -295,8 +304,12 @@
     }
   }
 
-  function driveFallback(form, href, url) {
+  function driveFallback(form, href, url, reason) {
     const submit = () => submitDriveForm(form, href);
+    try {
+      console.info("[ReaDM] drive takeover handoff failed, falling back",
+        JSON.stringify({ decision: "fallback-pass", reason: reason || "native messaging unavailable", host: redactHost(url) }));
+    } catch (_) { /* diagnostics must never break the fallback */ }
     try {
       chrome.runtime.sendMessage({ type: "readm-fallback", url }, () => {
         void chrome.runtime.lastError;
@@ -317,7 +330,12 @@
         name,
         forced: true
       }, (reply) => {
-        if (chrome.runtime.lastError || !reply || !reply.ok) driveFallback(form, href, url);
+        if (chrome.runtime.lastError || !reply || !reply.ok) {
+          const reason = chrome.runtime.lastError
+            ? String(chrome.runtime.lastError.message || "native messaging unavailable").slice(0, 120)
+            : (reply && reply.error) ? String(reply.error).slice(0, 120) : "empty host reply";
+          driveFallback(form, href, url, reason);
+        }
       });
     } catch (_) {
       driveFallback(form, href, url);
@@ -406,8 +424,15 @@
         forced: anchor.hasAttribute("download") || keyDecision(event) === "force"
       }, (reply) => {
         if (chrome.runtime.lastError || !reply || !reply.ok) {
-          if (reply && reply.ignored) navigate(anchor, url);
-          else fallback(anchor, url);
+          if (reply && reply.ignored) { navigate(anchor, url); return; }
+          const reason = chrome.runtime.lastError
+            ? String(chrome.runtime.lastError.message || "native messaging unavailable").slice(0, 120)
+            : (reply && reply.error) ? String(reply.error).slice(0, 120) : "empty host reply";
+          try {
+            console.info("[ReaDM] takeover handoff failed, falling back",
+              JSON.stringify({ decision: "fallback-pass", reason, host: redactHost(anchor.href) }));
+          } catch (_) { /* diagnostics never break the fallback */ }
+          fallback(anchor, url);
         }
       });
     } catch (_) {

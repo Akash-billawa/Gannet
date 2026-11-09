@@ -1,3 +1,69 @@
+# 15 — FF-0013: browser download interception (Edge) — addendum
+
+## The sandbox failure the owner hit (fallback-pass on attachment.pdf)
+
+**This is the exact evidence chain, not a hypothesis list.**
+
+1. The manual-testing portable package shipped a **framework-dependent host**:
+   `ReaDM.Host.deps.json` (1 620 bytes) + `runtimeconfig.json` declaring
+   `"framework": "Microsoft.NETCore.App"` 8.0.0 and a `ReaDM.Host.dll` built
+   against it — with none of the ~190 framework files bundled (`mscorlib`,
+   `System.Private.CoreLib`, `mscordaccore`, etc. were all absent). Its only
+   managed runtime carried by the folder were the shell's own `coreclr.dll`,
+   `hostfxr.dll`, `hostpolicy.dll` — none of which satisfy a declared
+   `framework` requirement that no system runtime can fulfill.
+
+2. A bare Windows Sandbox has **no system .NET 8 runtime**. When Edge spawned
+   `ReaDM.Host.exe` (path correct, manifest correct, extension id correct — all
+   verified), `hostfxr` found no shared framework and the host process exited
+   before reading a single message. The extension's `sendNativeMessage(...)`
+   therefore rejected for every message type, including `readm-config`.
+
+3. The takeover handoff chain degrades exactly as the code allows:
+   `readm-takeover` -> `getCaptureRules()` errors are swallowed (defaults
+   used, pdf still allowed) -> `sendCapture` calls the same broken host ->
+   reply `{ok:false, error:"native messaging unavailable"}` -> not `ignored`
+   -> `fallback()` marks `fallbackUntil[url]` and navigates.
+
+4. Edge now performs the browser download. `downloads.onCreated` fires,
+   `isCapturableUrl` finds `pdf` in the type list (fresh, in_progress, pdf) —
+   but the URL carries the fallback marker from step 3, so the decision is
+   `fallback-pass / fallback-marked-url` and the browser copy is left alone.
+   The inspection printed `attachment: false` because the sandbox fixture
+   serves `.pdf` **inline** (Content-Type application/pdf, no
+   Content-Disposition) — there is no attachment to note.
+
+**Fix (source-verified): the package now ships the self-contained host
+(publish `--self-contained true`, ~190 files, `includedFrameworks 8.0.33`),
+the same proven layout the installed app uses. Launched headlessly against
+live native-messaging framing, the package's host answers `readm-config` with
+the full settings payload — proof it starts on a machine with no system
+.NET 8.**
+
+**Diagnostics fix (takeover.js 0.5.11):** the handoff failure now logs
+`[ReaDM] takeover handoff failed, falling back` with a redacted host
+(origin + path only) and the exact reason — so a broken host can never again
+look like indistinguishable "fallback-pass" with no cause.
+
+**Regression tests (takeover.test.mjs, VM harness):**
+host-ok -> no marker; host-fail -> marker + navigation; ignored -> navigate
+without marker; throw -> navigation without marker. All pass on the actual
+`takeover.js` that ships.
+
+What the owner saw in the Service Worker console was the media classifier
+finding the PDF link as a capturable media candidate — not a download
+decision, and not proof of a handoff. It fires with or without any native
+host.
+
+## Unresolved-after-this-fix
+
+- An Edge profile with a live native-messaging failure of **any other**
+  cause is now visible via the `handoff failed` log line, not silent.
+- ABDM coexistence remains a race with no priority API (unfixable; see the
+  previous section).
+- FF-0013 remains OPEN until the owner confirms an ordinary Edge download
+  with ABDM disabled.
+
 # 15 — FF-0013: browser download interception (Edge)
 
 Symptom: with ReaDM enabled, an ordinary HTTP/HTTPS file download in Microsoft
