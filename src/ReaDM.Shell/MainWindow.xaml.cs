@@ -2478,6 +2478,12 @@ public partial class MainWindow : Window
 
     internal void CaptureUrl(CaptureItem item)
     {
+        // A capture coming from the native messaging host (Edge) may arrive
+        // while ReaDM is behind Edge or minimized. Restore and activate it
+        // first so the File Info dialog opens above the browser, not hidden
+        // behind it. The basket-drop path is already owned by the always
+        // topmost DropTargetWindow and is not affected by this branch.
+        ShowFromTray();
         if (_settings.ShowStartDialog)
         {
             OpenFileInfoDialog(item.Url, null, null, capture: item);
