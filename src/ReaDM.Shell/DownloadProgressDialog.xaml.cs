@@ -18,7 +18,6 @@ public partial class DownloadProgressDialog : Window
 
     private static readonly Brush RemainingBrush = Frozen(40, 230, 237, 243);
     private static readonly Brush DownloadedBrush = Frozen(255, 31, 111, 235);
-    private static readonly Brush StartBrush = Frozen(255, 247, 120, 186);
     private static readonly Brush RunningBg = Frozen(70, 31, 111, 235);
     private static readonly Brush RunningFg = Frozen(255, 88, 166, 255);
     private static readonly Brush PendingBg = Frozen(60, 110, 118, 129);
@@ -175,7 +174,6 @@ public partial class DownloadProgressDialog : Window
             AddBar(x, top, w, height, RemainingBrush);
             var ratio = Math.Clamp(segment.Downloaded / (double)length, 0, 1);
             AddBar(x, top, w * ratio, height, DownloadedBrush);
-            AddBar(x, top, Math.Min(2.5, w), height, StartBrush);
         }
     }
 
@@ -255,9 +253,7 @@ public partial class DownloadProgressDialog : Window
         _collapsed = !_collapsed;
         TabStrip.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
         TabPages.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
-        CollapseChevron.Data = _collapsed
-            ? Geometry.Parse("M 0 6 L 6 0 L 12 6")
-            : Geometry.Parse("M 0 0 L 6 6 L 12 0");
+        CollapseButton.Tag = _collapsed ? "Up" : "Down";
         CollapseButton.ToolTip = _collapsed ? "Expand the details panel" : "Collapse the details panel";
     }
 

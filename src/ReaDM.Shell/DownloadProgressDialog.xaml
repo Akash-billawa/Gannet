@@ -123,8 +123,9 @@
             </StackPanel>
         </Border>
 
-        <!-- Row 1: tab pages (hidden when collapsed) -->
-        <Grid x:Name="TabPages" Grid.Row="1">
+        <!-- Row 1: tab pages (hidden when collapsed) — fixed height so the
+             window never re-jitters when the user switches tabs -->
+        <Grid x:Name="TabPages" Grid.Row="1" Height="252">
             <!-- ===== INFO TAB ===== -->
             <ScrollViewer x:Name="InfoPanel" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
@@ -362,14 +363,37 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="CollapseButton" Grid.Column="0" Width="30" Height="30"
-                        VerticalAlignment="Center" Click="OnCollapse"
-                        Style="{StaticResource DialogSecondaryButtonStyle}"
-                        AutomationProperties.Name="Collapse details"
-                        ToolTip="Collapse the details panel; keeps only the progress bar">
-                    <Path x:Name="CollapseChevron" Data="M 0 0 L 6 6 L 12 0"
-                          Width="14" Height="8" Stroke="{DynamicResource TextPrimaryBrush}"
-                          StrokeThickness="1.5" Stretch="Uniform" />
+                <Button x:Name="CollapseButton" Grid.Column="0"
+                        Width="34" Height="34" VerticalAlignment="Center"
+                        Click="OnCollapse" Background="{DynamicResource InputBrush}"
+                        BorderBrush="{DynamicResource ModalSecondaryBorderBrush}"
+                        BorderThickness="1" Cursor="Hand"
+                        ToolTip="Collapse the details panel"
+                        AutomationProperties.Name="Collapse details">
+                    <Button.Template>
+                        <ControlTemplate TargetType="{x:Type Button}">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="7" SnapsToDevicePixels="True">
+                                <Grid Margin="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path x:Name="CollapseChevron" Data="M 2 1 L 10 8.5 L 18 1"
+                                          Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="2.2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Stretch="Uniform" Width="14" Height="9"
+                                          VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ModalSecondaryHoverBrush}" />
+                                </Trigger>
+                                <Trigger Property="Tag" Value="Up">
+                                    <Setter TargetName="CollapseChevron" Property="Data" Value="M 2 8 L 10 0.5 L 18 8" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
                 </Button>
                 <Border Grid.Column="1" Margin="10,0,0,0" Background="{DynamicResource InputBrush}"
                         BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" BorderThickness="1" CornerRadius="3">
