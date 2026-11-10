@@ -262,11 +262,18 @@ public sealed class DownloadManager
             ? category.ResolveDir(settings.DefaultDirectory)
             : directory;
         var (resolvedUser, resolvedPass) = settings.ResolveLoginForUrl(effectiveUrl, authUser, authPass);
+        var resumeTarget = stream == "torrent"
+            && !forceUniqueName
+            && File.Exists(Path.Combine(saveDir, fileName + ".aria2"))
+            && File.Exists(Path.Combine(saveDir, fileName))
+                ? Path.Combine(saveDir, fileName)
+                : null;
         var row = new DownloadRow
         {
             Url = effectiveUrl,
-            TargetPath = MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath),
-                forceUniqueName, allowExistingTarget),
+            TargetPath = resumeTarget
+                ?? MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath),
+                    forceUniqueName, allowExistingTarget),
             JournalPath = Path.Combine(JournalDir, $"{Guid.NewGuid():N}.state.json"),
             Connections = settings.ResolveConnectionsForUrl(effectiveUrl, connections),
             Category = category.Name,
@@ -746,6 +753,14 @@ public sealed class DownloadManager
             }
             var dir = Path.GetDirectoryName(row.TargetPath);
             if (string.IsNullOrEmpty(dir)) return;
+            // A torrent row whose payload has a .aria2 control file next to it
+            // is a resume of an existing partial, not a fresh duplicate. Keep
+            // the exact target path so aria2 reuses its piece bitmap instead
+            // of probing a fresh (1)/(2) name and erroring with exit 13.
+            if (row.StreamType == "torrent" && File.Exists(row.TargetPath + ".aria2"))
+            {
+                return;
+            }
             var takenPaths = Rows.Where(r => r != row).Select(r => r.TargetPath);
             var resolved = MakeTargetPathNamed(Path.GetFileName(row.TargetPath), dir, takenPaths);
             if (string.Equals(resolved, row.TargetPath, StringComparison.OrdinalIgnoreCase)) return;
