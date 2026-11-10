@@ -1,3 +1,4 @@
+using System.Text;
 using ReaDM.Core.Engine;
 
 namespace ReaDM.Core.Tests;
@@ -40,6 +41,78 @@ public sealed class BitTorrentDownloaderTests
             "FILE: C:/Users/Akash/Downloads/kali-linux-2026.3-iso",
             out _, out _, out _));
         Assert.False(BitTorrentDownloader.TryParseProgressLine("", out _, out _, out _));
+    }
+
+    [Fact]
+    public void ExitCode13_ExplainsDestinationConflict()
+    {
+        var target = Path.Combine(Path.GetTempPath(), $"readm-test-{Guid.NewGuid():N}.iso");
+        File.WriteAllBytes(target, new byte[123]);
+        try
+        {
+            var message = BitTorrentDownloader.MapExitCode(13, target, 0);
+
+            Assert.Contains("destination already contains a file", message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(target, message);
+            Assert.Contains("123", message); // existing size is reported
+            Assert.Contains("another filename", message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { try { File.Delete(target); } catch { } }
+    }
+
+    [Fact]
+    public void ExitCode13_WithControlFile_MentionsResumeData()
+    {
+        var target = Path.Combine(Path.GetTempPath(), $"readm-test-{Guid.NewGuid():N}.iso");
+        File.WriteAllBytes(target, new byte[45]);
+        File.WriteAllBytes(target + ".aria2", new byte[] { 1, 2, 3 });
+        try
+        {
+            var message = BitTorrentDownloader.MapExitCode(13, target, 0);
+            Assert.Contains(".aria2", message);
+        }
+        finally { try { File.Delete(target); } catch { } try { File.Delete(target + ".aria2"); } catch { } }
+    }
+
+    [Theory]
+    [InlineData(9, "disk space")]
+    [InlineData(12, "same info hash")]
+    [InlineData(16, "create or truncate")]
+    [InlineData(25, "bad bencode")]
+    [InlineData(26, "corrupted")]
+    [InlineData(32, "verification failed")]
+    public void KnownExitCodes_MapToActionableMessages(int code, string fragment)
+    {
+        var message = BitTorrentDownloader.MapExitCode(code, Path.Combine(Path.GetTempPath(), "x.iso"), 0);
+        Assert.Contains(fragment, message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void UnknownExitCode_StillNamesTheCodeAndPath()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "x.iso");
+        var message = BitTorrentDownloader.MapExitCode(99, path, 0);
+        Assert.Contains("99", message);
+        Assert.Contains(path, message);
+    }
+
+    [Fact]
+    public void LooksLikeTorrentDescriptor_DetectsBencodeOnly()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"readm-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var descriptor = Path.Combine(dir, "descriptor.iso");
+        var payload = Path.Combine(dir, "payload.iso");
+        try
+        {
+            File.WriteAllBytes(descriptor, Encoding.ASCII.GetBytes("d8:announce35:http://bittorrent.kali.org/announce14:creation datei1700000000e4:infod4:infod6:lengthi746586112eee"));
+            File.WriteAllBytes(payload, new byte[] { 0x45, 0x52, 0x08, 0x00, 0x00, 0x00, 0x90, 0x90, 0xCD, 0x00, 0x01, 0x01 });
+
+            Assert.True(BitTorrentDownloader.LooksLikeTorrentDescriptor(descriptor));
+            Assert.False(BitTorrentDownloader.LooksLikeTorrentDescriptor(payload));
+            Assert.False(BitTorrentDownloader.LooksLikeTorrentDescriptor(Path.Combine(dir, "missing.iso")));
+        }
+        finally { try { Directory.Delete(dir, recursive: true); } catch { } }
     }
 
     [Fact]

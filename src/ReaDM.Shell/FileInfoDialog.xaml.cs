@@ -23,7 +23,7 @@ public partial class FileInfoDialog : Window
     public record Result(string Url, string Category, string SaveDir, int Connections, string? Description,
         string FileName, string AuthUser, string AuthPass, bool SaveLogin, string Queue = "General",
         string Referrer = "", IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "",
-        string SourceUrl = "", string? StreamType = null);
+        string SourceUrl = "", string? StreamType = null, int? PayloadIndex = null);
 
     private readonly AppSettings _settings;
     private readonly HttpClient _http;
@@ -55,6 +55,7 @@ public partial class FileInfoDialog : Window
     private string? _torrentPayloadFileName;
     private long _torrentDescriptorSize;
     private long _torrentPayloadSize;
+    private int _torrentPayloadIndex = 1;
     // True only when the transfer would target a verified downloadable
     // URL (or an explicit operator override). The confirmed download
     // never transfers an unverified landing page silently.
@@ -655,6 +656,7 @@ public partial class FileInfoDialog : Window
                         : _torrentDescriptorFileName;
                     _torrentDescriptorSize = resolution.ContentLength;
                     _torrentPayloadSize = resolution.PayloadSize;
+                    _torrentPayloadIndex = resolution.PayloadIndex > 0 ? resolution.PayloadIndex : 1;
 
                     var payload = new System.Text.StringBuilder();
                     payload.Append(_torrentPayloadFileName);
@@ -1173,7 +1175,8 @@ public partial class FileInfoDialog : Window
         result = new Result(finalUrl, category, dir, connections, description, name,
             finalUser, finalPass, UseAuth && SaveLoginCheck.IsChecked == true, queue,
             _browserReferrer, _browserCookies, EffectiveUserAgent, sourceUrl,
-            _resolvedStreamType);
+            _resolvedStreamType,
+            _resolvedStreamType == "torrent" ? _torrentPayloadIndex : null);
         return true;
     }
 }

@@ -3,10 +3,12 @@ using System.Text;
 
 namespace ReaDM.Core.Engine;
 
-// A single file listed by a .torrent's info dictionary. Paths are display-only,
-// '/'-joined relative components; nothing is ever written to disk here.
+// A single file listed by a .torrent's info dictionary. The 1-based Index is
+// the index aria2 uses for --select-file and --index-out. Paths are
+// display-only, '/'-joined relative components; nothing is ever written here.
 public sealed class TorrentFileInfo
 {
+    public required int Index { get; init; }
     public required string Path { get; init; }
     public long Length { get; init; }
 }
@@ -26,6 +28,12 @@ public sealed class TorrentPreviewResult
     public string? Comment { get; init; }
     public string? CreatedBy { get; init; }
     public DateTimeOffset? CreationDate { get; init; }
+    // Piece verification material, taken verbatim from the info dictionary.
+    // Both are optional: a descriptor that omits or mangles them still parses
+    // (the payload can be downloaded and verified by aria2 itself), but the
+    // local "is this file already the verified payload?" check is skipped.
+    public long PieceLength { get; init; }
+    public byte[]? Pieces { get; init; }
 }
 
 // Strict, bounds-checked bencode reader for .torrent metadata. The parser
@@ -140,20 +148,20 @@ public static class TorrentPreview
                     $"torrent lists {rawFiles.Count:N0} files; the preview limit is {MaxFileCount:N0}");
 
             totalSize = 0;
-            foreach (var rawFile in rawFiles)
+            for (var i = 0; i < rawFiles.Count; i++)
             {
-                if (rawFile is not Dictionary<string, object> file)
+                if (rawFiles[i] is not Dictionary<string, object> file)
                     throw new TorrentFormatException("torrent file entry is not a dictionary");
                 var length = RequireLength(file, "length");
                 var path = RequirePath(file);
-                files.Add(new TorrentFileInfo { Path = path, Length = length });
+                files.Add(new TorrentFileInfo { Index = i + 1, Path = path, Length = length });
                 totalSize = checked(totalSize + length);
             }
         }
         else
         {
             var length = RequireLength(info, "length");
-            files.Add(new TorrentFileInfo { Path = name, Length = length });
+            files.Add(new TorrentFileInfo { Index = 1, Path = name, Length = length });
             totalSize = length;
         }
 
@@ -167,7 +175,9 @@ public static class TorrentPreview
             Announce = OptionalString(root, "announce"),
             Comment = OptionalString(root, "comment"),
             CreatedBy = OptionalString(root, "created by"),
-            CreationDate = OptionalCreationDate(root)
+            CreationDate = OptionalCreationDate(root),
+            PieceLength = OptionalPieceLength(info),
+            Pieces = OptionalPieces(info)
         };
     }
 
@@ -339,6 +349,18 @@ public static class TorrentPreview
             clean.Add(part);
         }
         return string.Join('/', clean);
+    }
+
+    private static long OptionalPieceLength(Dictionary<string, object> info)
+    {
+        if (!info.TryGetValue("piece length", out var value)) return 0;
+        return value is long length && length > 0 ? length : 0;
+    }
+
+    private static byte[]? OptionalPieces(Dictionary<string, object> info)
+    {
+        if (!info.TryGetValue("pieces", out var value)) return null;
+        return value is byte[] bytes && bytes.Length > 0 && bytes.Length % 20 == 0 ? bytes : null;
     }
 
     private static string? OptionalString(Dictionary<string, object> parent, string key)

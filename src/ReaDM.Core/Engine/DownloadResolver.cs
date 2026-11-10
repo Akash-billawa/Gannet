@@ -64,7 +64,9 @@ public sealed record DownloadResolution(
     bool IsTorrent = false,          // the resolved descriptor IS a .torrent payload
     string? PayloadName = null,      // parsed payload (single or Multi-file) name
     long PayloadSize = -1,           // parsed payload total size
-    int PayloadFileCount = 0);       // parsed payload file count
+    int PayloadFileCount = 0,       // parsed payload file count
+    // 1-based index of the chosen payload inside the descriptor; default 1
+    int PayloadIndex = 1);
 
 public sealed class DownloadResolver
 {
@@ -145,14 +147,14 @@ public sealed class DownloadResolver
 
             var name = head.FileName ?? FileNameFromUrl(head.FinalUrl);
             var directLength = head.ContentLength >= 0 ? head.ContentLength : -1;
-            var (isTorrent, payloadName, payloadSize, payloadCount) =
+            var (isTorrent, payloadName, payloadSize, payloadCount, payloadIndex) =
                 await WithTorrentMetadataAsync(client, head.FinalUrl, name, directLength, ct).ConfigureAwait(false);
             return new DownloadResolution(input.ToString(), head.FinalUrl.ToString(), head.Chain,
                 DownloadResolutionKind.Direct,
                 landingContentType, name,
                 directLength, head.AcceptRanges,
                 Array.Empty<DownloadCandidate>(), "Direct resource.",
-                isTorrent, payloadName, payloadSize, payloadCount);
+                isTorrent, payloadName, payloadSize, payloadCount, payloadIndex);
         }
 
         return await ResolveLandingAsync(client, input, head, ct).ConfigureAwait(false);
@@ -210,7 +212,7 @@ public sealed class DownloadResolver
         var fileName = winProbe.FileName is { Length: > 0 } cd ? cd : FileNameFromUrl(finalUrl);
         var length = winProbe.ContentLength;
         var resolvedLength = length >= 0 ? length : -1;
-        var (isTorrent, payloadName, payloadSize, payloadCount) =
+        var (isTorrent, payloadName, payloadSize, payloadCount, payloadIndex) =
             await WithTorrentMetadataAsync(client, finalUrl, fileName, resolvedLength, ct).ConfigureAwait(false);
         return new DownloadResolution(input.ToString(), finalUrl.ToString(), head.Chain,
             DownloadResolutionKind.LandingResolved,
@@ -220,7 +222,7 @@ public sealed class DownloadResolver
             winProbe.AcceptRanges,
             verified.Select(v => v.candidate).ToList(),
             $"Landing page resolved to {fileName ?? finalUrl.ToString()}.",
-            isTorrent, payloadName, payloadSize, payloadCount);
+            isTorrent, payloadName, payloadSize, payloadCount, payloadIndex);
     }
 
     // -- probe helpers ------------------------------------------------------
@@ -228,24 +230,25 @@ public sealed class DownloadResolver
     // A .torrent file is a small descriptor, not the deliverable payload.
     // Fetch it (bounded GET, same cap the Preview button uses) and surface
     // the payload name/size/file count alongside the descriptor download.
-    private static async Task<(bool IsTorrent, string? PayloadName, long PayloadSize, int PayloadFileCount)>
+    private static async Task<(bool IsTorrent, string? PayloadName, long PayloadSize, int PayloadFileCount, int PayloadIndex)>
         WithTorrentMetadataAsync(HttpClient client, Uri finalUrl, string? fileName,
             long contentLength, CancellationToken ct)
     {
         var isDescriptor = (fileName?.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) ?? false)
             || finalUrl.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
-        if (!isDescriptor) return (false, null, -1, 0);
+        if (!isDescriptor) return (false, null, -1, 0, 1);
         var probeLength = contentLength > 0 ? contentLength : (long)TorrentPreview.MaxTorrentBytes;
         try
         {
             var preview = await TorrentPreview.FetchAsync(client, finalUrl.ToString(), probeLength, ct)
                 .ConfigureAwait(false);
-            if (!preview.Available) return (true, null, -1, 0); // descriptor seen, payload unknown
-            return (true, preview.Name, preview.TotalSize, preview.Files.Count);
+            if (!preview.Available) return (true, null, -1, 0, 1); // descriptor seen, payload unknown
+            var index = preview.Files.Count > 0 ? preview.Files[0].Index : 1;
+            return (true, preview.Name, preview.TotalSize, preview.Files.Count, index);
         }
         catch (Exception)
         {
-            return (true, null, -1, 0); // descriptor seen, payload unknown
+            return (true, null, -1, 0, 1); // descriptor seen, payload unknown
         }
     }
 

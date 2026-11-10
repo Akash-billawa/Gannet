@@ -471,6 +471,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public int Connections { get; internal set; }
     // "hls" for segmented stream captures; "" for a plain HTTP file.
     public string StreamType { get; init; } = "";
+    // 1-based file index of the selected payload inside the .torrent
+    // descriptor (matches aria2's --select-file / --index-out index). Null
+    // for non-torrent rows; 1 for single-file torrents.
+    public int? TorrentPayloadIndex { get; init; }
     // Per-download thread-count policy: false = use the row's own Connections
     // value (default); true = follow the global per-URL resolution at run
     // time. AB DM's "Use Global Settings" toggle.
@@ -1403,6 +1407,11 @@ public sealed class PersistedDownload
     public DownloadState State { get; set; }
     public string? Error { get; set; }
     public string StreamType { get; set; } = "";
+    // 1-based file index of the selected payload inside the .torrent
+    // descriptor (matches aria2's --select-file / --index-out selector).
+    // Older stores omit this field (null), which the restore path treats
+    // as 1 (single-file torrent semantics).
+    public int? TorrentPayloadIndex { get; set; }
     public string DashVideoId { get; set; } = "";
     public string DashAudioId { get; set; } = "";
     public string DashTextId { get; set; } = "";
@@ -1491,6 +1500,7 @@ public static class DownloadStore
                 State = row.State,
                 Error = row.State == DownloadState.Error ? row.ErrorMessage : null,
                 StreamType = row.StreamType,
+                TorrentPayloadIndex = row.TorrentPayloadIndex,
                 DashVideoId = row.DashVideoId,
                 DashAudioId = row.DashAudioId,
                 DashTextId = row.DashTextId,

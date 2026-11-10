@@ -19,7 +19,7 @@ public static class BitTorrentDownloader
     public const string StreamType = "torrent";
 
     public readonly record struct Result(
-        bool Completed, string? Error, long WrittenBytes);
+        bool Completed, string? Error, long WrittenBytes, int ExitCode = -1);
 
     // Parses one aria2c summary line such as
     //   [#104e4a 173MiB/712MiB(24%) CN:28 SD:7 DL:36MiB ETA:14s]
@@ -59,23 +59,110 @@ public static class BitTorrentDownloader
         _ => 0
     };
 
+    // Cheap identity check for the "the payload target is actually a torrent
+    // descriptor" failure mode (a 56 KB bencode file sitting at the .iso
+    // path). Returns true for small ASCII/UTF-8 files whose first bytes are
+    // bencode and mention announce/info. Real payloads virtually never look
+    // like this, and the caller also demands an exact length match before
+    // trusting the file.
+    public static bool LooksLikeTorrentDescriptor(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var head = new byte[64];
+            var read = stream.Read(head, 0, head.Length);
+            if (read < 2) return false;
+            var text = Encoding.ASCII.GetString(head, 0, read);
+            if (text[0] != 'd') return false; // bencode dictionary
+            return text.Contains("announce", StringComparison.Ordinal)
+                || text.Contains("info", StringComparison.Ordinal)
+                || text.Contains("creation", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // Maps aria2 exit codes to actionable messages. Exit 13 in particular
+    // must explain what collided instead of reporting a bare "code 13".
+    // targetPath/existing info is gathered best-effort; missing evidence just
+    // omits the clause.
+    public static string MapExitCode(int code, string targetPath, long downloaded)
+    {
+        const string Actions =
+            "Pick another filename, or remove or rename the existing file, then try again. " +
+            "If a .aria2 control file sits next to it, retrying keeps the verified pieces.";
+        string Evidence()
+        {
+            try
+            {
+                if (!File.Exists(targetPath)) return $"Destination: {targetPath} (the file is missing).";
+                var size = new FileInfo(targetPath).Length;
+                var aria2 = File.Exists(targetPath + ".aria2") ? " A .aria2 control file is present (resume data)." : "";
+                return $"Destination: {targetPath} ({size:N0} bytes).{aria2}";
+            }
+            catch
+            {
+                return $"Destination: {targetPath}.";
+            }
+        }
+
+        return code switch
+        {
+            1 => $"aria2 reported an unknown error. {Evidence()}",
+            2 => $"aria2 timed out. {Evidence()}",
+            3 => $"The torrent or a required resource was not found (HTTP 404). {Evidence()}",
+            6 => $"A network problem interrupted the transfer. {Evidence()}",
+            9 => $"Not enough disk space for the payload. {Evidence()}",
+            10 => $"The .aria2 control file's piece length changed during the download. Remove it to restart, or use another filename.",
+            12 => $"Another aria2 process is already downloading this torrent (same info hash). Wait for it or stop it, then try again.",
+            11 => $"Another aria2 process is already downloading to this file name. Wait for it or stop it, then try again.",
+            13 => $"The destination already contains a file. {Evidence()} {Actions}",
+            14 => $"aria2 could not rename an existing file to a unique name. {Evidence()} {Actions}",
+            16 => $"aria2 could not create or truncate the payload file. {Evidence()} {Actions}",
+            17 => $"A file I/O error occurred while writing the payload. {Evidence()} {Actions}",
+            18 => $"aria2 could not create the destination directory. {Evidence()}",
+            25 => "The .torrent descriptor could not be parsed (bad bencode). Download or refresh the descriptor and try again.",
+            26 => "The .torrent file is corrupted or missing required information (info dict). Download or refresh the descriptor and try again.",
+            32 => "Torrent piece verification failed (checksum mismatch). The file on disk is NOT the verified payload - delete it and try again.",
+            _ => $"aria2c exited with code {code}. {Evidence()}"
+        };
+    }
+
+    // aria2 writes the selected payload via --select-file + --index-out; the
+    // generic -o/--out option is silently ignored for BitTorrent downloads,
+    // which is how a descriptor-sized file ended up on disk at the payload
+    // path while the real payload landed under the descriptor's internal
+    // name. PATH in --index-out is relative to --dir, so the row keeps
+    // targetDir + fileName as its own single artifact.
+    // allowOverwrite is honoured ONLY for an explicit, user-approved
+    // replacement (a row that was told to redownload into an occupied path).
+    // It is never set for an ordinary resume or fresh run.
     public static async Task<Result> RunAsync(
         string aria2cPath,
         string descriptorUrl,
         string targetDir,
         string fileName,
         Action<long, long>? onProgress,
-        CancellationToken ct)
+        CancellationToken ct,
+        int payloadIndex = 1,
+        long expectedPayloadSize = -1,
+        bool allowOverwrite = false)
     {
         Directory.CreateDirectory(targetDir);
         var targetPath = Path.Combine(targetDir, fileName);
+        var safeIndex = Math.Max(payloadIndex, 1);
 
         var args = new StringBuilder();
         args.Append("--dir=").Append(QuoteArg(targetDir));
-        args.Append(" --out=").Append(QuoteArg(fileName));
+        args.Append(" --select-file=").Append(safeIndex);
+        args.Append(" --index-out=").Append(safeIndex).Append('=').Append(QuoteArg(fileName));
         args.Append(" --file-allocation=none");
         args.Append(" --auto-file-renaming=false");
-        args.Append(" --allow-overwrite=false");
+        args.Append(" --allow-overwrite=").Append(allowOverwrite ? "true" : "false");
+        args.Append(" --check-integrity=true");
         args.Append(" --seed-time=0");
         args.Append(" --max-tries=5");
         args.Append(" --summary-interval=1");
@@ -128,13 +215,36 @@ public static class BitTorrentDownloader
 
             if (process.ExitCode == 0)
             {
-                var written = 0L;
-                if (File.Exists(targetPath)) written = new FileInfo(targetPath).Length;
-                return new Result(true, null, written);
+                // A zero exit from aria2 is necessary but NOT sufficient for
+                // Complete. Gate on the artifact itself: the selected payload
+                // must exist, have the torrent-declared length and must not
+                // be the cached descriptor in disguise.
+                if (!File.Exists(targetPath))
+                    return new Result(false,
+                        $"aria2c reported success but the payload file is missing at {targetPath}.",
+                        0, process.ExitCode);
+
+                long written;
+                try { written = new FileInfo(targetPath).Length; }
+                catch (Exception ex) { return new Result(false, $"Could not read the payload file at {targetPath}: {ex.Message}", 0, process.ExitCode); }
+
+                if (expectedPayloadSize >= 0 && written != expectedPayloadSize)
+                    return new Result(false,
+                        $"Payload size mismatch: the torrent metadata declares {expectedPayloadSize:N0} bytes but the file at {targetPath} is {written:N0} bytes. The download is NOT complete; do not trust this file.",
+                        written, process.ExitCode);
+
+                if (LooksLikeTorrentDescriptor(targetPath))
+                    return new Result(false,
+                        $"The file at {targetPath} looks like a torrent descriptor (bencode), not the payload. The download is NOT complete.",
+                        written, process.ExitCode);
+
+                return new Result(true, null, written, process.ExitCode);
             }
-            var errTail = stderr.ToString();
-            var lastLine = errTail.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim();
-            return new Result(false, lastLine ?? $"aria2c exited with code {process.ExitCode}", downloaded);
+            var mapped = MapExitCode(process.ExitCode, targetPath, downloaded);
+            var aria2LastLine = stderr.ToString().Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+            return new Result(false,
+                aria2LastLine is null ? mapped : $"{mapped} aria2 said: {aria2LastLine}",
+                downloaded, process.ExitCode);
         }
         catch (OperationCanceledException)
         {

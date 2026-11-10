@@ -1514,6 +1514,7 @@ public partial class MainWindow : Window
                 JournalPath = saved.JournalPath,
                 Connections = saved.Connections,
                 StreamType = saved.StreamType ?? "",
+                TorrentPayloadIndex = saved.TorrentPayloadIndex,
                 DashVideoId = saved.DashVideoId ?? "",
                 DashAudioId = saved.DashAudioId ?? "",
                 DashTextId = saved.DashTextId ?? "",
@@ -2265,7 +2266,8 @@ public partial class MainWindow : Window
         bool Held = false,
         bool Silent = false,
         DownloadRow? Except = null,
-        DuplicateLinkAction? ForcedAction = null);
+        DuplicateLinkAction? ForcedAction = null,
+        int? PayloadIndex = null);
 
     private static DuplicateLinkAction ParseDuplicatePolicy(string? policy) =>
         (policy ?? "").Trim().ToLowerInvariant() switch
@@ -2325,7 +2327,8 @@ public partial class MainWindow : Window
                 request.Description, request.CategoryOverride, request.FileNameOverride,
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
-                request.BrowserCookies, request.UserAgent, forceUnique);
+                request.BrowserCookies, request.UserAgent, forceUnique,
+                payloadIndex: request.PayloadIndex);
         }
         if (request.Deferred)
         {
@@ -2333,13 +2336,15 @@ public partial class MainWindow : Window
                 request.Description, request.CategoryOverride, request.FileNameOverride,
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.BrowserCookies, request.UserAgent,
-                request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId, forceUnique);
+                request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId, forceUnique,
+                payloadIndex: request.PayloadIndex);
         }
         return await _manager.AddFromUrlAsync(request.Url, request.Directory, request.Connections,
             request.Description, request.CategoryOverride, request.FileNameOverride,
             request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
             request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
-            request.BrowserCookies, request.UserAgent, forceUnique);
+            request.BrowserCookies, request.UserAgent, forceUnique,
+            payloadIndex: request.PayloadIndex);
     }
 
     // Applies the composed File Info result: optional saved-login persistence,
@@ -2395,7 +2400,8 @@ public partial class MainWindow : Window
             result.AuthUser, result.AuthPass, queue, result.Referrer,
             BrowserCookies: result.BrowserCookies, UserAgent: result.UserAgent,
             StreamType: result.StreamType is { Length: > 0 } st ? st : null,
-            Deferred: !startNow, Except: discardedEager));
+            Deferred: !startNow, Except: discardedEager,
+            PayloadIndex: result.PayloadIndex));
     }
 
     // Saved-login persistence, URL-history commit and lane registration — the

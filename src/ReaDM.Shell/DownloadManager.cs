@@ -231,7 +231,7 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
     {
         EnsureQuotaWindow(_settings());
         var settings = _settings();
@@ -291,6 +291,7 @@ public sealed class DownloadManager
             DashAudioId = dashAudioId?.Trim() ?? "",
             DashTextId = dashTextId?.Trim() ?? "",
             AllowOverwrite = allowExistingTarget,
+            TorrentPayloadIndex = payloadIndex,
             State = DownloadState.Probing
         };
         Rows.Add(row);
@@ -304,11 +305,11 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
-            browserCookies, userAgent, forceUniqueName, allowExistingTarget);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex);
         row.NeedsFreshProbe = true;
         Enqueue(row);
         return Task.FromResult(row);
@@ -383,11 +384,11 @@ public sealed class DownloadManager
         string? referrer = null, IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
-            browserCookies, userAgent, forceUniqueName, allowExistingTarget);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex);
         row.NeedsFreshProbe = true;
         EnqueueDeferred(row);
         return Task.FromResult(row);
@@ -403,11 +404,11 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
-            browserCookies, userAgent, forceUniqueName, allowExistingTarget);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex);
         row.NeedsFreshProbe = true;
         row.IsHeld = true;
         row.SetTerminated(DownloadState.Paused);
@@ -768,6 +769,26 @@ public sealed class DownloadManager
         }
     }
 
+    // Next free "name (N).ext" inside the same folder. Used when an existing
+    // target turns out to be foreign data the download must not touch. The
+    // result avoids every path already claimed by a live row.
+    private string NextFreeSibling(string targetPath)
+    {
+        var dir = Path.GetDirectoryName(targetPath);
+        if (string.IsNullOrEmpty(dir)) return targetPath;
+        var name = Path.GetFileNameWithoutExtension(targetPath);
+        var ext = Path.GetExtension(targetPath);
+        var taken = new HashSet<string>(Rows.Select(r => Path.GetFileName(r.TargetPath)),
+            StringComparer.OrdinalIgnoreCase);
+        for (var n = 1; ; n++)
+        {
+            var candidateName = $"{name} ({n}){ext}";
+            var candidate = Path.Combine(dir, candidateName);
+            if (!File.Exists(candidate) && !taken.Contains(candidateName))
+                return candidate;
+        }
+    }
+
     public async Task RunRowAsync(DownloadRow row)
     {
         if (row.StreamType is "hls" or "dash" or "torrent")
@@ -992,6 +1013,86 @@ public sealed class DownloadManager
 
         try
         {
+            // Learn the selected payload's declared length up front. The row
+            // does not carry it, so this re-fetches the 56 KB descriptor and
+            // parses the info dictionary. Failing closed here is deliberate:
+            // without the declared length there is nothing trustworthy to
+            // verify the finished file against.
+            var index = row.TorrentPayloadIndex is > 0 ? row.TorrentPayloadIndex.Value : 1;
+            var preview = await TorrentPreview.FetchAsync(ClientFor(row), row.Url,
+                TorrentPreview.MaxTorrentBytes, token);
+            if (row.RunGeneration != generation) return;
+            if (!preview.Available)
+            {
+                row.SetTerminated(DownloadState.Error,
+                    $"Could not read the torrent descriptor to verify the payload: {preview.Error}");
+                _persist();
+                return;
+            }
+            var selected = preview.Files.FirstOrDefault(f => f.Index == index)
+                ?? (preview.Files.Count > 0 ? preview.Files[0] : null);
+            if (selected is null)
+            {
+                row.SetTerminated(DownloadState.Error, "The torrent descriptor lists no files to download.");
+                _persist();
+                return;
+            }
+            var expectedPayloadSize = selected.Length;
+
+            // Preflight on an occupied target. A foreign file sitting at the
+            // payload path is NEVER truncated or overwritten: only .aria2
+            // resume state or a hash-verified complete payload may keep the
+            // path; everything else steps aside to the next free sibling.
+            var forceOverwrite = false;
+            if (File.Exists(row.TargetPath) && !File.Exists(row.TargetPath + ".aria2"))
+            {
+                if (row.ForceOverwrite)
+                {
+                    // The operator explicitly chose to replace this file; let
+                    // aria2 overwrite it (it is not a silent action).
+                    forceOverwrite = true;
+                    row.ForceOverwrite = false;
+                }
+                else
+                {
+                    long? actualSize = null;
+                    try { actualSize = new FileInfo(row.TargetPath).Length; } catch { }
+                    var verifiable = preview.Files.Count == 1 && preview.PieceLength > 0
+                        && preview.Pieces is { Length: > 0 };
+                    var decision = TorrentPayloadGuard.DecideTarget(
+                        targetExists: true, controlExists: false,
+                        actualSize, expectedPayloadSize, verifiable);
+                    if (decision == TorrentTargetDecision.VerifyCompleteCandidate)
+                    {
+                        if (TorrentPayloadGuard.VerifySingleFile(row.TargetPath, preview.Pieces!,
+                                preview.PieceLength, expectedPayloadSize))
+                        {
+                            // Already downloaded and complete: adopt it as-is.
+                            row.NoteProgress(expectedPayloadSize, expectedPayloadSize);
+                            row.SetTerminated(DownloadState.Completed);
+                            RegisterQuotaBytes(row);
+                            _persist();
+                            return;
+                        }
+                        decision = TorrentTargetDecision.StepAside;
+                    }
+                    if (decision == TorrentTargetDecision.StepAside)
+                    {
+                        // Foreign bytes (or verifiably not the payload):
+                        // keep them, move our artefact to a fresh free name.
+                        row.TargetPath = NextFreeSibling(row.TargetPath);
+                        _persist();
+                    }
+                }
+            }
+
+            // The row's byte counters are initialised from the torrent's own
+            // declared payload size - never from the descriptor's size. The
+            // completion dialog and the list both read the row, so they now
+            // agree with the progress window.
+            row.NoteProgress(0, expectedPayloadSize);
+            _persist();
+
             var dir = Path.GetDirectoryName(row.TargetPath);
             var fileName = Path.GetFileName(row.TargetPath);
             if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(fileName))
@@ -1003,7 +1104,9 @@ public sealed class DownloadManager
 
             var result = await BitTorrentDownloader.RunAsync(
                 aria2cPath, row.Url, dir, fileName,
-                (done, total) => row.NoteProgress(done, total), token);
+                (done, total) => row.NoteProgress(done, total), token,
+                payloadIndex: index, expectedPayloadSize: expectedPayloadSize,
+                allowOverwrite: forceOverwrite);
             if (row.RunGeneration != generation) return;
             if (result.Completed)
             {
@@ -1014,6 +1117,18 @@ public sealed class DownloadManager
             else if (result.Error == "Cancelled.")
             {
                 row.SetTerminated(DownloadState.Cancelled);
+            }
+            else if (result.ExitCode == 13 && File.Exists(row.TargetPath))
+            {
+                // The payload target exists and aria2 refused it (exit 13).
+                // If another live row owns the same path, say so instead of
+                // leaving the user with a bare exit code.
+                var owner = Rows.FirstOrDefault(other => !ReferenceEquals(other, row)
+                    && string.Equals(other.TargetPath, row.TargetPath, StringComparison.OrdinalIgnoreCase));
+                var ownerClause = owner is null
+                    ? ""
+                    : $" Another entry in this list already targets that path ({owner.State}).";
+                row.SetTerminated(DownloadState.Error, (result.Error ?? "aria2c failed") + ownerClause);
             }
             else
             {
