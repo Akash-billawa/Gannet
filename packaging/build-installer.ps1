@@ -1,6 +1,6 @@
 # Builds the one-file ReaDM installer (SetupReaDM.exe):
 #   1. Release self-contained publishes of Shell (app/) + Host (host/)
-#   2. yt-dlp.exe + ffmpeg.exe from publish_out/ are staged into app/ with notices
+#   2. yt-dlp.exe + ffmpeg.exe + aria2c.exe from publish_out/ are staged into app/ with notices
 #   3. payload.zip = those two folders
 #   4. Installer publish (Release self-contained single-file) with payload.zip embedded
 #   5. dist\SetupReaDM.exe
@@ -29,7 +29,7 @@ dotnet publish (Join-Path $root 'src\ReaDM.Shell\ReaDM.Shell.csproj') -c Release
 Write-Host '= 1b =', 'stage yt-dlp + FFmpeg'
 $stageApp = Join-Path $root 'packaging\stage-app'
 $toolRoot = Join-Path $root 'publish_out'
-foreach ($tool in 'yt-dlp.exe', 'ffmpeg.exe') {
+foreach ($tool in 'yt-dlp.exe', 'ffmpeg.exe', 'aria2c.exe') {
   $src = Join-Path $toolRoot $tool
   if (-not (Test-Path $src)) { throw "missing $src - put $tool in publish_out before building the installer" }
   Copy-Item $src $stageApp -Force
@@ -44,7 +44,12 @@ $notices = @(
   'FFmpeg (ffmpeg.exe)',
   'License: GPLv3 (this build uses --enable-gpl --enable-version3)',
   'License text: https://www.gnu.org/licenses/gpl-3.0.html',
-  'Source: https://ffmpeg.org/download.html'
+  'Source: https://ffmpeg.org/download.html',
+  '',
+  'aria2 (aria2c.exe)',
+  'License: GPLv2 (same compatibility as the FFmpeg build we ship)',
+  'License text: https://www.gnu.org/licenses/gpl-2.0.html',
+  'Source: https://github.com/aria2/aria2/releases'
 )
 Set-Content -Path (Join-Path $stageApp 'THIRD-PARTY-NOTICES.txt') -Value $notices -Encoding utf8
 
