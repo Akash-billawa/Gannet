@@ -1692,8 +1692,9 @@ public sealed class DownloadManager
         _persist();
         var options = new SegmentedDownloaderOptions
         {
-            ConnectionCount = row.Connections,
-            RateLimiter = ResolveLimiter(_settings())
+            ConnectionCount = EffectiveConnections(row),
+            RateLimiter = ResolveLimiter(_settings()),
+            RateLimiters = RowLimiters(row)
         };
         var downloader = FtpProtocol.IsFtp(dataUri)
             ? new SegmentedDownloader(
@@ -1747,6 +1748,13 @@ public sealed class DownloadManager
     public IReadOnlyList<ConnectionSnapshot> SnapshotConnections(DownloadRow row)
         => row.ActiveDownloader?.SnapshotConnections() ?? Array.Empty<ConnectionSnapshot>();
 
+    // Effective connection count for a fresh run: the row's own value, or the
+    // global per-URL resolution when the row is pinned to "Use Global Settings".
+    private int EffectiveConnections(DownloadRow row) =>
+        row.ConnectionsUseGlobal
+            ? _settings().ResolveConnectionsForUrl(row.Url, null)
+            : Math.Clamp(row.Connections, 1, 32);
+
     // Shared aggregate cap: one instance covers all concurrent rows; a raised
     // setting takes effect on the next run (a lowered one applies immediately
     // through SetLimit because the instance is reused).
@@ -1757,6 +1765,14 @@ public sealed class DownloadManager
         _limiter ??= new RateLimiter(kb * 1024L);
         _limiter.SetLimit(kb * 1024L);
         return _limiter;
+    }
+
+    // Per-download cap for this row, created per run; the global aggregate cap
+    // (if any) still applies on top of it. Null = the row stays Unlimited.
+    private static IReadOnlyList<RateLimiter>? RowLimiters(DownloadRow row)
+    {
+        if (row.SpeedLimitKbPerSec is not > 0) return null;
+        return new List<RateLimiter> { new RateLimiter((long)row.SpeedLimitKbPerSec.Value * 1024L) };
     }
 
     public void Pause(DownloadRow row) => Pause(row, userInitiated: true);

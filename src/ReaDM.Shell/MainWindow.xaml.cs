@@ -1534,6 +1534,10 @@ public partial class MainWindow : Window
             };
             row.ManualPause = saved.ManualPause && saved.State == DownloadState.Paused;
             row.IsDeferred = saved.IsDeferred && saved.State == DownloadState.Queued;
+            row.ConnectionsUseGlobal = saved.ConnectionsUseGlobal;
+            row.SpeedLimitKbPerSec = saved.SpeedLimitKbPerSec;
+            row.ShutdownOnComplete = saved.ShutdownOnComplete;
+            row.ShowCompletionDialog = saved.ShowCompletionDialog;
             if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
             row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
             if (saved.State == DownloadState.Error)
@@ -1714,6 +1718,7 @@ public partial class MainWindow : Window
                     completionShift = true;
                     InvokeCompletedAction(row);
                     ShowCompleteDialog(row);
+                    CheckShutdownOnCompletion(row);
                     // Only completions observed in this session trigger the
                     // offline pass; restored history is already rewritten.
                     if (row.CompletedUtc is { } completedAt
@@ -1886,7 +1891,8 @@ public partial class MainWindow : Window
             if (_progressDialogs.ContainsKey(row) || row.StartedUtc is null) continue;
             var dialog = new DownloadProgressDialog(row,
                 () => _manager.SnapshotConnections(row),
-                _manager.Pause, _manager.Resume, _manager.Cancel, CancelAndDeleteRow)
+                _manager.Pause, _manager.Resume, _manager.Cancel, CancelAndDeleteRow,
+                _settings, () => { _settings.Save(); Persist(); })
             {
                 Owner = this
             };
@@ -1907,9 +1913,45 @@ public partial class MainWindow : Window
         }
     }
 
+    // Shutdown evaluation at a genuine in-session completion edge. Per-row arm
+    // fires as soon as this row completes (regardless of what else is running);
+    // the queue arm waits until no row is left non-terminal.
+    private void CheckShutdownOnCompletion(DownloadRow completedRow)
+    {
+        try
+        {
+            if (_shutdownArmed) return; // one countdown at a time
+            var rowArmed = completedRow.ShutdownOnComplete;
+            var queueArmed = _settings.ShutdownWhenAllComplete;
+            if (!rowArmed && !queueArmed) return;
+            // Only completions observed in this session arm the countdown.
+            if (completedRow.CompletedUtc is not { } completedAt
+                || completedAt < _runStartedUtc.AddSeconds(-1)) return;
+
+            if (!rowArmed && queueArmed)
+            {
+                var remaining = _manager.Rows.Any(r => r.State is DownloadState.Probing
+                    or DownloadState.Running
+                    or DownloadState.Queued
+                    or DownloadState.Paused);
+                if (remaining) return;
+            }
+            _shutdownArmed = true;
+            var scope = rowArmed ? ShutdownArmScope.PerDownload : ShutdownArmScope.AllDownloads;
+            ShutdownCountdownDialog.ShowShutdownCountdown(this, scope);
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Shutdown scheduling failed: " + ex.Message;
+        }
+    }
+
+    private bool _shutdownArmed;
+
     private void ShowCompleteDialog(DownloadRow row)
     {
-        if (!DialogUiEnabled || !_settings.ShowDownloadCompleteDialog) return;
+        var wantsDialog = row.ShowCompletionDialog ?? _settings.ShowDownloadCompleteDialog;
+        if (!DialogUiEnabled || !wantsDialog) return;
         // Restored completed tasks are historical: only a completion observed
         // in this session gets a fresh complete window.
         if (row.CompletedUtc is not { } completed || completed < _runStartedUtc.AddSeconds(-1)) return;

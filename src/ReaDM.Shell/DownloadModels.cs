@@ -261,6 +261,11 @@ public sealed class AppSettings
     // "never"; the complete dialog can be suppressed independently.
     public string ProgressStartView { get; set; } = "show";
     public bool ShowDownloadCompleteDialog { get; set; } = true;
+    // "Shutdown System When All Downloads Complete" arm (AB DM semantics,
+    // On Completion tab, queue-level). Fires only after every row reaching a
+    // non-terminal state in this session ends in Completed (never on
+    // Error/Cancelled).
+    public bool ShutdownWhenAllComplete { get; set; }
 
     // UI language: one of the shipped locale codes (en, es, de, fr, ru).
     // Empty means English, so existing settings files stay valid.
@@ -459,9 +464,22 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
     }
     public string JournalPath { get; init; } = string.Empty;
-    public int Connections { get; init; }
+    public int Connections { get; internal set; }
     // "hls" for segmented stream captures; "" for a plain HTTP file.
     public string StreamType { get; init; } = "";
+    // Per-download thread-count policy: false = use the row's own Connections
+    // value (default); true = follow the global per-URL resolution at run
+    // time. AB DM's "Use Global Settings" toggle.
+    public bool ConnectionsUseGlobal { get; internal set; }
+    // Per-download speed limit in KB/s; null = Unlimited for this row (the
+    // global aggregate cap, if set in Options, still applies to everything).
+    public int? SpeedLimitKbPerSec { get; internal set; }
+    // Per-download "Shutdown System On Completion" toggle (AB DM's On
+    // Completion tab). Only fires for a completed (not error/cancelled) row.
+    public bool ShutdownOnComplete { get; internal set; }
+    // Tri-state: null = follow the global ShowDownloadCompleteDialog
+    // setting; explicit true/false overrides it for this row only.
+    public bool? ShowCompletionDialog { get; internal set; }
     public string DashVideoId { get; internal set; } = "";
     public string DashAudioId { get; internal set; } = "";
     public string DashTextId { get; internal set; } = "";
@@ -1393,6 +1411,18 @@ public sealed class PersistedDownload
     // A row added with Add Later / CLI /a: queued but not started, so it must
     // survive a restart without being pumped. Older stores omit it (false).
     public bool IsDeferred { get; set; }
+    // Per-download thread-count policy (AB DM's "Use Global Settings"); older
+    // stores omit it (false).
+    public bool ConnectionsUseGlobal { get; set; }
+    // Per-download speed limit in KB/s; null = Unlimited for this row. Older
+    // stores omit it (null).
+    public int? SpeedLimitKbPerSec { get; set; }
+    // Per-download "Shutdown System On Completion" arm (AB DM's On
+    // Completion tab); fires only on a genuine successful completion.
+    public bool ShutdownOnComplete { get; set; }
+    // Tri-state per-download override of the global ShowDownloadCompleteDialog
+    // setting; null = follow the global setting.
+    public bool? ShowCompletionDialog { get; set; }
 }
 
 // Persisted task-table layout: column order, hidden columns and widths,
@@ -1462,7 +1492,11 @@ public static class DownloadStore
                 DashTextId = row.DashTextId,
                 Held = row.IsHeld,
                 ManualPause = row.ManualPause,
-                IsDeferred = row.IsDeferred
+                IsDeferred = row.IsDeferred,
+                ConnectionsUseGlobal = row.ConnectionsUseGlobal,
+                SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
+                ShutdownOnComplete = row.ShutdownOnComplete,
+                ShowCompletionDialog = row.ShowCompletionDialog
             });
         }
         return SaveRows(list, allowEmpty);

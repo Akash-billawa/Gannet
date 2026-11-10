@@ -11,6 +11,9 @@ public sealed class SegmentedDownloaderOptions
     public long MinSlice { get; init; } = 1 << 20;
     // Shared aggregate speed cap; null = unlimited.
     public RateLimiter? RateLimiter { get; init; }
+    // Additional per-download caps; every entry applies to every chunk this
+    // worker writes. null/empty = none.
+    public IReadOnlyList<RateLimiter>? RateLimiters { get; init; }
 }
 
 public sealed class DownloadProgress
@@ -339,6 +342,13 @@ public sealed class SegmentedDownloader
                 }
                 var limiter = _options.RateLimiter;
                 if (limiter is not null) await limiter.AcquireAsync(read, ct);
+                if (_options.RateLimiters is { Count: > 0 } extra)
+                {
+                    foreach (var chained in extra)
+                    {
+                        await chained.AcquireAsync(read, ct);
+                    }
+                }
                 await fs.WriteAsync(buffer[..read], ct);
                     position += read;
                     segment.Downloaded += read;

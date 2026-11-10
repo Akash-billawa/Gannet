@@ -32,8 +32,12 @@ public partial class DownloadProgressDialog : Window
     private readonly Action<DownloadRow> _resume;
     private readonly Action<DownloadRow> _cancel;
     private readonly Action<DownloadRow> _cancelDelete;
+    private readonly ReaDM.Shell.AppSettings? _settings;
+    private readonly Action? _persist;
     private readonly DispatcherTimer _timer;
     private bool _terminal;
+    private bool _collapsed;
+    private string _activeTab = "info";
     // Aggregate fill for stream rows (no per-segment snapshots); animated so
     // the unified bar glides between ticks instead of snapping. The commanded
     // width is tracked separately because the local Width property does not
@@ -45,7 +49,8 @@ public partial class DownloadProgressDialog : Window
     public DownloadProgressDialog(DownloadRow row,
         Func<IReadOnlyList<ConnectionSnapshot>> snapshots,
         Action<DownloadRow> pause, Action<DownloadRow> resume,
-        Action<DownloadRow> cancel, Action<DownloadRow> cancelDelete)
+        Action<DownloadRow> cancel, Action<DownloadRow> cancelDelete,
+        ReaDM.Shell.AppSettings? settings = null, Action? persist = null)
     {
         InitializeComponent();
         _row = row;
@@ -54,6 +59,21 @@ public partial class DownloadProgressDialog : Window
         _resume = resume;
         _cancel = cancel;
         _cancelDelete = cancelDelete;
+        _settings = settings;
+        _persist = persist;
+        ThreadCountBox.ItemsSource = new[] { 1, 2, 4, 8, 16, 24, 32 };
+        ThreadCountBox.SelectedItem = row.Connections;
+        ThreadUseGlobalSwitch.IsChecked = row.ConnectionsUseGlobal;
+        SpeedLimitUnlimitedSwitch.IsChecked = row.SpeedLimitKbPerSec is null;
+        SpeedLimitBox.Text = (row.SpeedLimitKbPerSec ?? 512).ToString();
+        SyncSpeedLimitPanel();
+        ShutdownOnCompleteSwitch.IsChecked = row.ShutdownOnComplete;
+        ShutdownAllSwitch.IsChecked = settings?.ShutdownWhenAllComplete ?? false;
+        ShutdownOnCompleteHint.Text = row.ShutdownOnComplete ? "Enabled" : "Disabled";
+        ShutdownAllHint.Text = (settings?.ShutdownWhenAllComplete ?? false) ? "Enabled" : "Disabled";
+        var effectiveCompletion = row.ShowCompletionDialog ?? _settings?.ShowDownloadCompleteDialog ?? true;
+        CompletionDialogSwitch.IsChecked = effectiveCompletion;
+        CompletionDialogHint.Text = effectiveCompletion ? "Enabled" : "Disabled";
         Title = $"Download Progress - {row.FileNameText}";
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => Refresh();
@@ -78,6 +98,9 @@ public partial class DownloadProgressDialog : Window
         try
         {
             FileText.Text = _row.FileNameText;
+            Title = string.IsNullOrEmpty(_row.PercentText) || _row.PercentText == "--"
+                ? $"Download Progress - {_row.FileNameText}"
+                : $"{_row.PercentText} {_row.FileNameText}";
             StatusText.Text = _row.StatusText;
             var phase = _row.PhaseText;
             PhaseValue.Text = phase;
@@ -115,8 +138,8 @@ public partial class DownloadProgressDialog : Window
     {
         var width = SegmentCanvas.ActualWidth;
         if (double.IsNaN(width) || width < 2) width = 560;
-        const double top = 4;
-        const double height = 44;
+        const double top = 5;
+        const double height = 18;
         var total = Math.Max(_row.TotalSize, _row.Downloaded);
         if (total <= 0) total = 1;
 
@@ -213,6 +236,103 @@ public partial class DownloadProgressDialog : Window
         Canvas.SetLeft(rect, x);
         Canvas.SetTop(rect, y);
         SegmentCanvas.Children.Add(rect);
+    }
+
+    private void OnSelectTab(object sender, RoutedEventArgs e)
+    {
+        var tab = sender == SpeedTabButton ? "speed" : sender == OnCompletionTabButton ? "oncompletion" : "info";
+        _activeTab = tab;
+        InfoTabButton.Tag = tab == "info" ? "active" : "";
+        SpeedTabButton.Tag = tab == "speed" ? "active" : "";
+        OnCompletionTabButton.Tag = tab == "oncompletion" ? "active" : "";
+        InfoPanel.Visibility = tab == "info" ? Visibility.Visible : Visibility.Collapsed;
+        SpeedPanel.Visibility = tab == "speed" ? Visibility.Visible : Visibility.Collapsed;
+        OnCompletionPanel.Visibility = tab == "oncompletion" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnCollapse(object sender, RoutedEventArgs e)
+    {
+        _collapsed = !_collapsed;
+        TabStrip.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
+        TabPages.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
+        CollapseChevron.Data = _collapsed
+            ? Geometry.Parse("M 0 6 L 6 0 L 12 6")
+            : Geometry.Parse("M 0 0 L 6 6 L 12 0");
+        CollapseButton.ToolTip = _collapsed ? "Expand the details panel" : "Collapse the details panel";
+    }
+
+    private void SyncSpeedLimitPanel()
+    {
+        var unlimited = SpeedLimitUnlimitedSwitch.IsChecked == true;
+        SpeedLimitValuePanel.Visibility = unlimited ? Visibility.Collapsed : Visibility.Visible;
+        SpeedLimitHintText.Text = unlimited ? "Unlimited" : "Limited";
+        // Thread count: effective value follows global settings when the
+        // switch is on; the combo is then decorative only.
+        var useGlobal = ThreadUseGlobalSwitch.IsChecked == true;
+        ThreadCountBox.IsEnabled = !useGlobal;
+        ThreadCountBox.Opacity = useGlobal ? 0.55 : 1;
+    }
+
+    private void OnThreadUseGlobalChanged(object sender, RoutedEventArgs e)
+    {
+        _row.ConnectionsUseGlobal = ThreadUseGlobalSwitch.IsChecked == true;
+        SyncSpeedLimitPanel();
+        _persist?.Invoke();
+    }
+
+    private void OnThreadCountChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ThreadCountBox.SelectedItem is not int value) return;
+        if (_row.Connections != value) _row.Connections = value;
+        _persist?.Invoke();
+    }
+
+    private void OnSpeedLimitChanged(object sender, RoutedEventArgs e)
+    {
+        var unlimited = SpeedLimitUnlimitedSwitch.IsChecked == true;
+        _row.SpeedLimitKbPerSec = unlimited
+            ? null
+            : Math.Max(1, int.TryParse(SpeedLimitBox.Text, out var value) && value > 0 ? value : 512);
+        if (!unlimited) SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec ?? 1).ToString();
+        SyncSpeedLimitPanel();
+        _persist?.Invoke();
+    }
+
+    private void OnSpeedLimitBoxLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (SpeedLimitUnlimitedSwitch.IsChecked == true) return;
+        if (!int.TryParse(SpeedLimitBox.Text, out var value) || value <= 0)
+        {
+            SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec ?? 1).ToString();
+            return;
+        }
+        _row.SpeedLimitKbPerSec = value;
+        _persist?.Invoke();
+    }
+
+    private void OnShutdownOnCompleteChanged(object sender, RoutedEventArgs e)
+    {
+        _row.ShutdownOnComplete = ShutdownOnCompleteSwitch.IsChecked == true;
+        ShutdownOnCompleteHint.Text = _row.ShutdownOnComplete ? "Enabled" : "Disabled";
+        _persist?.Invoke();
+    }
+
+    private void OnShutdownAllChanged(object sender, RoutedEventArgs e)
+    {
+        if (_settings is not null)
+        {
+            _settings.ShutdownWhenAllComplete = ShutdownAllSwitch.IsChecked == true;
+            ShutdownAllHint.Text = _settings.ShutdownWhenAllComplete ? "Enabled" : "Disabled";
+            _persist?.Invoke();
+        }
+    }
+
+    private void OnCompletionDialogChanged(object sender, RoutedEventArgs e)
+    {
+        var effective = CompletionDialogSwitch.IsChecked == true;
+        _row.ShowCompletionDialog = effective;
+        CompletionDialogHint.Text = effective ? "Enabled" : "Disabled";
+        _persist?.Invoke();
     }
 
     private void OnPauseResume(object sender, RoutedEventArgs e)
