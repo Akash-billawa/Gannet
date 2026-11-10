@@ -60,7 +60,11 @@ public sealed record DownloadResolution(
     long ContentLength, // exact bytes, or -1 when the server did not say
     bool AcceptRanges,
     IReadOnlyList<DownloadCandidate> Candidates,
-    string Diagnostic);
+    string Diagnostic,
+    bool IsTorrent = false,          // the resolved descriptor IS a .torrent payload
+    string? PayloadName = null,      // parsed payload (single or Multi-file) name
+    long PayloadSize = -1,           // parsed payload total size
+    int PayloadFileCount = 0);       // parsed payload file count
 
 public sealed class DownloadResolver
 {
@@ -139,11 +143,16 @@ public sealed class DownloadResolver
                     Array.Empty<DownloadCandidate>(),
                     "The server returned no Content-Type, no Content-Length and no filename. The download cannot be verified.");
 
+            var name = head.FileName ?? FileNameFromUrl(head.FinalUrl);
+            var directLength = head.ContentLength >= 0 ? head.ContentLength : -1;
+            var (isTorrent, payloadName, payloadSize, payloadCount) =
+                await WithTorrentMetadataAsync(client, head.FinalUrl, name, directLength, ct).ConfigureAwait(false);
             return new DownloadResolution(input.ToString(), head.FinalUrl.ToString(), head.Chain,
                 DownloadResolutionKind.Direct,
-                landingContentType, head.FileName ?? FileNameFromUrl(head.FinalUrl),
-                head.ContentLength >= 0 ? head.ContentLength : -1, head.AcceptRanges,
-                Array.Empty<DownloadCandidate>(), "Direct resource.");
+                landingContentType, name,
+                directLength, head.AcceptRanges,
+                Array.Empty<DownloadCandidate>(), "Direct resource.",
+                isTorrent, payloadName, payloadSize, payloadCount);
         }
 
         return await ResolveLandingAsync(client, input, head, ct).ConfigureAwait(false);
@@ -200,17 +209,45 @@ public sealed class DownloadResolver
         var finalUrl = winProbe.FinalUrl;
         var fileName = winProbe.FileName is { Length: > 0 } cd ? cd : FileNameFromUrl(finalUrl);
         var length = winProbe.ContentLength;
+        var resolvedLength = length >= 0 ? length : -1;
+        var (isTorrent, payloadName, payloadSize, payloadCount) =
+            await WithTorrentMetadataAsync(client, finalUrl, fileName, resolvedLength, ct).ConfigureAwait(false);
         return new DownloadResolution(input.ToString(), finalUrl.ToString(), head.Chain,
             DownloadResolutionKind.LandingResolved,
             winProbe.ContentType,
             fileName,
-            length >= 0 ? length : -1,
+            resolvedLength,
             winProbe.AcceptRanges,
             verified.Select(v => v.candidate).ToList(),
-            $"Landing page resolved to {fileName ?? finalUrl.ToString()}.");
+            $"Landing page resolved to {fileName ?? finalUrl.ToString()}.",
+            isTorrent, payloadName, payloadSize, payloadCount);
     }
 
     // -- probe helpers ------------------------------------------------------
+
+    // A .torrent file is a small descriptor, not the deliverable payload.
+    // Fetch it (bounded GET, same cap the Preview button uses) and surface
+    // the payload name/size/file count alongside the descriptor download.
+    private static async Task<(bool IsTorrent, string? PayloadName, long PayloadSize, int PayloadFileCount)>
+        WithTorrentMetadataAsync(HttpClient client, Uri finalUrl, string? fileName,
+            long contentLength, CancellationToken ct)
+    {
+        var isDescriptor = (fileName?.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) ?? false)
+            || finalUrl.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
+        if (!isDescriptor) return (false, null, -1, 0);
+        var probeLength = contentLength > 0 ? contentLength : (long)TorrentPreview.MaxTorrentBytes;
+        try
+        {
+            var preview = await TorrentPreview.FetchAsync(client, finalUrl.ToString(), probeLength, ct)
+                .ConfigureAwait(false);
+            if (!preview.Available) return (true, null, -1, 0); // descriptor seen, payload unknown
+            return (true, preview.Name, preview.TotalSize, preview.Files.Count);
+        }
+        catch (Exception)
+        {
+            return (true, null, -1, 0); // descriptor seen, payload unknown
+        }
+    }
 
     private enum ProbeOutcome { Ok, AuthenticationRequired, Failed }
 

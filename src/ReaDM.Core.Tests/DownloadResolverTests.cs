@@ -216,6 +216,19 @@ public sealed class DownloadResolverTests
     }
 
     [Fact]
+    public async Task TorrentResolution_ProvisionsPayloadMetadata()
+    {
+        using var server = new LandingFixtureServer();
+        var result = await ResolveAsync(server, server.TorrentUrl.ToString());
+
+        Assert.Equal(DownloadResolutionKind.Direct, result.Kind);
+        Assert.True(result.IsTorrent);
+        Assert.Equal("ubuntu-26.04.1-desktop-amd64.iso", result.PayloadName);
+        Assert.Equal(6_482_409_472L, result.PayloadSize);
+        Assert.Equal(1, result.PayloadFileCount);
+    }
+
+    [Fact]
     public async Task CancelledToken_ThrowsOperationCancelled_NotAnHttpError()
     {
         using var server = new LandingFixtureServer();

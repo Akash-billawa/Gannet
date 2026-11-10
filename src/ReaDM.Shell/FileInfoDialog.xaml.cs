@@ -158,6 +158,7 @@ public partial class FileInfoDialog : Window
         FileNameBox.TextChanged += (_, _) =>
         {
             _derivedName = FileNameBox.Text;
+            FileNameBox.ToolTip = string.IsNullOrWhiteSpace(FileNameBox.Text) ? null : FileNameBox.Text;
             _userTouchedName = !_programmaticName;
             UpdatePreviewState();
         };
@@ -573,9 +574,36 @@ public partial class FileInfoDialog : Window
                 _resolutionOk = true;
                 _probe = SynthesizeProbe(resolution);
                 PrefillNameFromResolution(resolution);
-                var isLanding = resolution.Kind == DownloadResolutionKind.LandingResolved;
                 ResolutionActions.Visibility = Visibility.Collapsed;
-                if (isLanding)
+                if (resolution.IsTorrent)
+                {
+                    // A .torrent URL resolves to the descriptor itself — the
+                    // bytes ReaDM can save. Show the payload metadata too so
+                    // the dialog is honest about what IS and ISN'T fetched
+                    // (ReaDM has no BitTorrent engine; only Preview parses it).
+                    var payload = new System.Text.StringBuilder();
+                    if (resolution.PayloadName is { Length: > 0 } pName) payload.Append(pName);
+                    if (resolution.PayloadSize >= 0)
+                    {
+                        if (payload.Length > 0) payload.Append(" · ");
+                        payload.Append(DescribeSize(resolution.PayloadSize));
+                    }
+                    var countLabel = resolution.PayloadFileCount == 1 ? "1 file" : $"{resolution.PayloadFileCount:N0} files";
+                    if (payload.Length > 0) payload.Append(" · ");
+                    payload.Append(countLabel);
+                    var detail = payload.ToString();
+                    SetResolutionInfo("Torrent descriptor", detail, ResolutionOutcome.Ambiguous);
+                    ResolutionDetailText.ToolTip =
+                        detail + "\n\nReaDM downloads only the .torrent descriptor (click Preview to inspect the payload list). " +
+                        "It cannot fetch the payload itself — there is no BitTorrent engine in ReaDM.";
+                    ProbeText.Text = resolution.ContentLength > 0
+                        ? $"{DescribeSize(resolution.ContentLength)} .torrent (payload {DescribeSize(Math.Max(resolution.PayloadSize, 0))})"
+                        : "torrent descriptor";
+                    ProbeText.ToolTip = "The descriptor is what will be saved. The payload listed by Preview is NOT fetched.";
+                    ProbeText.Foreground = (Brush)FindResource("AmberBrush");
+                    break;
+                }
+                if (resolution.Kind == DownloadResolutionKind.LandingResolved)
                 {
                     SetResolutionInfo("Landing page resolved", $"→ {resolution.FinalUrl}", ResolutionOutcome.Direct);
                 }

@@ -15,6 +15,8 @@ public sealed class LandingFixtureServer : IDisposable
     private readonly bool _contentLengthSent;
     private readonly string? _contentDisposition;
     private readonly string? _overrideIsoHref;
+    private readonly byte[] _fixtureTorrent = BuildSingleFileTorrent(
+        "ubuntu-26.04.1-desktop-amd64.iso", 6_482_409_472L);
 
     public HttpListener Listener { get; }
     public Uri BaseUrl { get; }
@@ -28,6 +30,7 @@ public sealed class LandingFixtureServer : IDisposable
     public Uri BrokenLandingUrl { get; }
     public Uri JsOnlyUrl { get; }
     public Uri LoginUrl { get; }
+    public Uri TorrentUrl { get; }
 
     // The ISO payload never travels the wire: metadata tests probe headers,
     // and a full download is exercised only against a tiny file.
@@ -56,11 +59,24 @@ public sealed class LandingFixtureServer : IDisposable
         BrokenLandingUrl = new Uri(prefix + "broken-landing");
         JsOnlyUrl = new Uri(prefix + "js-only");
         LoginUrl = new Uri(prefix + "login");
+        TorrentUrl = new Uri(prefix + "fixture.torrent");
 
         Listener = new HttpListener();
         Listener.Prefixes.Add(prefix);
         Listener.Start();
         _loop = ListenerLoopAsync();
+    }
+
+    private static byte[] BuildSingleFileTorrent(string name, long length)
+    {
+        // Bencode the minimal single-file torrent manually: it is short, it is
+        // deterministic, and it avoids an extra dependency just for this fixture.
+        var announce = "http://127.0.0.1:1/announce";
+        var info =
+            $"d6:lengthi{length}e4:name{name.Length}:{name}e";
+        var torrent =
+            $"d8:announce{announce.Length}:{announce}4:info{info}e";
+        return System.Text.Encoding.ASCII.GetBytes(torrent);
     }
 
     private static int FindFreePort()
@@ -106,6 +122,18 @@ public sealed class LandingFixtureServer : IDisposable
             }
             if (path == "/loop/a") { ctx.Response.Redirect(LoopBUrl.ToString()); ctx.Response.Close(); return; }
             if (path == "/loop/b") { ctx.Response.Redirect(LoopAUrl.ToString()); ctx.Response.Close(); return; }
+
+            if (path == "/fixture.torrent")
+            {
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/x-bittorrent";
+                ctx.Response.ContentLength64 = _fixtureTorrent.Length;
+                ctx.Response.Headers[HttpResponseHeader.AcceptRanges] = "bytes";
+                if (isHead) { ctx.Response.Close(); return; }
+                ctx.Response.OutputStream.Write(_fixtureTorrent, 0, _fixtureTorrent.Length);
+                ctx.Response.OutputStream.Close();
+                return;
+            }
 
             if (path is "/releases/ubuntu-26.04.1-desktop-amd64.iso"
                 or "/releases/ubuntu-26.04.1-desktop-arm64.iso")
