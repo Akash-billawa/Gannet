@@ -129,10 +129,26 @@
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis" />
                 </Grid>
-                <ComboBox Grid.Row="1" x:Name="UrlBox" IsEditable="True"
-                          Style="{StaticResource UrlComboBoxStyle}"
-                          AutomationProperties.Name="URL"
-                          LostFocus="OnUrlLostFocus" />
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Grid.Column="0" x:Name="UrlBox" IsEditable="True"
+                              Style="{StaticResource UrlComboBoxStyle}"
+                              AutomationProperties.Name="URL"
+                              LostFocus="OnUrlLostFocus" />
+                    <Button x:Name="RefreshButton" Grid.Column="1"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="38" Height="34" Margin="8,0,0,0"
+                            Click="OnRefreshUrl"
+                            ToolTip="Refresh — re-resolve the URL (fixes stale or wrong metadata)"
+                            AutomationProperties.Name="Refresh URL">
+                        <Path Data="M17.65 6.35A8 8 0 1 0 19.73 14h-2.08a6 6 0 1 1-1.41-6.24L13 11h7V4z"
+                              Width="16" Height="16" Stretch="Fill"
+                              Fill="{DynamicResource TextPrimaryBrush}" />
+                    </Button>
+                </Grid>
             </Grid>
 
             <!-- Row 1b: download identification. Fixed height — asynchronous

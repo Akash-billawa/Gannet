@@ -252,6 +252,27 @@ public partial class FileInfoDialog : Window
         }
     }
 
+    // Refresh re-resolves the URL exactly as tabbing away from the field
+    // would — use this when metadata looks wrong (e.g. an 86.7 KB landing
+    // page was probed before the resolution engine ran). The resolver then
+    // replaces stale size/filename/probe text in place.
+    private void OnRefreshUrl(object sender, RoutedEventArgs e)
+    {
+        var url = UrlBox.Text?.Trim() ?? "";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsSupportedUrl(uri))
+        {
+            SetInlineHint("Enter a valid http(s) or ftp URL before refreshing.");
+            return;
+        }
+        // Force a full re-resolve of the same URL: clear the processed marker
+        // first so the equal-comparison in TryDeriveFromUrl cannot no-op it.
+        _probeTarget = null;
+        if (TryDeriveFromUrl(url))
+        {
+            BeginProbe();
+        }
+    }
+
     private void PrefillSavedLogin(Uri uri)
     {
         // Site-login parity: a login bound to the URL host prefills the auth

@@ -2124,7 +2124,8 @@ public partial class MainWindow : Window
         string? smokeAuthUser = null, string? smokeAuthPass = null, bool? smokeSaveLogin = null,
         string? smokeMode = null, string? presetQueue = null, int smokeEagerHoldMs = 0,
         bool smokeCancelEager = false, string? smokeEagerMoveDir = null, bool smokePreview = false,
-        CaptureItem? capture = null, string? primeFileName = null, Window? ownerOverride = null)
+        CaptureItem? capture = null, string? primeFileName = null, Window? ownerOverride = null,
+        bool standalone = false)
     {
         var dialog = new FileInfoDialog(_settings, _manager.Http, url, smokeAutoStart: smokeAutoStart,
             smokeAuthUser: smokeAuthUser, smokeAuthPass: smokeAuthPass, smokeSaveLogin: smokeSaveLogin,
@@ -2136,8 +2137,15 @@ public partial class MainWindow : Window
             browserCookies: capture?.BrowserCookies, browserUserAgent: capture?.UserAgent,
             browserReferrer: capture?.Referrer)
         {
-            Owner = ownerOverride ?? this
+            // Standalone captures (browser link, main window hidden) must not
+            // drag the full ReaDM window to the foreground; the dialog is a
+            // topmost window of its own and floats above everything else.
+            Owner = standalone ? null : ownerOverride ?? this
         };
+        if (standalone)
+        {
+            dialog.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen;
+        }
         // Eager pre-transfer: the dialog asks the shell to start a real row as
         // soon as the probe lands, so data accumulates while it is still open.
         dialog.EagerStartHook = provisional =>
@@ -2482,16 +2490,22 @@ public partial class MainWindow : Window
     internal void CaptureUrl(CaptureItem item)
     {
         // A capture coming from the native messaging host (Edge) may arrive
-        // while ReaDM is behind Edge or minimized. Restore and activate it
-        // first so the File Info dialog opens above the browser, not hidden
-        // behind it. The basket-drop path is already owned by the always
-        // topmost DropTargetWindow and is not affected by this branch.
-        ShowFromTray();
+        // while ReaDM is behind Edge or minimized. The File Info dialog is a
+        // persistent topmost window of its own, so the main window is no
+        // longer restored/activated to carry it into view - only the small
+        // dialog appears, never the full ReaDM window.
         if (_settings.ShowStartDialog)
         {
-            OpenFileInfoDialog(item.Url, null, null, capture: item);
+            // Always standalone: an owned dialog would drag the main window
+            // into the foreground with it (SetForegroundWindow raises the
+            // whole owned chain). The dialog is a topmost window of its
+            // own; the full ReaDM window never appears for a browser
+            // capture.
+            OpenFileInfoDialog(item.Url, null, null, capture: item, standalone: true);
             return;
         }
+        // Silent capture (dialog off): add the row without raising the main
+        // window. The tray carries the notification.
         _ = AddCapturedUrlAsync(item);
     }
 
