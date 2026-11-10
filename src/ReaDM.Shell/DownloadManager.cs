@@ -988,7 +988,7 @@ public sealed class DownloadManager
 
             var result = await BitTorrentDownloader.RunAsync(
                 aria2cPath, row.Url, dir, fileName,
-                (done, total) => row.NoteProgress(done, total), token).ConfigureAwait(false);
+                (done, total) => row.NoteProgress(done, total), token);
             if (row.RunGeneration != generation) return;
             if (result.Completed)
             {
