@@ -4790,12 +4790,13 @@ public partial class MainWindow : Window
         // its add-time state assertions are about deferred vs started only.
         _settings.StartImmediatelyWhileInfo = false;
         _settings.Save();
-        OpenFileInfoDialog(url, null, null, smokeAutoStart: true, smokeMode: mode, presetQueue: queue);
+        var addDialog = OpenFileInfoDialog(url, null, null, smokeAutoStart: true, smokeMode: mode, presetQueue: queue);
         var row = _manager.Rows[^1];
         var initial = new List<string>
         {
             $"URL={url}",
-            $"STATE_ADD={(int)row.State}"
+            $"STATE_ADD={(int)row.State}",
+            $"TOPMOST_AT_SHOW={((addDialog?.Topmost ?? false) ? "True" : "False")}"
         };
         if (mode == "later")
         {
@@ -4822,7 +4823,8 @@ public partial class MainWindow : Window
                 $"FILE_ALL={File.Exists(row.TargetPath)}",
                 $"STORE_Q={storeRow?.Queue ?? row.Queue}",
                 $"URLHIST={_settings.UrlHistory.Count}",
-                $"HIST0={_settings.UrlHistory.FirstOrDefault() ?? ""}"
+                $"HIST0={_settings.UrlHistory.FirstOrDefault() ?? ""}",
+                $"TOPMOST_AFTER_CLOSE={((addDialog?.Topmost ?? false) ? "True" : "False")}"
             });
         };
         timer.Start();

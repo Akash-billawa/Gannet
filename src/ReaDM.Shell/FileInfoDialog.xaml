@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Download File Info" Width="520" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Topmost="True"
         Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
