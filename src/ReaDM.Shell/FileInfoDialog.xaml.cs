@@ -291,9 +291,18 @@ public partial class FileInfoDialog : Window
         }
     }
 
-    // The user tapped one of the two pill buttons on the torrent row. Apply
-    // the picked option's filename/stream type and persist the choice for
-    // subsequent .torrent links; the last pick wins across restarts.
+    // Descriptor downloads must keep the torrent extension. Without this,
+    // a descriptor payload named .iso would silently overwrite an ISO byte
+    // pattern (or block the payload path) — the exact bug that leaves a
+    // 56 KB bencode file at .iso and fails every later payload attempt.
+    private static string? TorrentDescriptorFileNameWithSuffix(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return name;
+        return name.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)
+            ? name
+            : name + ".torrent";
+    }
+
     private void OnTorrentModeChanged(object sender, RoutedEventArgs e) => SyncTorrentMode();
 
     private void SyncTorrentMode()
@@ -308,13 +317,13 @@ public partial class FileInfoDialog : Window
         _settings.Save();
         var name = payload
             ? (_torrentPayloadFileName ?? _torrentDescriptorFileName)
-            : _torrentDescriptorFileName;
+            : TorrentDescriptorFileNameWithSuffix(_torrentDescriptorFileName);
         if (!_userTouchedName)
         {
             _programmaticName = true;
-            FileNameBox.Text = name;
+            FileNameBox.Text = name ?? _derivedName;
             _programmaticName = false;
-            _derivedName = name;
+            _derivedName = name ?? _derivedName;
         }
         _resolvedStreamType = payload ? "torrent" : null;
         var size = payload ? _torrentPayloadSize : _torrentDescriptorSize;
