@@ -752,7 +752,7 @@ public sealed class DownloadManager
 
     public async Task RunRowAsync(DownloadRow row)
     {
-        if (row.StreamType is "hls" or "dash")
+        if (row.StreamType is "hls" or "dash" or "torrent")
         {
             await RunStreamRowAsync(row);
             return;
@@ -831,6 +831,11 @@ public sealed class DownloadManager
 
     private async Task RunStreamRowAsync(DownloadRow row)
     {
+        if (row.StreamType == "torrent")
+        {
+            await RunTorrentRowAsync(row);
+            return;
+        }
         var generation = ++row.RunGeneration;
         row.TouchLastAttempt();
         row.SetTerminated(DownloadState.Probing);
@@ -945,6 +950,74 @@ public sealed class DownloadManager
         }
     }
 
+    // Torrent rows defer to aria2c (bundled next to the executable). The row
+    // URL is the .torrent descriptor; row.FileNameText is the payload's name
+    // parsed from the descriptor preview, row.TargetPath is the uniquified save
+    // target in the chosen folder. aria2 resumes through its own .aria2 control
+    // file in that folder; Cancel cleans both payload and bitmap.
+    private async Task RunTorrentRowAsync(DownloadRow row)
+    {
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        row.SetTerminated(DownloadState.Running);
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        _persist();
+
+        var aria2cPath = ResolveAria2cPath();
+        if (!File.Exists(aria2cPath))
+        {
+            row.SetTerminated(DownloadState.Error, "aria2c.exe is required for torrent downloads.");
+            _persist();
+            return;
+        }
+
+        try
+        {
+            var dir = Path.GetDirectoryName(row.TargetPath);
+            var fileName = Path.GetFileName(row.TargetPath);
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(fileName))
+            {
+                row.SetTerminated(DownloadState.Error, "Invalid target path for torrent row.");
+                _persist();
+                return;
+            }
+
+            var result = await BitTorrentDownloader.RunAsync(
+                aria2cPath, row.Url, dir, fileName,
+                (done, total) => row.NoteProgress(done, total), token).ConfigureAwait(false);
+            if (row.RunGeneration != generation) return;
+            if (result.Completed)
+            {
+                row.NoteProgress(result.WrittenBytes, result.WrittenBytes);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+            }
+            else if (result.Error == "Cancelled.")
+            {
+                row.SetTerminated(DownloadState.Cancelled);
+            }
+            else
+            {
+                row.SetTerminated(DownloadState.Error, result.Error ?? "aria2c failed");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Paused);
+        }
+        catch (Exception ex)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+        }
+        finally
+        {
+            _persist();
+        }
+    }
+
     internal string StreamWorkDirectoryFor(DownloadRow row)
     {
         // The per-row journal name is the stable identity across restarts.
@@ -986,6 +1059,18 @@ public sealed class DownloadManager
     // manifest) instead of a media file. That URL returns an empty body when
     // fetched directly, so these rows are fetched through yt-dlp. A plain
     // <track> URL on a YouTube page is an ordinary file and is left alone.
+    private static string ResolveAria2cPath()
+    {
+        var appDir = AppDomain.CurrentDomain.BaseDirectory;
+        var path = Path.Combine(appDir, "aria2c.exe");
+        if (File.Exists(path)) return path;
+        var localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "ReaDM", "app", "aria2c.exe");
+        if (File.Exists(localApp)) return localApp;
+        if (File.Exists(@"C:\REA\ReaDM\publish_out\aria2c.exe")) return @"C:\REA\ReaDM\publish_out\aria2c.exe";
+        return path;
+    }
+
     private static bool IsYouTubeCaptionUrl(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;

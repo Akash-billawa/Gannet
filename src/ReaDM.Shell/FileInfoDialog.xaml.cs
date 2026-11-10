@@ -23,7 +23,7 @@ public partial class FileInfoDialog : Window
     public record Result(string Url, string Category, string SaveDir, int Connections, string? Description,
         string FileName, string AuthUser, string AuthPass, bool SaveLogin, string Queue = "General",
         string Referrer = "", IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "",
-        string SourceUrl = "");
+        string SourceUrl = "", string? StreamType = null);
 
     private readonly AppSettings _settings;
     private readonly HttpClient _http;
@@ -45,6 +45,9 @@ public partial class FileInfoDialog : Window
     // succeeded (landing pages resolve to their real file). Null until
     // the resolver answers; the input combo keeps the pasted URL.
     private string? _resolvedUrl;
+    // "torrent" when a .torrent resolved: routes the row to the aria2c engine
+    // instead of the HTTP path; null otherwise.
+    private string? _resolvedStreamType;
     // True only when the transfer would target a verified downloadable
     // URL (or an explicit operator override). The confirmed download
     // never transfers an unverified landing page silently.
@@ -341,6 +344,8 @@ public partial class FileInfoDialog : Window
         _probeTarget = uri.AbsoluteUri;
         _probe = null;
         _resolvedUrl = null;
+        // A new URL invalidates any torrent marking: the next probe answers.
+        _resolvedStreamType = null;
         _resolutionOk = false;
         UpdatePreviewState();
         // A new URL invalidates the provisional eager transfer: discard it (and
@@ -601,6 +606,17 @@ public partial class FileInfoDialog : Window
                         : "torrent descriptor";
                     ProbeText.ToolTip = "The descriptor is what will be saved. The payload listed by Preview is NOT fetched.";
                     ProbeText.Foreground = (Brush)FindResource("AmberBrush");
+                    // The payload name/size from the descriptor replace the
+                    // .torrent descriptor's own name for the row — aria2c
+                    // saves the payload under this name.
+                    if (!_userTouchedName && resolution.PayloadName is { Length: > 0 } payloadName)
+                    {
+                        _derivedName = payloadName;
+                        _programmaticName = true;
+                        FileNameBox.Text = payloadName;
+                        _programmaticName = false;
+                    }
+                    _resolvedStreamType = "torrent";
                     break;
                 }
                 if (resolution.Kind == DownloadResolutionKind.LandingResolved)
@@ -1095,7 +1111,8 @@ public partial class FileInfoDialog : Window
         var sourceUrl = string.Equals(finalUrl, original, StringComparison.OrdinalIgnoreCase) ? "" : original;
         result = new Result(finalUrl, category, dir, connections, description, name,
             finalUser, finalPass, UseAuth && SaveLoginCheck.IsChecked == true, queue,
-            _browserReferrer, _browserCookies, EffectiveUserAgent, sourceUrl);
+            _browserReferrer, _browserCookies, EffectiveUserAgent, sourceUrl,
+            _resolvedStreamType);
         return true;
     }
 }

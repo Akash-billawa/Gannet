@@ -703,7 +703,7 @@ public partial class MainWindow : Window
 
     private void UpdateViewState()
     {
-        if (Downloads is null || ViewTitle is null || ViewCount is null || ViewCountBadge is null) return;
+        if (Downloads is null || ViewTitle is null || ViewCount is null || ViewCountBadge is null || HeaderCount is null) return;
 
         var total = _manager.Rows.Count;
         var visible = _view.Cast<DownloadRow>().Count();
@@ -715,8 +715,12 @@ public partial class MainWindow : Window
             : string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
                 ? StatusFilterLabel(_statusFilter)
                 : $"{label} · {StatusFilterLabel(_statusFilter)}";
-        // The rail already owns the total count. Only surface the badge when a
-        // filter hides rows, so the same number never appears twice on screen.
+        // The unfiltered header states the real total; a filtered slice swaps
+        // that count for the existing visible-of-total badge.
+        HeaderCount.Visibility = visible == total ? Visibility.Visible : Visibility.Collapsed;
+        HeaderCount.Text = total == 1
+            ? Strings.Get("download-count-one")
+            : Strings.Format("download-count-many", total);
         ViewCountBadge.Visibility = visible == total ? Visibility.Collapsed : Visibility.Visible;
         ViewCount.Text = Strings.Format("x-of-y", visible, total);
 
@@ -1190,6 +1194,7 @@ public partial class MainWindow : Window
     // the footer status line. RenderTransform keeps the footer layout fixed.
     private void PulseStatusLine()
     {
+        if (!SystemParameters.ClientAreaAnimation) return;
         var flash = new DoubleAnimationUsingKeyFrames
         {
             Duration = TimeSpan.FromMilliseconds(220),
@@ -2389,6 +2394,7 @@ public partial class MainWindow : Window
             result.Url, result.SaveDir, result.Connections, result.Description, result.Category, result.FileName,
             result.AuthUser, result.AuthPass, queue, result.Referrer,
             BrowserCookies: result.BrowserCookies, UserAgent: result.UserAgent,
+            StreamType: result.StreamType is { Length: > 0 } st ? st : null,
             Deferred: !startNow, Except: discardedEager));
     }
 
@@ -3769,6 +3775,12 @@ public partial class MainWindow : Window
             foreach (var part in Directory.EnumerateFiles(directory, name + ".part*"))
             {
                 TryDeleteFile(part);
+            }
+            // aria2's resume bitmap for a torrent payload (and the Hls/Dash
+            // equivalents are covered by .part* above).
+            foreach (var ctrl in Directory.EnumerateFiles(directory, name + ".aria2"))
+            {
+                TryDeleteFile(ctrl);
             }
         }
         catch (IOException) { }
