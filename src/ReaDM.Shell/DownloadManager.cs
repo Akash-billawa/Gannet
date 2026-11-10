@@ -244,8 +244,11 @@ public sealed class DownloadManager
         var fileName = string.IsNullOrWhiteSpace(fileNameOverride)
             ? ExtractFileName(effectiveUrl)
             : fileNameOverride.Trim();
-        var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" ? streamType!.Trim().ToLowerInvariant() : "";
-        var category = stream.Length > 0 && stream != "youtube"
+        // "torrent" stays distinct from "hls"/"dash" for category routing:
+        // torrent rows keep DetectCategory(fileName) — Video is wrong for .iso.
+        var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" or "torrent"
+            ? streamType!.Trim().ToLowerInvariant() : "";
+        var category = stream.Length > 0 && stream != "youtube" && stream != "torrent"
             ? CategoryTaxonomy.All.FirstOrDefault(c => c.Name == "Video") ?? CategoryTaxonomy.General
             : CategoryTaxonomy.DetectCategory(fileName);
         if (categoryOverride is { } wanted && wanted != category.Name)
@@ -1740,7 +1743,7 @@ public sealed class DownloadManager
 
     public async Task StartRunAsync(DownloadRow row, DownloadJournalData? probeData)
     {
-        if (row.StreamType is "hls" or "dash")
+        if (row.StreamType is "hls" or "dash" or "torrent")
         {
             await RunStreamRowAsync(row);
             return;
