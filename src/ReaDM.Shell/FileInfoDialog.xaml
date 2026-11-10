@@ -199,6 +199,41 @@
                 </Grid>
             </Border>
 
+            <!-- Row 1c: torrent mode picker. Visible only for .torrent URLs;
+                 one segmented control picks Payload (aria2 engine) or the
+                 Descriptor (plain HTTP). Selection persists in settings.json. -->
+            <Border x:Name="TorrentPickerBorder" Height="50" Margin="0,10,0,0" Visibility="Collapsed"
+                    Background="{DynamicResource ModalCardBrush}"
+                    BorderBrush="{DynamicResource ModalCardBorderBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="8,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="4,0">
+                        <TextBlock Text="What to download" Style="{StaticResource DialogFieldLabelStyle}"
+                                   Margin="0" />
+                        <TextBlock x:Name="TorrentPickerHint" Text="Payload is downloaded by aria2c; descriptor is a plain HTTP fetch."
+                                   FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <RadioButton x:Name="TorrentPayloadOption" Content="Payload" GroupName="TorrentMode"
+                                     Style="{StaticResource SegmentRadioStyle}"
+                                     Margin="0,0,8,0" Tag="payload"
+                                     AutomationProperties.Name="Download payload"
+                                     Checked="OnTorrentModeChanged" />
+                        <RadioButton x:Name="TorrentDescriptorOption" Content=".torrent only" GroupName="TorrentMode"
+                                     Style="{StaticResource SegmentRadioStyle}"
+                                     Tag="descriptor"
+                                     AutomationProperties.Name="Download torrent descriptor only"
+                                     Checked="OnTorrentModeChanged" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- Row 2: File (68%) + Category (32%) -->
             <Grid Margin="0,14,0,0">
                 <Grid.ColumnDefinitions>

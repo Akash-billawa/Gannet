@@ -48,6 +48,13 @@ public partial class FileInfoDialog : Window
     // "torrent" when a .torrent resolved: routes the row to the aria2c engine
     // instead of the HTTP path; null otherwise.
     private string? _resolvedStreamType;
+    // .torrent URLs carry two legitimate options: download the payload via the
+    // aria2 engine (payload), or fetch the descriptor itself (plain HTTP).
+    // The user picks per link; the last choice is persisted in settings.json.
+    private string? _torrentDescriptorFileName;
+    private string? _torrentPayloadFileName;
+    private long _torrentDescriptorSize;
+    private long _torrentPayloadSize;
     // True only when the transfer would target a verified downloadable
     // URL (or an explicit operator override). The confirmed download
     // never transfers an unverified landing page silently.
@@ -165,6 +172,8 @@ public partial class FileInfoDialog : Window
             _userTouchedName = !_programmaticName;
             UpdatePreviewState();
         };
+        TorrentPayloadOption.Checked += (_, _) => SyncTorrentMode();
+        TorrentDescriptorOption.Checked += (_, _) => SyncTorrentMode();
         CategoryBox.SelectionChanged += (_, _) =>
         {
             // Only auto-update the save dir while the user has not typed one;
@@ -262,6 +271,11 @@ public partial class FileInfoDialog : Window
     // replaces stale size/filename/probe text in place.
     private void OnRefreshUrl(object sender, RoutedEventArgs e)
     {
+        if (TorrentPickerBorder.Visibility == Visibility.Visible)
+        {
+            // Refresh re-probes the descriptor URL exactly the same; the
+            // picker setting persists, so we don't need a special re-route.
+        }
         var url = UrlBox.Text?.Trim() ?? "";
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsSupportedUrl(uri))
         {
@@ -275,6 +289,44 @@ public partial class FileInfoDialog : Window
         {
             BeginProbe();
         }
+    }
+
+    // The user tapped one of the two pill buttons on the torrent row. Apply
+    // the picked option's filename/stream type and persist the choice for
+    // subsequent .torrent links; the last pick wins across restarts.
+    private void OnTorrentModeChanged(object sender, RoutedEventArgs e) => SyncTorrentMode();
+
+    private void SyncTorrentMode()
+    {
+        var payload = TorrentPayloadOption.IsChecked == true;
+        // Only act when the dialog actually has a torrent pending; otherwise
+        // this is a no-op (non-torrent URLs).
+        if (_torrentDescriptorFileName is null) return;
+        // Persist the preference immediately; the window might close before
+        // Start is pressed — we want the choice to survive.
+        _settings.TorrentPayloadAsDefault = payload;
+        _settings.Save();
+        var name = payload
+            ? (_torrentPayloadFileName ?? _torrentDescriptorFileName)
+            : _torrentDescriptorFileName;
+        if (!_userTouchedName)
+        {
+            _programmaticName = true;
+            FileNameBox.Text = name;
+            _programmaticName = false;
+            _derivedName = name;
+        }
+        _resolvedStreamType = payload ? "torrent" : null;
+        var size = payload ? _torrentPayloadSize : _torrentDescriptorSize;
+        ProbeText.Text = payload
+            ? $"payload {DescribeSize(Math.Max(size, 0))} · aria2c"
+            : $".torrent {DescribeSize(Math.Max(size, 0))} · plain HTTP";
+        ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+        ProbeText.ToolTip = payload
+            ? "Saved as the payload file; aria2 downloads it from the torrent using the descriptor you pasted."
+            : "Saved as the .torrent descriptor file only. No payload is downloaded.";
+        UpdatePreviewState();
+        UpdateResolutionButtons();
     }
 
     private void PrefillSavedLogin(Uri uri)
@@ -537,6 +589,7 @@ public partial class FileInfoDialog : Window
         ResolutionDetailText.ToolTip = null;
         ResolutionTextPanel.Visibility = Visibility.Visible;
         CandidatesBox.Visibility = Visibility.Collapsed;
+        TorrentPickerBorder.Visibility = Visibility.Collapsed;
         ResolutionActions.Visibility = Visibility.Collapsed;
         ProbeText.Text = "resolving…";
         ProbeText.ToolTip = null;
@@ -582,41 +635,40 @@ public partial class FileInfoDialog : Window
                 ResolutionActions.Visibility = Visibility.Collapsed;
                 if (resolution.IsTorrent)
                 {
-                    // A .torrent URL resolves to the descriptor itself — the
-                    // bytes ReaDM can save. Show the payload metadata too so
-                    // the dialog is honest about what IS and ISN'T fetched
-                    // (ReaDM has no BitTorrent engine; only Preview parses it).
+                    // A .torrent URL can legitimately be downloaded two ways:
+                    // the payload via aria2c (the default), or the descriptor
+                    // itself as a small plain-HTTP file. Persist the choice
+                    // so the user's pick survives across torrent links.
+                    _torrentDescriptorFileName = resolution.FileName
+                        ?? DownloadManager.ExtractFileName(resolution.FinalUrl);
+                    _torrentPayloadFileName = resolution.PayloadName is { Length: > 0 } pName
+                        ? pName
+                        : _torrentDescriptorFileName;
+                    _torrentDescriptorSize = resolution.ContentLength;
+                    _torrentPayloadSize = resolution.PayloadSize;
+
                     var payload = new System.Text.StringBuilder();
-                    if (resolution.PayloadName is { Length: > 0 } pName) payload.Append(pName);
-                    if (resolution.PayloadSize >= 0)
+                    payload.Append(_torrentPayloadFileName);
+                    if (_torrentPayloadSize >= 0)
                     {
-                        if (payload.Length > 0) payload.Append(" · ");
-                        payload.Append(DescribeSize(resolution.PayloadSize));
+                        payload.Append(" · ");
+                        payload.Append(DescribeSize(_torrentPayloadSize));
                     }
                     var countLabel = resolution.PayloadFileCount == 1 ? "1 file" : $"{resolution.PayloadFileCount:N0} files";
-                    if (payload.Length > 0) payload.Append(" · ");
+                    payload.Append(" · ");
                     payload.Append(countLabel);
                     var detail = payload.ToString();
-                    SetResolutionInfo("Torrent descriptor", detail, ResolutionOutcome.Ambiguous);
+                    SetResolutionInfo("Torrent link", detail, ResolutionOutcome.Direct);
                     ResolutionDetailText.ToolTip =
-                        detail + "\n\nReaDM downloads only the .torrent descriptor (click Preview to inspect the payload list). " +
-                        "It cannot fetch the payload itself — there is no BitTorrent engine in ReaDM.";
-                    ProbeText.Text = resolution.ContentLength > 0
-                        ? $"{DescribeSize(resolution.ContentLength)} .torrent (payload {DescribeSize(Math.Max(resolution.PayloadSize, 0))})"
-                        : "torrent descriptor";
-                    ProbeText.ToolTip = "The descriptor is what will be saved. The payload listed by Preview is NOT fetched.";
-                    ProbeText.Foreground = (Brush)FindResource("AmberBrush");
-                    // The payload name/size from the descriptor replace the
-                    // .torrent descriptor's own name for the row — aria2c
-                    // saves the payload under this name.
-                    if (!_userTouchedName && resolution.PayloadName is { Length: > 0 } payloadName)
-                    {
-                        _derivedName = payloadName;
-                        _programmaticName = true;
-                        FileNameBox.Text = payloadName;
-                        _programmaticName = false;
-                    }
-                    _resolvedStreamType = "torrent";
+                        detail + "\n\nPick 'Payload' to download the real file via aria2c, or '.torrent only' for just the descriptor. Your choice is remembered.";
+                    ProbeText.ToolTip = null;
+                    ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+                    TorrentPickerBorder.Visibility = Visibility.Visible;
+                    if (_settings.TorrentPayloadAsDefault) TorrentPayloadOption.IsChecked = true;
+                    else TorrentDescriptorOption.IsChecked = true;
+                    // SyncTorrentMode sets ProbeText, filename and stream type
+                    // from whichever option just became checked.
+                    SyncTorrentMode();
                     break;
                 }
                 if (resolution.Kind == DownloadResolutionKind.LandingResolved)

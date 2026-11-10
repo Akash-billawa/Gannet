@@ -261,6 +261,10 @@ public sealed class AppSettings
     // "never"; the complete dialog can be suppressed independently.
     public string ProgressStartView { get; set; } = "show";
     public bool ShowDownloadCompleteDialog { get; set; } = true;
+    // "Download payload (ISO)" = start aria2c for the descriptor's payload
+    // file; "Download .torrent" = fetch the descriptor as a plain HTTP file.
+    // Persisted so the user's choice survives across links.
+    public bool TorrentPayloadAsDefault { get; set; } = true;
     // "Shutdown System When All Downloads Complete" arm (AB DM semantics,
     // On Completion tab, queue-level). Fires only after every row reaching a
     // non-terminal state in this session ends in Completed (never on
