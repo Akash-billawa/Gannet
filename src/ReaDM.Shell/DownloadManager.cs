@@ -231,7 +231,8 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
+        string? contentType = null, string? sourceUrl = null)
     {
         EnsureQuotaWindow(_settings());
         var settings = _settings();
@@ -248,19 +249,59 @@ public sealed class DownloadManager
         // torrent rows keep DetectCategory(fileName) — Video is wrong for .iso.
         var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" or "torrent"
             ? streamType!.Trim().ToLowerInvariant() : "";
-        var category = stream.Length > 0 && stream != "youtube" && stream != "torrent"
-            ? CategoryTaxonomy.All.FirstOrDefault(c => c.Name == "Video") ?? CategoryTaxonomy.General
-            : CategoryTaxonomy.DetectCategory(fileName);
-        if (categoryOverride is { } wanted && wanted != category.Name)
+        string categoryName;
+        string saveDir;
+        if (settings.DownloadOrganizationEnabled)
         {
-            category = CategoryTaxonomy.All.FirstOrDefault(c => c.Name == wanted) ?? CategoryTaxonomy.General;
+            // Automatic category folders under the configured root (Windows
+            // Downloads by default). Torrent payloads are classified by their
+            // payload filename (an ISO is a Disk Image, never "Torrents");
+            // only .torrent descriptors land in Torrents.
+            var isTorrentDescriptor = stream == ""
+                && fileName.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
+            var detected = ReaDM.Core.Organization.DownloadOrganizer.Categorize(
+                fileName, contentType,
+                isTorrentPayload: stream == "torrent",
+                isTorrentDescriptor: isTorrentDescriptor);
+            var wanted = categoryOverride?.Trim();
+            if (!string.IsNullOrEmpty(wanted)
+                && ReaDM.Core.Organization.DownloadOrganizer.Categories.Contains(wanted))
+            {
+                detected = wanted;
+            }
+            categoryName = detected;
+            var root = string.IsNullOrWhiteSpace(settings.OrganizationRoot)
+                ? ReaDM.Core.Organization.DownloadOrganizer.DefaultRoot()
+                : settings.OrganizationRoot;
+            if (string.IsNullOrEmpty(directory) || !settings.AllowCustomSaveLocations)
+            {
+                saveDir = ReaDM.Core.Organization.DownloadOrganizer.ResolveCategoryDirectory(
+                    root, categoryName, settings.OrganizationFolderNames, out var orgError);
+                if (!string.IsNullOrEmpty(orgError))
+                    System.Diagnostics.Debug.WriteLine("download organization: " + orgError);
+            }
+            else
+            {
+                saveDir = directory;
+            }
         }
-        // Category routing is a "categories basic" MVP behavior: files added
-        // without an explicit save directory land in the category's resolved
-        // folder (user-defined categories may carry a rooted absolute dir).
-        var saveDir = string.IsNullOrEmpty(directory)
-            ? category.ResolveDir(settings.DefaultDirectory)
-            : directory;
+        else
+        {
+            var category = stream.Length > 0 && stream != "youtube" && stream != "torrent"
+                ? CategoryTaxonomy.All.FirstOrDefault(c => c.Name == "Video") ?? CategoryTaxonomy.General
+                : CategoryTaxonomy.DetectCategory(fileName);
+            if (categoryOverride is { } wanted2 && wanted2 != category.Name)
+            {
+                category = CategoryTaxonomy.All.FirstOrDefault(c => c.Name == wanted2) ?? CategoryTaxonomy.General;
+            }
+            categoryName = category.Name;
+            // Category routing is a "categories basic" MVP behavior: files added
+            // without an explicit save directory land in the category's resolved
+            // folder (user-defined categories may carry a rooted absolute dir).
+            saveDir = string.IsNullOrEmpty(directory)
+                ? category.ResolveDir(settings.DefaultDirectory)
+                : directory;
+        }
         var (resolvedUser, resolvedPass) = settings.ResolveLoginForUrl(effectiveUrl, authUser, authPass);
         var resumeTarget = stream == "torrent"
             && !forceUniqueName
@@ -275,8 +316,9 @@ public sealed class DownloadManager
                 ?? MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath),
                     forceUniqueName, allowExistingTarget),
             JournalPath = Path.Combine(JournalDir, $"{Guid.NewGuid():N}.state.json"),
+            SourceUrl = string.IsNullOrWhiteSpace(sourceUrl) ? "" : sourceUrl.Trim(),
             Connections = settings.ResolveConnectionsForUrl(effectiveUrl, connections),
-            Category = category.Name,
+            Category = categoryName,
             Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             ProxyProfileName = settings.DefaultProxyProfile ?? "",
             AuthUser = resolvedUser,
@@ -305,11 +347,13 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
+        string? contentType = null, string? sourceUrl = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
-            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
+            contentType, sourceUrl);
         row.NeedsFreshProbe = true;
         Enqueue(row);
         return Task.FromResult(row);
@@ -384,11 +428,13 @@ public sealed class DownloadManager
         string? referrer = null, IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
+        string? contentType = null, string? sourceUrl = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
-            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
+            contentType, sourceUrl);
         row.NeedsFreshProbe = true;
         EnqueueDeferred(row);
         return Task.FromResult(row);
@@ -404,11 +450,13 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
-        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null)
+        bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
+        string? contentType = null, string? sourceUrl = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
-            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex);
+            browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
+            contentType, sourceUrl);
         row.NeedsFreshProbe = true;
         row.IsHeld = true;
         row.SetTerminated(DownloadState.Paused);

@@ -218,6 +218,95 @@ public partial class SettingsDialog : Window
 
     public bool ApplyServerTimestamp => StampCheck.IsChecked == true;
 
+    public bool OrganizationEnabled => OrganizationToggle?.IsChecked == true;
+    public string OrganizationRoot => OrganizationRootBox?.Text.Trim() ?? "";
+    public bool AllowCustomSaveLocations => OrganizationCustomSavesCheck?.IsChecked == true;
+
+    // Folder-name overrides, keyed by category name. Empty entries and
+    // default-valued entries are dropped so older settings never carry noise.
+    public Dictionary<string, string> OrganizationFolderNames => CollectOrganizationFolderNames();
+
+    // One row per category: the default folder name (or the user's override),
+    // editable text box. Built fresh on load and on reset.
+    private readonly Dictionary<string, System.Windows.Controls.TextBox> _organizationFolderBoxes = new();
+
+    private void BuildOrganizationFolderRows(IReadOnlyDictionary<string, string>? folderNameOverrides)
+    {
+        if (OrganizationFolderList is null) return;
+        OrganizationFolderList.Children.Clear();
+        _organizationFolderBoxes.Clear();
+        foreach (var category in ReaDM.Core.Organization.DownloadOrganizer.Categories)
+        {
+            string value = ReaDM.Core.Organization.DownloadOrganizer.DefaultFolderNameFor(category);
+            if (folderNameOverrides is not null
+                && folderNameOverrides.TryGetValue(category, out var custom)
+                && !string.IsNullOrWhiteSpace(custom))
+            {
+                value = custom;
+            }
+            var row = new System.Windows.Controls.Grid
+            {
+                Margin = new System.Windows.Thickness(0, 2, 0, 2),
+            };
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new System.Windows.GridLength(150) });
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new System.Windows.GridLength(1, System.Windows.GridUnitType.Star) });
+            var label = new System.Windows.Controls.TextBlock
+            {
+                Text = category,
+                VerticalAlignment = System.Windows.VerticalAlignment.Center,
+                TextTrimming = System.Windows.TextTrimming.CharacterEllipsis,
+                ToolTip = category,
+            };
+            System.Windows.Controls.Grid.SetColumn(label, 0);
+            var box = new System.Windows.Controls.TextBox
+            {
+                Style = (System.Windows.Style)FindResource("DialogMonoInputStyle"),
+                Text = value,
+                ToolTip = $"Folder name for the {category} category",
+                TabIndex = 40,
+            };
+            System.Windows.Controls.Grid.SetColumn(box, 1);
+            row.Children.Add(label);
+            row.Children.Add(box);
+            OrganizationFolderList.Children.Add(row);
+            _organizationFolderBoxes[category] = box;
+        }
+    }
+
+    private Dictionary<string, string> CollectOrganizationFolderNames()
+    {
+        var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (category, box) in _organizationFolderBoxes)
+        {
+            var name = box.Text.Trim();
+            var def = ReaDM.Core.Organization.DownloadOrganizer.DefaultFolderNameFor(category);
+            if (name.Length > 0 && !string.Equals(name, def, StringComparison.Ordinal))
+            {
+                overrides[category] = name;
+            }
+        }
+        return overrides;
+    }
+
+    private void OnOrganizationBrowse(object sender, System.Windows.RoutedEventArgs e)
+    {
+        var initial = OrganizationRootBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(initial) || !Directory.Exists(initial))
+        {
+            initial = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+        var folder = new OpenFolderDialog { InitialDirectory = initial };
+        if (folder.ShowDialog(this) == true) OrganizationRootBox.Text = folder.FolderName;
+    }
+
+    private void OnOrganizationReset(object sender, System.Windows.RoutedEventArgs e)
+    {
+        OrganizationRootBox.Text = "";
+        OrganizationToggle.IsChecked = true;
+        OrganizationCustomSavesCheck.IsChecked = true;
+        BuildOrganizationFolderRows(new Dictionary<string, string>());
+    }
+
     public bool AvEnabled => AvCheck.IsChecked == true;
 
     public string AvCommand => AvCommandBox.Text.Trim();
@@ -490,6 +579,12 @@ public partial class SettingsDialog : Window
         UpdateSpecialKeysSummary();
         TempDirBox.Text = settings.TempDirectory ?? "";
         UpdateTempDirHint();
+
+        // Automatic category folders.
+        OrganizationToggle.IsChecked = settings.DownloadOrganizationEnabled;
+        OrganizationRootBox.Text = settings.OrganizationRoot ?? "";
+        OrganizationCustomSavesCheck.IsChecked = settings.AllowCustomSaveLocations;
+        BuildOrganizationFolderRows(settings.OrganizationFolderNames);
 
         SectionsList.SelectedIndex = 0;
     }

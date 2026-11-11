@@ -406,6 +406,43 @@
                                          Background="{DynamicResource ModalCardBrush}"
                                          BorderBrush="{DynamicResource ModalCardBorderBrush}"
                                          AutomationProperties.Name="Category folder" />
+
+                                <TextBlock Text="Automatic category folders" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                           Margin="0,24,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <CheckBox x:Name="OrganizationToggle"
+                                          Content="Automatically sort downloads into category folders"
+                                          Margin="0,0,0,0"
+                                          ToolTip="Every new download lands in its category folder (Documents, Images, Videos...) under the downloads root. Category folders are created automatically. Existing downloads are never moved."
+                                          AutomationProperties.Name="Automatic category folders" />
+                                <TextBlock Text="Downloads root" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="OrganizationRootBox" Style="{StaticResource DialogMonoInputStyle}"
+                                             AutomationProperties.Name="Downloads root folder" />
+                                    <Button Grid.Column="1" x:Name="OrganizationBrowseBtn" Content="{DynamicResource loc.browse}"
+                                            Style="{StaticResource DialogSecondaryButtonStyle}" Padding="12,2"
+                                            Margin="8,0,0,0" Click="OnOrganizationBrowse"
+                                            AutomationProperties.Name="Browse downloads root" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Text="Leave blank for the Windows Downloads folder. New downloads are placed in the folder of their detected category (e.g. a PDF goes into Documents). The folder is created on first use. Existing downloads keep their paths." />
+                                <CheckBox x:Name="OrganizationCustomSavesCheck" Content="Allow custom save locations"
+                                          Margin="0,12,0,0"
+                                          ToolTip="Let the file info dialog propose a per-download destination folder. Off = every new download always uses the category folder."
+                                          AutomationProperties.Name="Allow custom save locations" />
+                                <TextBlock Text="Category folder names" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
+                                <StackPanel x:Name="OrganizationFolderList" Margin="0,6,0,0" />
+                                <Button x:Name="OrganizationResetBtn" Content="Reset to defaults"
+                                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        Margin="0,10,0,0" Click="OnOrganizationReset"
+                                        HorizontalAlignment="Left"
+                                        ToolTip="Restores the built-in folder names and clears a custom root. Existing downloads are not moved."
+                                        AutomationProperties.Name="Reset organization to defaults" />
+
                                 <CheckBox x:Name="StampCheck" Margin="0,16,0,0"
                                           Content="{DynamicResource loc.set-file-creation-date-as-provided-by-the-server}" />
 

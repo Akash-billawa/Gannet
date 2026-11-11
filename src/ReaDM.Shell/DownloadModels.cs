@@ -125,6 +125,17 @@ public sealed class AppSettings
     // fixed built-ins. A rooted SaveDir overrides <DefaultDirectory>\Dir.
     public List<UserCategory> CategoryTree { get; set; } = new();
 
+    // Automatic category-based organization under a Windows root. On by
+    // default: every downloads lands in its category folder (Documents,
+    // Images, ..., Other) without the user creating anything. The root is
+    // blank => Windows Downloads. Custom folder names are keyed by category
+    // name and sanitized on read. Disabling reverts to flat routing exactly
+    // as before; no files are ever moved by flipping this toggle.
+    public bool DownloadOrganizationEnabled { get; set; } = true;
+    public string OrganizationRoot { get; set; } = "";
+    public Dictionary<string, string> OrganizationFolderNames { get; set; } = new();
+    public bool AllowCustomSaveLocations { get; set; } = true;
+
     // Global aggregate speed limit for all running downloads, KB/s; 0 = off.
     public int SpeedLimitKbPerSec { get; set; }
 
@@ -355,6 +366,7 @@ public sealed class AppSettings
             {
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath)) ?? new AppSettings();
                 loaded.ScheduledPainters ??= new List<ScheduledPainter>();
+                loaded.OrganizationFolderNames ??= new Dictionary<string, string>();
                 return loaded;
             }
         }
@@ -548,6 +560,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
     }
     public string ParentUrl { get; set; } = "";
+    // Original URL before any redirect chain resolution. The resolved URL is
+    // Url; the landing page is Referrer. Persisted for history/export fidelity.
+    public string SourceUrl { get; init; } = "";
     // Set when the last engine run started (fresh probe or journal resume).
     public DateTime? LastAttemptUtc { get; private set; }
     internal void StampLastAttempt(DateTime utc) => LastAttemptUtc = utc;
@@ -1398,6 +1413,9 @@ public sealed class PersistedDownload
     public string AuthPass { get; set; } = "";
     public string Referrer { get; set; } = "";
     public string ParentUrl { get; set; } = "";
+    // Original URL before resolution; Url is the resolved one. Older stores
+    // omit this field.
+    public string SourceUrl { get; set; } = "";
     public List<BrowserCookie>? BrowserCookies { get; set; }
     public string UserAgent { get; set; } = "";
     public DateTime? LastAttemptUtc { get; set; }
@@ -1491,6 +1509,7 @@ public static class DownloadStore
                 AuthPass = row.AuthPass,
                 Referrer = row.Referrer,
                 ParentUrl = row.ParentUrl,
+                SourceUrl = row.SourceUrl ?? "",
                 BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
                 UserAgent = row.UserAgent,
                 LastAttemptUtc = row.LastAttemptUtc,

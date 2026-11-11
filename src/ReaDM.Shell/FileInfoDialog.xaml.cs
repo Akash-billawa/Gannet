@@ -23,7 +23,7 @@ public partial class FileInfoDialog : Window
     public record Result(string Url, string Category, string SaveDir, int Connections, string? Description,
         string FileName, string AuthUser, string AuthPass, bool SaveLogin, string Queue = "General",
         string Referrer = "", IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "",
-        string SourceUrl = "", string? StreamType = null, int? PayloadIndex = null);
+        string SourceUrl = "", string? StreamType = null, int? PayloadIndex = null, string? ContentType = null);
 
     private readonly AppSettings _settings;
     private readonly HttpClient _http;
@@ -45,6 +45,7 @@ public partial class FileInfoDialog : Window
     // succeeded (landing pages resolve to their real file). Null until
     // the resolver answers; the input combo keeps the pasted URL.
     private string? _resolvedUrl;
+    private string? _probeContentType;
     // "torrent" when a .torrent resolved: routes the row to the aria2c engine
     // instead of the HTTP path; null otherwise.
     private string? _resolvedStreamType;
@@ -156,11 +157,21 @@ public partial class FileInfoDialog : Window
         }
         QueueBox.ItemsSource = lanes;
         QueueBox.SelectedItem = string.IsNullOrWhiteSpace(presetQueue) ? "General" : presetQueue;
-        CategoryBox.ItemsSource = CategoryTaxonomy.All.Select(c => c.Name)
-            .Append(CategoryTaxonomy.General.Name).ToArray();
+        CategoryBox.ItemsSource = _settings.DownloadOrganizationEnabled
+            ? [.. ReaDM.Core.Organization.DownloadOrganizer.Categories]
+            : CategoryTaxonomy.All.Select(c => c.Name).Append(CategoryTaxonomy.General.Name).ToArray();
         ConnectionsBox.ItemsSource = new[] { 1, 2, 4, 8, 16, 24, 32 };
         ConnectionsBox.SelectedItem = settings.ResolveConnectionsForUrl(presetUrl);
-        SaveDirBox.Text = CategorySaveDir("General");
+        if (!_settings.AllowCustomSaveLocations)
+        {
+            BrowseButton.IsEnabled = false;
+            SaveDirBox.IsReadOnly = true;
+            SaveDirBox.ToolTip = "Custom save locations are disabled in Options. Downloads use their category folder.";
+        }
+        var initialCategory = _settings.DownloadOrganizationEnabled
+            ? ReaDM.Core.Organization.DownloadOrganizer.Other
+            : CategoryTaxonomy.General.Name;
+        SaveDirBox.Text = CategorySaveDir(initialCategory);
         SaveDirBox.TextChanged += (_, _) =>
         {
             // Programmatic writes during construction do not count as user edits.
@@ -187,7 +198,9 @@ public partial class FileInfoDialog : Window
             }
         };
         _programmaticCategory = true;
-        CategoryBox.SelectedItem = CategoryTaxonomy.General.Name;
+        CategoryBox.SelectedItem = _settings.DownloadOrganizationEnabled
+            ? ReaDM.Core.Organization.DownloadOrganizer.Other
+            : CategoryTaxonomy.General.Name;
         _programmaticCategory = false;
         if (!string.IsNullOrWhiteSpace(presetUrl) && TryDeriveFromUrl(presetUrl))
         {
@@ -196,8 +209,37 @@ public partial class FileInfoDialog : Window
     }
 
     private string CategorySaveDir(string categoryName)
-        => CategoryTaxonomy.All.FirstOrDefault(c => c.Name == categoryName)
+    {
+        if (_settings.DownloadOrganizationEnabled)
+        {
+            var root = string.IsNullOrWhiteSpace(_settings.OrganizationRoot)
+                ? ReaDM.Core.Organization.DownloadOrganizer.DefaultRoot()
+                : _settings.OrganizationRoot;
+            return ReaDM.Core.Organization.DownloadOrganizer.ResolveCategoryDirectory(
+                root, categoryName, _settings.OrganizationFolderNames,
+                out _, createDirectory: false);
+        }
+        return CategoryTaxonomy.All.FirstOrDefault(c => c.Name == categoryName)
             ?.ResolveDir(_settings.DefaultDirectory) ?? _settings.DefaultDirectory;
+    }
+
+    private string DetectOrganizerCategory(string fileName)
+    {
+        if (_settings.DownloadOrganizationEnabled)
+            return ReaDM.Core.Organization.DownloadOrganizer.Categorize(fileName, _probeContentType);
+        return CategoryTaxonomy.DetectCategory(fileName).Name;
+    }
+
+    private void UpdateSaveDirForDetectedFile(string fileName)
+    {
+        if (_categoryChanged || _dirEdited)
+            return;
+        var detected = DetectOrganizerCategory(fileName);
+        _programmaticCategory = true;
+        CategoryBox.SelectedItem = detected;
+        _programmaticCategory = false;
+        SaveDirBox.Text = CategorySaveDir(detected);
+    }
 
     // Probe client: carries site credentials and browser-capture cookies/UA/
     // Referer through the same builder the download engine uses, so the probe
@@ -409,6 +451,7 @@ public partial class FileInfoDialog : Window
         // A new URL invalidates any torrent marking: the next probe answers.
         _resolvedStreamType = null;
         _resolutionOk = false;
+        _probeContentType = null;
         UpdatePreviewState();
         // A new URL invalidates the provisional eager transfer: discard it (and
         // its partial file) before the next probe can start a fresh one.
@@ -424,15 +467,13 @@ public partial class FileInfoDialog : Window
         }
         if (!_categoryChanged)
         {
-            var detected = CategoryTaxonomy.DetectCategory(_derivedName);
+            var detected = DetectOrganizerCategory(_derivedName);
             _programmaticCategory = true;
-            CategoryBox.SelectedItem = detected.Name;
+            CategoryBox.SelectedItem = detected;
             _programmaticCategory = false;
-            // Keep the save dir in step with the derived category while the
-            // user has not typed a directory of their own.
             if (!_dirEdited)
             {
-                SaveDirBox.Text = CategorySaveDir(detected.Name);
+                SaveDirBox.Text = CategorySaveDir(detected);
             }
         }
         SetResolutionPending();
@@ -464,7 +505,8 @@ public partial class FileInfoDialog : Window
             UseAuth ? AuthUserBox.Text.Trim() : "",
             UseAuth ? AuthPassBox.Password : "",
             false, "General",
-            _browserReferrer, _browserCookies, EffectiveUserAgent);
+            _browserReferrer, _browserCookies, EffectiveUserAgent,
+            "", null, null, _probeContentType);
     }
 
     private void TryStartEager()
@@ -640,6 +682,7 @@ public partial class FileInfoDialog : Window
             {
                 _resolvedUrl = resolution.FinalUrl;
                 _resolutionOk = true;
+                _probeContentType = resolution.ContentType;
                 _probe = SynthesizeProbe(resolution);
                 PrefillNameFromResolution(resolution);
                 ResolutionActions.Visibility = Visibility.Collapsed;
@@ -790,15 +833,15 @@ public partial class FileInfoDialog : Window
         _programmaticName = true;
         FileNameBox.Text = name;
         _programmaticName = false;
-        var detected = CategoryTaxonomy.DetectCategory(name);
+        var detected = DetectOrganizerCategory(name);
         if (!_categoryChanged)
         {
             _programmaticCategory = true;
-            CategoryBox.SelectedItem = detected.Name;
+            CategoryBox.SelectedItem = detected;
             _programmaticCategory = false;
             if (!_dirEdited)
             {
-                SaveDirBox.Text = CategorySaveDir(detected.Name);
+                SaveDirBox.Text = CategorySaveDir(detected);
             }
         }
     }
@@ -1176,7 +1219,8 @@ public partial class FileInfoDialog : Window
             finalUser, finalPass, UseAuth && SaveLoginCheck.IsChecked == true, queue,
             _browserReferrer, _browserCookies, EffectiveUserAgent, sourceUrl,
             _resolvedStreamType,
-            _resolvedStreamType == "torrent" ? _torrentPayloadIndex : null);
+            _resolvedStreamType == "torrent" ? _torrentPayloadIndex : null,
+            _probeContentType);
         return true;
     }
 }

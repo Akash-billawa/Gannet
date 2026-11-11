@@ -1528,6 +1528,7 @@ public partial class MainWindow : Window
                 AuthPass = saved.AuthPass ?? "",
                 Referrer = saved.Referrer ?? "",
                 ParentUrl = saved.ParentUrl ?? "",
+                SourceUrl = saved.SourceUrl ?? "",
                 BrowserCookies = saved.BrowserCookies ?? new(),
                 UserAgent = saved.UserAgent ?? "",
                 State = saved.State switch
@@ -2267,7 +2268,9 @@ public partial class MainWindow : Window
         bool Silent = false,
         DownloadRow? Except = null,
         DuplicateLinkAction? ForcedAction = null,
-        int? PayloadIndex = null);
+        int? PayloadIndex = null,
+        string? ContentType = null,
+        string? SourceUrl = null);
 
     private static DuplicateLinkAction ParseDuplicatePolicy(string? policy) =>
         (policy ?? "").Trim().ToLowerInvariant() switch
@@ -2328,7 +2331,8 @@ public partial class MainWindow : Window
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
                 request.BrowserCookies, request.UserAgent, forceUnique,
-                payloadIndex: request.PayloadIndex);
+                payloadIndex: request.PayloadIndex,
+                contentType: request.ContentType, sourceUrl: request.SourceUrl);
         }
         if (request.Deferred)
         {
@@ -2337,14 +2341,16 @@ public partial class MainWindow : Window
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.BrowserCookies, request.UserAgent,
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId, forceUnique,
-                payloadIndex: request.PayloadIndex);
+                payloadIndex: request.PayloadIndex,
+                contentType: request.ContentType, sourceUrl: request.SourceUrl);
         }
         return await _manager.AddFromUrlAsync(request.Url, request.Directory, request.Connections,
             request.Description, request.CategoryOverride, request.FileNameOverride,
             request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
             request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
             request.BrowserCookies, request.UserAgent, forceUnique,
-            payloadIndex: request.PayloadIndex);
+            payloadIndex: request.PayloadIndex,
+            contentType: request.ContentType, sourceUrl: request.SourceUrl);
     }
 
     // Applies the composed File Info result: optional saved-login persistence,
@@ -2401,7 +2407,8 @@ public partial class MainWindow : Window
             BrowserCookies: result.BrowserCookies, UserAgent: result.UserAgent,
             StreamType: result.StreamType is { Length: > 0 } st ? st : null,
             Deferred: !startNow, Except: discardedEager,
-            PayloadIndex: result.PayloadIndex));
+            PayloadIndex: result.PayloadIndex,
+            ContentType: result.ContentType, SourceUrl: result.SourceUrl));
     }
 
     // Saved-login persistence, URL-history commit and lane registration — the
@@ -3857,6 +3864,10 @@ public partial class MainWindow : Window
         _settings.ProxyProfileFtp = dialog.ProxyProfileFtp;
         _settings.ProxyProfileSocks = dialog.ProxyProfileSocks;
         _settings.CategoryDirMemory = dialog.CategoryDirMemory;
+        _settings.DownloadOrganizationEnabled = dialog.OrganizationEnabled;
+        _settings.OrganizationRoot = dialog.OrganizationRoot;
+        _settings.AllowCustomSaveLocations = dialog.AllowCustomSaveLocations;
+        _settings.OrganizationFolderNames = dialog.OrganizationFolderNames;
         foreach (var pair in dialog.CategoryDirOverrides)
         {
             _settings.CategoryDirOverrides[pair.Key] = pair.Value;
