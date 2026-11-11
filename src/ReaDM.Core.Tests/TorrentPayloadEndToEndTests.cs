@@ -107,6 +107,73 @@ public sealed class TorrentPayloadEndToEndTests
         finally { Cleanup(dir); }
     }
 
+    // The regression from the field (2026-11-11): the first attempt succeeds
+    // and leaves .iso.torrent next to the payload; every RE-RUN dies with
+    // exit 13 while aria2 re-saves that descriptor. With --follow-torrent=mem
+    // the descriptor is never written, so a stale side file cannot block a
+    // re-run deterministically.
+    [Fact]
+    public async Task PreExistingDescriptorSideFile_ResumeDoesNotDieWithExit13()
+    {
+        var aria2c = FindAria2c();
+        if (aria2c is null) return; // aria2c not available in this environment
+
+        var descriptor = BuildDescriptor();
+
+        // One-shot loopback server: GET /fixture.torrent -> descriptor bytes.
+        var listener = new System.Net.HttpListener();
+        var port = FreeTcpPort();
+        var prefix = $"http://127.0.0.1:{port}/";
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ctx = await listener.GetContextAsync();
+                ctx.Response.ContentType = "application/x-bittorrent";
+                await ctx.Response.OutputStream.WriteAsync(descriptor);
+                ctx.Response.Close();
+            }
+            catch { /* listener torn down */ }
+        });
+
+        var dir = NewTempDir();
+        try
+        {
+            // Stale descriptor side file from a "previous successful run" -
+            // byte-identical to what the fixture server serves.
+            await File.WriteAllBytesAsync(Path.Combine(dir, "fixture.torrent"), descriptor);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            var wall = System.Diagnostics.Stopwatch.StartNew();
+            var result = await BitTorrentDownloader.RunAsync(
+                aria2c, prefix + "fixture.torrent", dir, "fixture-payload.bin",
+                (_, _) => { }, cts.Token, payloadIndex: 1, expectedPayloadSize: PayloadBytesLength);
+
+            // Deterministic: the fixture announces to an unroutable loopback
+            // address, so no peer ever arrives; the payload is missing; aria2
+            // never completes. The only sane outcome is Cancelled from the
+            // token after the full window. Anything else (exit 13, an early
+            // error, a missing-binary false pass) fails the test.
+            Assert.Equal("Cancelled.", result.Error);
+            Assert.False(result.Completed);
+            Assert.True(wall.Elapsed > TimeSpan.FromSeconds(5), $"test completed too fast ({wall.Elapsed}) - aria2 may not have actually run");
+        }
+        finally
+        {
+            Cleanup(dir);
+            try { listener.Stop(); } catch { }
+        }
+    }
+
+    private static int FreeTcpPort()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
     [Fact]
     public async Task TruncatedCompletePayloadAtTarget_WithNoSwarm_DoesNotReportComplete()
     {

@@ -98,7 +98,8 @@ public static class BitTorrentDownloader
         {
             try
             {
-                if (!File.Exists(targetPath)) return $"Destination: {targetPath} (the file is missing).";
+                if (!File.Exists(targetPath))
+                    return $"Destination: {targetPath} (no file found there when ReaDM checked). The conflict was earlier in the run - a side file such as <name>.iso.torrent from a previous attempt blocks aria2's descriptor save. Retrying now proceeds cleanly; if it persists, pick another filename.";
                 var size = new FileInfo(targetPath).Length;
                 var aria2 = File.Exists(targetPath + ".aria2") ? " A .aria2 control file is present (resume data)." : "";
                 return $"Destination: {targetPath} ({size:N0} bytes).{aria2}";
@@ -140,6 +141,34 @@ public static class BitTorrentDownloader
     // allowOverwrite is honoured ONLY for an explicit, user-approved
     // replacement (a row that was told to redownload into an occupied path).
     // It is never set for an ordinary resume or fresh run.
+    //
+    // --follow-torrent=mem is MANDATORY: aria2 saves a remote .torrent
+    // descriptor next to the payload by default, and with our
+    // --allow-overwrite=false every RE-RUN of the same row dies with
+    // exit 13 while trying to rewrite that descriptor - before the
+    // payload even starts. In-memory parsing removes the side file
+    // entirely; resume via the .aria2 control file is unaffected.
+    public static string BuildArguments(string? targetDir, string fileName,
+        int payloadIndex, bool allowOverwrite, string descriptorUrl)
+    {
+        var safeIndex = Math.Max(payloadIndex, 1);
+        var args = new StringBuilder();
+        args.Append("--dir=").Append(QuoteArg(targetDir ?? ""));
+        args.Append(" --select-file=").Append(safeIndex);
+        args.Append(" --index-out=").Append(safeIndex).Append('=').Append(QuoteArg(fileName));
+        args.Append(" --follow-torrent=mem");
+        args.Append(" --file-allocation=none");
+        args.Append(" --auto-file-renaming=false");
+        args.Append(" --allow-overwrite=").Append(allowOverwrite ? "true" : "false");
+        args.Append(" --check-integrity=true");
+        args.Append(" --seed-time=0");
+        args.Append(" --max-tries=5");
+        args.Append(" --summary-interval=1");
+        args.Append(" --console-log-level=warn");
+        args.Append(" ").Append(QuoteArg(descriptorUrl));
+        return args.ToString();
+    }
+
     public static async Task<Result> RunAsync(
         string aria2cPath,
         string descriptorUrl,
@@ -153,25 +182,12 @@ public static class BitTorrentDownloader
     {
         Directory.CreateDirectory(targetDir);
         var targetPath = Path.Combine(targetDir, fileName);
-        var safeIndex = Math.Max(payloadIndex, 1);
 
-        var args = new StringBuilder();
-        args.Append("--dir=").Append(QuoteArg(targetDir));
-        args.Append(" --select-file=").Append(safeIndex);
-        args.Append(" --index-out=").Append(safeIndex).Append('=').Append(QuoteArg(fileName));
-        args.Append(" --file-allocation=none");
-        args.Append(" --auto-file-renaming=false");
-        args.Append(" --allow-overwrite=").Append(allowOverwrite ? "true" : "false");
-        args.Append(" --check-integrity=true");
-        args.Append(" --seed-time=0");
-        args.Append(" --max-tries=5");
-        args.Append(" --summary-interval=1");
-        args.Append(" --console-log-level=warn");
-        args.Append(" ").Append(QuoteArg(descriptorUrl));
+        var argsText = BuildArguments(targetDir, fileName, payloadIndex, allowOverwrite, descriptorUrl);
 
         var process = new Process
         {
-            StartInfo = new ProcessStartInfo(aria2cPath, args.ToString())
+            StartInfo = new ProcessStartInfo(aria2cPath, argsText)
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

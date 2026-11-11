@@ -44,6 +44,30 @@ public sealed class BitTorrentDownloaderTests
     }
 
     [Fact]
+    public void Arguments_CarryTheTorrentContract()
+    {
+        var args = BitTorrentDownloader.BuildArguments(@"C:\dl", "payload (4).iso", 1, false,
+            "https://kali.download/base-images/kali-2026.3/x.iso.torrent");
+
+        Assert.Contains("--follow-torrent=mem", args);
+        Assert.Contains("--select-file=1", args);
+        Assert.Contains("--index-out=1=", args);
+        Assert.Contains("--check-integrity=true", args);
+        Assert.Contains("--allow-overwrite=false", args);
+        Assert.DoesNotContain("--out=", args);
+        Assert.DoesNotContain("--allow-overwrite=true", args);
+        Assert.DoesNotContain("--file-allocation=prealloc", args);
+        Assert.Contains("--seed-time=0", args);
+    }
+
+    [Fact]
+    public void Arguments_ForExplicitOverwriteRun_OnlyThenAllowsOverwrite()
+    {
+        var args = BitTorrentDownloader.BuildArguments(@"C:\dl", "p.iso", 1, true, "https://x/y.torrent");
+        Assert.Contains("--allow-overwrite=true", args);
+    }
+
+    [Fact]
     public void ExitCode13_ExplainsDestinationConflict()
     {
         var target = Path.Combine(Path.GetTempPath(), $"readm-test-{Guid.NewGuid():N}.iso");
