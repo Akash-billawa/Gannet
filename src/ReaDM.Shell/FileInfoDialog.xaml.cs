@@ -64,6 +64,9 @@ public partial class FileInfoDialog : Window
     private bool _categoryChanged;
     private bool _programmaticCategory;
     private bool _dirEdited;
+    // Programmatic writes to SaveDirBox must NOT count as user edits; the
+    // dialog re-derives the destination as it resolves the file.
+    private bool _programmaticDir;
     private bool _programmaticName;
     private bool _userTouchedName;
     private bool _startNow;
@@ -171,12 +174,15 @@ public partial class FileInfoDialog : Window
         var initialCategory = _settings.DownloadOrganizationEnabled
             ? ReaDM.Core.Organization.DownloadOrganizer.Other
             : CategoryTaxonomy.General.Name;
-        SaveDirBox.Text = CategorySaveDir(initialCategory);
         SaveDirBox.TextChanged += (_, _) =>
         {
-            // Programmatic writes during construction do not count as user edits.
+            // Programmatic writes during resolution/probes don't count as
+            // user edits; the auto save-to must keep updating until the user
+            // types or browses their own destination.
+            if (_programmaticDir) return;
             if (IsLoaded) _dirEdited = true;
         };
+        SetSaveDirSilently(CategorySaveDir(initialCategory));
         FileNameBox.TextChanged += (_, _) =>
         {
             _derivedName = FileNameBox.Text;
@@ -194,7 +200,7 @@ public partial class FileInfoDialog : Window
             _categoryChanged = true;
             if (!_dirEdited)
             {
-                SaveDirBox.Text = CategorySaveDir((CategoryBox.SelectedItem as string) ?? "General");
+                SetSaveDirSilently(CategorySaveDir((CategoryBox.SelectedItem as string) ?? "General"));
             }
         };
         _programmaticCategory = true;
@@ -223,6 +229,13 @@ public partial class FileInfoDialog : Window
             ?.ResolveDir(_settings.DefaultDirectory) ?? _settings.DefaultDirectory;
     }
 
+    private void SetSaveDirSilently(string dir)
+    {
+        _programmaticDir = true;
+        SaveDirBox.Text = dir;
+        _programmaticDir = false;
+    }
+
     private string DetectOrganizerCategory(string fileName)
     {
         if (_settings.DownloadOrganizationEnabled)
@@ -238,7 +251,7 @@ public partial class FileInfoDialog : Window
         _programmaticCategory = true;
         CategoryBox.SelectedItem = detected;
         _programmaticCategory = false;
-        SaveDirBox.Text = CategorySaveDir(detected);
+        SetSaveDirSilently(CategorySaveDir(detected));
     }
 
     // Probe client: carries site credentials and browser-capture cookies/UA/
@@ -263,7 +276,7 @@ public partial class FileInfoDialog : Window
         return client;
     }
 
-    internal void PrimeSaveDir(string dir) => SaveDirBox.Text = dir;
+    internal void PrimeSaveDir(string dir) => SetSaveDirSilently(dir);
 
     internal void PrimeFileName(string name)
     {
@@ -370,6 +383,21 @@ public partial class FileInfoDialog : Window
         }
         _resolvedStreamType = payload ? "torrent" : null;
         var size = payload ? _torrentPayloadSize : _torrentDescriptorSize;
+        // Keep category and save-to in step with the picked mode. Payload
+        // files classify by payload name (an .iso is Disk Images, never
+        // Torrents); a descriptor file is Torrents. Only while the user
+        // hasn't customized category or folder.
+        if (!_categoryChanged)
+        {
+            var detected = DetectOrganizerCategory(name ?? _derivedName ?? "");
+            _programmaticCategory = true;
+            CategoryBox.SelectedItem = detected;
+            _programmaticCategory = false;
+            if (!_dirEdited)
+            {
+                SetSaveDirSilently(CategorySaveDir(detected));
+            }
+        }
         ProbeText.Text = payload
             ? $"payload {DescribeSize(Math.Max(size, 0))} · aria2c"
             : $".torrent {DescribeSize(Math.Max(size, 0))} · plain HTTP";
@@ -473,7 +501,7 @@ public partial class FileInfoDialog : Window
             _programmaticCategory = false;
             if (!_dirEdited)
             {
-                SaveDirBox.Text = CategorySaveDir(detected);
+                SetSaveDirSilently(CategorySaveDir(detected));
             }
         }
         SetResolutionPending();
@@ -619,7 +647,7 @@ public partial class FileInfoDialog : Window
                     DialogResult = false;
                     return;
                 }
-                if (_smokeEagerMoveDir is { Length: > 0 } moved) SaveDirBox.Text = moved;
+                if (_smokeEagerMoveDir is { Length: > 0 } moved) SetSaveDirSilently(moved);
                 DialogResult = true;
             };
             hold.Start();
@@ -841,7 +869,7 @@ public partial class FileInfoDialog : Window
             _programmaticCategory = false;
             if (!_dirEdited)
             {
-                SaveDirBox.Text = CategorySaveDir(detected);
+                SetSaveDirSilently(CategorySaveDir(detected));
             }
         }
     }
@@ -1125,7 +1153,12 @@ public partial class FileInfoDialog : Window
         };
         if (dialog.ShowDialog(this) == true)
         {
+            // User explicitly chose a destination: subsequent resolution-time
+            // auto-updates must not overwrite it.
+            _programmaticDir = true;
             SaveDirBox.Text = dialog.FolderName;
+            _programmaticDir = false;
+            _dirEdited = true;
         }
     }
 
