@@ -1,0 +1,13 @@
+{
+  "case_name": "exact_timer_invalidated_offgrid_boundary",
+  "boundary_utc": "2026-11-23T13:01:00.0000000\u002B00:00",
+  "last_observation_before_boundary_utc": "2026-11-23T13:00:47.0000000\u002B00:00",
+  "exact_timer_invalidated": true,
+  "tick_period_seconds": 60,
+  "tick_fired": true,
+  "upload_before": 0,
+  "upload_after": 1000000,
+  "detection_latency_seconds": 47,
+  "bound_seconds": 60,
+  "pass": true
+}

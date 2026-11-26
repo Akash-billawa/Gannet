@@ -1,0 +1,11 @@
+--- settings.profile_recovered (1) ---
+2026-11-19T01:28:23.9556072+00:00  {"operation_id":"op-simulated-kill9","action":"rolled_back","phase":"started"}
+--- settings.profile_switched (1) ---
+2026-11-19T01:29:59.5924079+00:00  {"from":"builtin-full-speed","to":"builtin-metered","applied":0,"deferred":1,"skipped":0,"failed":2,"position_restored":0,"gate":"allowed","live":2,"resume":0,"fresh":0,"skipped_locked":0}
+--- settings.profile_switch_refused (1) ---
+2026-11-19T01:32:15.5848981+00:00  {"reason":"dwell","remaining_s":164,"to":"builtin-night"}
+--- settings.global_applied (2) ---
+2026-11-19T01:29:59.5645271+00:00  {"option":"max-overall-download-limit","intended":"1M","status":"engine_error","source":"user"}
+2026-11-19T01:29:59.5667691+00:00  {"option":"max-overall-upload-limit","intended":"512K","status":"engine_error","source":"user"}
+--- settings.snapshot_created (1) ---
+2026-11-19T01:29:59.5440771+00:00  {"snapshot_id":"snap-bd1cb79a34e34fe98ad4da09ef4e96d2","key_count":3}

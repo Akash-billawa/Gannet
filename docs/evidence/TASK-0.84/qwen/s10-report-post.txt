@@ -1,0 +1,24 @@
+# TASK 0.84 — §10 full report: E-84-01…06 resolved (implementer filing)
+
+Exchange 1 is CONFIRMED with corrections; Exchange 2 was DEFERRED on six bounded items. All six are resolved below, each with the corrected evidence pointer. No item was self-accepted; owner acceptance still pending.
+
+**E-84-01 — pin mis-citation (corrected).** Exchange 1 case (b) now cites **R-84-11 / R-84-12 / R-84-16 / R-84-17** (Watchdog_UnknownNeverHealthy, Watchdog_WorkingSetUnknownDegrades, Watchdog_PerSignalHealthReported, Watchdog_NoHealthyWithMissingCoverage), not R-84-20. I verified the §5 table: R-84-20 is Watchdog_OverSubscriptionAdvisoryOnly (over-subscription), which stays on case (23)/DP-23. Corrected in RESULTS.md §7 and deskpet/API-DP-MAPPING.md DP-20 row. Every claim now traces to a pin that can fail for it.
+
+**E-84-02 — S1 bound was vacuous (corrected).** Jitter disclosure: tick 1500 ms; values 420/360 alternating each tick (full period 3000 ms, +20/−40 around budget 400); engage and release dwell both 10000 ms. No value is sustained for a dwell window, so S1's 0 transitions is the intended anti-flap outcome and the independent bound of 2 is auditable. The OTHER half is now proven: `integration/Q84-stress-S1b.json` drives sustained pressure and observes exactly the independent expected 4-transition sequence Normal→Brake→Emergency→Brake→Normal at 2026-11-22T00:40:51Z / 00:41:11Z / 00:42:18Z / 00:42:19Z (reasons connection_brake, connection_emergency, connection_brake, pressure_clear). This confirms R-84-26/27/28/29 engage Brake, engage Emergency and stepwise Emergency→Brake→Normal with REAL transitions. The pair (jitter suppresses, sustained pressure transitions) is now complete.
+
+**E-84-03 — -j baseline provenance (substantive; corrected).** DP-09 and DP-11 are SEPARATE RUNS WITH DIFFERENT BASELINES, not one sequence:
+- DP-09 (shipped app): pre-brake effective -j = **5**, the shipped engine's default with no HARD/MEDIUM contributor; pressure -> 2. Anchor: shipped engine RPC samples in Q84-engine-proofs.json dp.DP-09.readback.
+- DP-11 (harness): pre-brake effective -j = **16**, set by the harness `FixedHardProvider` (HARD, source_id "fixed-hard", wdengine/Program.cs, scenario NewScenario(hardJ:16, fixedHard:true)); pressure -> 2; release -> **16**, its own prior effective. Anchor: dp.DP-11.baseline_provenance added to the JSON.
+Each release restored its own prior effective. The two must not be composed into 5→2→16; I have explicitly said so and named what set each baseline. No defect in the release path.
+
+**E-84-04 — S3 arithmetic (corrected).** Definitions: a "status transition" is any Healthy↔Degraded flip between consecutive evaluations (two per Unknown episode: 67×2 = 134); a "journal event" is change-only edge emission — the histogram in `integration/Q84-stress-S3-reconciled.json` is 66 × watchdog.signal_unknown (Unknown entry) + 1 × watchdog.level_changed = 67. Recovery intentionally emits no second event (idempotency-key dedup), so 134 = 2×67 is correct per R-84-57, not a gap against R-84-56/57. Definitions, ratio and the first 24 journaled evaluation indices are in the artifact.
+
+**E-84-05 — tier vocabulary (corrected).** DP-09's tier is now `REAL-ENGINE` with the qualifier "shipped composition root" in Q84-engine-proofs.json and deskpet/DP-84-09/observed.md. No new tier was introduced; totals stay 8 UI / 10 REAL-ENGINE / 8 API = 26.
+
+**E-84-06 — subscription driver + scope note (corrected).** One evaluation per published snapshot, no timer: R-84-44 Watchdog_RidesObserverCadenceNoNewLoop asserts EvaluationCount == 2 after two published snapshots; the shipped WatchdogHost implements IResourceSnapshotSource and is driven from MainWindow.OnRefreshTick (existing DispatcherTimer) with no timer/polling loop in WatchdogService or WatchdogHost. The web-seed connections=1 scope note is added to DP-84-09/observed.md: it validates wiring/budget/read-back but NOT multi-peer growth or overshoot (documentation-derived per D-84-03).
+
+**Not re-opened (acknowledged).** Memory ladder disabled-and-disclosed, Unknown-never-Healthy, unset-55-vs-read-failure, and -j-only lever choice stand. Registered=true on release is correct (watchdog stays registered with a null contribution); R-84-45/DP-15 separately prove unregistration on master-off — a different state, not conflated with release.
+
+**Gates unchanged:** 64/64 pins; Core 2075/2075; Installer 4/4; Release 0/0; TRX in build/. Soak deferred per RES-84-01 (AD-82-02), recorded not waived. Production %LOCALAPPDATA%\ReaDM untouched (disposable --test-mode --test-profile only).
+
+Decision requested: re-rule Exchange 2 on the corrected evidence. Status remains IN PROGRESS — owner acceptance pending; no self-acceptance.

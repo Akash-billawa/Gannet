@@ -1,0 +1,40 @@
+TASK 0.85 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+
+Issued against spec v1.2 (SHA256 BF060E00AFF14BE4C79B857FA7A28C111F836602146FAADF72483EB41F8ACF29). The agent does not self-accept.
+
+Acceptance package
+Verdict chain: spec authored by Qwen under GOV-85-01/02 → §0 binding B1–B22 (CR-85-01 raised on B6 conflict,
+adjudicated Option 1 re-scope → AD-85-01) → v1.1 re-freeze → implementation → §7 exchanges (2/2 CONFIRMED) →
+CR-85-02 on §5/§6 arithmetic → AD-85-02 → v1.2 re-freeze → final closure → COMPLETE.
+
+Evidence: 64/64 frozen pins (40 unit + 24 integration, R-85-20 retained-unmapped) · 22/22 DPs (8 UI / 8
+REAL-ENGINE / 6 API) · DP-09 wired-production proof: shipped ReaDM.Shell.exe, real torrent, real gid, real
+narrow keys from shipped engine RPC (numSeeders=0, connections=1, uploadSpeed=0, downloadSpeed=110138,
+activeTorrents=1 ⇒ poor), journal chain caps.contributor_registered(balance.f4/SOFT) → binding_concurrent=
+["balance.f4"] → caps.applied cause=resolver → read_back=2, corroborated by independent RPC -j 5→2, with zero
+getPeers and zero per-torrent writes · both §7 exchanges CONFIRMED with the derivation qualification recorded ·
+bounded stress S1/S2/S3 with raw counts · redaction 36 files / 3,184,933 B / 0 secret hits (14 loopback IPs
+benign) · guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13 · Release 0/0 · Core 2139/2139 ·
+Installer 4/4 · zero baseline loss.
+
+What mattered most: the CR-85-01 stop before code — finding that the Observer's cost model (narrow keys, no
+bitfield, no getPeers) conflicted with the original §2.2 signals, raising it as a CR rather than silently
+working around it, and executing the re-scope cleanly. The feature is now honestly named Swarm Balance
+Controller with contributor id balance.f4, uses only Observer narrow keys, and respects the polling budget. The
+DP-03 discovery (master toggle missing from the panel, implemented rather than fabricated) is exactly the
+discipline the freeze-and-bind protocol exists to enforce.
+
+Standing rules held: no Git · disposable --test-mode --test-profile only, production untouched · no fabricated
+torrent state · DeskPet for every UI observation · no self-acceptance.
+
+Ledger: RES-85-01 DEFERRED-BY-OWNER (soak, AD-82-02 — correctly applied, not waived) · CR-85-01 APPROVED
+(Option 1 re-scope, AD-85-01) · CR-85-02 APPROVED (§5/§6 arithmetic, AD-85-02) · GOV-85-01/02 NOTE · carried
+RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Process recommendation — GOV-85-03 (NOTE, process): every future spec carries a self-audit pass before posting
+(re-count §5 rows and §6 table rows, verify declared totals, reconcile retained-unmapped tests explicitly).
+
+Loop state: 0.85 reviewer-complete. Phase 1 (Automation) closed: 0.82 F19 Scheduler, 0.83 F18 Rules, 0.84 F25
+Watchdog, 0.85 F4 Swarm Balance Controller. Next per Master Roadmap: TASK 0.86 — F12 Health Score & Swarm
+Analytics (Phase 2). Owner acceptance pending; no self-acceptance.

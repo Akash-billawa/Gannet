@@ -1,0 +1,17 @@
+TASK 0.38 - TEST C EVIDENCE SWEEP (run 2026-11-15)
+
+[evidence PNG integrity, docs/engineering/evidence/task-0.23* .. task-0.37*]
+directories scanned: 15
+png files scanned: 65
+invalid/empty pngs: 0
+(all 65 carry the 89 50 4E 47 magic and size > 0)
+
+[DEFECT-REGISTER audit]
+closed/verified rows: 40
+rows with explicit task-0.x / HANDOFF linkage: 34
+legacy 2026-11-13 closures with inline verification narratives (per-task evidence folders did not exist yet): 6 (D-002, D-009, D-012, D-018, D-019, D-020) - each row carries its own dated live-verification account; cross-indexed in the TASK 0.38 addendum in DEFECT-REGISTER.md
+unverified closed P0/P1/P2: 0
+
+[OPEN P0/P1/P2]
+D-003 (P2) MITIGATED - docs pointer defect; superseded by REQUIREMENTS-TRACEABILITY.md (2026-11-12)
+D-004 (P2) OPEN - implementation-pass-16.md never written. Owner instruction: "Create in the dedicated-testing cycle; do not backdate." Left OPEN by policy; creation requires backfill from the 2026-11-13/14 testing cycle records, not invention.

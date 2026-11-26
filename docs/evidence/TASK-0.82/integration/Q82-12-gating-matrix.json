@@ -1,0 +1,35 @@
+{
+  "case_name": "Q82-12 four-cell gating matrix",
+  "rule": "Scheduler.Enabled gates scheduler contribution; UseCapResolver gates resolver apply path",
+  "cells": [
+    {
+      "scheduler_enabled": true,
+      "use_cap_resolver": true,
+      "expected": 1000000,
+      "readback": 1000000,
+      "pass": true
+    },
+    {
+      "scheduler_enabled": false,
+      "use_cap_resolver": true,
+      "expected": 2000000,
+      "readback": 2000000,
+      "pass": true
+    },
+    {
+      "scheduler_enabled": true,
+      "use_cap_resolver": false,
+      "expected": 3000000,
+      "readback": 3000000,
+      "pass": true
+    },
+    {
+      "scheduler_enabled": false,
+      "use_cap_resolver": false,
+      "expected": 3500000,
+      "readback": 3500000,
+      "pass": true
+    }
+  ],
+  "pass": true
+}

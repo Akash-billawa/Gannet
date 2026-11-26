@@ -1,0 +1,52 @@
+{
+  "schema": "TASK-0.97/STATIC-SOURCE/v1",
+  "captured_utc": "2026-11-22T22:43:24.1017505Z",
+  "f27_sources_scanned": [
+    "src\\ReaDM.Core\\ToastPreferences\\ToastDoctor.cs",
+    "src\\ReaDM.Core\\ToastPreferences\\ToastPreferencesModel.cs",
+    "src\\ReaDM.Core\\ToastPreferences\\ToastPreferencesService.cs",
+    "src\\ReaDM.Core\\ToastPreferences\\ToastStore.cs",
+    "src\\ReaDM.Shell\\ToastPreferencesHost.cs",
+    "src\\ReaDM.Shell\\ToastPreferencesSmoke.cs",
+    "src\\ReaDM.Shell\\Views\\ToastPreferencesPanel.xaml.cs"
+  ],
+  "new_timer_pattern_hits_in_f27_sources": [],
+  "new_timer_pattern_hit_count": 0,
+  "timer_patterns_checked": [
+    "new DispatcherTimer",
+    "DispatcherTimer(",
+    "new Timer",
+    "new PeriodicTimer",
+    "PeriodicTimer(",
+    "System.Timers",
+    "Task.Delay"
+  ],
+  "dispatcher_new_dispatchertimer_count": 1,
+  "dispatcher_timer_line": "_timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)",
+  "dispatcher_hook_line": "ToastEventHook?.Invoke(action.Id, ToastEventTypeFor(action.ActionType));",
+  "dispatcher_source": "src\\ReaDM.Shell\\CompletionActionDispatcher.cs",
+  "os_toast_api_hits_in_production_src": [],
+  "os_toast_api_hit_count": 0,
+  "os_api_scan_note": "Production sources only (non-test .cs/.xaml), exact OS API namespace/class names: Windows.UI.Notifications, Microsoft.Toolkit.Uwp.Notifications, DesktopNotificationManagerCompat, ToastNotificationManagerCompat, PopupNotification. ZERO hits. An earlier loose substring scan returned 15 hits; those were our own ToastNotificationConfig type name and negative-assertion strings inside Core.Tests files, not API usage.",
+  "preexisting_mainwindow_literal_automationids_present": {
+    "PANEL-TOOLBAR-MENU": true,
+    "PANEL-GRABBER-MENU": true,
+    "PANEL-DVR-MENU": true,
+    "PANEL-HEALTH-MENU": true,
+    "PANEL-SPEED-GRAPH-MENU": true,
+    "PANEL-TOAST-MENU": true
+  },
+  "new_panel_automationids_present": {
+    "ToastPreferencesDialog": true,
+    "ToastCompletionToggle": true,
+    "ToastErrorToggle": true,
+    "ToastWarningToggle": true,
+    "ToastStatusDisplay": true,
+    "ToastHonestLimits": true,
+    "ToastMasterToggle": true,
+    "ToastExistingUINote": true
+  },
+  "new_panel_automationid_count": 8,
+  "runtime_uia_note": "DeskPet UIA (scenario A, hwnd 26544268, snapshot snap_357) confirmed runtime automationIds on the main window after the toast interaction: OverflowButton, AddUrlButton, SearchBox, SchedPanelButton, SchedulerButton, SettingsButton, MinimizeButton (several derive from x:Name). The 8 new panel ids were observed on the panel window (snap_350/352/353/355/356). No existing AutomationId was rebound.",
+  "at13_note": "8 new AutomationIds only in ToastPreferencesPanel.xaml; pre-existing MainWindow.xaml AutomationIds retained with the same names; PANEL-TOAST-MENU added as a new menu id, no existing id rebound."
+}

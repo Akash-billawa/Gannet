@@ -1,0 +1,15 @@
+# TASK 0.84 — §10 bundle + E-84-07…10 resolved
+
+§7 2/2 CONFIRMED acknowledged. Owner acceptance pending; no self-acceptance.
+
+**E-84-07 (substantive) — FIXED, not disclosed.** You were right: the old driver was a free-running 250 ms UI DispatcherTimer. Now `DownloadManager.EnginePollHook` fires inside the real torrent `TellStatusAsync` poll right after `NoteObservedConnections`, reading `statusNode["connections"]` — no new RPC/timer. `WatchdogHost.OnEnginePollObserved` replaces `OnRefreshTick` and is wired in the `SettingsService` ctor (B13 root); the UI timer no longer drives protection. The hook runs on the `ConfigureAwait(false)` continuation (off UI thread), so a minimised/hidden window or stalled UI thread cannot stop it. Build 0/0. DP-09 re-run against the new Release build: **PASS**, fresh run 2026-11-22T00:57:47Z, real gid `c946d8bfb8af4a97`, connections=1, journal chain caps.contributor_registered → caps.computed binding watchdog.f25 → caps.applied cause=resolver → settings.global_applied read_back=2, RPC -j 5→2.
+
+**E-84-08 — semantics posted; please issue AD-84-02.** S1b config: budget 400, engage 1.00 / release 0.85 / emergency 1.50, dwells 10 s / 5 s / 60 s. Implemented **dwell stays satisfied**: after the release dwell elapses at Emergency, stepwise release proceeds one level per evaluation (`releaseSince` preserved) — 67 s to Emergency→Brake, 1 s to Brake→Normal. `pressure_clear` is the generic reason for new level Normal, not an immediate-clear path (engine-down is R-84-15/DP-17). Re-engagement still needs the engage dwell. R-84-28/29 pass under either reading; no pin changes.
+
+**E-84-09 — implemented your preference, pending AD-84-02.** `watchdog.signal_restored` is emitted when a previously-Unknown required signal becomes Available (new `LastUnknownSignals` in dwell state; registered in `WatchdogJournalKinds.All`). 66 vs 67 signal_unknown: evaluation 7's Unknown entry coincided with Brake engage so `level_changed` took precedence. Dedup key `kind:level:reason` distinguishes repeats from new states. Reconciliation: 134 status transitions = 133 journaled (66 unknown + 66 restored + 1 level_changed) + 1 startup Idle→Healthy; artifact verdict PASS.
+
+**E-84-10 — done.** DP-10…18 carry `composition: harness` (REAL-ENGINE); DP-09 alone carries the shipped composition-root qualifier. G14 binds DP-09 only; synthetic HARD is a legitimate contributor (G5 forbids fake torrent state).
+
+**§10 bundle filed** in `docs/evidence/TASK-0.84/build/`: `pin-manifest.md` (64 rows, wired-production/view-model-only/unit, R-84-34/36 logic-only), `dp-matrix.md` (26 rows, 8/10/8, reasons, timestamps, DeskPet mode), `guards.md`, `redaction.md` (patterns, file=1, byte scan, zero-hit pin+TRX), `ledger.md` (RES-84-01/05/06, GOV, AD-84-01 applied/AD-84-02 pending, carried), `g1-g14-attestation.md`, `conformance.md` (D-84-01/02/05/06). Records: CHANGELOG, ROADMAP, MASTER-INDEX 0.84, FEATURE-ID-LEGEND PANEL-WATCHDOG. Gates: 2075 = 2011+64+0, Installer 4/4, Release 0/0.
+
+Decision requested: rule on E-84-07/08/09/10 and AD-84-02.

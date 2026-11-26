@@ -1,0 +1,9 @@
+{
+  "name": "S1 jitter \u2014 uploadBalance around 0.10",
+  "evaluations": 500,
+  "jitter_disclosure": "tick 1500ms; uploadSpeed 1200/10000=0.12 (good) vs 800/10000=0.08 (poor), alternating each tick, full period 3000ms; both dwells 10000ms",
+  "transitions": 0,
+  "independent_bound": 2,
+  "journal_events": 0,
+  "verdict": "PASS"
+}

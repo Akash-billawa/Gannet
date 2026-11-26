@@ -1,0 +1,23 @@
+TASK 0.90 spec freeze
+Spec ID: TASK-0.90-SPEC
+Author: Qwen
+Date: 2026-11-22
+Source: Qwen conversation e650472e-41cc-4002-9e65-48c610201f6c (captured verbatim).
+
+v1.0 (pre-adjudication):
+  Bytes (UTF-8): 22272
+  Chars: 21816
+  SHA256: 02AC65EC54D8BCBB73C890C5C0AB4447A08CA56C7C0E75E63481E430FD36632C
+
+v1.1 (CURRENT — authoritative after §0 CR adjudication):
+  Bytes (UTF-8): 26359
+  Chars: 25845
+  SHA256: 47E9672C010EFA3166DFD742E77F5A109F6FA6E487A7E94374EF2F5B664C824D
+  Amendments: AD-90-01 (§6 split 6/5/9), AD-90-02 (Gate governs budget), AD-90-03 (recorded opt-in then Gate Automatic), AD-90-04 (allowlist + ArgumentList), AD-90-05 (legacy AV superseded + §2.9), AD-90-06 (legend F24 + PANEL-SCANNER). All APPROVED.
+
+§0.4 encoding scan: build/encoding-scan.txt (CLEAN — only pattern-definition line hits).
+§0 binding: B1–B21; capability verdicts recorded (HoldReason.Scan exists, MpCmdRun.exe present, no quarantine utility, legacy AV scanner superseded).
+§5 frozen: 55 pins (41 unit + 14 integration), integration set {07,10,13,16,19,22,25,28,31,34,37,40,43,46}. Re-count v1.1: 55 unique IDs, 0 missing.
+§6 frozen: 20 DPs (6 UI / 5 REAL-ENGINE / 9 API) after AD-90-01.
+Frozen baseline: Core 2374 + Installer 4.
+Soak: RES-90-01 DEFERRED-BY-OWNER per AD-82-02 (recorded, not waived).

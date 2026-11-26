@@ -1,0 +1,29 @@
+{
+  "s3": {
+    "edits": 200,
+    "edit_spacing_seconds": 1,
+    "stability_window_seconds": 5,
+    "debounce_holds": 200,
+    "applies_total": 1,
+    "applies_per_settled_value_le_1": true,
+    "trailing_settle_emitted_final_once": true,
+    "rpc_bytes": 0,
+    "harness_scope": "unit-with-real-C1-Debouncer (injectable clock, no engine); real-engine mutation proof is S2-real-engine.json",
+    "verdict": "PASS"
+  },
+  "offset_boundary": {
+    "boundary": "2026-11-23T13:00:00.0000000\u002B00:00",
+    "first_detected": "2026-11-23T13:00:01.0000000\u002B00:00",
+    "sample_step_seconds": 5,
+    "sample_grid_offset_seconds": 1,
+    "observed_worst_case_latency_seconds": 1,
+    "bound_seconds": 60,
+    "note": "Observed at a 1s grid offset: the detector samples on a 5s grid offset 1s from the 13:00 boundary and detected at +1s. This exercises the exact-timer fast path, NOT the 60s safety-tick bound; 'worst-case' was an overstatement. The tick bound with the exact timer invalidated is demonstrated separately in Q82-10-safety-tick-offset-trace.json (47s off-grid detection <= 60s).",
+    "pass": true
+  },
+  "emission_count": {
+    "note": "168 (spring 30d) \u002B 28 (fall 5d) = 196 is the oracle-verified authoritative total; the earlier 200 was the pre-oracle S1 figure and is superseded.",
+    "authoritative_total": 196,
+    "superseded": 200
+  }
+}

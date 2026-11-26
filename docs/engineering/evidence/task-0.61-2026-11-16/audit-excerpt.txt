@@ -1,0 +1,9 @@
+2026-11-16T03:18:40.5425589Z pid=33996 live-apply: live apply skipped: aria2 engine is not running yet (settings are read fresh at the next torrent job)
+2026-11-16T03:20:20.3454722Z pid=33996 torrent-settings-exported: file=exported-settings-0.61.json bytes=2295 redacted=true
+2026-11-16T03:24:51.5943601Z pid=33996 live-apply: live apply skipped: aria2 engine is not running yet (settings are read fresh at the next torrent job)
+2026-11-16T03:26:13.4899692Z pid=33996 torrent-settings-imported: file=exported-settings-0.61.json strippedRedacted=1
+2026-11-16T03:30:56.4922531Z pid=33996 live-apply: live apply skipped: aria2 engine is not running yet (settings are read fresh at the next torrent job)
+2026-11-16T03:38:57.5391650Z pid=12132 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False
+2026-11-16T03:38:58.2384195Z pid=12132 seed-existing-start: id=9621d2072ae44adf943dbe09adc3a8d3 infohash=b5ec549c798fa760b50a35edf3ebfa0b247d8780 dir=C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\14ff9b01c6684d1d9fb65b7a3bec6935\downloads checkIntegrity=true btSeedUnverified=never
+2026-11-16T03:39:55.4279539Z pid=12132 torrent-settings-imported: file=exported-settings-0.61.json strippedRedacted=1
+2026-11-16T03:41:00.3882727Z pid=12132 live-apply: globals applied: max-overall-download-limit,max-overall-upload-limit; per-gid live options pushed to 1/1 active torrent job(s)

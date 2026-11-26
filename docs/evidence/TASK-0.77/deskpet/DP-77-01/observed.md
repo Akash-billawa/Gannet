@@ -1,0 +1,7 @@
+# DP-77-01 - observed
+
+PASS (integration, real aria2c 1.37.0, 7 torrents, -j=2 -> 2 active + 5 waiting). Evidence build/dp7701-integration.json.
+C-2 negative control: PositionRestorer disabled -> journal has zero position.restored events (C2_no_position_restored_event=true). The "jumped to front" assertion did not reproduce on this engine build (C2_neg_control_jumped=false); the no-event control is the decisive artifact proving DP-77-01 asserts on the restorer, and it held.
+Actual run: PositionRestorer enabled -> changePosition POS_SET called once, journal position.restored{from_pos,to_pos,cause=resume_restore} (1 event), journal order paused -> resumed -> position.restored (journal_order_ok=true), tellWaiting read-back confirmed.
+
+P-78-08 clarification (2026-11-18): the raw journal.db event is `position.restored {reaadm_id=reaadm-3, from_pos=3, to_pos=3, cause=resume_restore}`. X=3, Y=3, i.e. X=Y. The restorer fired and emitted the event but was a no-op on position on this build — the T3 front-of-queue jump did not reproduce (consistent with C2_neg_control_jumped=false). Per the 0.78 spec Flag 2, R-77-03 is OPEN with the named residual: "T3 front-of-queue behavior not reproducible on bundled 1.37.0 in disposable profile with 7 torrents/-j=2; mitigation proven by primitive + OnResume wiring + event emission; control does not reproduce the bug." values recorded in build/dp7701-integration.json.

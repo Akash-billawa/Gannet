@@ -11,6 +11,111 @@ This changelog is bundled with the installer and shown in-app from
 
 ### Added
 
+- **Normal / Torrent view modes.** A two-segment workspace switch in the command
+  bar, beside the toolbar customiser (`Normal | Torrent`, mirrored under the
+  header menu's **Interface mode**), organises the main window so each workflow
+  only sees its own options. Its light thumb slides between segments with a soft
+  stretch and glow, and the rail footer keeps a compact fallback when the rail is
+  collapsed. Normal hides the torrent-only surfaces: Seeding, Effective caps, the
+  Smart Scheduler panel and menu, Seed existing torrent, Smart Magnet Resolver,
+  Torrent Doctor, Rules, Resource Protection, Swarm Balance, Health Score, Piece
+  Priority, Swarm Recovery, VPN Guard, Per-Torrent Overrides and the alternate
+  speed toggle. Torrent hides the normal-only surfaces: Site Grabber, batch add,
+  Stream Variant Picker and Audio Extraction. Shared commands (Resume/Stop/Clear,
+  import/export, queues, search, filters, settings, Observer, Linter, Scanner)
+  stay in both. The choice is persisted and validated through a pure
+  `UiModePolicy`; `Normal` is the default (a missing or legacy `all` value also
+  resolves to Normal), and transfer rows are never filtered. Chrome-only: no
+  engine, queue or caps behaviour changes.
+- **Torrent tools page.** The torrent panels that used to hide in the overflow
+  menu's **Advanced Panels** submenu now have an organised page, opened from the
+  new grid button in the top bar or from **Torrent tools…** in the overflow menu.
+  Cards are grouped into Diagnose, Seeding & peers, Automation, Find & fix and
+  Configuration. Left-click a card to open that specific panel; right-click a
+  card (or the page) for the same grouped list. A search box filters cards by
+  name, description, group or shortcut (Esc clears),
+  and an empty result says so instead of showing a blank page. The page is
+  Torrent-mode chrome: switching to Normal closes it and hides its button and
+  menu entry, so a Normal session never strands a torrent page on screen.
+  **Back to downloads** or the rail returns to the list. Opening the page fades
+  and lifts the group headings and cards in reading order; leaving dissolves the
+  page back to the list. Both transitions honour Windows' animation setting.
+  The existing Advanced Panels menu entries remain.
+- **Flow guards.** Download-list shortcuts (Delete, Space, Enter, Ctrl+A,
+  Ctrl+Shift+Del) no longer act on the hidden list while the Torrent tools page
+  or the week schedule covers it, and Ctrl+F now focuses the search box the user
+  can actually see. Esc leaves the week view. Torrent-only F-keys (F6/F7/F12/F16)
+  in Normal mode explain that they need Torrent mode instead of opening a panel
+  whose menu entry is hidden. The empty state, tools page and week view accept
+  drag-and-drop (previously the empty state swallowed it). The minimum window
+  width is 1060 so the header and the minimize/maximize/close buttons stay
+  reachable, and the download search box has a localized placeholder.
+- **Complete tools catalog.** The Torrent tools page now lists all 26 panels
+  (new *Utilities* group: variant picker, audio extraction, DVR, Site Grabber,
+  responsive toolbar, speed graph, toast preferences, soak). Because every
+  Advanced Panels entry is now a card, the submenu is collapsed in Torrent mode
+  and stays as the Normal-mode fallback. Shortcut chips no longer advertise
+  F13–F16, which most keyboards cannot send.
+- **One window per tool.** Tool cards and their menu entries now share a
+  single-instance registry: opening a panel that is already up focuses it and
+  says "already open" instead of stacking an identical window. Per-torrent
+  panels (overrides, scanner, piece, swarm, variant picker) are keyed by torrent
+  as well, so a different torrent still gets its own window. The registry
+  releases the key when the window closes.
+- **Tools page follows its own filter.** The right-click list is rebuilt from the
+  active search, so it no longer offers tools the page is hiding, and a count
+  badge next to the title shows `visible / total` while a filter is active.
+- **Mode is always reachable.** Leaving Torrent mode while the tools page is open
+  now shows a toast explaining that the page closed. With the categories rail
+  hidden, a footer chip shows the current mode and switches it.
+- **Panel failures are visible.** "Unavailable" errors from panel openers now
+  raise the in-window toast in addition to the status line.
+- **Naming and alignment.** The week view is called "Queue schedule" in every
+  locale (instead of Scheduler/Schedule drift), the rail column shares the
+  header's 248px edge, and non-existent keys are gone from labels (F13–F16
+  gestures, "Site Grabber (F22)").
+- **Dead shortcut labels removed.** Smart Scheduler, Rules, Resource Protection,
+  Swarm Balance and Health Score advertised F19/F18/F25/F4/F12 in the Advanced
+  Panels menu, but those numbers are feature IDs (F25 is not even a key, and F12
+  already opens Torrent Doctor). The false gestures are gone and the tools page
+  only shows shortcuts the window actually handles.
+- **FTP through a proxy.** Plain `ftp://` downloads and Site Grabber FTP directory listings
+  now tunnel their control and passive data connections through HTTP CONNECT or
+  SOCKS4/SOCKS4a/SOCKS5 proxies, including proxy authentication. The FTP profile selected in
+  Options > Proxy/Socks (or the Windows system proxy) is honored; an unusable named profile fails explicitly instead of bypassing the proxy.
+  Active (PORT) fallback is disabled while an FTP proxy is in use, because it cannot traverse
+  the tunnel.
+- **Smart Scheduler (F19, foundation slice).** Ordered time-window caps in local wall-clock time are
+  composed by C1 as a single MEDIUM contributor (`scheduler.f19`): deterministic per-option precedence
+  with fall-through, midnight-crossing / all-day windows, DST-correct and clock-jump-correct evaluation
+  with an exact-boundary timer plus a 60 s safety tick, and no catch-up applies. Caps apply to the
+  torrent engine only, at full value. A new PANEL-SCHED surface shows ordered windows with active/binding/
+  conflict/DST badges, the per-option why-line, next-boundary countdown, and a click-through to the C1
+  Effective caps popover. Inert by default (empty store); no torrent actions, no RPC of its own.
+- **Effective caps resolver (C1).** Global download/upload/concurrent limits are now composed from
+  HARD (your explicit caps), MEDIUM (profiles and future scheduler/rules) and SOFT (future latency
+  and watchdog) contributors using min-of-constraints with `0` semantics: a HARD `0` means no
+  ceiling, a MEDIUM/SOFT `0` means no contribution. A read-only popover shows the effective values,
+  ranked contributors and the binding one, plus per-torrent context (Set/Locked overrides are never
+  touched). Changes are debounced (5 s for adaptive contributors, immediate for your explicit
+  caps), applied through the existing gated settings path with read-back, and persisted for crash
+  reconciliation.
+- **Intelligent seeding (F21).** Per-torrent seed goals (ratio / time / ratio-or-time / unlimited)
+  are stored and survive restart; every add writes `seed-ratio` and `seed-time` explicitly so no
+  torrent stops on an implicit default. A local-ratio ledger uses aria2's `uploadLength /
+  completedLength` formula and is explicitly labelled local (tracker-reported ratio is a future
+  feature). Goal evaluation transitions seeding torrents on ratio/time, sets `force-save` before
+  stopping so the `.aria2` control file survives, and pause/resume routes through the shared Gate
+  with queue-position restoration. New F16 seeding panel; private-tracker preset prompts,
+  unlimited-seeding warnings and `bt-seed-unverified` warnings are surfaced.
+- **Configuration profiles (F9).** Named sets of engine options can be switched as one gated
+  transaction from the new **F15 Profiles** panel. The switch reuses the existing live-settings
+  apply paths and override precedence (per-torrent Set/Locked always win), previews the counts
+  before applying, and carries an active-profile indicator. Switching is protected by persisted
+  hysteresis (minimum dwell and inter-switch delta with a countdown) and crash recovery: a switch
+  interrupted by a crash is converged on next start. Profiles can be imported (with a Linter gate)
+  and exported with redaction; three read-only built-ins are seeded and owner edits are preserved
+  across built-in updates.
 - **Site Grabber: read-only FTP directory listing.** An `ftp://` address is now
   accepted as the Grabber start page. The crawler requests one directory listing
   (MLSD first, LIST only when the server refuses MLSD), lists the entries with
@@ -37,8 +142,8 @@ This changelog is bundled with the installer and shown in-app from
 
 - Cleartext HTTP/2 (`h2c`) is not supported; .NET's HTTP stack cannot negotiate
   it and downloads over plain HTTP continue to use HTTP/1.1.
-- FTP covers downloads and the read-only directory listing only: no FTPS/SFTP,
-  no FTP through a proxy, and no recursive mirroring of a whole FTP tree.
+- FTP covers downloads and the read-only directory listing only: no FTPS/SFTP
+  and no recursive mirroring of a whole FTP tree.
 - Right-to-left (RTL) layouts are not implemented: every surface, and the
   three text-measuring call sites, assume left-to-right order, so an
   Arabic/Hebrew/Farsi/Urdu UI is not offered. The five shipped languages are
@@ -148,3 +253,16 @@ public documentation only.
 
 - Opt-in update check against a user-configured static release feed (the
   public feed address is not published yet; see documentation).
+
+## [Unreleased] — TASK 0.84 (F25 Resource Protection / Watchdog)
+
+- Added: F25 reactive SOFT emergency-brake contributor `watchdog.f25` (C1), driven by the real background
+  engine poll completion. Connection pressure lowers only `-j`; speed caps are never throttled.
+- Added: PANEL-WATCHDOG (status badge with coverage scope, level/binding, signal table, over-subscription
+  advisory, C1 click-through, honest-limits text).
+- Added: `watchdog.signal_restored` journal event (pending AD-84-02 ratification) so protection regained is
+  auditable, not only protection lost.
+- Fixed: C1 concurrent-cap binding attribution was empty since 0.81 (FIX-84-01); shipped watchdog consumed
+  nominal instead of observed connections (FIX-84-02); production driver moved off the UI timer (E-84-07).
+- Verification: 64/64 pins; Core 2075/2075; Installer 4/4; Release 0/0; 26/26 DPs including DP-09 shipped-app
+  proof; S1/S1b/S2/S3 stress. Soak deferred per AD-82-02 (RES-84-01). Owner acceptance pending.

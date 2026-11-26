@@ -1,0 +1,8 @@
+{
+  "locked_before": "500",
+  "is_locked": true,
+  "locked_after": "500",
+  "changed_keys": [],
+  "skipped_locked_journal": "{\u0022from\u0022:\u0022builtin-full-speed\u0022,\u0022to\u0022:\u0022locktarget\u0022,\u0022applied\u0022:0,\u0022deferred\u0022:0,\u0022skipped\u0022:1,\u0022failed\u0022:0,\u0022position_restored\u0022:0,\u0022gate\u0022:\u0022allowed\u0022,\u0022live\u0022:0,\u0022resume\u0022:0,\u0022fresh\u0022:0,\u0022skipped_locked\u0022:1}",
+  "verdict": "PASS"
+}

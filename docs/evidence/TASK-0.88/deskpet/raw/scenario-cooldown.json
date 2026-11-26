@@ -1,0 +1,101 @@
+{
+  "scenario": "cooldown",
+  "cli": "--test-mode --test-profile \u003Cdisposable\u003E --smoke-url http://127.0.0.1:40132/cooldown.torrent --smoke-dir \u003Cdisposable\u003E --smoke-swarm-report \u003Cdisposable\u003E --smoke-swarm-scenario cooldown",
+  "report": {
+    "HOOK": "SwarmSmoke/AutoSmokeSwarm",
+    "SCENARIO_ARG": "cooldown",
+    "ENGINE_DOWN_ARG": "False",
+    "WAIT_TICKS": "8",
+    "STATE_INITIAL": "Running",
+    "GID_INITIAL": "88518277ee536605",
+    "FILESIZE": "8388608",
+    "ISPRIVATE_ROW": "False",
+    "ENGINE_PID_BEFORE": "29544",
+    "PAYLOAD_EXISTS_BEFORE": "True",
+    "PAYLOAD_BYTES_BEFORE": "8388608",
+    "BT_TRACKER_BEFORE": "(absent)",
+    "TEST_CONFIG": "window=500,dwell=500,speed=1024,cooldown=600000",
+    "TICK_0": "status=active,completed=0,speed=0,conns=0,seeds=0",
+    "TICK_1": "status=active,completed=0,speed=0,conns=0,seeds=0",
+    "R1_ACTION": "SubstituteTrackers",
+    "R1_APPLIED": "True",
+    "R1_GATE_REASON": "allowed",
+    "R1_RESTART_REQUIRED": "True",
+    "R1_TRACKER_COUNT": "2",
+    "R1_TRACKERS": "http://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce",
+    "R1_AS_OF_UTC": "2026-11-22T08:01:31.1032091\u002B00:00",
+    "R1_DISCLOSURE": "Stall detection is a ReaDM heuristic over Observer narrow keys, not tracker-failure truth. Precise announce-failure detection needs the F16 log-tap (deferred, privacy-gated). Tracker recovery appends ReaDM fallback trackers to the torrent\u0027s embedded announce list; it never removes embedded trackers. PEX/LSD are global add-time options and are advisory only \u2014 F2 never toggles them per torrent. Recovery is restart-scoped and Gate-budgeted (300 s cool-down, 6/day); latency is bounded by the cool-down and restart time, never instant or reactive-per-second. Private and Unknown-privacy torrents are never auto-recovered. A slow-but-healthy swarm can look stalled; dwell and multiple signals mitigate false positives, which are disclosed.",
+    "RECOVERY_REQUEST_COUNT": "1",
+    "APPLIED_COUNT": "1",
+    "BLOCKED_COUNT": "0",
+    "R2_APPLIED": "False",
+    "R2_GATE_REASON": "cooldown-active",
+    "RECOVERY_REQUEST_COUNT_AFTER2": "2",
+    "APPLIED_COUNT_AFTER2": "1",
+    "GID_FINAL": "d50467bbf3ff5896",
+    "STATE_FINAL": "Running",
+    "PAYLOAD_EXISTS": "True",
+    "PAYLOAD_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\0c6adef8fa2b44b59a8210fd38be1792\\downloads\\Torrents\\stall.bin",
+    "PAYLOAD_BYTES": "8388608",
+    "BT_TRACKER_FINAL_ON_INITIAL_GID": "http://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce",
+    "BT_TRACKER_FINAL": "http://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce",
+    "BT_MAX_PEERS_FINAL": "55",
+    "DONE": "1"
+  },
+  "rpc_methods": [
+    "aria2.getVersion",
+    "aria2.tellActive",
+    "aria2.getOption"
+  ],
+  "active_gids": [
+    "d50467bbf3ff5896"
+  ],
+  "options_by_gid": {
+    "d50467bbf3ff5896": {
+      "bt-tracker": "http://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce",
+      "bt-max-peers": "55"
+    },
+    "88518277ee536605": {
+      "bt-tracker": "(absent)",
+      "bt-max-peers": "55"
+    }
+  },
+  "rpc_after_stop": null,
+  "announce_requests_before": 6,
+  "announce_requests_after": 9,
+  "torrent_sha256": "22D60D65C3A1A324F2C74E37E5B8533722FF30B4DF8E67B3FDDE202E50FD3FC7",
+  "journal_swarm_kinds": [
+    "swarm.config_changed",
+    "swarm.stall_detected",
+    "swarm.recovery_requested",
+    "swarm.restart_pending",
+    "swarm.gate_blocked"
+  ],
+  "swarm_stall_evidence": [
+    "{\u0022reason\u0022:\u0022baseline-established\u0022,\u0022can_determine\u0022:true,\u0022sub_signals\u0022:[\u0022numSeeders=0\u0022,\u0022connections=0\u0022],\u0022privacy\u0022:\u0022Public\u0022,\u0022stall\u0022:false}",
+    "{\u0022reason\u0022:\u0022stall-heuristic-confirmed\u0022,\u0022can_determine\u0022:true,\u0022sub_signals\u0022:[\u0022numSeeders=0\u0022,\u0022connections=0\u0022],\u0022privacy\u0022:\u0022Public\u0022,\u0022stall\u0022:true}"
+  ],
+  "journal_all_kinds": [
+    "resolver.capability",
+    "caps.contributor_registered",
+    "torrent.added",
+    "observer.state.changed",
+    "caps.debounce_hold",
+    "swarm.config_changed",
+    "health.factor_unknown",
+    "swarm.stall_detected",
+    "swarm.recovery_requested",
+    "swarm.restart_pending",
+    "swarm.gate_blocked",
+    "gate.decision",
+    "settings.global_applied",
+    "caps.applied"
+  ],
+  "journal_count": 31,
+  "c1_swarm_registrations": 0,
+  "audit_swarm_lines": [
+    "2026-11-22T08:01:29.4815783Z pid=17404 swarm-recovery: gid=88518277ee536605 trackers=2 reason=allowed additive=true",
+    "2026-11-22T08:01:29.5525189Z pid=17404 per-torrent-restart: row=stall.bin reason=swarm-recovery: allowed enginePid=29544 oldGid=88518277ee536605"
+  ],
+  "error": null
+}

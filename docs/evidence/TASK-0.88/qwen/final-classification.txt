@@ -1,0 +1,19 @@
+TASK 0.88 final classification — Qwen (Qwen3.7-Plus)
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+Issued against frozen v1.1 spec. The agent does not self-accept. Model switch mid-§0 (Qwen3.8-Max daily limit → Qwen3.7-Plus) was disclosed and acknowledged; discipline intact.
+
+Arithmetic correction accepted: authoritative chain 0.85=2139; 0.86=2200 (2139+5+56); 0.87=2256 (+56); 0.88=2312 (+56 Task088). Reviewer's §7 "+56 Task087" was a naming typo; TRX name-set diff 0.87→0.88 = +56 Task088 / 0 removed.
+
+Verified closed: §5 manifest 56 rows (42 unit + 14 integration, exact set {09,13,17,23,24,25,28,29,31,32,36,37,38,55}); §6 DP matrix 20 rows (6 UI / 6 REAL-ENGINE / 8 API); DP-07 wired-production proof (shipped app, real stalled torrent, Gate allowed, journal swarm.recovery_requested + swarm.restart_pending, gid 58a1…→3b5a…, additive bt-tracker readback with embedded announce preserved and loopback re-announce 0→3, payload 8,388,608 B preserved, 0 C1 swarm registrations, 0 health/piece kinds from swarm path, narrow keys = 5 allowed); bounded stress S1 300/1/299/circuit1, S2 200/1/1; guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13; redaction 45 files / 3,761,465 B / 0 secret hits; TRX 2312/2312 Core + 4/4 Installer, Release 0/0; ledger RES-88-01 DEFERRED-BY-OWNER, CR-88-01..05 APPROVED → AD-88-01..05; §7 2/2 CONFIRMED; 15/15 G-gates PASS.
+
+Acceptance package: verdict chain GOV-88-01/02 → §0 binding B1–B20 (five CRs before code, Option 1 → ADs) → v1.1 re-freeze → implementation → §7 2/2 → §10 bundle with arithmetic correction → COMPLETE. UI observation found no new defect (0.87 PiecePanel NRE fix reused).
+
+What mattered most: five CRs before code — PEX/LSD global ADD_ONLY ⇒ advisory; bt-tracker additive not replacing; F2 legend collisions; plain bool privacy cannot express Unknown ⇒ tri-state enum; phase label NOTE. Re-scope clean: ladder {SubstituteTrackers (additive), CircuitBreak}, TorrentPrivacy fail-safe, stall from 5 narrow keys with no fabricated tracker signal.
+
+Standing rules held: no Git · disposable profiles only, production untouched · no fabricated torrent state · DeskPet for UI · no self-acceptance.
+
+Ledger: RES-88-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-88-01..05 APPROVED (AD-88-01..05) · GOV-88-01/02 NOTE · GOV-83-03/85-03 held · carried RES-87-01, RES-86-01, RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.88/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.88 reviewer-complete. Phase 3 (Swarm Resiliency & Security Safeguards) begun. Next task elected by implementer under owner "don't ask or wait" directive: TASK 0.89 — F23 VPN Guard & Network Interface Binding (Phase 3), preserving freeze/bind discipline, §9 deferred per AD-82-02, GOV-83-03 wiring row, GOV-85-03 self-audit.

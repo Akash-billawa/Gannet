@@ -1,0 +1,22 @@
+{
+  "engine_version": "1.37.0",
+  "dp79_02_allowed": true,
+  "dp79_02_applied": 2,
+  "dp79_02_global_applied_events": [
+    "{\u0022option\u0022:\u0022max-overall-download-limit\u0022,\u0022intended\u0022:\u00221M\u0022,\u0022read_back\u0022:\u00221048576\u0022,\u0022status\u0022:\u0022applied_normalized\u0022,\u0022source\u0022:\u0022user\u0022,\u0022read_back_ms\u0022:3}",
+    "{\u0022option\u0022:\u0022max-overall-upload-limit\u0022,\u0022intended\u0022:\u0022512K\u0022,\u0022read_back\u0022:\u0022524288\u0022,\u0022status\u0022:\u0022applied_normalized\u0022,\u0022source\u0022:\u0022user\u0022,\u0022read_back_ms\u0022:1}"
+  ],
+  "dp79_02_engine_download_limit": "1048576",
+  "dp79_02_engine_upload_limit": "524288",
+  "dp79_02_active_before": 2,
+  "dp79_02_active_after": 2,
+  "dp79_02_waiting_before": 5,
+  "dp79_02_waiting_after": 5,
+  "dp79_02_verdict": "PASS",
+  "dp79_03_allowed": true,
+  "dp79_03_resume_count": 1,
+  "dp79_03_position_restored": 5,
+  "dp79_03_order_unchanged": true,
+  "dp79_03_position_event": "{\u0022reaadm_id\u0022:\u0022reaadm-4\u0022,\u0022from_pos\u0022:4,\u0022to_pos\u0022:4,\u0022cause\u0022:\u0022resume_restore\u0022}",
+  "dp79_03_verdict": "PASS"
+}

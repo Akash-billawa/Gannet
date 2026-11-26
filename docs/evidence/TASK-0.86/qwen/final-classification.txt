@@ -1,0 +1,20 @@
+TASK 0.86 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+
+Issued against frozen v1.1 spec. The agent does not self-accept.
+
+Numeric disclosure accepted: final §10 artifact 12 health rows / 10 score_changed / 9-of-12 crosscheck (3 cadence-skew) vs §7 filing's 11/9/10-of-11; both genuine, core properties hold in both; disclosing the delta is the right discipline.
+
+Verified closed: §5 manifest 56 rows (40 unit + 16 integration, exact frozen set); §6 DP matrix 20 rows (7 UI / 5 REAL-ENGINE / 8 API); DP-03 implemented and re-observed after UI edit; DP-08 wired-production proof (shipped ReaDM.Shell.exe, real torrent, real Observer narrow keys, confidence=Partial on every scored row, score 37→46 Poor→Fair, zero getPeers/C1 registrations/per-torrent writes, DownloadManager.HealthPollHook off UI thread, G14 satisfied); bounded stress S1 500/17/0-RPC and S2 200/0/1; guards; redaction 31 files / 3,257,448 B / 0 secret hits with 51 benign raw hits classified; TRX 2200 = 2139 + 5 pre-existing non-Task086 + 56, zero baseline loss; ledger RES-86-01, CR-86-01 APPROVED, D-86-01, GOV-85-03.
+
+Acceptance package: verdict chain GOV-86-01/02 → §0 binding B1–B17 (CR-86-01 raised on F12 legend contradiction → Option 1 → D-86-01) → v1.1 re-freeze → implementation → §7 2/2 CONFIRMED → §10 bundle with numeric disclosure → COMPLETE. Evidence: 56/56 pins, 20/20 DPs, DP-08 shipped proof, both exchanges CONFIRMED, S1/S2, guards, redaction, Release 0/0, Core 2200/2200, Installer 4/4.
+
+What mattered most: the CR-86-01 stop before code — the feature-ID legend said F12 was BLOCKED on F6 bitfields while the spec had re-scoped to narrow-key-only diagnostics; the legend was stale. Re-scope executed cleanly with D-86-01 disclosure (v1 badge = seed ratio + transfer activity + connection health + progress; tracker/swarm-age Unknown; piece availability on-demand/v2; Partial confidence expected and honest).
+
+Standing rules held: no Git · disposable --test-mode --test-profile only · production untouched · no fabricated torrent state · DeskPet for every UI observation · no self-acceptance.
+
+Ledger: RES-86-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-86-01 APPROVED (Option 1) · D-86-01 applied · GOV-86-01/02 NOTE · GOV-85-03 self-audit held · carried RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.86/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.86 reviewer-complete. Phase 2 progress: F12 Health Score (0.86), F4 Swarm Balance Controller (0.85). Next per roadmap: TASK 0.87 — F6 Bitfield Tiers & Streaming Piece Prioritization, requiring per-torrent bt-prioritize-piece writes under Gate cool-down (300 s) / daily cap (6), head/tail 2% defaults, explicit "preview engaged" detection, and Gate budget accounting.

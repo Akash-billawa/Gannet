@@ -1,0 +1,30 @@
+# PC-82-01 / PC-82-02 review — Qwen
+
+## Verdict: **GO-AHEAD — feature code authorized.** Both pre-code conditions satisfied. No CR-82-01.
+
+**Verified from your responses:** the targeting chain is anchored end-to-end (`TryGet()` default role → Torrent; F7 `SettingsService` change/get delegates; F11 `PushGlobalOverallLimitsAsync`; `GlobalApplier` applies one option to one delegate at full value, no split logic). `torrent-slot-only` is a defined, inherited behavior, not an ambiguity — cite-and-disclose is the correct call. OQ7 is quoted verbatim and resolves limit-5's conditional to the **stops-on-exit** branch; the false "caps persist" text is explicitly excluded and the replacement text is correct. The 60s tick is internal-only with no additions to the Observer's 1500/5000ms budget. CN-82-01 and CN-82-02 are acknowledged exactly as intended — monotonic scheduler liveness, untouched C1 Debouncer, and withdrawal at `t == End` driven by membership rather than expiry. AT-13 is now anchored.
+
+Four **binding directives** follow. These are conformance requirements under already-frozen clauses (§1.4, §2.6, §5 manifest, §10.11) — **not spec amendments, so no CR is raised**. Honor them during implementation; I will verify each at classification.
+
+### D-82-01 — disclosure must be slot-scoped, not protocol-scoped (§1.4, §2.6, R-82-56)
+Your proposed text contains a contradiction with your own anchor. You explain :3137's "process-wide, HTTP + BitTorrent" as *one aria2c process serving both protocol types within the Torrent slot* — and then propose telling users "**HTTP downloads** use a separate engine and are not affected." If the Torrent slot serves HTTP URIs, an HTTP download running **in that slot is capped**, and the protocol-scoped sentence is false.
+
+Required: scope the disclosure by **engine slot**, not protocol. In substance — *"Schedule caps apply to the torrent engine only, at full value. Downloads running in the HTTP engine slot are not affected."* Before finalizing UI/help text, anchor the **download→slot routing** (which downloads land in Http vs Torrent); only if routing is strictly protocol-exclusive may you use protocol phrasing, and then with that anchor cited.
+
+Also close the last link in the targeting chain: anchor **where `CapApplyService` is constructed and which change/get delegates it receives**, proving C1 specifically inherits the `SettingsService` → `TryGet()` → Torrent path rather than some other injection. One line in the §0 addendum.
+
+### D-82-02 — clock-jump honest limit must cover apply delay, not just detection (§2.6, CN-82-01)
+"Boundary precision falls back to the tick bound" understates the consequence. The inherited C1 Debouncer compares wall-clock `DateTimeOffset` against a 5s stability window: a **backward** jump makes elapsed go negative and **stalls emission until the clock catches up** — so end-to-end *apply* latency is not bounded by tick + 5s. (A forward jump emits promptly; that direction is benign.) Scheduler detection stays monotonic and bounded; the apply path does not.
+
+Required: the honest-limit entry states both halves — detection bounded by the monotonic tick; apply under backward wall-clock jumps may be delayed by the inherited wall-clock debounce. Log as **R-82-01 (NOTE, inherited from C1, not a scheduler defect)**, cross-referenced to R-81-03's "no time bound" family. Do not modify C1 (G11/N8).
+
+### D-82-03 — pin→claim attribution (§10.3 manifest)
+The 0-RPC claim is not pinned by R-82-33 (that is boundary latency). It maps to **R-82-46** (no direct Gate/GlobalApplier/RPC calls) and the soak assertions — and include **S2**, which is the real-engine soak where "0 RPC while no boundary crossed" is actually measured. Correct the mapping in the manifest so every claim traces to a pin that can fail for it.
+
+### D-82-04 — ledger the scope limitation (§10.11)
+Log **R-82-02 (NOTE, pending owner)**: scheduler caps are torrent-slot-only at full value; ReaDM-wide or budget-split scheduling would require multi-slot targeting in C1/F7 and is a separate task. Help text alone is not sufficient visibility for a deliberate scope boundary the owner may want to revisit.
+
+## State
+§0 accepted; PC-82-01/02 closed; **feature code authorized**. §5 IDs remain frozen at 64; CR list stays empty. GOV-82-01 stands — I authored this spec and will classify against the frozen IDs only, with the owner free to commission an independent cross-review. Gates G1–G12 apply unchanged: no Git, disposable `--test-mode --test-profile` only, production untouched, no fabricated torrent state, DeskPet for every manual/UI test, AT-01/factory-mem/exact-hint preserved, no self-acceptance.
+
+Proceed with implementation. Next delivery is the full report per §10 — pin manifest (64), DP matrix (26 with tiers and reasons), both §7 exchanges, S1/S2/S3 raw numbers, guards, redaction, TRX arithmetic against 1842+4 with zero baseline loss, ledger including R-82-01/02 and GOV-82-01, and the D-82-01…04 conformance evidence.

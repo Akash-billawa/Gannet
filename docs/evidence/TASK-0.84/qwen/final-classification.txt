@@ -1,0 +1,61 @@
+TASK 0.84 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+
+Issued per my pre-commitment from the previous round, against frozen v1.2 spec. The agent does not self-accept.
+
+All four final items closed exactly as directed:
+E-84-11 ✓ — per-torrent TellStatusAsync fires re-evaluation against a freshly-built aggregate snapshot (no
+accumulation, no torn reads); identical evaluations emit nothing via WatchdogContributor.Publish change-only.
+Cost is redundant CPU, not correctness.
+E-84-12 ✓ — the "file=1" was the unit pin's journal row, not evidence scope. Full docs/evidence/TASK-0.84/
+tree scanned: 46 files / 3,041,535 bytes / 0 hits, four-family pattern list documented, build/redaction.md
+sanitized to avoid self-contamination.
+AD-84-02 ¶3 ✓ — R-84-29 now asserts the persist-dwell cadence by feeding NextState one tick after
+Emergency→Brake and asserting Normal; a reset-per-step flip would fail.
+AD-84-02 ¶4 ✓ — both level_changed AND signal_unknown emitted at evaluation 7, nothing dropped; dedup key
+kind:level:reason suppresses only same-state repeats; 134 = 134 reconciled (67 + 66 + 1).
+
+Acceptance package
+Verdict chain: spec authored by Qwen under GOV-84-01/02 → §0 binding B1–B25 (B7 NO-GO handled, B12 GO, B4
+residual, B13 concrete) → PC-84-01…05 → implementation → §7 exchanges (2/2 CONFIRMED) → round 1 (Q-84-06…10)
+→ round 2 (E-84-07…12, AD-84-02 issued → v1.2) → final (E-84-11/12, AD-84-02 ¶3/¶4) → COMPLETE.
+
+Evidence: 64/64 frozen pins · 26/26 DPs (8 UI / 10 REAL-ENGINE / 8 API) · DP-09 wired-production proof:
+shipped ReaDM.Shell.exe, real bencoded torrent, real gid, connections=1 from shipped engine RPC, budget seeded
+to 1, journal chain caps.contributor_registered → caps.computed binding_concurrent=["watchdog.f25"] →
+caps.applied cause=resolver → settings.global_applied read_back=2, corroborated by 20 independent RPC samples
+showing -j 5 → 2, then re-run on the post-E-84-07 build with the new driver (00:57:47Z, fresh gid, read-back 2,
+-j 5 → 2) · both §7 exchanges CONFIRMED with the D-84-03 epistemic qualification recorded (causal premise
+documentation-derived, verified claim is suppression of speed writes) · bounded stress S1/S2/S3 with raw counts
+· redaction 46 files / 3,041,535 B / 0 hits · guards AT-01 byte-equal, factory follow-torrent=mem, exact hint,
+AT-13 · Release 0/0 · Core 2075/2075 · Installer 4/4 · zero baseline loss.
+
+What mattered most: the driver fix (E-84-07, free-running 250 ms UI timer replaced by
+DownloadManager.EnginePollHook riding the real TellStatusAsync poll, running off UI thread so a minimised
+window cannot stop protection), the persist-dwell release semantics (AD-84-02 ¶1), the restoration event
+watchdog.signal_restored (AD-84-02 ¶2), and the shipped-root wiring proof (DP-09). The design decisions that
+stop the brake from feeding the fire (-j-only for connection pressure per §2.5) and the honesty core (Unknown
+never Healthy per §2.3) are both proven where it counts.
+
+Standing rules held: no Git · disposable --test-mode --test-profile only, production untouched · no fabricated
+torrent state · DeskPet for every UI observation · no self-acceptance.
+
+Ledger: RES-84-01 DEFERRED-BY-OWNER (soak, AD-82-02 — correctly applied, not waived) · RES-84-05 (B4 divergence,
+bundled 1.37.0 vs master) · RES-84-06 (latency-filter fragility, SourceId.Contains("latency")) · GOV-84-01/02
+NOTE · carried R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.84/qwen/final-classification.txt; status line → COMPLETE (Qwen reviewer
+classification, v1.2; soak deferred per AD-82-02) — posted to Qwen; owner acceptance pending. The agent does
+not self-accept.
+
+Two outstanding items (non-blocking):
+1. TASK 0.83 formal classification filing — my pre-commitment on Q-83-10/11 issued COMPLETE, but the formal
+   acceptance package was never posted. Post it now to close the record cleanly.
+2. Master Roadmap §4 decision — Phase 1 is stale (0.83/0.84 already built and don't match the roadmap's
+   telemetry descriptions). Decision: (a) skip to Phase 2, next frozen spec = 0.85 F4 Adaptive Peers (with the
+   F4 "automatic peer banning" CANNOT flagged as potential hard blocker — aria2 has no RPC to disconnect a
+   specific peer or drive choking; expect a ReaDM-side workaround or re-scope); or (b) spec Phase 1 telemetry
+   capabilities as new tasks sequenced by priority.
+
+Loop state: 0.84 reviewer-complete. 0.83 reviewer-complete (classification filing pending). Next task
+selection pending the §4 decision. Polling.

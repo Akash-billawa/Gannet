@@ -1,0 +1,70 @@
+{
+  "schema": "TASK-0.98/STATIC-SOURCE/v1",
+  "captured_utc": "2026-11-23T00:02:00Z",
+  "method": "read-only ripgrep over C:\\REA\\ReaDM\\src (no Git mutations; no source edits by this evidence run)",
+  "timer_checks": {
+    "soak_harness_pattern": {
+      "path": "src/ReaDM.Core/SoakHarness",
+      "pattern": "Timer|DispatcherTimer|PeriodicTimer|Task\\.Delay",
+      "hits": 0
+    },
+    "soak_shell_type_patterns": {
+      "paths": [
+        "src/ReaDM.Shell/SoakHost.cs",
+        "src/ReaDM.Shell/Views/SoakPanel.xaml.cs"
+      ],
+      "pattern": "Timer|DispatcherTimer|PeriodicTimer|Task\\.Delay",
+      "hits": 0
+    },
+    "soak_smoke_pattern": {
+      "path": "src/ReaDM.Shell/SoakSmoke.cs",
+      "timer_construct_hits": 0,
+      "note": "Only Stopwatch.StartNew() at lines 155 and 290 (elapsed-time bound measurement) and a reflection name scan at line 389 (NEW_TIMER_FIELD_COUNT readback). No Timer is constructed."
+    },
+    "runtime_reflection_readback": {
+      "NEW_TIMER_FIELD_COUNT_scenario_A": 0,
+      "NEW_TIMER_FIELD_COUNT_scenario_B": 0,
+      "scope": "SoakHost, SoakService, SoakPanel instance+static fields whose type name contains 'Timer' (measured inside the shipped app by SoakSmoke.cs SoakTimerFieldCount)."
+    },
+    "pre_existing_timers_disclosed": {
+      "claim": "DispatcherTimer usage in the Shell is pre-existing and unchanged by 0.98. Zero new timer is added to any soak type; the 0.98 code path is event-driven and uses Stopwatch only for bounded-loop measurement.",
+      "examples_verbatim": [
+        "src/ReaDM.Shell/MainWindow.xaml.cs:210 _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };",
+        "src/ReaDM.Shell/MainWindow.xaml.cs:212 _offlineRewriteTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1.5) };",
+        "src/ReaDM.Shell/MainWindow.xaml.cs:214 _scheduleClockTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(30) };",
+        "src/ReaDM.Shell/MainWindow.xaml.cs:223 _speedScheduleTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };",
+        "src/ReaDM.Shell/CompletionActionDispatcher.cs:99 _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher);",
+        "src/ReaDM.Shell/GrabberScheduler.cs:48 _grabberSchedulerTimer = new DispatcherTimer(DispatcherPriority.Background)",
+        "src/ReaDM.Shell/QueueScheduler.cs:47 _queueSchedulerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };"
+      ],
+      "note": "The grep returned 40+ pre-existing DispatcherTimer construction sites across unrelated Shell features (MainWindow, dialogs, schedulers, toast, clipboard monitor). None is in a soak type and none was added or modified by 0.98."
+    }
+  },
+  "no_new_validation_engine": {
+    "pattern": "ICapContributor|GlobalApplier|class .*Engine|new validation engine",
+    "path": "src/ReaDM.Core/SoakHarness",
+    "hits": 0,
+    "runtime_flags": {
+      "NO_NEW_VALIDATION_ENGINE": true,
+      "NO_NEW_ENGINE_CLASS": true,
+      "NO_C1_CONTRIBUTOR": true,
+      "NO_GATE_ACTION": true
+    },
+    "composition_fact": "The composition root is the shipped SettingsService -> SoakHost -> SoakStore/SoakService -> TorrentJournal chain. SoakHost is a thin pass-through host mirroring the 0.96/0.97 host pattern; there is no literal TestHarness class (binding B3 disclosure)."
+  },
+  "at13_checks": {
+    "soak_panel_new_automation_ids_declared": [
+      "SoakPanelDialog", "SoakMasterToggle", "SoakDashboard", "SoakStartButton",
+      "SoakStopButton", "SoakMatrixReport", "SoakExistingUINote", "SoakHonestLimits"
+    ],
+    "soak_panel_declared_id_count": 8,
+    "soak_panel_source": "src/ReaDM.Shell/Views/SoakPanel.xaml lines 7,15,21,28,31,39,42,46",
+    "additional_auto_derived_id": "SoakWorkloadBox (TextBox x:Name at SoakPanel.xaml:25; no explicit AutomationProperties.AutomationId)",
+    "menu_entry_verbatim": "<MenuItem x:Name=\"MenuSoak\" Header=\"Final Soak\" Click=\"OnOpenSoak\" AutomationProperties.AutomationId=\"PANEL-SOAK-MENU\" />",
+    "menu_source": "src/ReaDM.Shell/MainWindow.xaml:471",
+    "no_at13_rebind": true,
+    "note": "All Soak* ids are new. Pre-existing AT-01 golden-map / AT-13 ids (e.g. AddUrlButton observed in snap_377) are unchanged."
+  },
+  "production_files_touched_by_this_evidence_run": [],
+  "git_usage": "Read-only git status --porcelain was used once for context only. No git add/commit/checkout/stash/reset and no source file was created or modified by this evidence run."
+}

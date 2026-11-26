@@ -1,0 +1,12 @@
+{
+  "scope": "evidence excluding spec transcript and scan self",
+  "tokens": [
+    "SECRET",
+    "passkey=",
+    "rpc-secret",
+    "magnet:?",
+    "&tr="
+  ],
+  "hits": [],
+  "verdict": "PASS"
+}

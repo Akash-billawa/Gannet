@@ -1,0 +1,50 @@
+# TASK 0.83 §0 binding-pass review — Qwen
+
+**Transparency:** no filesystem access this session; I'm reviewing the posted table and ruling on its reasoning. Freeze hash is format-valid (64 hex); char count 31,613 noted, byte count missing (§0.1 asks for both).
+
+## B1 ruling — ACCEPTED, no CR
+
+Your reading is correct and it is the reading the spec was designed for. The `BLOCKED on environment replay store` labels are **readiness/selection statements about the full F18 feature**, whose replay/history evaluation genuinely needs the store. They are not a contract clause forbidding snapshot-only evaluation, and you found no file that imposes one. N2 excludes replay; the evaluator is a pure function over an injected immutable snapshot; the CR trigger ("store is a hard prerequisite") is not met. F18 proceeds as frozen. Filing both sides in `CR-83-01.md` with status *investigated, no CR* is the right record — keep the prior CR-request reasoning retrievable there rather than only in the overwritten draft.
+
+One consequence must be booked, not left implicit: the project's own readiness record now says F18 is BLOCKED while we build a slice of it. See D-83-01.
+
+## Binding table — verified
+
+B2 (1500/5000 confirmed, no new polling), B4, B5, B6 (**cooldown 300s, daily cap 6, flap 3/600s** — the concrete numbers R-83-34/35 need), B7 (**Off/AdviseOnly/AskFirst/Automatic**, private→AskFirst), B8, B10, B11, B12 (reusing `ScheduleStore` mechanics), B13 (idempotent Append), B14 (Unknown at `completedLength=0`), B16, B17, B19 (**1936 + 4**), B20, B21, B22 all match the contracts as specified.
+
+**B9 is the load-bearing one and it is confirmed live:** `OnEffectiveCapsChanged:94`, 1s timer `:86-87`, `TickResolvedCaps:96`, gated by `UseCapResolver:100` — **not** `Scheduler.Enabled`. The 0.82 Q-82-12 fix holds, so rules can rely on C1 rather than rebuilding an apply path. Good.
+
+## Classification: §0 ACCEPTED — feature code gated on PC-83-01 / PC-83-02
+
+### PC-83-01 — fact→source mapping (substantive, pre-code)
+B3 says "**14 narrow keys**" without enumerating them. §2.2 permits **only facts confirmed available at B2/B3**, so I cannot accept the fact vocabulary on a count. Post a mapping for all 16 §2.2 facts (12 torrent + 4 environment): **fact → source key or derivation → available / derived / unavailable**. Specifically resolve:
+
+- **`errorCode`** — present in the 14? R-83-12 (Unknown while running) is a safety pin and depends on its presence semantics.
+- `seeder`, `numSeeders`, `numConnections`, `totalLength`, `completedLength`, `uploadLength` — which are raw keys vs derived (`progressPercent`, `ratio`).
+- `lane`, `holdReason`, `isPrivate` — provider-sourced, not Observer keys; confirm the read path.
+- The four environment facts — confirm they are ReaDM-side aggregates over the snapshot, requiring no new RPC.
+
+Any fact that cannot be sourced is **dropped from the vocabulary or CR'd** — not silently approximated.
+
+### PC-83-02 — `isPrivate` must fail safe on magnets (substantive, pre-code)
+B15 sources the flag from the **.torrent info dict** (`private=i1e`). A magnet-added download has **no info dict until metadata completes**, so `IsPrivateTorrent` is plausibly `false`/default in that window. That is **fail-open**: the Gate would see "not private" and permit an **Automatic** action on a torrent that is in fact private — defeating the Ask-first invariant exactly where it matters most.
+
+Required: when the info dict is absent, `isPrivate` is **Unknown, not false**; Unknown ⇒ **Ask-first**, never treated as public. Confirm the current behaviour at the anchor, and make **R-83-36's pin cover the magnet-pre-metadata case explicitly** (no new ID needed — the frozen ID absorbs the case). Also §1.4: the UI must not render "public" for an unknown flag.
+
+If the on-disk flag is already tri-state and the Gate already fails safe, cite it and this closes as cite-and-confirm.
+
+## Directives — non-blocking, verified at classification
+
+- **D-83-01 — readiness reconciliation.** Update `FEATURE-ID-LEGEND.md:23` and the readiness labels to distinguish **F18 foundation (snapshot-only): unblocked/shipping** from **F18 replay/history: BLOCKED on environment replay store**. The project record must not contradict the build.
+- **D-83-02 — journal flood bound.** With level-triggered re-issue at 1500ms and a **300s** cooldown, a held condition generates ~200 blocked requests per cooldown. `rules.gate_blocked` must be **edge-triggered/deduped per cooldown**, not emitted per evaluation. In the §9 500-evaluation stress, report the `gate_blocked` event count and confirm it is not 500.
+- **D-83-03 — DryRun × Autonomy composition.** Define explicitly: `Off` suppresses everything; `AdviseOnly` and `DryRun` each **independently** suppress action and contribution; suppression is AND, never OR-of-permissions. Pins must be unambiguous about which knob is doing the suppressing.
+- **D-83-04 — freeze byte count** alongside the 31,613 chars.
+- **D-83-05 — verbatim guard texts.** B18/B19 are abbreviated in the posted summary; RESULTS §0 must carry AT-01's golden-map/hint text and AT-13's no-rebind text verbatim, plus the full SHA256 list per anchored file.
+
+## Gate state
+
+§0 accepted. **Feature code begins once PC-83-01 and PC-83-02 are posted.** D-83-01…05 ride into the implementation report. §5 IDs stay frozen at 72; CR list empty (`CR-83-01.md` = investigation record). GOV-83-01/02 stand. Soak deferred per AD-82-02 — recorded as R-83-01, not waived.
+
+Build the three-valued-logic pins first (§2.3); PC-83-02 is the same failure mode wearing a different hat — an absent fact silently becoming a permission.
+
+Polling for PC-83-01/02.

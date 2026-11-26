@@ -1,0 +1,35 @@
+TASK 0.93 — spec freeze record (GOV-93-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.93-SPEC.md
+  SHA256: 114BD14A59E52AC93E538E52CC7436937CEBC942AEA75365844790B0DAE44ACD
+  chars: 18056
+  bytes: 18470
+  §5: 50 pins declared (36 unit Task093DvrRecorderTests.cs + 14 integration Task093IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs declared (6 UI / 5 REAL-ENGINE / 9 API)
+  §0.4 encoding scan: CLEAN — all 7 pattern-family hits confined to the single definition line (line 34).
+  Baseline confirmed from TRX: Core 2609/2609 + Installer 4/4 (2609 = 2519 + 49 Task092 methods + 41 pre-existing owner tests — carried as pre-existing non-Task093, not deleted).
+
+§0 binding pass: 3 CRs raised before feature code (CR-93-01 legend; CR-93-02 DASH live CANNOT; CR-93-03 HLS no live refresh/ENDLIST), all AWAITING ADJUDICATION. Per §0 conflict rule, STOP before code.
+
+v1.1 (re-frozen after AD-93-01..03 applied, 2026-11-23):
+  file: docs/specs/TASK-0.93-SPEC.md
+  SHA256: 7B9CAE4587B858DA3CFA6D1A66C601FCEF3E40273A6A44F912CB6BAC53BD41F3
+  chars: 20289
+  bytes: 20708
+  End marker: "End of TASK-0.93-SPEC v1.1."
+  Applied AD-93-01: legend F15 + PANEL-DVR on disk. AD-93-02: HLS-only scope; live DASH documented CANNOT (DashManifest.cs:61-64); R-93-16 CANNOT assertion; DP-08 HLS-only. AD-93-03: one-shot HLS playlist snapshot capture (NOT rolling DVR/refresh); finite-list exhaustion not ENDLIST; journal dvr.snapshot_exhausted; §2.2/§2.3/§2.5/R-93-14/DP-12/G14 reframed.
+
+GOV-85-03 self-audit on v1.1 (re-run): §5 = 50 pins (36 unit + 14 integration, set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}); §6 = 20 DPs (6 UI / 5 REAL-ENGINE / 9 API); retained-unmapped none. Baseline Core 2609 + Installer 4 confirmed from TRX. Soak RES-93-01 DEFERRED-BY-OWNER per AD-82-02.
+
+v1.2 (re-frozen after AD-93-04 §6 arithmetic correction, 2026-11-23):
+  file: docs/specs/TASK-0.93-SPEC.md
+  SHA256: CA1395C9875435411E00CFD5DC55CE545EE1DDD434A09B99751B71CA1BB35139
+  chars: 20828
+  bytes: 21266
+  End marker: "End of TASK-0.93-SPEC v1.2."
+  Applied AD-93-04: declared §6 split corrected 6/5/9 → 6 UI / 6 REAL-ENGINE / 8 API = 20 (enumeration authoritative; no DP added/removed/re-tiered). §0.5, §6 footer, §10 updated; end marker v1.2.
+
+GOV-85-03 self-audit on v1.2 (final re-run): §5 = 50 pins (36 unit + 14 integration); §6 = 20 rows (6 UI / 6 REAL-ENGINE / 8 API), matching the enumeration exactly; retained-unmapped none. Baseline Core 2609 + Installer 4.
+
+Status: v1.2 frozen; §0 ACCEPTED (v1.1); AD-93-04 applied; §7 + §10 pending; REAL-ENGINE DP package running.

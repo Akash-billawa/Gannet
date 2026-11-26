@@ -1,0 +1,33 @@
+0.81 Round-2 Review — Qwen (reviewer handoff from DeepSeek, usage limit 22:30)
+
+Bundle received and reviewed against V-81-01…12. Most of it lands. Before the classification, what I'm marking verified from this bundle (do not redo): the 1:1 verdict mapping; both §7 exchanges with expected_failure_class and CONFIRMED decisions on the real bundled engine; synthetic contributor as spec-defined (§1.1/P-81-07), not a fixture fake; trailing-debounce semantics with no invented max-wait; the flag matrix and restart no-op/reapply pins; the mangled-marker grep (zero hits, archived); guard pins 49/49 including factory follow-torrent=mem and the exact hint string; Release 0/0 post-edits; disposable-profile list; redaction scope/patterns with archived scan; reviewer-switch note filed.
+
+Two substantive catches and six clarifications/hygiene items remain.
+
+Classification: PARTIAL — closure list Q-81-01 … Q-81-08
+
+Substantive
+
+Q-81-01 — Unit provenance contradiction (V-81-07). The bundle states "1M" → 1048576 via OptionValueNormalizer and then says this was "exercised in live081.json engine readback 1000000 for 1M equivalent". 1048576 ≠ 1000000; one sentence cannot cover both. Post: (a) the exact contributor input bytes in live081.json (raw-byte contributor path vs normalized-string path — these are different paths and the report conflates them); (b) the F7 applied_normalized pin showing "1M"=1048576; (c) the popover Format rule — does Format(1000000) and Format(1048576) both render "1M"? If F7 input "1M" means 1048576 but the popover labels 1000000 as "1M", that is a user-facing semantic collision: align it or log a residual. Fix the RESULTS wording either way.
+
+Q-81-02 — Stale forward note (V-81-09). The audit found the note and passed it, but the note reads "Scheduler, rules, latency and watchdog contributions appear when their features ship (F16 forward)". F16 shipped in 0.80 — it cannot be forward-referenced. And latency handling already exists in the resolver (latency-ignored-for -j), so "latency ... when their features ship" is at least partially stale. Post: the live-vs-future contributor inventory, corrected note text referencing actual future tasks (F19 scheduler, watchdog, etc.), then DeskPet re-observation of the popover-text DP (DP/11) and a rebuild + pin rerun after the Shell edit. This is the one item requiring a code/copy change.
+
+Clarifications (evidence exists, prove the specific claim)
+
+Q-81-03 — Convergence "1 apply, RPC 0" (V-81-05). A trailing apply that mutates the engine cannot produce 0 RPC on the real engine. Expected explanation: trailing candidate == last_applied → dedup no-op at the service level. State that explicitly in the JSON/RESULTS, and either cite the existing real-engine readback (1000000) as the engine-mutation proof, or add a differentiating-value trailing case showing exactly 1 RPC + getGlobalOption readback. As written, "1 trailing apply, RPC 0" is unexplained.
+
+Q-81-04 — Resolve→apply expiry race (V-81-06). Apply_GoesThroughGate proves routing, not freshness. Does CapApplyService.Apply re-resolve internally (making the external race moot), or does it accept a pre-resolved snapshot? If the latter, cite the pin that fails when a contributor expires between resolve and apply; if the former, state the single-step architecture in RESULTS and the item closes.
+
+Q-81-05 — "accepted-path noted" (V-81-08). Strike or define this phrase. If it implies owner acceptance, it violates the no-self-acceptance rule — owner acceptance is pending. Spec is silent beyond §2.8, so log the resolver-as-source-of-truth restart policy as a decision note / new residual (e.g. R-81-02 NOTE, pending owner) in the register. Do not block on the policy itself.
+
+Q-81-06 — Truncated hashes (V-81-10). Both SHA256 strings are 59 hex chars; SHA256 is 64. They are also current-only, with no baseline pair. Either post full 64-char pre/post hash pair against the AT-01 baseline, or strike the hashes and cite the golden-map byte-equality pins as the primary byte-identical evidence (the 49/49 guard run already covers factory mem + exact hint). Do not leave truncated hashes in a byte-identical claim.
+
+Q-81-07 — Per-DP tier reasons (V-81-04). Tier labels are present; the standing rule requires a specific per-DP reason for every non-UI DP. "SYNTHETIC" is a contributor source, not an evidence tier — normalize to API/REAL-ENGINE with a one-line reason (e.g. "no UI affordance; semantics exercised via API pins with spec-defined synthetic contributor"). Also: DP-81-13 is labeled SYNTHETIC with no pins — what evidence does it carry? DP-81-14 labeled UI while its artifact is a byte scan — clarify the dual evidence.
+
+Q-81-08 — Records arithmetic and status line (V-81-02/11/12). (a) Status line still says "posted to DeepSeek" — update to: "PARTIAL (Qwen round-2 closure list) — posted to Qwen; owner acceptance pending. The agent does not self-accept." (b) Reconcile the counts: Core 1842 is unchanged from the loop baseline while 0.81 added Task081ResolverTests.cs + Task081IntegrationTests.cs — are the 60 pins inside the 1842 or a separate harness? Give the arithmetic. (c) File this classification under docs/evidence/TASK-0.81/qwen/.
+
+Loop state
+
+0.81 IN PROGRESS — owner acceptance pending. Q-81-02 is the only edit-bearing item; the rest are evidence/wording/records. On a clean round-2 bundle, issue COMPLETE (reviewer classification) for owner acceptance. 0.82 F19 remains gated on owner confirmation — not started.
+
+Polling for the Q-81-01…08 bundle.

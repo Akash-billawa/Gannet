@@ -1,0 +1,16 @@
+TASK 0.95 — governance adoption record
+
+GOV-95-01 author = classifier (Qwen authored spec v1.0, issues final classification).
+GOV-95-02 selection without repo access; conditional on B2/B3/B9 (bound: toolbar already shipped, DpiChanged available-but-unwired, composition root to be implemented).
+GOV-83-03 (carried, mandatory) — B9 production composition root + wired-production DP-07.
+GOV-85-03 (carried, standing) — pre-post self-audit (§0.5). §6 declared 6/6/8 EXACTLY matches enumerated rows at v1.0 (CR-93-04 lesson applied).
+
+CR-95-01 (responsive toolbar already shipped; DpiChanged not subscribed) → APPROVED Option 1 (2026-11-23) → AD-95-01. Re-scoped 0.95 as ADDITIVE UI integration + proof over the already-shipped `SizeChanged → ToolbarDensityTier → ApplyToolbar` path (MainWindow.xaml.cs:213,1591-1629,2212,2233+): (a) pin the shipped path (R-95-08, R-95-15/17/18, DP-07/11); (b) add ONLY a DpiChanged WPF event subscription calling the existing adaptation path (R-95-09, DP-10 reframed; no new layout logic, no polling); (c) density affordance reuses existing OnToggleCompactDensity/CompactDensityMenuItem/store; (d) §2.5 honest limit added; (e) spec re-frozen v1.1. No pin/DP dropped.
+
+F17 NOTE (no CR): namespace A has no F17, but namespace B has F17 = "Peer / tracker inspector (0.58)" (legend line 40). Spec supplies namespace+title+task anchoring, so unambiguous — unlike 0.94's F16 (occupied in BOTH namespaces). Recorded in binding table, no collision block.
+
+GOV-85-03 self-audit on v1.1: §5 = 50 pins (36 unit + 14 integration), §6 = 20 DPs (6 UI / 6 REAL-ENGINE / 8 API), declared == enumerated; retained-unmapped none. Baseline Core 2766 + Installer 4 confirmed from TRX (2766 = 2717 + 49 Task094 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task095).
+
+Load-bearing build order (Qwen directive): build R-95-10/11 (user-initiated density, no automatic mutation) and R-95-19/44 (reuse existing WPF layout, no new layout engine) first — the honesty cores.
+
+No self-acceptance; owner acceptance pending.

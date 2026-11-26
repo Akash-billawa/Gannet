@@ -1,0 +1,30 @@
+TASK 0.96 — spec freeze record (GOV-96-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.96-SPEC.md
+  SHA256: B95FB47E73CD80B04D2BE463ED6C4AB92295AE85E023E9EFF4BBFBD3A7294887
+  chars: 19505
+  bytes: 19922
+  §5: 50 pins (36 unit Task096SpeedGraphTests.cs + 14 integration Task096IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs, declared 6 UI / 6 REAL-ENGINE / 8 API and enumerated rows verified ui=6, re=6, api=8 (CR-93-04 lesson applied)
+  §0.4 encoding scan: CLEAN — 7 pattern hits confined to definition line 34.
+  Baseline confirmed from TRX: Core 2815/2815 + Installer 4/4 (2815 = 2766 + 49 Task095 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task096).
+
+§0 binding pass: 2 CRs raised before feature code —
+- CR-96-01: F18 occupied in BOTH legend namespaces (namespace A Rules 0.83 line 28; namespace B Watch folder 0.59 line 42); spec falsely claims "free in namespace A". F26 free in both → propose allocation.
+- CR-96-02: no shipped speed history buffer / chart control (full-repo grep zero matches). Only event source is `DownloadRow.PropertyChanged("SpeedText")` (DownloadModels.cs:539,1243,1314,1423-1424) fed by existing `NoteProgress` calls. Propose additive bounded event-driven sample buffer + minimal built-in WPF shape rendering (no polling, no chart library).
+
+Per §0 conflict rule, STOP before code; both CRs AWAITING ADJUDICATION.
+
+v1.1 (re-frozen after AD-96-01/02, 2026-11-23):
+  file: docs/specs/TASK-0.96-SPEC.md
+  SHA256: DD5B190A61D7DF9BF14F50E5F44251AADCC3FDACCBCD9B5DFC06C47E822AF4A0
+  chars: 21815
+  bytes: 22246
+  End marker: "End of TASK-0.96-SPEC v1.1."
+  Applied AD-96-01: F18 → F26 (F18 occupied in both namespaces); legend F26 row + PANEL-SPEED-GRAPH added on disk (legend SHA 03BBB85D…13234).
+  Applied AD-96-02: re-scope to additive event-driven sampling from DownloadRow.PropertyChanged("SpeedText"), bounded ring buffer, minimal built-in WPF shape rendering; §2.2/§2.3/§2.5, R-96-08/16, DP-07/09 reframed.
+
+GOV-85-03 self-audit on v1.1 (final): §5 = 50 pins (36 unit + 14 integration); §6 = 20 DPs declared 6 UI / 6 REAL-ENGINE / 8 API matching enumerated rows; retained-unmapped none. Baseline Core 2815 + Installer 4 confirmed from TRX. Soak RES-96-01 DEFERRED-BY-OWNER per AD-82-02.
+
+Status: v1.1 frozen; §0 ACCEPTED pending Qwen confirmation; feature code authorization requested.

@@ -1,0 +1,363 @@
+{
+  "schema": "TASK-0.85/REAL-ENGINE/v1",
+  "tier": "REAL-ENGINE",
+  "generated_utc": "2026-11-22T04:03:24.0337625\u002B00:00",
+  "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\Q85-engine-87623e0d",
+  "dp": {
+    "DP-10": {
+      "claim": "DP-10: low-quality narrow-key snapshot (poor seedRatio AND uploadBalance) =\u003E SOFT balance.f4 contribution =\u003E C1 resolves =\u003E real engine max-concurrent-downloads lowered, read back; NO per-torrent write (R-85-24).",
+      "measured": {
+        "seeded_narrow_keys": {
+          "numSeeders": 0,
+          "connections": 4,
+          "uploadSpeed": 0,
+          "downloadSpeed": 682666,
+          "activeTorrents": 1
+        },
+        "derived_seedRatio": 0,
+        "derived_uploadBalance": 0,
+        "score": "Poor",
+        "status": "Healthy",
+        "engage_level": "Cautious",
+        "contribution_j": 3,
+        "effective_concurrent_from_C1": 3,
+        "binding_sources": [
+          "balance.f4"
+        ],
+        "contributor_is_registered": true,
+        "evaluation_count": 2,
+        "service_is_subscribed": true,
+        "change_global_calls": 1,
+        "changed_options": [
+          "max-concurrent-downloads"
+        ],
+        "per_torrent_options_unchanged": true,
+        "per_torrent_options_after": {
+          "bt-max-peers": "55",
+          "bt-request-peer-speed-limit": "51200"
+        }
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "16",
+        "max-concurrent-downloads_after": "3",
+        "receipt_status": "applied",
+        "receipt_readback": "3",
+        "bt-max-peers_before_after": "55 -\u003E 55",
+        "bt-request-peer-speed-limit_before_after": "51200 -\u003E 51200"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "reason": "Engine option value measured on bundled aria2c; low-quality narrow keys are seeded G5 setup and dwell is driven by an injected clock (both disclosed). Harness-composed Core service, NOT shipped wiring.",
+      "verdict": "PASS"
+    },
+    "DP-11": {
+      "claim": "DP-11: quality cleared =\u003E balance.f4 actively withdraws (no expiry reliance) =\u003E C1 resolves unconstrained baseline =\u003E real engine -j restored, read back; NO per-torrent write (R-85-24).",
+      "measured": {
+        "cleared_narrow_keys": {
+          "numSeeders": 80,
+          "connections": 100,
+          "uploadSpeed": 50,
+          "downloadSpeed": 100,
+          "activeTorrents": 1
+        },
+        "score_after_release": "Good",
+        "level_after_release": "Normal",
+        "contribution_after_release_null": true,
+        "contributor_is_registered": true,
+        "effective_concurrent_after_release": 16,
+        "per_torrent_options_unchanged": true
+      },
+      "readback": {
+        "max-concurrent-downloads_braked": "3",
+        "max-concurrent-downloads_restored": "16",
+        "bt-max-peers_before_after": "55 -\u003E 55",
+        "bt-request-peer-speed-limit_before_after": "51200 -\u003E 51200"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "baseline_provenance": "DP-11 is a SEPARATE harness run from DP-10, not a continuation. Its pre-brake effective -j = 16 was set by this run\u0027s own harness FixedHardProvider (source_id \u0027fixed-hard\u0027, balengine/Program.cs). The shipped DP-09 pre-brake -j is the shipped resolver default (5). These baselines MUST NOT be composed into one sequence (0.84 E-84-03 lesson).",
+      "reason": "Active withdrawal proven by contributor state and real engine read-back; release dwell driven by an injected clock (disclosed). Separate baseline from DP-10/DP-09.",
+      "verdict": "PASS"
+    },
+    "DP-12": {
+      "claim": "DP-12: SOFT never raises. A user HARD -j below the Cautious SOFT value wins C1 min-of-constraints; real engine read-back stays at HARD.",
+      "measured": {
+        "soft_cautious_value": 3,
+        "user_hard_value": 2,
+        "effective_concurrent_from_C1": 2,
+        "binding_sources": [
+          "user-explicit"
+        ],
+        "hard_provider": "user-explicit"
+      },
+      "readback": {
+        "max-concurrent-downloads_after": "2",
+        "expected_hard": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "reason": "Cross-class composition (HARD \u003C SOFT) proven on the real engine with an independent GetGlobalOptionAsync read-back.",
+      "verdict": "PASS"
+    },
+    "DP-13": {
+      "claim": "DP-13: master off =\u003E contributor UNREGISTERED and contribution REMOVED, reported SEPARATELY (0.83 R-83-04); real engine option unchanged.",
+      "measured": {
+        "Registered": false,
+        "contribution_value": null,
+        "contribution_object_null": true,
+        "balance_in_resolver_contribution_snapshot": false,
+        "status": "Idle",
+        "level": "Normal"
+      },
+      "readback": {
+        "max-concurrent-downloads_before_master_off": "2",
+        "max-concurrent-downloads_after_master_off": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "reason": "Registered and contribution value reported separately; unchanged real engine read-back proves inertness.",
+      "verdict": "PASS"
+    },
+    "DP-14": {
+      "claim": "DP-14: UseCapResolver=false =\u003E the apply path is inert (mirrors SettingsService.TickResolvedCaps early return); no fallback direct write; real engine unchanged.",
+      "measured": {
+        "UseCapResolver": false,
+        "score": "Poor",
+        "contribution_published": 3,
+        "change_global_calls": 0
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "2",
+        "max-concurrent-downloads_after": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "reason": "Flag semantics mirror the shipped apply gate; unchanged real engine read-back proves no direct fallback write.",
+      "verdict": "PASS"
+    },
+    "DP-15": {
+      "claim": "DP-15: engine not running =\u003E Idle, Normal, no contribution; real engine option unchanged.",
+      "measured": {
+        "snapshot_engine_running": "False (injected narrow-key engine state; harness engine is actually alive)",
+        "status": "Idle",
+        "level": "Normal",
+        "score": "Mixed",
+        "contribution_count": 0,
+        "contribution_value": null
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "2",
+        "max-concurrent-downloads_after": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "reason": "engineRunning is a real narrow-key snapshot field injected as False (engine-down state simulated); the real engine option read-back is unchanged.",
+      "verdict": "PASS"
+    },
+    "DP-16": {
+      "claim": "DP-16: restart with fresh state =\u003E no stale -j restriction replay; current (cleared) quality re-evaluated; real engine restored to current resolved value.",
+      "measured": {
+        "fresh_service_evaluation_count": 1,
+        "fresh_level": "Normal",
+        "fresh_contribution_count": 0,
+        "fresh_contribution_value": null,
+        "braked_effective_before_restart": 3,
+        "effective_after_restart": 16,
+        "simulation_note": "Restart simulated by a fresh BalanceService/BalanceContributor/CapResolver with fresh dwell state; production carries no persisted brake replay queue."
+      },
+      "readback": {
+        "max-concurrent-downloads_braked_before_restart": "3",
+        "max-concurrent-downloads_after_restart": "16"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "harness",
+      "reason": "No replay: a fresh evaluation yields no contribution; real engine read-back shows the restriction was cleared, not re-applied.",
+      "verdict": "PASS"
+    },
+    "DP-09": {
+      "claim": "DP-09 (GOV-83-03/G14): SHIPPED Release ReaDM.Shell.exe \u002B REAL torrent =\u003E balance.f4 SOFT registered in live C1, real low-quality narrow keys, caps.computed binding balance.f4 -\u003E caps.applied(max-concurrent-downloads, cause=resolver) -\u003E settings.global_applied read_back, and engine -j read-back changes. Harness composition is NOT used.",
+      "measured": {
+        "shipped_executable": "C:\\REA\\ReaDM\\src\\ReaDM.Shell\\bin\\Release\\net8.0-windows\\ReaDM.Shell.exe",
+        "launched": true,
+        "process_id": 7896,
+        "cli": "--test-mode --test-profile \u003Cdisposable\u003E --smoke-url http://127.0.0.1:\u003Cport\u003E/payload.torrent --smoke-dir \u003Cprofile\u003E/downloads --smoke-info",
+        "disposable_profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ad8fd7b7b0aa4519b22733cddfc9fea6",
+        "torrent_sha256": "5B72F55FBF04AE074612499E09A58323700CE036B7F011CA6561F4B28EDD3F6C",
+        "torrent_web_seed": "http://127.0.0.1:39819/payload.bin",
+        "torrent_tracker": "http://127.0.0.1:39819/announce",
+        "seeded_balance_config": {
+          "MasterEnabled": true,
+          "PoorSeedRatio": 0.5,
+          "GoodSeedRatio": 0.9,
+          "EngageDwellMs": 1000,
+          "CautiousMaxConcurrent": 2
+        },
+        "torrent_probe": "own-engine torrent probe: gid=2638765b8d272431 status=active connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=138847 webseed=http://127.0.0.1:39819/payload.bin tracker=http://127.0.0.1:39819/announce",
+        "shipped_engine_rpc": {
+          "port": 51461,
+          "pid": 26184,
+          "rpc_error": null,
+          "discovery": "Win32_Process.CommandLine of the shipped app\u0027s aria2c child, anchored on the disposable profile run id"
+        },
+        "shipped_torrent_gid": "27c5e115f8d02301",
+        "shipped_torrent_status": "active",
+        "real_observed_connections_shipped_engine": 1,
+        "real_narrow_keys_shipped_engine": {
+          "numSeeders": 0,
+          "connections": 1,
+          "uploadSpeed": 0,
+          "downloadSpeed": 110138,
+          "activeTorrents": 1
+        },
+        "connection_source": "SHIPPED app\u0027s OWN aria2c via JSON-RPC aria2.tellActive (NOT harness-composed)",
+        "rpc_samples": [
+          "2026-11-22T04:03:31.7654322\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=115177 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:32.2688432\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=122154 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:32.7728063\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=114355 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:33.2770681\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=110223 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:33.7798916\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=114174 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:34.2849960\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=111383 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:34.7917934\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109378 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:35.2943124\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=111918 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:35.7982629\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=110365 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:36.3030954\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109076 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:36.8098498\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=110919 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:37.3148151\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109797 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:37.8267287\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=108798 status=active gid=27c5e115f8d02301 max-concurrent-downloads=5",
+          "2026-11-22T04:03:38.3302738\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=110237 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+          "2026-11-22T04:03:38.8344703\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109412 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+          "2026-11-22T04:03:39.3408472\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=108636 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+          "2026-11-22T04:03:39.8489285\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109845 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+          "2026-11-22T04:03:40.3529313\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109155 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+          "2026-11-22T04:03:40.8595318\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=110210 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+          "2026-11-22T04:03:41.3643580\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=109682 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2"
+        ],
+        "shipped_rpc_methods_issued": [
+          "aria2.getGlobalOption",
+          "aria2.tellActive",
+          "aria2.getOption"
+        ],
+        "shipped_getPeers_calls": 0,
+        "caps.contributor_registered(balance.f4/SOFT)": [
+          "2026-11-22T04:03:29.9836615\u002B00:00 source_id=balance.f4 priority=SOFT"
+        ],
+        "(a) caps.computed binding=balance.f4": [
+          "2026-11-22T04:03:32.6435757\u002B00:00 concurrent=2 binding_concurrent=[\u0022balance.f4\u0022]",
+          "2026-11-22T04:04:12.5984642\u002B00:00 concurrent=2 binding_concurrent=[\u0022user-explicit\u0022]"
+        ],
+        "(b) caps.applied(max-concurrent-downloads)": [
+          "2026-11-22T04:03:37.9853174\u002B00:00 option=max-concurrent-downloads new=2 cause=resolver"
+        ],
+        "(c) settings.global_applied read-back": [
+          "2026-11-22T04:03:37.9810145\u002B00:00 option=max-concurrent-downloads intended=2 read_back=2 status=applied cause=resolver"
+        ],
+        "balance.* journal events": [],
+        "per_torrent_option_write_events": [],
+        "per_torrent_options_unchanged": true,
+        "per_torrent_bt-max-peers": "55 -\u003E 55",
+        "per_torrent_bt-request-peer-speed-limit": "51200 -\u003E 51200"
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "5",
+        "max-concurrent-downloads_after_rpc": "2",
+        "brake_value_from_caps.applied": "2",
+        "read_back_value_from_settings.global_applied": "2",
+        "direct_rpc_sample_at_brake": "2026-11-22T04:04:11.6582625\u002B00:00 connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=110138 status=active gid=27c5e115f8d02301 max-concurrent-downloads=2",
+        "proof_c": "2026-11-22T04:03:37.9810145\u002B00:00 option=max-concurrent-downloads intended=2 read_back=2 status=applied cause=resolver",
+        "harness_baseline_j_not_composed": "16",
+        "source": "SHIPPED app engine JSON-RPC aria2.getGlobalOption AND its own settings.global_applied journal read_back"
+      },
+      "tier": "REAL-ENGINE",
+      "composition": "shipped",
+      "tier_qualifier": "shipped composition root (SHIPPED Release app journal \u002B engine RPC; no harness composition)",
+      "reason": "SHIPPED-app proof complete: real torrent produced 1 connections on the shipped engine with real low-quality narrow keys (numSeeders=0, uploadSpeed=0, downloadSpeed=110138); caps.computed bound balance.f4, caps.applied cause=resolver = 2, settings.global_applied read_back=2, engine -j 5-\u003E2, no per-torrent write. Disclosed: only balance.json CONFIG was seeded.",
+      "verdict": "PASS"
+    }
+  },
+  "honesty_notes": [
+    "ALL numbers (narrow-key values, engine version, option read-backs, counts, timings, PIDs) are measured at runtime by this harness; none is a hard-coded expectation. Seeded CONFIG values (dwell, -j levels, thresholds) are disclosed test setup, never presented as measured facts.",
+    "The engine is the REAL bundled aria2c 1.37.0 driven through ReaDM.Core.Engine.Aria2Engine; the transfer is a REAL loopback HTTP payload with a real active gid. The HTTP server honours Range and trickles bytes so the gid stays active.",
+    "G5: pressure is induced by seeding LOW-QUALITY NARROW-KEY values (numSeeders=0, uploadSpeed=0, real measured connections/downloadSpeed) into the controller snapshot. This is disclosed G5 SETUP, not a fabricated engine read-back; the engine transfer itself is real.",
+    "DP-10..16 SIMULATE only the passage of time (injected DateTimeOffset \u0027now\u0027) so engage/release dwells elapse deterministically; each evaluation builds a BalanceSnapshot from the seeded narrow keys with as-of = injected now.",
+    "DP-10..16 apply through the REAL chain CapResolver -\u003E CapApplyService -\u003E GlobalApplier -\u003E engine.ChangeGlobalOptionAsync and read back with engine.GetGlobalOptionAsync. The balance contributor itself issues 0 RPC and 0 direct Gate calls (it only publishes to C1).",
+    "DP-09 uses NO harness composition: the shipped Release ReaDM.Shell.exe is launched with --test-mode --test-profile --smoke-info; its OWN observer-journal.db and its OWN aria2c JSON-RPC are inspected. Harness-composed BalanceService instances (DP-10..16) are NOT claimed as shipped wiring.",
+    "DP-09 seeds ONLY balance.json CONFIG (dwell \u002B -j levels). The shipped app builds its snapshot from REAL aria2 TellStatus narrow keys; no engine count is fabricated.",
+    "NO per-torrent option is written by the controller. DP-09/10/11 assert bt-max-peers and bt-request-peer-speed-limit are byte-unchanged on the real engine (R-85-24).",
+    "ZERO getPeers calls: the controller consumes only Observer narrow keys (numSeeders/connections/uploadSpeed/downloadSpeed/status); bitfield/getPeers are forbidden by ObserverPollScheduler. The harness RPC log records every method it issues.",
+    "DP-09 disclosure: balance.* journal events were EMPTY in this shipped build. The shipped BalanceService evaluates and publishes to C1 but does not append balance-specific journal rows. DP-09 therefore relies ONLY on the C1 chain rows (caps.contributor_registered balance.f4/SOFT, caps.computed binding balance.f4, caps.applied cause=resolver, settings.global_applied read_back) written by the shipped resolver/apply path, plus direct engine RPC read-back — all captured. No balance journal evidence is claimed.",
+    "DP-09 disclosure: caps.computed contains two rows. The load-bearing 04:03:32Z row has binding_concurrent=[\"balance.f4\"], concurrent=2. The later 04:04:12Z row binds user-explicit after the app was closed; it is retained verbatim in measured and is NOT used as the (a) witness and NOT composed into the claim."
+  ],
+  "engine": {
+    "executable": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\balengine\\bin\\Debug\\net8.0-windows\\aria2c.exe",
+    "version": "1.37.0",
+    "pid": 23412,
+    "role": "Torrent",
+    "endpoint": "http://127.0.0.1:60244/jsonrpc",
+    "log_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\Q85-engine-87623e0d\\aria2.log"
+  },
+  "real_transfer": {
+    "listener_prefix": "http://127.0.0.1:39443/",
+    "payload_bytes": 8388608,
+    "gid": "c468f40c650009c8",
+    "status": "active",
+    "measured_TellStatus_connections": 4,
+    "measured_TellStatus_uploadSpeed": 0,
+    "measured_TellStatus_downloadSpeed": 682666,
+    "measured_TellStatus_numSeeders": 0,
+    "measurement": "ReaDM read of real aria2 TellStatusAsync narrow keys; NOT fabricated"
+  },
+  "engine_baseline_readback": {
+    "max-concurrent-downloads": "16",
+    "max-overall-download-limit": "123456",
+    "max-overall-upload-limit": "654321"
+  },
+  "per_torrent_baseline_readback": {
+    "gid": "c468f40c650009c8",
+    "bt-max-peers": "55",
+    "bt-request-peer-speed-limit": "51200"
+  },
+  "seeded_low_quality_narrow_keys": {
+    "numSeeders": 0,
+    "connections": 4,
+    "uploadSpeed": 0,
+    "downloadSpeed": 682666,
+    "activeTorrents": 1,
+    "derived_seedRatio": 0,
+    "derived_uploadBalance": 0,
+    "note": "G5 setup: low-quality values injected into the controller snapshot; engine transfer and read-backs are real (AD-85-01 narrow keys only)"
+  },
+  "dp09_run_utc": "2026-11-22T04:04:15.4093396\u002B00:00",
+  "dp09_profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ad8fd7b7b0aa4519b22733cddfc9fea6",
+  "tier_qualifier": "shipped composition root",
+  "scope_note": "DP-09: a real web-seed-only .torrent produced real narrow keys on the shipped engine; only balance.json CONFIG was seeded. Every count and read-back is measured at runtime.",
+  "torrent_probe": {
+    "note": "own-engine torrent probe: gid=2638765b8d272431 status=active connections=1 numSeeders=0 uploadSpeed=0 downloadSpeed=138847 webseed=http://127.0.0.1:39819/payload.bin tracker=http://127.0.0.1:39819/announce",
+    "verdict": "PASS",
+    "reason": "A real .torrent with HTTP web seed produced real aria2 connections before the shipped-app attempt."
+  },
+  "narrow_key_contract": {
+    "consumed_keys": [
+      "numSeeders",
+      "connections",
+      "uploadSpeed",
+      "downloadSpeed",
+      "status"
+    ],
+    "forbidden_getPeers_or_bitfield_in_consumed_keys": false,
+    "harness_rpc_methods_issued": [
+      "(start/extra-arguments)",
+      "aria2.getVersion",
+      "aria2.addUri",
+      "aria2.tellStatus",
+      "aria2.changeGlobalOption",
+      "aria2.getGlobalOption",
+      "aria2.getOption"
+    ],
+    "harness_getPeers_call_count": 0,
+    "per_torrent_writes_by_harness": 0,
+    "note": "Controller reads Observer narrow keys only; bitfield/getPeers are forbidden by ObserverPollScheduler.RequestsForbiddenKey. No per-torrent changeOption is ever issued."
+  },
+  "dp_pass_count": 8,
+  "dp_total": 8,
+  "overall_verdict": "PASS"
+}

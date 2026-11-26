@@ -1,0 +1,27 @@
+{
+  "name": "S1b sustained-pressure transitions (E-84-02 companion to S1)",
+  "engage_dwell_ms": 10000,
+  "emergency_dwell_ms": 5000,
+  "release_dwell_ms": 60000,
+  "transition_count": 4,
+  "independent_expected_sequence": [
+    "Normal-\u003EBrake",
+    "Brake-\u003EEmergency",
+    "Emergency-\u003EBrake",
+    "Brake-\u003ENormal"
+  ],
+  "observed_sequence": [
+    "Normal-\u003EBrake",
+    "Brake-\u003EEmergency",
+    "Emergency-\u003EBrake",
+    "Brake-\u003ENormal"
+  ],
+  "transitions": [
+    "2026-11-22T03:05:54.8695375\u002B00:00 Normal-\u003EBrake (connection_brake:observed=500,budget=400)",
+    "2026-11-22T03:06:14.8695375\u002B00:00 Brake-\u003EEmergency (connection_emergency:observed=700,budget=400)",
+    "2026-11-22T03:07:21.8695375\u002B00:00 Emergency-\u003EBrake (connection_brake:observed=100,budget=400)",
+    "2026-11-22T03:07:22.8695375\u002B00:00 Brake-\u003ENormal (pressure_clear)"
+  ],
+  "s1_jitter_disclosure": "tick 1500ms; 420/360 alternate each tick (period 3000ms, \u002B20/-40 vs budget 400); both dwells 10000ms =\u003E no value sustained =\u003E 0 transitions, bound 2",
+  "verdict": "PASS"
+}

@@ -1,0 +1,14 @@
+spec_file=docs\specs\TASK-0.83-SPEC.md
+SHA256=57533010D811474DCF561EAB7287BCB3F3010424E1FA09C8F92E7EDC0A14D5D4
+char_count=31613
+byte_count=31899
+captured_utc=2026-11-22T00:00:00Z
+capture_method=DeskPet foreground click on message-level copy icon (image_coords:519,702); clipboard -> raw capture -> sliced from "# TASK 0.83 - F18 Rules Engine" header
+raw_capture=docs\evidence\TASK-0.83\qwen\spec-capture-raw.txt
+encoding_scan_0_4=0 hits (ΓÇö, ┬ º, â€, \u00, \x1a, <system-reminder>, [Tool result]); U+FFFD=0
+schema=1
+note=Frozen per TASK-0.83-SPEC section 0.1. Section 5 IDs frozen (R-83-01..R-83-72). Deviations via CR-83-xx before code. GOV-83-01/02 logged. Soak deferred per AD-82-02.
+v1_0_sha256=57533010D811474DCF561EAB7287BCB3F3010424E1FA09C8F92E7EDC0A14D5D4
+amendment=AD-83-01 appended 2026-11-22 — spec v1.1 scope reduction per CR-83-02 (approved in part): remove R-83-60/62 and DP-02/03/06/09/10 -> 70 pins / 23 DPs; amend R-83-59; retain R-83-61/64
+v1_1_sha256=B7265848E0E3BCD6D2968E18D104D7872F35F5885F7EB9A13CD42FFC3040B171
+v1_1_bytes=34271

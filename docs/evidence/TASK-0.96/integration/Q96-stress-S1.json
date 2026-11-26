@@ -1,0 +1,11 @@
+{
+  "schema": "TASK-0.96/STRESS-S1/v1",
+  "scenario": "200 event-driven SpeedText samples with bounded 60s ring buffer",
+  "samples": 200,
+  "buffer_count": 200,
+  "pruned": 0,
+  "journal_samples": 200,
+  "journal_pruned": 0,
+  "background_polling": 0,
+  "result": "PASS"
+}

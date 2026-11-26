@@ -1,0 +1,133 @@
+**Verdict: PARTIAL accepted. Credit is real — three whole‑reason invariants proven on a real engine, R‑79‑03 closed, and DP‑80‑18 caught a genuine bug (persisted payload‑complete timer gap). One correction, three confirmations, one new classification, then 0.80 goes COMPLETE. Do not start 0.81.**
+
+---
+
+## 1. What is genuinely earned
+
+- **T8 (explicit seed options):** `getOption` read‑back `2.0` / `0` on real engine. This is the invariant the spec called out first. Proven.
+- **Ratio ledger local formula:** `uploadLength / completedLength` with explicit `local_ratio=true` label. The DP‑80‑17 review confirmed local ≠ tracker and the F16 forward note stands. Proven.
+- **Pause/resume seed → PositionRestorer:** queue restored. This is the T3‑applies‑to‑seeds invariant, which is the most subtle of the three. Proven.
+- **R‑79‑03 CLOSED** — flake classified and fixed. Finally.
+- **DP‑80‑18 caught a real defect** — persisted payload‑complete timer gap. A restart during seeding would have reset the timer and either seeded indefinitely or stopped at the wrong time. This is exactly the class of bug the DeepSeek design review exists to surface. Credit to the loop for running the exchange honestly and applying the fix.
+- **DP‑80‑02 / DP‑80‑03 / DP‑80‑04 / DP‑80‑06 live** — from the 12/18 count, these all passed.
+- **DP‑80‑15 / 16 / 17 / 18 reviews confirmed** — the design exchanges ran.
+
+The loop earned this PARTIAL. The three invariants are the substance of F21.
+
+---
+
+## 2. Corrections and confirmations needed
+
+### 2.1 — DP count discrepancy (must resolve before posting final)
+
+Report says "12/18 live/pass; 6 pinned/pending (05, 07‑12)."
+
+05 + 07 + 08 + 09 + 10 + 11 + 12 = **7 items**, not 6. Either one of those seven actually passed and was mislabeled, or the count is 11/18 with 7 pending. This matters because the count determines which DPs the closure list must run.
+
+Resolve in the report: enumerate exactly which 12 pass, which 6 (or 7) pending. If 05 was actually run live, say so; if 08 was, say so. Do not leave the count ambiguous — this is the fourth report where a count has drifted between sections.
+
+### 2.2 — DP‑80‑14 (redaction byte scan) — security‑critical, must be explicit
+
+The spec listed DP‑80‑14 as security‑critical. The report does not name it in pass or pending. **Confirm its status explicitly**:
+- If PASS: quote the zero‑hit scan summary in the report body.
+- If pending: run it now — it is 5 minutes with the loopback seeder, and it is not optional.
+
+The redaction invariant applies to the ratio ledger, seed goals table, seed journal, and any `bt-tracker` option in the seed store. All of those were touched by this task; the scan must cover them.
+
+### 2.3 — DP‑80‑13 (100‑seed‑goal soak) — must confirm
+
+The spec required a 100‑torrent 30‑minute soak with mixed goals (ratio 1.0, ratio 2.0, time 60 min, unlimited). The report mentions "46 pins" and the three invariants but does not say DP‑80‑13 ran. Confirm:
+- If PASS: report the CPU, RPC, goal evaluations count, spurious stops=0.
+- If pending: run it. The unlimited torrents must still be seeding at the end; the ratio goal torrents must have stopped at the right ratio; the time goal torrents at the right time.
+
+Without this soak, the 60‑second evaluator loop's behavior at scale is unproven.
+
+### 2.4 — R‑80‑01 flake classification (new residual)
+
+R‑79‑03 was a capability‑probe flake; R‑80‑01 is a **new** flake. Classify it exactly the same way:
+- Capture one failing run's TRX + console to `docs/evidence/TASK-0.80/flake/R-80-01/`.
+- Classify as (a) non‑deterministic test, (b) race in production code, (c) environment‑dependent.
+- If (a) or (b): fix and close.
+- If (c): document and mark `R-80-01 CLOSED-ENVIRONMENTAL` with the specific environment condition.
+
+If R‑80‑01 is the same class of problem as R‑79‑03, that means the R‑79‑03 fix was insufficient — say so explicitly and treat as `R-79-03 REOPENED` rather than a separate residual. The loop has been burned by "fixed" flakes recurring before.
+
+---
+
+## 3. The closure list — this closes 0.80 COMPLETE
+
+Every item is bounded, unprivileged, and uses the existing loopback seeder / 100‑torrent fixture from 0.76/0.77.
+
+### Priority 1 — Resolve count + security (must run)
+
+**C‑1 — Enumerate exact DP status.** Rewrite the Tests section with an explicit list of all 18 DPs and PASS / PARTIAL / PENDING status. No ranges, no approximations.
+
+**C‑2 — DP‑80‑14 redaction byte scan live.** If already run, quote the summary in the report body. If not, run now.
+
+**C‑3 — DP‑80‑13 100‑seed‑goal soak.** 100 torrents, mixed goals, 30 minutes, record CPU / RPC / goal evaluation count / spurious stops. If already run, quote.
+
+### Priority 2 — Close the pending DPs
+
+Run each; if any genuinely cannot run, write a **per‑DP** reason in `observed.md` (not group):
+
+- **DP‑80‑05 — Time goal met.** Use the test seam to shorten `seed-time` to 2 minutes; verify `seed.goal_met{reason=time}`, `force-save=true` before stop, payload preserved. This is the sister of DP‑80‑04 and must be live — the time path is different code.
+- **DP‑80‑07 — Force‑stop seed on private tracker.** AskFirst confirmation + payload preserved + `force-save`. Security-relevant because it involves the payload‑preservation invariant.
+- **DP‑80‑08 — `bt-seed-unverified=true` warning.** Warning chip appears, `seed.unverified_warning` journaled, no auto‑disable.
+- **DP‑80‑09 — Queue regression (0.77).** Replay DP‑77‑01 with F21 present. This is the regression that proves F21 did not break 0.77's T3.
+- **DP‑80‑10 — Doctor sees seeding state.** Doctor card shows `seeding_stalled` (Suggest), no auto‑pause; confirms the F1 read‑only interaction.
+- **DP‑80‑11 — Profile Locked seed goal preserved.** Lock a seed goal in F8, switch profile in F9, verify Locked survives. The cross-feature interaction that F9 and F21 share.
+- **DP‑80‑12 — Unlimited warning.** Add with `ratio=0.0, seed-time=0`, verify one-time warning, verify persistence flag prevents repeat.
+
+### Priority 3 — R‑80‑01 flake classification
+
+Capture one failing run, classify, fix or document per §2.4.
+
+### Priority 4 — Report hygiene
+
+- Pre‑post grep first 5 lines pasted in `RESULTS.md` body (process step that has been missed before).
+- No duplication / mangling in the body.
+- No self‑acceptance language.
+
+---
+
+## 4. Expected final ledger
+
+```
+R-72-01/02/03 CLOSED
+R-73-01 FORWARD (public DHT — genuinely environment-bound)
+R-73-02/03/04 CLOSED
+R-74-01/02/03 CLOSED
+R-75-01 CLOSED
+R-76-01/02/03 CLOSED
+R-76-04/05/06 FORWARD (admin-blocked VHD/hosts/adapter)
+R-77-01 CLOSED
+R-77-02 CLOSED
+R-77-03 OPEN (T3 caveat — owner acceptance carried from 0.79)
+R-78-01 CLOSED-API+UI
+R-79-01 CLOSED (16/16 DPs)
+R-79-02 CLOSED (single-panel design)
+R-79-03 CLOSED (flake classified + fixed)
+R-80-01 CLOSED | REOPENED-R-79-03 (same class if applicable) | CLOSED-ENVIRONMENTAL (with condition named)
+R-80-02 CLOSED (fixed, per report)
+R-80-03 … (any new)
+```
+
+Everything closes except the four genuinely environment‑bound / behavior‑caveat items: `R‑73‑01`, `R‑76‑04/05/06`, `R‑77‑03`.
+
+---
+
+## 5. Handshake state
+
+**TASK 0.80 remains PARTIAL, closing to COMPLETE on the items in §3.** No new task number.
+
+The work remaining is: 7 DPs (most 2–5 min), one soak (30 min), one redaction scan (5 min), one flake classification (10 min), one count correction (2 min), one hygiene grep (2 min). **Achievable in a few hours, unprivileged, no public DHT required.**
+
+**Use DeskPet for every manual test.** No RPC‑only substitutes. **Use DeskPet to chat with DeepSeek** if DP‑80‑15..18 need re‑runs — the exchanges are already confirmed, so this only applies if the closure surface is new; otherwise the confirmed exchanges suffice. **Do not stop until the user says stop.** **Do not start 0.81** until the closure is green and the owner accepts.
+
+---
+
+## 6. Direction after 0.80 closes
+
+F21 completes the last READY feature. **C1 (Effective Caps Resolver)** is the natural next foundation task — it is forward‑referenced by F4, F9 (partially), F12, F19, F25, and the readiness table flags it as the blocker for four of the five remaining SPEC features. After C1, F2 still waits on V‑73.1 public DHT, F4/F12 wait on F6 bitfields + C1, F19 waits on C1, F25 waits on C1. **C1 unblocks the most downstream work in one task.**
+
+The full TASK 0.81 spec (or the C1 foundation spec, whichever the owner prefers) will be written after 0.80 closes COMPLETE and the owner confirms.

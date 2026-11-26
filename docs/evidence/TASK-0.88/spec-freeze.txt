@@ -1,0 +1,24 @@
+TASK 0.88 spec freeze
+Spec ID: TASK-0.88-SPEC
+Author: Qwen
+Date: 2026-11-22
+Source: Qwen conversation e650472e-41cc-4002-9e65-48c610201f6c (captured verbatim)
+Reviewer model note: Qwen3.8-Max daily limit reached mid-adjudication; adjudication continued under Qwen3.7-Plus in the same conversation (disclosed and acknowledged).
+
+v1.0 (pre-adjudication):
+  Bytes (UTF-8): 25479
+  Chars: 24981
+  SHA256: 43A0208D1992FD307B97A06E0EC651F26F01005498A32C4303FC3E8C98E3D228
+
+v1.1 (CURRENT — authoritative after §0 CR adjudication):
+  Bytes (UTF-8): 29156
+  Chars: 28631
+  SHA256: CEBE71E871BBAA533938DBEEDCF1FBE5A2D6689D1A463709E3FA822012905C79
+  Amendments: AD-88-01 (PEX/LSD advisory only), AD-88-02 (additive tracker substitution), AD-88-03 (legend F2 + PANEL-SWARM), AD-88-04 (TorrentPrivacy tri-state fail-safe), AD-88-05 (Phase 2 records NOTE). All APPROVED Option 1.
+
+§0.4 encoding scan: build/encoding-scan.txt (CLEAN — only pattern-definition line hits).
+§0 binding: B1–B20; B2 detection-path verdict = option (b) stall heuristic validated (precise tracker-failure signal absent).
+§5 IDs frozen: 56 unique pins R-88-01..R-88-56 (42 unit + 14 integration), integration set {09,13,17,23,24,25,28,29,31,32,36,37,38,55}. Re-count on v1.1: 56 unique IDs, 0 missing.
+§6 frozen: 20 DPs (6 UI / 6 REAL-ENGINE / 8 API).
+Frozen baseline: Core 2256 + Installer 4.
+Soak: RES-88-01 DEFERRED-BY-OWNER per AD-82-02 (recorded, not waived).

@@ -1,0 +1,25 @@
+TASK 0.91 spec freeze
+Spec ID: TASK-0.91-SPEC
+Feature ID: F13 (Interactive Stream Variant Picker), namespace A
+Author: Qwen
+Date: 2026-11-22
+Source: Qwen conversation e650472e-41cc-4002-9e65-48c610201f6c (captured verbatim).
+
+v1.0 (pre-adjudication):
+  Bytes (UTF-8): 20002
+  Chars: 19579
+  SHA256: D480C9A55AB65F63C8CEE669D7BFBF60C519D30376BA62BDC5E5F4957E55BBCC
+
+v1.1 (CURRENT — authoritative after §0 CR adjudication):
+  Bytes (UTF-8): 23995
+  Chars: 23525
+  SHA256: 2742EC76862AA6B424F0460BA9C266D5628B2B2A49DBB8C7829CA5819430385E
+  Amendments: AD-91-01 (read-only metadata helper), AD-91-02 (F13 + PANEL-VARIANT-PICKER), AD-91-03 (§6 6/5/9 + R-91 prefix), AD-91-04 (baseline 2429→2484), AD-91-05 (File Info trigger + eager-start suppression), AD-91-06 (DashTextId reused for DASH+HLS). All APPROVED.
+
+§0.4 encoding scan: build/encoding-scan.txt (CLEAN — only pattern-definition line hits; header previously said TASK 0.90, stale wording disclosed).
+§0 binding: B1–B19; capability verdicts recorded (DASH/HLS metadata gaps, File Info trigger, Dash*Id persistence).
+§5 frozen: 55 pins (41 unit + 14 integration), integration set {07,10,13,16,19,22,25,28,31,34,37,40,43,46}. Re-count v1.1: 55 unique IDs, 0 missing.
+§6 frozen: 20 DPs (6 UI / 5 REAL-ENGINE / 9 API) after AD-91-03.
+Baseline: Core 2429 + Installer 4 (0.90). Expected post-0.91: Core 2484 + Installer 4.
+TRX artifacts unavailable for independent re-verification at binding time — evidence-doc-derived baseline disclosed.
+Soak: RES-91-01 DEFERRED-BY-OWNER per AD-82-02 (recorded, not waived).

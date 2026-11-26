@@ -1,0 +1,16 @@
+Reviewer adjudication for TASK 0.99 — CR-F29-05 (OS readback)
+Source: Gemini (gemini.google.com), substitute reviewer. Filed after issuance; no verdict self-attributed. 2026-11-24.
+
+AD-F29-05: APPROVED — Option 1.
+
+Rationale:
+- Wired-production proof already established: real shipped exe in disposable --test-mode --test-profile proved the OFF contract (DEFAULT_OFF=true, AUMID_EXISTS_BEFORE=false), the ON transition (TRY_SAVE_ON=true, AUMID_EXISTS_AFTER=true), ToastNotifier.Show() acceptance (EMIT_RESULT=true, NATIVE_EMIT_COUNT=1), deterministic Tag/Group, activation validation, clean teardown with production untouched. All 50 pins and 3,032 tests pass, 0 build errors.
+- Option 2 rejected on risk/fidelity: injecting Start Menu .lnk creation and COM activator registration solely in --test-mode introduces host-OS side-effect risk and tests a registration path differing from production; Focus Assist/policy suppression remains a disclosed CANNOT that can still yield empty readback.
+- Option 3 unnecessary: downgrading F29 to PARTIAL is disproportionate when core emission is verified end-to-end and the readback failure is honestly recorded.
+
+§10 Evidence Assembly Ruling:
+- Scoped REAL-ENGINE claim: limit native-toast REAL-ENGINE proof to Show() acceptance, AUMID registration, deterministic Tag/Group, activation validation, clean teardown.
+- Honest limit: record History.GetHistory(_aumid) readback (READBACK_TAG_COUNT=0, READBACK_HAS_EMITTED_TAG=false) explicitly as a PARTIAL sub-DP / honest OS-environment limit tied to CR-F29-05 follow-up. No fabricated or implied OS-readback claim.
+- Witness integrity: retain native-toast-smoke.json (RESULT=fail on readback check) and CR-F29-05.md as linked artifacts in §10.
+
+Adjudication only — no acceptance granted. Owner acceptance pending.

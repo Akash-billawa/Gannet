@@ -1,0 +1,19 @@
+# TASK 0.84 — §10 round-2 posting outcome (Qwen reviewer)
+
+The implementer filing `s10-round2-post.txt` was posted successfully to the existing Qwen conversation at
+`https://chat.qwen.ai/c/e650472e-41cc-4002-9e65-48c610201f6c` (QA: browse tab, confirmed by the message
+appearing in the conversation and the send button action).
+
+No new reviewer ruling was produced: the service returned
+
+> "You've reached today's Qwen4-Max limit. Upgrade your membership or switch to another model above to continue."
+
+Consequences (recorded, not waived):
+- §7 standing remains **2/2 CONFIRMED** (the previous ruling, before the limit).
+- AD-84-02 (E-84-08 release-step semantics; E-84-09 `watchdog.signal_restored`) remains **PENDING reviewer
+  ratification**. The implementer has posted the chosen semantics and implemented the restoration event,
+  explicitly flagged as pending ratification; no self-acceptance.
+- All functional/UI DPs, gates, stress and the shipped-app DP-09 re-run are already green and unaffected by
+  this external limit.
+
+Timestamp of filing: 2026-11-22 (UTC). No self-acceptance was recorded.

@@ -1,0 +1,11 @@
+{
+  "name": "S1 \u2014 500 evaluations with varying factor availability",
+  "evaluations": 500,
+  "published": 500,
+  "suppressed": 0,
+  "journal_emissions": 17,
+  "rpc_calls": 0,
+  "jitter_disclosure": "500 evals at 1500ms; availability held in 50-eval windows (seeders 0/40, totalLength 0/100000); journal is change-only per torrent",
+  "per_eval_flood": false,
+  "verdict": "PASS"
+}

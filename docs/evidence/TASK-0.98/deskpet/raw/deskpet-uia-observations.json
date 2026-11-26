@@ -1,0 +1,85 @@
+{
+  "schema": "TASK-0.98/DESKPET-UIA/v1",
+  "mode": "foreground",
+  "mode_basis": "Task directive: 'use DeskPet foreground for UI observation (mandatory for UI DPs)'. DeskPet execution mode set via deskpet_environment set_execution_mode=foreground at session start.",
+  "tool": "DeskPet foreground UIA (deskpet_inspect / deskpet_environment list_windows)",
+  "target_process": "Only windows whose processId is a process started by this evidence run were inspected or acted on. User-owned production PID 26724 (C:\\Program Files\\ReaDM) and r98ui-build PID 14520 were left untouched.",
+  "snapshots": [
+    {
+      "snapshotId": "snap_375",
+      "capturedAtUtc": "2026-11-22T23:56:56.2155142+00:00",
+      "hwnd": 10816084,
+      "processId": 47488,
+      "window_title": "Final Soak",
+      "scenario": "A",
+      "elementCount": 18,
+      "isPartial": false,
+      "isUiaDeadEnd": false,
+      "virtualizationWarning": "Container controls (Tab/List/Tree) detected. Some items may be virtualized by the UI framework until activated or scrolled into view.",
+      "scrollState": { "scrollPosition": 0, "scrollMax": 97.69, "verticalPercent": 0, "verticallyScrollable": true },
+      "new_soak_automation_ids_observed": [
+        "SoakPanelDialog", "SoakMasterToggle", "SoakStartButton", "SoakStopButton",
+        "SoakMatrixReport", "SoakHonestLimits", "SoakWorkloadBox"
+      ],
+      "soak_workload_box_value": "200",
+      "res_matrix_list_items_observed_in_viewport": [
+        "RES-82-01", "RES-83-01", "RES-84-01", "RES-85-01", "RES-86-01",
+        "RES-87-01", "RES-88-01", "RES-89-01", "RES-90-01", "RES-91-01"
+      ],
+      "res_matrix_list_items_below_viewport": ["RES-92-01", "RES-93-01", "RES-94-01", "RES-95-01", "RES-96-01", "RES-97-01"],
+      "res_item_text_verbatim_example": "RES-82-01  |  Discharged  |  discharged_by_final_soak_execution",
+      "honest_limits_text_automation_id": "SoakHonestLimits",
+      "screenshot": "deskpet/raw/scenario-A-soakpanel.png"
+    },
+    {
+      "snapshotId": "snap_377",
+      "capturedAtUtc": "2026-11-22T23:57:09.8597374+00:00",
+      "hwnd": 15143114,
+      "processId": 47488,
+      "window_title": "ReaDM (main window)",
+      "scenario": "A",
+      "find": "AddUrlButton",
+      "pre_existing_at_id_observed": { "automationId": "AddUrlButton", "name": "Add URL", "controlType": "Button", "patterns": ["Invoke"] },
+      "isUiaDeadEnd": false,
+      "note": "Pre-existing AT-13 control still present with unchanged name and AutomationId after the final-soak run. No rebind observed."
+    },
+    {
+      "snapshotId": "snap_378",
+      "capturedAtUtc": "2026-11-22T23:57:26.8248002+00:00",
+      "hwnd": 10816084,
+      "processId": 47488,
+      "window_title": "Final Soak",
+      "scenario": "A",
+      "elementCount": 25,
+      "isPartial": false,
+      "isUiaDeadEnd": false,
+      "full_capture": true,
+      "screenshot": "deskpet/raw/scenario-A-soakpanel-full.png",
+      "screenshot_pixels": "760x560",
+      "new_soak_automation_ids_observed": [
+        "SoakPanelDialog", "SoakMasterToggle", "SoakStartButton", "SoakStopButton",
+        "SoakMatrixReport", "SoakHonestLimits", "SoakWorkloadBox"
+      ],
+      "disclosure_uia_projection_limit": "SoakPanel.xaml declares 8 explicit AutomationProperties.AutomationId values (SoakPanelDialog, SoakMasterToggle, SoakDashboard, SoakStartButton, SoakStopButton, SoakMatrixReport, SoakExistingUINote, SoakHonestLimits). DeskPet foreground UIA enumerated 6 of those 8 plus an auto-derived 9th id 'SoakWorkloadBox' (TextBox x:Name with no explicit AutomationId). The two TextBlock ids SoakDashboard and SoakExistingUINote have their Text set in SoakPanel.xaml.cs:29-35 and :115-118 but were not enumerated by the DeskPet UIA projection at capture time. This is disclosed as an OBSERVATION LIMITATION, not a panel failure and not a missing id. Source declaration is verified in deskpet/raw/static-source-checks.json."
+    },
+    {
+      "snapshotId": "snap_381",
+      "capturedAtUtc": "2026-11-22T23:59:54.9582137+00:00",
+      "hwnd": 10881620,
+      "processId": 41568,
+      "window_title": "Final Soak",
+      "scenario": "B",
+      "elementCount": 18,
+      "isPartial": false,
+      "isUiaDeadEnd": false,
+      "new_soak_automation_ids_observed": [
+        "SoakPanelDialog", "SoakMasterToggle", "SoakStartButton", "SoakStopButton",
+        "SoakMatrixReport", "SoakHonestLimits", "SoakWorkloadBox"
+      ],
+      "soak_workload_box_value": "200",
+      "screenshot": "deskpet/raw/scenario-B-soakpanel.png",
+      "disclosure_panel_textbox_vs_cli": "The panel's SoakWorkloadBox shows the XAML default '200' in both scenarios. The evidence workload is injected via the --smoke-soak-workload CLI switch (200 in A, 5000 in B), not through the panel TextBox. This is a harness source label, not a tier; the measured event counts come from the shipped SoakService readback in the scenario reports."
+    }
+  ],
+  "process_hygiene": "Only PIDs 47488 (scenario A) and 41568 (scenario B), both started by this evidence run from C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-engine-build\\ReaDM.Shell.exe, were closed (both via CloseMainWindow, graceful). Pre-existing PIDs 26724 and 14520 were never focused, clicked, closed or otherwise acted on."
+}

@@ -1,0 +1,11 @@
+{
+  "schema": "TASK-0.94/STRESS-S1/v1",
+  "scenario": "200 user-initiated bounded crawl intents \u002B scope exhaustion",
+  "invocations": 200,
+  "started": 200,
+  "stopped": 200,
+  "journal_started": 200,
+  "journal_exhausted": 200,
+  "background_polling": 0,
+  "result": "PASS"
+}

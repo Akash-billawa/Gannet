@@ -1,0 +1,508 @@
+{
+  "schema": "TASK-0.91/REAL-ENGINE/v1",
+  "tier": "REAL-ENGINE",
+  "generated_utc": "2026-11-22T13:08:01Z",
+  "dp": {
+    "DP-07": {
+      "tier": "REAL-ENGINE",
+      "composition": "shipped",
+      "composition_qualifier": "shipped",
+      "tier_qualifier": "SHIPPED composition root (Release ReaDM.Shell.exe built from the UPDATED repository source to a temp -o output directory q91-shipped-rerun4 because user-owned production ReaDM.Shell processes held in-place file locks; TEST-MODE-ONLY trigger; REAL locally-served DASH MPD / HLS master playlist stream content; File Info dialog driven through the SHIPPED OpenFileInfoDialog path so the fixed EagerStartHook is exercised; no harness-composed feature logic; selection driven through the shipped PickerService affordance)",
+      "captured_utc": "2026-11-22T13:08:01Z",
+      "claim": "DP-07 (GOV-83-03/G14, load-bearing): shipped app + real locally-served DASH/HLS stream; picker invoked from the File Info flow; user selection recorded; real pipeline driven via Dash*Id fields (persisted-row readback + hook audit); eager start suppressed until selection/default. Composition qualifier 'shipped'.",
+      "verdict": "PASS",
+      "measured": {
+        "dash": {
+          "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df",
+          "TEST_MODE_ENABLED": "True",
+          "HOST_WIRED": "True",
+          "SCENARIO_ARG": "dash",
+          "FILEINFO_PUBLISHER_SOURCE_ANCHOR": "MainWindow.xaml.cs:3878-3894 RunFileInfoResult -> VariantSelectionRequested.Invoke(result.Url,request) BEFORE AddDownloadAsync; :3618-3636 EagerStartHook returns null for .mpd/.m3u8 when picker enabled; :3882-3906 pickerPending -> Deferred=!startNow||pickerPending; DownloadManager.cs:121-123/146 VariantHoldReleaseHook, :4028-4039 ReleaseVariantHoldRow clears IsHeld/IsDeferred + Resume; VariantPickerHost.cs:45/62 release on default/selection",
+          "FILEINFO_PUBLISHED_REQUEST_COUNT": "1",
+          "FILEINFO_PUBLISHED_REQUEST_DETAILS": "published_id=http://127.0.0.1:32086/dash/manifest.mpd;download_id=http://127.0.0.1:32086/dash/manifest.mpd;kind=Dash;eager_blocked=True;reason=file-info-pre-download",
+          "EAGER_ROW_COUNT_AT_PUBLISH": "0",
+          "EAGER_ROW_STATES_AT_PUBLISH": "",
+          "EAGER_ROW_SUPPRESSED_AT_PUBLISH": "True",
+          "WAIT_TICKS": "1",
+          "ROW_COUNT": "1",
+          "ROW_ID": "manifest.mpd",
+          "ROW_URL": "http://127.0.0.1:32086/dash/manifest.mpd",
+          "ROW_STATE_BEFORE_PICKER": "Paused",
+          "PICKER_REQUESTED": "True",
+          "REQUEST_COUNT_DELTA": "1",
+          "EAGER_START_BLOCKED_FLAG": "True",
+          "ROW_STATE_AFTER_SHOW": "Paused",
+          "EAGER_START_SUPPRESSED": "True",
+          "SELECTION_BEFORE_RECORD": "none",
+          "SELECTION_SOURCE": "picker",
+          "SELECTION_AUDIO_ID": "audio-en",
+          "SELECTION_TEXT_ID": "text-en",
+          "SELECTION_COUNT": "1",
+          "JOURNAL_EMISSION_DELTA": "2",
+          "ROW_DASH_AUDIO_ID_READBACK": "audio-en",
+          "ROW_DASH_TEXT_ID_READBACK": "text-en",
+          "DOWNLOADS_JSON": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\\downloads.json",
+          "DOWNLOADS_JSON_EXISTS": "True",
+          "PERSISTED_AUDIO_ID_FIELD_PRESENT": "True",
+          "PERSISTED_TEXT_ID_FIELD_PRESENT": "True",
+          "PERSISTED_HELD_FIELD_PRESENT": "True",
+          "PERSISTED_DEFERRED_FIELD_PRESENT": "True",
+          "HOLD_RELEASE_AUDIT_LINES": "2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing",
+          "RELEASE_WAIT_TICKS": "0",
+          "ROW_IS_HELD_BEFORE": "True",
+          "ROW_IS_DEFERRED_BEFORE": "False",
+          "CONFIRMED_ROW_HELD_BEFORE_SELECTION": "True",
+          "ROW_STATE_AFTER_RELEASE": "Probing",
+          "ROW_IS_HELD_AFTER_RELEASE": "False",
+          "ROW_IS_DEFERRED_AFTER_RELEASE": "False",
+          "HOLD_RELEASED": "True",
+          "ROW_STARTED_AFTER_RELEASE": "True",
+          "PICKER_AUDIT_LINES": "2026-11-22T13:07:57.7347412Z pid=33444 picker: selection gid= audio=audio-en text=text-en source=picker ; 2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing",
+          "DONE": "1"
+        },
+        "hls": {
+          "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab970456f8a0407ba0b8e75e1f4ee6e3",
+          "TEST_MODE_ENABLED": "True",
+          "HOST_WIRED": "True",
+          "SCENARIO_ARG": "hls",
+          "FILEINFO_PUBLISHER_SOURCE_ANCHOR": "MainWindow.xaml.cs:3878-3894 RunFileInfoResult -> VariantSelectionRequested.Invoke(result.Url,request) BEFORE AddDownloadAsync; :3618-3636 EagerStartHook returns null for .mpd/.m3u8 when picker enabled; :3882-3906 pickerPending -> Deferred=!startNow||pickerPending; DownloadManager.cs:121-123/146 VariantHoldReleaseHook, :4028-4039 ReleaseVariantHoldRow clears IsHeld/IsDeferred + Resume; VariantPickerHost.cs:45/62 release on default/selection",
+          "FILEINFO_PUBLISHED_REQUEST_COUNT": "1",
+          "FILEINFO_PUBLISHED_REQUEST_DETAILS": "published_id=http://127.0.0.1:32086/hls/master.m3u8;download_id=http://127.0.0.1:32086/hls/master.m3u8;kind=Dash;eager_blocked=True;reason=file-info-pre-download",
+          "EAGER_ROW_COUNT_AT_PUBLISH": "0",
+          "EAGER_ROW_STATES_AT_PUBLISH": "",
+          "EAGER_ROW_SUPPRESSED_AT_PUBLISH": "True",
+          "WAIT_TICKS": "1",
+          "ROW_COUNT": "1",
+          "ROW_ID": "master.m3u8",
+          "ROW_URL": "http://127.0.0.1:32086/hls/master.m3u8",
+          "ROW_STATE_BEFORE_PICKER": "Paused",
+          "PICKER_REQUESTED": "True",
+          "REQUEST_COUNT_DELTA": "1",
+          "EAGER_START_BLOCKED_FLAG": "True",
+          "ROW_STATE_AFTER_SHOW": "Paused",
+          "EAGER_START_SUPPRESSED": "True",
+          "SELECTION_BEFORE_RECORD": "none",
+          "SELECTION_SOURCE": "picker",
+          "SELECTION_AUDIO_ID": "aud-en",
+          "SELECTION_TEXT_ID": "",
+          "SELECTION_COUNT": "1",
+          "JOURNAL_EMISSION_DELTA": "2",
+          "ROW_DASH_AUDIO_ID_READBACK": "aud-en",
+          "ROW_DASH_TEXT_ID_READBACK": "",
+          "DOWNLOADS_JSON": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab970456f8a0407ba0b8e75e1f4ee6e3\\downloads.json",
+          "DOWNLOADS_JSON_EXISTS": "True",
+          "PERSISTED_AUDIO_ID_FIELD_PRESENT": "True",
+          "PERSISTED_TEXT_ID_FIELD_PRESENT": "True",
+          "PERSISTED_HELD_FIELD_PRESENT": "True",
+          "PERSISTED_DEFERRED_FIELD_PRESENT": "True",
+          "HOLD_RELEASE_AUDIT_LINES": "2026-11-22T13:08:00.2247305Z pid=29152 picker: hold released id=master.m3u8 state=Probing",
+          "RELEASE_WAIT_TICKS": "0",
+          "ROW_IS_HELD_BEFORE": "True",
+          "ROW_IS_DEFERRED_BEFORE": "False",
+          "CONFIRMED_ROW_HELD_BEFORE_SELECTION": "True",
+          "ROW_STATE_AFTER_RELEASE": "Probing",
+          "ROW_IS_HELD_AFTER_RELEASE": "False",
+          "ROW_IS_DEFERRED_AFTER_RELEASE": "False",
+          "HOLD_RELEASED": "True",
+          "ROW_STARTED_AFTER_RELEASE": "True",
+          "PICKER_AUDIT_LINES": "2026-11-22T13:08:00.1833617Z pid=29152 picker: selection gid= audio=aud-en text= source=picker ; 2026-11-22T13:08:00.2247305Z pid=29152 picker: hold released id=master.m3u8 state=Probing",
+          "DONE": "1"
+        },
+        "dash_readback": {
+          "downloads_json_dash_ids": [
+            {
+              "DashAudioId": "audio-en",
+              "DashTextId": "text-en",
+              "Url": "http://127.0.0.1:32086/dash/manifest.mpd",
+              "Held": false,
+              "IsDeferred": false,
+              "State": 5
+            }
+          ],
+          "journal_picker": {
+            "picker.shown": [
+              {
+                "ts": "2026-11-22T13:07:57.7142021+00:00",
+                "torrent_id": "manifest.mpd",
+                "evidence": "{\"kind\":\"Dash\",\"audio_count\":2,\"subtitle_count\":1,\"parse_succeeded\":true,\"eager_start_blocked\":true}"
+              }
+            ],
+            "picker.variant_selected": [
+              {
+                "ts": "2026-11-22T13:07:57.7180952+00:00",
+                "torrent_id": "manifest.mpd",
+                "evidence": "{\"audio_id\":\"audio-en\",\"text_id\":\"text-en\",\"selection_source\":\"picker\"}"
+              }
+            ],
+            "picker.audio_extracted": [],
+            "picker.config_changed": [],
+            "picker.flag_changed": []
+          }
+        },
+        "hls_readback": {
+          "downloads_json_dash_ids": [
+            {
+              "DashAudioId": "aud-en",
+              "DashTextId": null,
+              "Url": "http://127.0.0.1:32086/hls/master.m3u8",
+              "Held": false,
+              "IsDeferred": false,
+              "State": 5
+            }
+          ],
+          "journal_picker": {
+            "picker.shown": [
+              {
+                "ts": "2026-11-22T13:08:00.1713651+00:00",
+                "torrent_id": "master.m3u8",
+                "evidence": "{\"kind\":\"Hls\",\"audio_count\":2,\"subtitle_count\":0,\"parse_succeeded\":true,\"eager_start_blocked\":true}"
+              }
+            ],
+            "picker.variant_selected": [
+              {
+                "ts": "2026-11-22T13:08:00.1732152+00:00",
+                "torrent_id": "master.m3u8",
+                "evidence": "{\"audio_id\":\"aud-en\",\"selection_source\":\"picker\"}"
+              }
+            ],
+            "picker.audio_extracted": [],
+            "picker.config_changed": [],
+            "picker.flag_changed": []
+          }
+        },
+        "shipped_composition_anchors": "SettingsService.cs:167 Picker=new VariantPickerHost(ProfileRoot.Root,_journal); VariantPickerHost.cs:21 static VariantSelectionRequested edge; :27 SelectionPublished subscribe; :57 DownloadManager.ApplyVariantSelection; DownloadManager.cs:114/116-118 VariantSelectionHook; :140 bind; :4021-4030 ApplyVariantSelectionToRow writes DashAudioId/DashTextId + _persist + audit; MainWindow.xaml.cs:3590-3636 OpenFileInfoDialog sets the FIXED dialog.EagerStartHook (returns null for .mpd/.m3u8 when picker enabled) \u2014 exercised by the test-mode hook via eagerStart=true; :3878-3894 RunFileInfoResult PUBLISHES VariantSelectionRequested(result.Url, request) before AddDownloadAsync; :3882-3906 pickerPending -> Deferred=!startNow||pickerPending; :3807-3818 Deferred -> AddFromUrlDeferredAsync (DownloadManager.cs:744-751) -> EnqueueDeferred (:830-843) => Queued/IsDeferred; :3907 Deferred=!startNow&&!pickerPending, Held=pickerPending -> :3795-3797 request.Held -> DownloadManager.AddFromUrlHeldAsync (:758-785) => IsHeld=true, Paused; DownloadManager.cs:121-123/146 VariantHoldReleaseHook -> :4049-4062 ReleaseVariantHoldRow clears IsHeld/IsDeferred and calls Resume UNCONDITIONALLY; Resume (:4418-4435) handles Paused and Queued, clears IsDeferred, jump-fronts the lane and pumps; VariantPickerHost.cs:45/62 release on default/selection; :4807-4821 OnOpenPicker builds an EMPTY enumeration.",
+        "clause_results": {
+          "publisher_present_in_file_info_flow": {
+            "verdict": "PROVEN",
+            "source_anchor": "MainWindow.xaml.cs:3878-3894 RunFileInfoResult -> VariantSelectionRequested.Invoke(result.Url, request) before AddDownloadAsync",
+            "runtime_dash": {
+              "FILEINFO_PUBLISHED_REQUEST_COUNT": "1",
+              "FILEINFO_PUBLISHED_REQUEST_DETAILS": "published_id=http://127.0.0.1:32086/dash/manifest.mpd;download_id=http://127.0.0.1:32086/dash/manifest.mpd;kind=Dash;eager_blocked=True;reason=file-info-pre-download"
+            },
+            "runtime_hls": {
+              "FILEINFO_PUBLISHED_REQUEST_COUNT": "1",
+              "FILEINFO_PUBLISHED_REQUEST_DETAILS": "published_id=http://127.0.0.1:32086/hls/master.m3u8;download_id=http://127.0.0.1:32086/hls/master.m3u8;kind=Dash;eager_blocked=True;reason=file-info-pre-download"
+            }
+          },
+          "eager_start_suppressed_until_selection": {
+            "verdict": "PROVEN",
+            "before_selection_held_paused": {
+              "verdict": "MET",
+              "note": "EAGER_START_SUPPRESSED=True, ROW_STATE_BEFORE_PICKER=Paused, ROW_IS_HELD_BEFORE=True, ROW_IS_DEFERRED_BEFORE=False and CONFIRMED_ROW_HELD_BEFORE_SELECTION=True in BOTH runs: the confirmed row is held/paused, not Running and not Queued. The provisional eager row is also suppressed (0 rows at publish).",
+              "runtime_dash": {
+                "EAGER_START_SUPPRESSED": "True",
+                "ROW_STATE_BEFORE_PICKER": "Paused",
+                "ROW_IS_HELD_BEFORE": "True",
+                "ROW_IS_DEFERRED_BEFORE": "False",
+                "CONFIRMED_ROW_HELD_BEFORE_SELECTION": "True",
+                "EAGER_ROW_COUNT_AT_PUBLISH": "0"
+              },
+              "runtime_hls": {
+                "EAGER_START_SUPPRESSED": "True",
+                "ROW_STATE_BEFORE_PICKER": "Paused",
+                "ROW_IS_HELD_BEFORE": "True",
+                "ROW_IS_DEFERRED_BEFORE": "False",
+                "CONFIRMED_ROW_HELD_BEFORE_SELECTION": "True",
+                "EAGER_ROW_COUNT_AT_PUBLISH": "0"
+              }
+            },
+            "after_selection_row_started": {
+              "verdict": "MET",
+              "runtime_dash": {
+                "HOLD_RELEASED": "True",
+                "ROW_STATE_AFTER_RELEASE": "Probing",
+                "ROW_STARTED_AFTER_RELEASE": "True",
+                "RELEASE_WAIT_TICKS": "0",
+                "ROW_IS_HELD_AFTER_RELEASE": "False",
+                "ROW_IS_DEFERRED_AFTER_RELEASE": "False",
+                "HOLD_RELEASE_AUDIT_LINES": "2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing"
+              },
+              "runtime_hls": {
+                "HOLD_RELEASED": "True",
+                "ROW_STATE_AFTER_RELEASE": "Probing",
+                "ROW_STARTED_AFTER_RELEASE": "True",
+                "RELEASE_WAIT_TICKS": "0",
+                "ROW_IS_HELD_AFTER_RELEASE": "False",
+                "ROW_IS_DEFERRED_AFTER_RELEASE": "False",
+                "HOLD_RELEASE_AUDIT_LINES": "2026-11-22T13:08:00.2247305Z pid=29152 picker: hold released id=master.m3u8 state=Probing"
+              },
+              "note": "After the selection the hold flags are cleared (IsHeld=false, IsDeferred=false), the shipped audit row reads 'picker: hold released ... state=Probing', and the row is Probing/started with RELEASE_WAIT_TICKS=0 in BOTH runs."
+            }
+          }
+        }
+      },
+      "readback": {
+        "source": "SHIPPED app's OWN picker-report witness + its OWN persisted downloads.json + store-audit.log + journal/observer-journal.db picker.* rows, read back by the harness from the disposable profile",
+        "composition": "shipped",
+        "qualifier": "shipped"
+      },
+      "proven_subset": [
+        "SHIPPED composition root created the real VariantPickerHost (HOST_WIRED=True, TEST_MODE_ENABLED=True).",
+        "CLAUSE (a) PROVEN: the File Info flow PUBLISHES the picker request. Source anchor MainWindow.xaml.cs:3878-3894; runtime FILEINFO_PUBLISHED_REQUEST_COUNT=1 in BOTH runs with published_id/download_id equal to the real stream URL, eager_blocked=True, reason='file-info-pre-download'.",
+        "CLAUSE (b) BEFORE-SELECTION MET: the fixed EagerStartHook suppresses the provisional eager row (EAGER_ROW_COUNT_AT_PUBLISH=0, EAGER_ROW_SUPPRESSED_AT_PUBLISH=True) and the CONFIRMED row is held/paused before selection (ROW_STATE_BEFORE_PICKER=Paused, ROW_IS_HELD_BEFORE=True, ROW_IS_DEFERRED_BEFORE=False, CONFIRMED_ROW_HELD_BEFORE_SELECTION=True, EAGER_START_SUPPRESSED=True) in BOTH runs.",
+        "CLAUSE (b) AFTER-SELECTION MET: HOLD_RELEASED=True with IsHeld=false / IsDeferred=false readback, the shipped audit row 'picker: hold released id=... state=Probing', and the row is started (ROW_STATE_AFTER_RELEASE=Probing, ROW_STARTED_AFTER_RELEASE=True, RELEASE_WAIT_TICKS=0) in BOTH runs.",
+        "Real stream added through the SHIPPED OpenFileInfoDialog -> RunFileInfoResult path and a real DownloadRow observed (ROW_ID=manifest.mpd / master.m3u8, ROW_URL = the real loopback stream URL).",
+        "Real picker request semantics (PICKER_REQUESTED=True, REQUEST_COUNT_DELTA=1, EAGER_START_BLOCKED_FLAG=True, journal picker.shown with eager_start_blocked=true).",
+        "NO automatic selection: SELECTION_BEFORE_RECORD=none for both runs.",
+        "Real user-affordance selection recorded via the shipped PickerService.RecordSelection(source='picker') (SELECTION_SOURCE=picker, SELECTION_COUNT=1, journal picker.variant_selected).",
+        "Selection drove the shipped Dash*Id persistence: row readback audio-en/text-en (DASH) and aud-en (HLS); downloads.json readback confirms the same; store-audit.log 'picker: selection' lines; journal evidence."
+      ],
+      "not_proven": [],
+      "blocker": "None remaining: both DP-07 clauses were measured true in both DASH and HLS runs of this fourth recheck.",
+      "reason": "Fourth DP-07 recheck: BOTH clauses are genuinely PROVEN from the shipped app's own readback. (a) The File Info flow publishes VariantSelectionRequested (source anchor + runtime count=1 in both runs). (b) Before selection the CONFIRMED row is Paused with IsHeld=true / IsDeferred=false (CONFIRMED_ROW_HELD_BEFORE_SELECTION=True, EAGER_START_SUPPRESSED=True), not Running and not Queued; after the user-affordance selection/default the hold is released and the row is started (ROW_STATE_AFTER_RELEASE=Probing, ROW_STARTED_AFTER_RELEASE=True, audit 'picker: hold released ... state=Probing', persisted Held=false/IsDeferred=false). No automatic selection (SELECTION_BEFORE_RECORD=none); selection persisted to DashAudioId/DashTextId. DP-07 is therefore PASS at REAL-ENGINE tier with composition qualifier 'shipped'. NO self-acceptance; owner acceptance pending."
+    },
+    "DP-08": {
+      "tier": "REAL-ENGINE",
+      "composition": "shipped",
+      "composition_qualifier": "shipped",
+      "tier_qualifier": "SHIPPED composition root (Release ReaDM.Shell.exe built from the UPDATED repository source to a temp -o output directory q91-shipped-rerun4 because user-owned production ReaDM.Shell processes held in-place file locks; TEST-MODE-ONLY trigger; REAL locally-served DASH MPD / HLS master playlist stream content; File Info dialog driven through the SHIPPED OpenFileInfoDialog path so the fixed EagerStartHook is exercised; no harness-composed feature logic; selection driven through the shipped PickerService affordance)",
+      "captured_utc": "2026-11-22T13:08:01Z",
+      "claim": "DP-08: real DASH manifest parsed by the SHIPPED read-only VariantMetadataHelper / DashManifestParser; audio and text tracks exposed with the fields the parser actually carries (no fabricated language/label for DASH audio \u2014 AD-91-01).",
+      "verdict": "PASS",
+      "measured": {
+        "dash": {
+          "DASH_MANIFEST_URI": "http://127.0.0.1:32086/dash/manifest.mpd",
+          "DASH_MANIFEST_SHA256": "CF8D0F74AE4388716CDCB1B904B154FDC17B9E0C69BBC6477DE36ED7E92698EC",
+          "DASH_PARSE_SUCCEEDED": "True",
+          "DASH_AUDIO_COUNT": "2",
+          "DASH_TEXT_COUNT": "1",
+          "DASH_AUDIO_TRACKS": "audio-en|audio|||125 kbps|True;audio-hi|audio|||62 kbps|False",
+          "DASH_TEXT_TRACKS": "text-en|subtitle|en|English|0 kbps|False",
+          "DASH_REASON": "dash-manifest"
+        },
+        "hls_run_same_dash_readback": {
+          "DASH_MANIFEST_URI": "http://127.0.0.1:32086/dash/manifest.mpd",
+          "DASH_MANIFEST_SHA256": "CF8D0F74AE4388716CDCB1B904B154FDC17B9E0C69BBC6477DE36ED7E92698EC",
+          "DASH_PARSE_SUCCEEDED": "True",
+          "DASH_AUDIO_COUNT": "2",
+          "DASH_TEXT_COUNT": "1",
+          "DASH_AUDIO_TRACKS": "audio-en|audio|||125 kbps|True;audio-hi|audio|||62 kbps|False",
+          "DASH_TEXT_TRACKS": "text-en|subtitle|en|English|0 kbps|False"
+        },
+        "parser_source_anchor": "DashManifest.cs:140-161 audio reps get Id/Bandwidth(Quality)/IsMain(role main) only (Language/Label empty); :145-149 text reps get Language/Label; VariantMetadataHelper.cs:13-23 maps only those fields."
+      },
+      "readback": {
+        "source": "SHIPPED app's picker-report witness (both runs) + real served MPD SHA-256",
+        "composition": "shipped"
+      },
+      "reason": "Real MPD (served over loopback, SHA CF8D0F74...98EC) parsed successfully: 2 audio tracks (audio-en 125 kbps IsDefault=True, audio-hi 62 kbps IsDefault=False) and 1 text track (text-en, language=en, label=English). DASH audio language/label are empty by design and are not claimed. Field-for-field match with the shipped parser's actual model."
+    },
+    "DP-09": {
+      "tier": "REAL-ENGINE",
+      "composition": "shipped",
+      "composition_qualifier": "shipped",
+      "tier_qualifier": "SHIPPED composition root (Release ReaDM.Shell.exe built from the UPDATED repository source to a temp -o output directory q91-shipped-rerun4 because user-owned production ReaDM.Shell processes held in-place file locks; TEST-MODE-ONLY trigger; REAL locally-served DASH MPD / HLS master playlist stream content; File Info dialog driven through the SHIPPED OpenFileInfoDialog path so the fixed EagerStartHook is exercised; no harness-composed feature logic; selection driven through the shipped PickerService affordance)",
+      "captured_utc": "2026-11-22T13:08:01Z",
+      "claim": "DP-09: real HLS master playlist parsed by the SHIPPED read-only helper; audio GROUP-ID/URI/DEFAULT exposed; HLS subtitles NOT claimed in-plan (on-demand sidecar).",
+      "verdict": "PASS",
+      "measured": {
+        "hls": {
+          "HLS_PLAYLIST_URI": "http://127.0.0.1:32086/hls/master.m3u8",
+          "HLS_PLAYLIST_SHA256": "5CC01271121901BAED88777CD4D947F0B6F26598A1E1C541FAF2BC482072E0EE",
+          "HLS_PARSE_SUCCEEDED": "True",
+          "HLS_AUDIO_COUNT": "2",
+          "HLS_AUDIO_TRACKS": "aud-en|audio||||True;aud-hi|audio||||False",
+          "HLS_SUBTITLE_IN_PLAN": "0",
+          "HLS_MEDIA_LINES": "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud-en\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,URI=\"audio-en.m3u8\" ; #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud-hi\",NAME=\"Hindi\",LANGUAGE=\"hi\",DEFAULT=NO,AUTOSELECT=YES,URI=\"audio-hi.m3u8\"",
+          "HLS_REASON": "hls-master (subtitles: on-demand sidecar)"
+        },
+        "dash_run_same_hls_readback": {
+          "HLS_PLAYLIST_URI": "http://127.0.0.1:32086/hls/master.m3u8",
+          "HLS_PLAYLIST_SHA256": "5CC01271121901BAED88777CD4D947F0B6F26598A1E1C541FAF2BC482072E0EE",
+          "HLS_PARSE_SUCCEEDED": "True",
+          "HLS_AUDIO_COUNT": "2",
+          "HLS_AUDIO_TRACKS": "aud-en|audio||||True;aud-hi|audio||||False",
+          "HLS_SUBTITLE_IN_PLAN": "0",
+          "HLS_MEDIA_LINES": "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud-en\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,URI=\"audio-en.m3u8\" ; #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud-hi\",NAME=\"Hindi\",LANGUAGE=\"hi\",DEFAULT=NO,AUTOSELECT=YES,URI=\"audio-hi.m3u8\""
+        },
+        "parser_source_anchor": "HlsPlaylist.cs:33-53 ParseAudioPlaylists resolves URI; VariantMetadataHelper.cs:28-50 maps GROUP-ID -> Id, default to first track (i==0), Language/Label deliberately empty; :55-77 ParseMediaGroups reads GROUP-ID only. NAME/LANGUAGE/AUTOSELECT present in raw text but NOT exposed (AD-91-01)."
+      },
+      "readback": {
+        "source": "SHIPPED app's picker-report witness (both runs) + real served playlist SHA-256 + raw #EXT-X-MEDIA lines",
+        "composition": "shipped"
+      },
+      "reason": "Real master playlist (SHA 5CC01271...E0EE) parsed: 2 audio tracks with GROUP-IDs aud-en/aud-hi; raw #EXT-X-MEDIA lines prove GROUP-ID, URI and DEFAULT=YES/NO are really present in the served content; helper maps GROUP-ID to Id and marks the DEFAULT=YES (first) track IsDefault=True. HLS_SUBTITLE_IN_PLAN=0 and reason 'hls-master (subtitles: on-demand sidecar)' \u2014 no in-plan subtitle claim. LIMITATION: helper infers default from first-track order (i==0), not by reading the DEFAULT attribute into a separate field, and NAME/LANGUAGE/AUTOSELECT are not exposed \u2014 disclosed, not claimed."
+    },
+    "DP-10": {
+      "tier": "REAL-ENGINE",
+      "composition": "shipped",
+      "composition_qualifier": "shipped",
+      "tier_qualifier": "SHIPPED composition root (Release ReaDM.Shell.exe built from the UPDATED repository source to a temp -o output directory q91-shipped-rerun4 because user-owned production ReaDM.Shell processes held in-place file locks; TEST-MODE-ONLY trigger; REAL locally-served DASH MPD / HLS master playlist stream content; File Info dialog driven through the SHIPPED OpenFileInfoDialog path so the fixed EagerStartHook is exercised; no harness-composed feature logic; selection driven through the shipped PickerService affordance)",
+      "captured_utc": "2026-11-22T13:08:01Z",
+      "claim": "DP-10: a real user-initiated selection is written to the persisted DownloadRow Dash*Id fields by the shipped SelectionPublished hook; independent readback of row, downloads.json, store-audit.log and journal confirms the exact selected ids (DashTextId reused for DASH text; HLS audio in DashAudioId).",
+      "verdict": "PASS",
+      "measured": {
+        "dash": {
+          "SELECTION_SOURCE": "picker",
+          "SELECTION_AUDIO_ID": "audio-en",
+          "SELECTION_TEXT_ID": "text-en",
+          "SELECTION_COUNT": "1",
+          "JOURNAL_EMISSION_DELTA": "2",
+          "ROW_DASH_AUDIO_ID_READBACK": "audio-en",
+          "ROW_DASH_TEXT_ID_READBACK": "text-en",
+          "DOWNLOADS_JSON": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\\downloads.json",
+          "DOWNLOADS_JSON_EXISTS": "True",
+          "PERSISTED_AUDIO_ID_FIELD_PRESENT": "True",
+          "PERSISTED_TEXT_ID_FIELD_PRESENT": "True",
+          "PICKER_AUDIT_LINES": "2026-11-22T13:07:57.7347412Z pid=33444 picker: selection gid= audio=audio-en text=text-en source=picker ; 2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing"
+        },
+        "hls": {
+          "SELECTION_SOURCE": "picker",
+          "SELECTION_AUDIO_ID": "aud-en",
+          "SELECTION_TEXT_ID": "",
+          "SELECTION_COUNT": "1",
+          "JOURNAL_EMISSION_DELTA": "2",
+          "ROW_DASH_AUDIO_ID_READBACK": "aud-en",
+          "ROW_DASH_TEXT_ID_READBACK": "",
+          "DOWNLOADS_JSON": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab970456f8a0407ba0b8e75e1f4ee6e3\\downloads.json",
+          "DOWNLOADS_JSON_EXISTS": "True",
+          "PERSISTED_AUDIO_ID_FIELD_PRESENT": "True",
+          "PERSISTED_TEXT_ID_FIELD_PRESENT": "True",
+          "PICKER_AUDIT_LINES": "2026-11-22T13:08:00.1833617Z pid=29152 picker: selection gid= audio=aud-en text= source=picker ; 2026-11-22T13:08:00.2247305Z pid=29152 picker: hold released id=master.m3u8 state=Probing"
+        },
+        "dash_readback": {
+          "downloads_json_dash_ids": [
+            {
+              "DashAudioId": "audio-en",
+              "DashTextId": "text-en",
+              "Url": "http://127.0.0.1:32086/dash/manifest.mpd",
+              "Held": false,
+              "IsDeferred": false,
+              "State": 5
+            }
+          ],
+          "downloads_json_sha256": "a422f25b2a5bda6a88e0bde7f41218bce7aae6e6b89a2eee10ff4634e39aa2b1",
+          "journal_picker": {
+            "picker.shown": [
+              {
+                "ts": "2026-11-22T13:07:57.7142021+00:00",
+                "torrent_id": "manifest.mpd",
+                "evidence": "{\"kind\":\"Dash\",\"audio_count\":2,\"subtitle_count\":1,\"parse_succeeded\":true,\"eager_start_blocked\":true}"
+              }
+            ],
+            "picker.variant_selected": [
+              {
+                "ts": "2026-11-22T13:07:57.7180952+00:00",
+                "torrent_id": "manifest.mpd",
+                "evidence": "{\"audio_id\":\"audio-en\",\"text_id\":\"text-en\",\"selection_source\":\"picker\"}"
+              }
+            ],
+            "picker.audio_extracted": [],
+            "picker.config_changed": [],
+            "picker.flag_changed": []
+          }
+        },
+        "hls_readback": {
+          "downloads_json_dash_ids": [
+            {
+              "DashAudioId": "aud-en",
+              "DashTextId": null,
+              "Url": "http://127.0.0.1:32086/hls/master.m3u8",
+              "Held": false,
+              "IsDeferred": false,
+              "State": 5
+            }
+          ],
+          "downloads_json_sha256": "e8282d31b3ebf67284bcfc67655554183953653f86b943de931f7fe273ff8dce",
+          "journal_picker": {
+            "picker.shown": [
+              {
+                "ts": "2026-11-22T13:08:00.1713651+00:00",
+                "torrent_id": "master.m3u8",
+                "evidence": "{\"kind\":\"Hls\",\"audio_count\":2,\"subtitle_count\":0,\"parse_succeeded\":true,\"eager_start_blocked\":true}"
+              }
+            ],
+            "picker.variant_selected": [
+              {
+                "ts": "2026-11-22T13:08:00.1732152+00:00",
+                "torrent_id": "master.m3u8",
+                "evidence": "{\"audio_id\":\"aud-en\",\"selection_source\":\"picker\"}"
+              }
+            ],
+            "picker.audio_extracted": [],
+            "picker.config_changed": [],
+            "picker.flag_changed": []
+          }
+        },
+        "hook_source_anchor": "DownloadManager.cs:4021-4030 ApplyVariantSelectionToRow sets row.DashAudioId / row.DashTextId, calls _persist() and DownloadStore.Audit('picker: ...'); VariantPickerHost.cs:52-58 SelectionPublished -> ApplyVariantSelection."
+      },
+      "readback": {
+        "source": "Independent harness readback of the shipped app's OWN downloads.json, store-audit.log and observer-journal.db from the disposable profile",
+        "composition": "shipped"
+      },
+      "reason": "DASH run: selection source=picker, audio=audio-en, text=text-en; row readback DashAudioId=audio-en / DashTextId=text-en; downloads.json readback {DashAudioId:'audio-en', DashTextId:'text-en'}; audit 'picker: selection ... audio=audio-en text=text-en source=picker'; journal picker.variant_selected with the same ids. HLS run: audio=aud-en persisted in DashAudioId (DashTextId null because no in-plan HLS subtitle track exists \u2014 AD-91-06 reuse is by design, not fabricated). Selection is user-initiated only; no automatic selection (SELECTION_BEFORE_RECORD=none)."
+    },
+    "DP-11": {
+      "tier": "REAL-ENGINE",
+      "composition": "shipped",
+      "composition_qualifier": "shipped",
+      "tier_qualifier": "SHIPPED composition root (Release ReaDM.Shell.exe built from the UPDATED repository source to a temp -o output directory q91-shipped-rerun4 because user-owned production ReaDM.Shell processes held in-place file locks; TEST-MODE-ONLY trigger; REAL locally-served DASH MPD / HLS master playlist stream content; File Info dialog driven through the SHIPPED OpenFileInfoDialog path so the fixed EagerStartHook is exercised; no harness-composed feature logic; selection driven through the shipped PickerService affordance)",
+      "captured_utc": "2026-11-22T13:08:01Z",
+      "claim": "DP-11: real audio extraction reuses the existing audio-only path \u2014 no new muxer/probe. Proven by API-level equivalence: the selected DASH audio id drives the shipped DashDownloader.PrepareAsync (audioOnly:true) inside the shipped app, read back from the produced plan.",
+      "verdict": "PASS (QUALIFIED)",
+      "measured": {
+        "dash": {
+          "AUDIO_ONLY_PLAN_INPUT_ID": "audio-en",
+          "AUDIO_ONLY_PLAN_IS_AUDIO_ONLY": "True",
+          "AUDIO_ONLY_PLAN_AUDIO_ID": "audio-en",
+          "AUDIO_ONLY_PLAN_ID_MATCHES": "True",
+          "AUDIO_ONLY_PLAN_TOTAL_BYTES": "65",
+          "AUDIO_ONLY_PLAN_QUALITY": "125 kbps",
+          "AUDIO_EXTRACTION_TOGGLE_WIRED": "False"
+        },
+        "hls": {
+          "AUDIO_ONLY_PLAN_INPUT_ID": "audio-en",
+          "AUDIO_ONLY_PLAN_IS_AUDIO_ONLY": "True",
+          "AUDIO_ONLY_PLAN_AUDIO_ID": "audio-en",
+          "AUDIO_ONLY_PLAN_ID_MATCHES": "True",
+          "AUDIO_ONLY_PLAN_TOTAL_BYTES": "65",
+          "AUDIO_ONLY_PLAN_QUALITY": "125 kbps",
+          "AUDIO_EXTRACTION_TOGGLE_WIRED": "False"
+        },
+        "journal_picker_audio_extracted_count": {
+          "dash": 0,
+          "hls": 0
+        },
+        "production_source_anchor": "DownloadManager.cs:1482-1490 isDashAudio -> DashDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url), audioId from row.DashAudioId, audioOnly: isDashAudio); :1509-1516 HLS equivalent; DashDownloader.cs:36-70 PrepareAsync(audioOnly:true) selects the audio track and calls the EXISTING SegmentSizeProbe.MeasureAsync \u2014 no new muxer/probe; DashMuxer.cs unchanged by F13."
+      },
+      "readback": {
+        "source": "SHIPPED app's picker-report witness of a real DashDownloader.PrepareAsync(audioOnly:true) call with the real selected audio id, plus production source anchors",
+        "composition": "shipped"
+      },
+      "qualification": "API-tier equivalence, not a picker-toggle-driven real audio download. The shipped PickerConfig.EnableAudioExtraction / VariantPickerPanel 'Direct audio extraction' checkbox is NOT wired to any download behavior (AUDIO_EXTRACTION_TOGGLE_WIRED=False in both runs) and no picker.audio_extracted journal row is emitted (count 0 in both profiles). The proof is that the existing audio-only path is the one that consumes the selected audio id, with no new muxer/probe.",
+      "reason": "Real call in the shipped app: DashDownloader.PrepareAsync(audioOnly:true, audioId='audio-en') against the real served MPD returned IsAudioOnly=True, Audio.Id='audio-en' (matches input), TotalBytes=65, Quality='125 kbps'. This is the SAME existing path the shipped DownloadManager uses with the picker-persisted row.DashAudioId (source anchor above). No new muxer or probe was introduced. Qualified because the F13 extraction toggle itself is inert \u2014 no claim of picker-triggered extraction."
+    }
+  },
+  "overall_verdict": "PASS",
+  "counts": {
+    "dp_total": 5,
+    "dp_unqualified_pass_count": 4,
+    "dp_qualified_pass_count": 1,
+    "dp_not_proven_count": 0,
+    "loadbearing_dp": "DP-07",
+    "loadbearing_dp_verdict": "PASS"
+  },
+  "honesty_notes": [
+    "This is the FOURTH DP-07 recheck after the reported production fixes (fresh Release build q91-shipped-rerun4; two fresh disposable profiles). The File Info dialog is driven through the SHIPPED OpenFileInfoDialog path with eagerStart enabled so the fixed EagerStartHook is exercised; the static edge is observed at runtime; and the held/paused row state and the post-release start are read back from the shipped row, downloads.json and store-audit.log. DP-08..11 verdicts are UNCHANGED; their witnesses were refreshed from this same run.",
+    "BOTH DP-07 clauses are PROVEN in this fourth recheck: (a) publisher count=1 in both runs; (b) the confirmed row is Paused with IsHeld=true / IsDeferred=false before selection (EAGER_START_SUPPRESSED=True) and after the user-affordance selection it is Probing/started with hold flags cleared and a 'picker: hold released ... state=Probing' audit row. NO self-acceptance; owner acceptance pending.",
+    "ALL values in this package are MEASURED at runtime by the test-mode-only hook in the shipped app or read back from the shipped app's OWN disposable profile files; none is a hard-coded expectation.",
+    "The stream source is a REAL DASH MPD and REAL HLS master/media playlists served over loopback HTTP by a disposable harness (SHAs recorded). Media segment bytes are synthetic payload; this is disclosed and is sufficient for planning/probing/enumeration. No fixture stream state is fabricated inside the app.",
+    "The selection is a real user-affordance selection through the shipped PickerService.RecordSelection(source='picker') \u2014 the same source string the shipped VariantPickerPanel 'Apply' button uses. NO automatic selection occurs: SELECTION_BEFORE_RECORD=none in both runs. NO mid-download switching is claimed or implemented.",
+    "DP-07 is PASS at REAL-ENGINE tier with composition qualifier 'shipped'. Both clauses were measured true in both the DASH and HLS runs; no remaining blocker. The earlier gaps were closed by routing picker-pending rows through AddFromUrlHeldAsync (Paused/IsHeld) and by calling Resume unconditionally in ReleaseVariantHoldRow.",
+    "DP-11 is API-tier equivalence, explicitly qualified: the F13 'Direct audio extraction' toggle is inert (AUDIO_EXTRACTION_TOGGLE_WIRED=False, 0 picker.audio_extracted journal rows). No new muxer or probe.",
+    "HLS subtitles are NOT an in-plan variant (HLS_SUBTITLE_IN_PLAN=0); the existing TextTrackDownloader sidecar path is the on-demand route per AD-91-01. No in-plan HLS subtitle selection is claimed.",
+    "A TEST-MODE-ONLY CLI hook was added to the shipped app to drive the picker inside the shipped composition root (the shipped UI exposes only an empty-enumeration manual menu). Production files touched: src/ReaDM.Shell/VariantPickerSmoke.cs (new) and src/ReaDM.Shell/App.xaml.cs (variable declarations, 7 switch cases, one dispatch branch). For the DP-07 re-run the hook additionally subscribes a temporary observer to VariantPickerHost.VariantSelectionRequested (runtime proof of publication), drives the SHIPPED OpenFileInfoDialog with eagerStart enabled, and records row state at publication. Inert unless --test-mode AND --smoke-picker-report are both present. See docs/evidence/TASK-0.91/integration/engine-hook-disclosure.md.",
+    "The shipped exe for these runs is a Release build of the UPDATED repository source compiled to a temp -o directory (C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q91-shipped-rerun4\\ReaDM.Shell.exe) because a user-owned production ReaDM.Shell process held in-place file locks; no process not started by this harness was stopped.",
+    "Baseline note PER TASK CONTEXT (not re-measured in this package): AD-91-04 baseline 2429; actual post-0.91 Core 2519 = 2429 + 35 pre-existing CloudStorage/Ipfs tests + 55 Task091. This evidence package did not re-run the full suite and does not independently assert that count.",
+    "NO self-acceptance. Owner acceptance is pending."
+  ],
+  "shipped_executable": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q91-shipped-rerun4\\ReaDM.Shell.exe",
+  "composition_qualifier": "shipped",
+  "dp_order": [
+    "DP-07",
+    "DP-08",
+    "DP-09",
+    "DP-10",
+    "DP-11"
+  ]
+}

@@ -1,0 +1,224 @@
+{
+  "schema": "TASK-0.83/REAL-ENGINE/v2",
+  "tier": "REAL-ENGINE",
+  "generated_utc": "2026-11-21T22:17:02.9498380\u002B00:00",
+  "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\Q83-engine-v2-b82fda71",
+  "dp": {
+    "DP-11": {
+      "claim": "DP-11: a Pause rule fires -\u003E RulesService.Apply -\u003E real PauseAsync -\u003E TellStatusAsync read-back = paused.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "72aa99c8f58d8244",
+        "real_status_before_rule": "active",
+        "decision_action": "Pause",
+        "decision_autonomy": "Automatic",
+        "decision_privacy": "False",
+        "requested": 1,
+        "applied": 1,
+        "blocked": 0,
+        "dry_run": 0,
+        "receipts": [
+          "72aa99c8f58d8244:Pause:paused"
+        ]
+      },
+      "readback": {
+        "status_before_apply": "active",
+        "status_after_apply": "paused"
+      },
+      "verdict": "PASS"
+    },
+    "DP-12": {
+      "claim": "DP-12: a paused real download \u002B Resume rule -\u003E RulesService.Apply -\u003E real UnpauseAsync -\u003E read-back status active.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "c8e027cabe4172c3",
+        "initial_status": "active",
+        "setup_status_after_real_pause": "paused",
+        "decision_action": "Resume",
+        "requested": 1,
+        "applied": 1,
+        "blocked": 0,
+        "dry_run": 0,
+        "receipts": [
+          "c8e027cabe4172c3:Resume:active"
+        ]
+      },
+      "readback": {
+        "status_before_apply": "paused",
+        "status_after_apply": "active"
+      },
+      "verdict": "PASS"
+    },
+    "DP-13": {
+      "claim": "DP-13: a per-torrent SetTorrentDownloadLimit rule -\u003E ChangeOptionAsync -\u003E GetOptionsAsync read-back shows the new value.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "c62ebe0fc3ac7e38",
+        "real_status_before_rule": "active",
+        "decision_action": "SetTorrentDownloadLimit",
+        "requested_param_value": "12345",
+        "requested": 1,
+        "applied": 1,
+        "blocked": 0,
+        "dry_run": 0,
+        "receipts": [
+          "c62ebe0fc3ac7e38:SetTorrentDownloadLimit:12345"
+        ]
+      },
+      "readback": {
+        "max-download-limit_before": "0",
+        "max-download-limit_after": "12345"
+      },
+      "verdict": "PASS"
+    },
+    "DP-14": {
+      "claim": "DP-14: a ContributeGlobalCap rule -\u003E RulesService.PublishContribution -\u003E C1 CapResolver composed value -\u003E CapApplyService/GlobalApplier -\u003E engine changeGlobalOption -\u003E GetGlobalOptionAsync read-back.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "95c619c7a9a2e681",
+        "decision_action": "ContributeGlobalCap",
+        "contributed_value": 77777,
+        "publish_contribution_returned": true,
+        "contributor_source_id": "rules.f18",
+        "effective_value": 77777,
+        "binding_source": "rules.f18",
+        "change_global_calls": 1,
+        "get_global_calls": 1,
+        "receipt_status": "applied",
+        "receipt_readback": "77777",
+        "receipt_reason": "applied and read back",
+        "receipt_readback_ms": 0
+      },
+      "readback": {
+        "max-overall-upload-limit_before": "0",
+        "max-overall-upload-limit_after": "77777"
+      },
+      "verdict": "PASS"
+    },
+    "DP-17": {
+      "claim": "DP-17: a stale RuleSnapshot suppresses all actions (stale_facts reason), Apply does nothing, and Doctor has a stale_facts case.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "fe0a052f6a8c9095",
+        "snapshot_built_utc": "2026-11-21T22:15:53.3329704\u002B00:00",
+        "evaluated_now_utc": "2026-11-21T22:17:03.3329704\u002B00:00",
+        "max_fact_age_seconds": 10,
+        "snapshot_is_stale": true,
+        "decisions": 1,
+        "stale_facts_reasons": 1,
+        "action_requests": 0,
+        "requested": 0,
+        "applied": 0,
+        "doctor_case_id": "stale_facts",
+        "doctor_case_test": "Snapshot age vs maxFactAge",
+        "doctor_case_autonomy_default": "AskFirst"
+      },
+      "readback": {
+        "status_before_apply": "active",
+        "status_after_apply": "active",
+        "engine_unchanged": true
+      },
+      "verdict": "PASS"
+    },
+    "DP-18": {
+      "claim": "DP-18: RulesService flag off -\u003E Evaluate still yields a decision but Apply returns zero actions and the engine is unchanged.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "9b3d1aa9dca246b7",
+        "enabled_after_set_false": false,
+        "decision_actions": 1,
+        "requested": 0,
+        "applied": 0,
+        "blocked": 0,
+        "dry_run": 0,
+        "rules_action_applied_journal_delta": 0
+      },
+      "readback": {
+        "status_before_apply": "active",
+        "status_after_apply": "active",
+        "max-download-limit_before": "0",
+        "max-download-limit_after": "0",
+        "engine_unchanged": true
+      },
+      "verdict": "PASS"
+    },
+    "DP-19": {
+      "claim": "DP-19: an empty ruleset produces no action requests, no Gate/applied RPC events, and leaves the real engine unchanged.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "5da54044c2003282",
+        "rules_count": 0,
+        "decision_actions": 0,
+        "decision_reason": "no_match",
+        "requested": 0,
+        "applied": 0,
+        "rules_action_applied_journal_delta": 0,
+        "rules_gate_decision_journal_delta": 0
+      },
+      "readback": {
+        "status_before_apply": "active",
+        "status_after_apply": "active",
+        "max-download-limit_before": "0",
+        "max-download-limit_after": "0",
+        "engine_unchanged": true
+      },
+      "verdict": "PASS"
+    },
+    "DP-20": {
+      "claim": "DP-20: restart has no catch-up \u2014 five earlier true-condition evaluations produced no engine actions; a fresh RulesService acts only once on the current state.",
+      "measured": {
+        "ruleset_saved": true,
+        "gid": "f5f6103957a22901",
+        "pre_restart_evaluations": 5,
+        "pre_restart_action_requests": 5,
+        "pre_restart_engine_actions": 0,
+        "fresh_service_ruleset_saved": true,
+        "current_action_requests": 1,
+        "requested": 1,
+        "applied": 1,
+        "total_engine_actions_after_restart": 1
+      },
+      "readback": {
+        "status_before_restart": "active",
+        "status_before_apply": "active",
+        "status_after_apply": "paused",
+        "backlog_replayed": false
+      },
+      "verdict": "PASS"
+    }
+  },
+  "label_correction": "Frozen \u00A76: DP-11=Pause, DP-12=Resume, DP-13=per-torrent limit, DP-14=global-cap via C1. The v1 artifact labelled the Pause proof DP-13 and the per-torrent-limit proof DP-14; v2 re-measures both with corrected labels.",
+  "honesty_notes": [
+    "All counts, timings, receipts and read-back strings are measured by this harness at runtime; none is a hard-coded expectation.",
+    "The engine is the REAL bundled aria2c driven through ReaDM.Core.Engine.Aria2Engine; the transfer is a REAL loopback HTTP payload with a real active gid.",
+    "RulesService.Apply is the UNMODIFIED production actuator: it reaches the engine via SharedAria2Engine.TryGet().",
+    "SharedAria2Engine is an internal Shell type, so the harness registers its real engine into the Torrent slot via reflection (no production edit).",
+    "DP-14 uses the real C1 chain: RulesContributor (rules.f18, MEDIUM) -\u003E CapResolver min-of-constraints -\u003E CapApplyService/GlobalApplier -\u003E engine changeGlobalOption -\u003E GetGlobalOption read-back.",
+    "DP-20 simulates a restart with a fresh RulesService instance and a fresh rules store; the five pre-restart decisions were evaluated but never applied, so no replay queue exists to catch up.",
+    "v2 covers DP-11/12/13/14/17/18/19/20; DP-15/16/21 remain evidenced in Q83-engine-proofs.json (v1)."
+  ],
+  "engine": {
+    "executable": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\rulesengine\\bin\\Debug\\net8.0-windows\\aria2c.exe",
+    "version": "1.37.0",
+    "pid": 15708,
+    "role": "Torrent",
+    "endpoint": "http://127.0.0.1:51758/jsonrpc",
+    "log_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\Q83-engine-v2-b82fda71\\aria2.log"
+  },
+  "real_transfer": {
+    "listener_prefix": "http://127.0.0.1:39615/",
+    "payload_bytes": 262144,
+    "trickle_chunk_bytes": 16384,
+    "trickle_delay_ms": 400
+  },
+  "engine_registration": {
+    "mechanism": "reflection set SharedAria2Engine._engineTorrent (internal Shell type; no production edits)",
+    "tryget_returned_our_engine": true
+  },
+  "gate": {
+    "live_gate_cooldown_seconds": 300,
+    "production_default_cooldown_seconds": 300,
+    "note": "Reference only: DP-15\u0027s cooldown proof remains in the v1 artifact; v2 does not claim a new cooldown measurement."
+  },
+  "overall_verdict": "PASS"
+}

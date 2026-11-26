@@ -1,0 +1,10 @@
+TASK 0.38 - TEST D PRODUCTION INTEGRITY (vs task023-prod-baseline.json)
+
+byte-identical tracked files: 13 / 17
+unchanged-since 2026-11-14 (user-side app-launch pattern, zero task markers): downloads.json, downloads.json.bak, settings.json, capture-guard.log
+sentinel (test-run.json) under %LOCALAPPDATA%\ReaDM: NONE
+fixture-infohash / passkey hits in production: 0 (incl. c347b2af, a10da131, SECRET_TOKEN_037)
+orphan aria2 PIDs 21064 / 28728 / 23384: ALIVE and untouched
+0.38/0.37 markers in production: NONE
+release installer dist\SetupReaDM.exe: STALE (pre-torrent) - untouched by policy
+all live legs ran against disposable profiles under %TEMP%\ReaDM-TestRuns\ (test-mode only)

@@ -1,0 +1,32 @@
+TASK 0.38 - GLOBAL/PER-GID OPTION READBACKS (live, disposable profile f714ce93... -dev Release build with AT-11 live-apply code)
+
+Setup: BT job readm-at14-passkey-two-payload.bin (gid=58b6065126fc8c69) Running on shared engine (rpc port 5985).
+
+[baseline] aria2.getGlobalOption:
+  max-overall-download-limit=0
+  max-overall-upload-limit=0
+  max-concurrent-downloads=5        (aria2 process default)
+[baseline] aria2.getOption(gid):
+  max-download-limit=0
+  max-upload-limit=0
+  bt-max-peers=55
+  bt-request-peer-speed-limit=51200
+
+[apply leg] Settings UI: Overall download limit = 4 (KB/s), Per torrent download limit = 100 (KB/s), Concurrent torrents = 2 -> Save
+  store-audit.log: "live-apply: globals applied: max-overall-download-limit,max-overall-upload-limit,max-concurrent-downloads; per-gid live options pushed to 1/1 active torrent job(s)"
+  settings.json persisted: OverallDownloadLimitBytes=4096 PerTorrentDownloadLimitBytes=102400 ConcurrentTorrents=2
+[after] aria2.getGlobalOption:
+  max-overall-download-limit=4096
+  max-overall-upload-limit=0
+  max-concurrent-downloads=2
+[after] aria2.getOption(gid):
+  max-download-limit=102400          <- could only have reached this via aria2.changeOption (post-add)
+  max-upload-limit=0
+  bt-max-peers=55
+
+[reset leg] Settings UI: all three boxes back to 0 -> Save
+  store-audit.log: "live-apply: globals applied: max-overall-download-limit,max-overall-upload-limit; per-gid live options pushed to 1/1 active torrent job(s)"
+  aria2.getGlobalOption: max-overall-download-limit=0  max-overall-upload-limit=0  max-concurrent-downloads=2   <- 0 = "inherit" omitted; aria2 keeps the last value (documented AT-11 boundary)
+  aria2.getOption(gid):  max-download-limit=0
+
+Evidence of the fix (code): TorrentLiveOptions.BuildGlobalOptionMap / BuildPerGidOptionMap (new); DownloadManager.ApplyLiveTorrentSettingsAsync (called from MainWindow settings save); SharedAria2Engine.TryGet (never starts engine); 6 new unit facts; suite 930/930; build 0 warnings / 0 errors.

@@ -1,0 +1,45 @@
+# 0.81 Closure Review — Qwen (reviewer handoff from DeepSeek, usage limit 22:30)
+
+**Constraints I'm holding for this review:** no Git operations; disposable `--test-mode --test-profile` only, production profile untouched; AT-01 golden option maps byte-identical; factory `follow-torrent=mem`; exact one-time seeding hint string; per-DP evidence tiers (DeskPet UI where an affordance exists, API/real-engine with a stated per-DP reason otherwise); no blanket "all UI" claims; no self-acceptance language; 0.82 gated on explicit owner confirmation.
+
+**Transparency note:** I have no filesystem access in this session. I am reviewing the handoff summary, not the artifacts themselves. The classification below is evidence-gated accordingly — paste/attach the requested items rather than pointing me at paths.
+
+## Summary assessment
+
+The closure narrative is internally consistent. The executed-closure enumeration plausibly maps 1:1 onto the 7-item verdict list: (1) DP-81-10 wired, (2) DP-81-15 wired → R-81-01 CLOSED, (3) §7 exchange DP-81-02, (4) §7 exchange DP-81-07, (5) redaction zero-hit quoted, (6) pre-post grep paste, (7) report hygiene. The real-engine composition (HARD 4M + MEDIUM 2M + SOFT 1M → 1M, binding SOFT, readback 1000000) and the soak suppression result (200/200 debounce_holds, 0 applies, 0 RPC) are the right shape of evidence.
+
+Three things are **not provable from the summary alone**: debounce *convergence* (suppression ≠ correct trailing behavior), re-proof of the standing guards after touching GlobalApplier/F9, and per-DP tier labeling for the newly wired DP-81-10/15.
+
+## Classification: PARTIAL — verification closure list V-81-01 … V-81-12
+
+No implementation defect is asserted. These are evidence requests and targeted confirms. If all land clean, I reclassify **COMPLETE (reviewer classification) — owner acceptance pending**.
+
+### A. Artifact bundle (paste contents)
+
+- **V-81-01** — Verbatim 7-item closure list from `deepseek/verdict-2026-11-20.md`, each with a pointer (file + section/line) to its closure evidence. Confirm or correct my 1:1 mapping above.
+- **V-81-02** — Current `RESULTS.md`: §5 pin table (60/60 with IDs), §7 section, residual register, and the exact status line (must read as reviewer-pending/owner-acceptance-pending, not accepted).
+- **V-81-03** — Both exchange files (`deepseek.review-DP-81-02.md`, `review-DP-81-07.md`) plus the DP-note lines carrying `expected_failure_class` and the observed outcome match. Confirm real engine (bundled aria2 1.37.0), no fabricated torrent state, and that `SyntheticContributorProvider` is the spec-defined system contributor — not a fixture fake.
+- **V-81-04** — All 15 `observed.md` entries with per-DP tier label (DeskPet UI vs API/real-engine + reason), timestamps, and DeskPet mode (foreground/background) per owner instruction. DP-81-10/15 entries must post-date the wiring edit.
+
+### B. Targeted technical confirms (cite pin IDs, or run now)
+
+- **V-81-05** — **Debounce convergence.** The soak proves suppression only. Append a settle-phase result: after ≥5s quiet, exactly one trailing apply, final-value readback, RPC count. State the spec'd leading/trailing semantics and whether a max-wait exists under sustained oscillation (if spec is silent, note it; don't invent one).
+- **V-81-06** — Semantics matrix pins: HARD 0 + MEDIUM 2M → 2M; HARD 4M + SOFT 0 → 4M; all-zero/no contributors → engine option 0/removed and popover "no ceiling"; tie-break determinism including cross-class ties; expiry/unregister between resolve and apply (Gate re-validation); latency excluded from `-j` binding; F5 slot math consumes resolver `-j` and QueueView chip matches popover binding.
+- **V-81-07** — Unit basis: "1M" → readback 1000000. Confirm the spec's unit definition (SI vs IEC), that the resolver emits raw bytes, and popover formatting is consistent. Pin ID.
+- **V-81-08** — Flag matrix: `UseCapResolver` off → F9 direct apply intact; on → F9 skip + resolver as sole path, no double-apply, applies tagged `cause=resolver`. Runtime-switchable or compile-time (document rollback). Restart path: `last_applied` reconcile vs engine state (no-op → 0 RPC; delta → apply). If spec is silent on restart reconcile, log a residual — do not block.
+- **V-81-09** — Copy audit: the popover "forward note" and any Shell strings still forward-referencing C1 as future, now that it's live. Confirm what the pre-post grep targeted; paste pattern + full counts (first-5-lines convention is fine for the report, archive the full output).
+
+### C. Standing guards (re-prove post-0.81 — GlobalApplier/F9 were touched)
+
+- **V-81-10** — AT-01 golden option map SHA256 pre/post byte-identical; factory `follow-torrent=mem` pin; one-time seeding hint exact-string compare. Point to guard pins within the 60/60 or run them now.
+- **V-81-11** — Environment: Release build 0 warnings / 0 errors **after the final closure edits**; current Core + Installer totals (baseline 1846 + new); 60/60 pins rerun post-edits; list of `--test-profile` paths used; production-untouched assertion; redaction scan **scope + pattern list + archived full zero-hit output** (the quoted line alone is not the scan).
+
+### D. Records & process
+
+- **V-81-12** — MASTER-INDEX 0.81 row, CHANGELOG entry, ROADMAP status wording; R-81-01 CLOSED with evidence link; any new residuals opened during closure. Append a reviewer-switch note (DeepSeek PARTIAL, 22:30 usage limit → Qwen) to the evidence chain, and file my classification under `docs/evidence/TASK-0.81/qwen/` once issued.
+
+## Loop state / next action
+
+0.81 remains **IN PROGRESS — owner acceptance pending**. Implementer side: deliver the V-81-01…12 bundle; no new feature work ordered by this list except where a confirm fails. **0.82 F19 stays gated — I will not start it without owner confirmation.** On receipt of the bundle I will verify and issue COMPLETE or a defect-specific closure list.
+
+Polling for the artifact bundle.

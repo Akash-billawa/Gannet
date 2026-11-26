@@ -1,0 +1,25 @@
+TASK 0.94 — spec freeze record (GOV-94-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.94-SPEC.md
+  SHA256: 5E1E1549532F4250A9E6502B858CB07F5DFA20615BA032F9FF7B1EB3D8745AE1
+  chars: 18789
+  bytes: 19215
+  §5: 50 pins (36 unit Task094SiteGrabberTests.cs + 14 integration Task094IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs, declared 6 UI / 6 REAL-ENGINE / 8 API = 20; enumerated rows verified ui=6, re=6, api=8 (CR-93-04 lesson applied — no arithmetic discrepancy)
+  §0.4 encoding scan: CLEAN — all 7 pattern hits confined to the single definition line (line 36).
+  Baseline confirmed from TRX: Core 2717/2717 + Installer 4/4 (2717 = 2609 + 49 Task093 methods + 59 pre-existing owner tests — carried as pre-existing non-Task094, not deleted).
+
+§0 binding pass: 1 CR raised before feature code — CR-94-01 (F16 feature-ID collision: F16 already used in both legend namespaces; F22 free in both). All other bindings confirmed (B2/B3/B4 shipped GrabberCrawler has depth levels, MaxPages/MaxFiles breadth bounds, robots.txt respect, same-domain scope; B11 composition root to be implemented; B17 baseline confirmed). Per §0 conflict rule, STOP before code.
+
+v1.1 (re-frozen after AD-94-01 F22 allocation, 2026-11-23):
+  file: docs/specs/TASK-0.94-SPEC.md
+  SHA256: 4C926A905B047C75592BDF5F138736EF2F60F869C3E99F06F6A9E6CC46743515
+  chars: 19529
+  bytes: 19963
+  End marker: "End of TASK-0.94-SPEC v1.1."
+  Applied AD-94-01: header + B1 F16→F22; legend namespace-A F22 row + PANEL-GRABBER added on disk; title-anchored (F16 occupied in both namespaces per §C note #1).
+
+GOV-85-03 self-audit on v1.1 (final): §5 = 50 pins (36 unit + 14 integration, set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}); §6 = 20 rows, declared 6 UI / 6 REAL-ENGINE / 8 API matching enumeration (ui=6, re=6, api=8); retained-unmapped none. Baseline Core 2717 + Installer 4 confirmed from TRX. Soak RES-94-01 DEFERRED-BY-OWNER per AD-82-02.
+
+Status: v1.1 frozen; §0 ACCEPTED pending Qwen confirmation; feature code authorization requested.

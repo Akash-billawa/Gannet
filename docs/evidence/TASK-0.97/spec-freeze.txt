@@ -1,0 +1,27 @@
+TASK 0.97 — spec freeze record (GOV-97-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.97-SPEC.md
+  SHA256: C2D852686A4D79400256BF83032F31964ADF2DCA321AFCDC0DFFCA3C8042E979
+  chars: 19888
+  bytes: 20311
+  §5: 50 pins (36 unit Task097ToastNotificationTests.cs + 14 integration Task097IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs, declared 6 UI / 6 REAL-ENGINE / 8 API and enumerated rows verified ui=6, re=6, api=8 (CR-93-04 lesson applied)
+  §0.4 encoding scan: CLEAN — 7 pattern hits confined to definition line 35.
+  Baseline confirmed from TRX: Core 2864/2864 + Installer 4/4 (2864 = 2815 + 49 Task096 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task097).
+
+F27 confirmed free in both legend namespaces (no F27 row); not a collision.
+
+§0 binding pass: 1 CR raised before feature code — CR-97-01: no native Windows toast framework shipped (ShowToast is in-app TextBlock updates at MainWindow.xaml.cs:6299-6311; full-repo grep for Windows.UI.Notifications/Microsoft.Toolkit.Uwp.Notifications/DesktopNotificationManagerCompat/ToastNotification → ZERO; CompletionOutbox + CompletionActionDispatcher with a pre-existing DispatcherTimer DO exist). Propose re-scope to additive in-app toast preference layer over shipped path, no new framework, no second loop. Per §0 conflict rule, STOP before code; CR AWAITING ADJUDICATION.
+
+v1.1 (re-frozen after AD-97-01, 2026-11-23):
+  file: docs/specs/TASK-0.97-SPEC.md
+  SHA256: 6B18796E75D9D33A187175A2CBACEE44FC03D742382094CA6792D6FAA41017BB
+  chars: 22415
+  bytes: 22854
+  End marker: "End of TASK-0.97-SPEC v1.1."
+  Applied AD-97-01: load-bearing title correction "Native Windows Toast Notifications" → "In-App Toast Notification Preferences" (spec title, §1.1, F27 legend row; legend SHA 71B00C2D…480F4); re-scope to additive in-app preference gating over shipped ShowToast + CompletionOutbox/CompletionActionDispatcher (hook existing timer, no new loop); §2.5 honest limits verbatim; B3/R-97-17/18/DP-07/09 reframed to in-app source with frozen pin-name mismatch disclosed; RES-97-02 native OS toast DEFERRED / owner decision required; PANEL-TOAST stands.
+
+GOV-85-03 self-audit on v1.1: §5 = 50 pins (36 unit + 14 integration); §6 = 20 rows declared 6 UI / 6 REAL-ENGINE / 8 API == enumerated by direct count; retained-unmapped none. Baseline Core 2864 + Installer 4 confirmed from TRX. RES-97-01 soak DEFERRED-BY-OWNER (AD-82-02); RES-97-02 native OS toast DEFERRED (owner decision) — neither waived.
+
+Status: v1.1 frozen; §0 ACCEPTED pending Qwen confirmation; feature code authorization requested.

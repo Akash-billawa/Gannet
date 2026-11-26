@@ -1,0 +1,20 @@
+{
+  "name": "S1b sustained-pressure stepwise transitions",
+  "release_semantics": "persist-dwell (AD-84-02 \u00B61 / AD-85-01): one level per evaluation after dwell satisfied",
+  "observed_sequence": [
+    "Normal-\u003ERestricted",
+    "Restricted-\u003ECautious",
+    "Cautious-\u003ENormal"
+  ],
+  "expected_sequence": [
+    "Normal-\u003ERestricted",
+    "Restricted-\u003ECautious",
+    "Cautious-\u003ENormal"
+  ],
+  "transitions": [
+    "Normal-\u003ERestricted@2026-11-22T03:59:34.7072836\u002B00:00",
+    "Restricted-\u003ECautious@2026-11-22T04:00:49.7072836\u002B00:00",
+    "Cautious-\u003ENormal@2026-11-22T04:00:50.7072836\u002B00:00"
+  ],
+  "verdict": "PASS"
+}

@@ -1,0 +1,19 @@
+TASK 0.67 / TEST B - live fractional seed-time verification (disposable --test-mode profile)
+Engine: aria2c role=torrent, pid 28568, --rpc-listen-port=56981, --rpc-secret=<32 hex>, --save-session=<profile>\sessions\torrent-engine.session.
+RPC calls used the aria2 token form: params ["token:<secret>", ...] (plain secret alone returns HTTP 400 Unauthorized by design).
+
+STEP 1 - UI configuration (Settings > Torrents):
+  Preset: Seeder; Seeding goal: "Seed for a fixed time"; Seed time (minutes): 0.5; Saved.
+  settings.json after Save: SeedGoal=2 (ForMinutes), SeedTimeMinutes=0.5, SeedDetachFromQueue=True, SelectedPreset=3 (Seeder).
+  (see testB-settings.json)
+
+STEP 2 - loopback torrent jobs (tracker 127.0.0.1:18999, seeders readm-test-single.torrent + readm-test-multi.torrent):
+  aria2.tellStopped -> 2 completed jobs:
+    gid=6de51e6a5251c10a  name=readm-payload-large.bin  (created BEFORE the 0.5 setting was saved)
+    gid=9c066cd9357b6e60  name=readm-test-multi        (created AFTER the 0.5 setting was saved)
+
+STEP 3 - aria2.getOption per job:
+  gid=9c066cd9357b6e60 (new job):  seed-time = 0.5   seed-ratio = 0.0
+  gid=6de51e6a5251c10a (old job):  seed-time = 0     seed-ratio = 1.0
+
+VERDICT: PASS - fractional minutes 0.5 (30 s) were accepted by the UI, persisted culture-invariantly as 0.5 in settings.json, formatted by TorrentOptionBuilder.FormatSeedTimeMinutes as "0.5", and reported live by aria2c as seed-time=0.5 / seed-ratio=0.0 on the newly created job; the pre-existing job is unchanged.

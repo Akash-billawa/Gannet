@@ -1,0 +1,21 @@
+TASK 0.97 — governance adoption record
+
+GOV-97-01 author = classifier (Qwen authored spec v1.0, issues final classification).
+GOV-97-02 selection without repo access; conditional on B2/B3/B9 (bound: no native toast framework, shipped in-app ShowToast + outbox/dispatcher identified, composition root to be implemented).
+GOV-83-03 (carried, mandatory) — B9 production composition root + wired-production DP-07.
+GOV-85-03 (carried, standing) — pre-post self-audit (§0.5). §6 declared 6/6/8 == enumerated at v1.0 (CR-93-04 lesson applied).
+
+CR-97-01 (no native Windows toast framework shipped) → APPROVED Option 1 WITH MANDATORY TITLE CORRECTION (2026-11-23) → AD-97-01:
+- Re-scope to additive in-app toast preference layer: per-event-type toggles (completion/error/warning) gate the existing `ShowToast` (MainWindow.xaml.cs:6299-6311); reuse `CompletionOutbox`/`CompletionActionDispatcher` and HOOK the existing guarded DispatcherTimer (:94-104) — no second loop; no native OS notification, no new framework, no fabricated toasts, no post-close delivery (OQ7). Pre-existing dispatcher timer explicitly disclosed (F11/F7 timer precedent from 0.96).
+- TITLE CORRECTION (load-bearing): spec title / §1.1 / F27 legend row changed from "Native Windows Toast Notifications" to "In-App Toast Notification Preferences"; F27 free in both namespaces, PANEL-TOAST stands; namespace+title+task anchoring retained.
+- Frozen pin-name mismatch disclosed, not renamed (0.90 HoldReason.Scan precedent): `Toast_OutputViaWindowsToast` / `NoNewNotificationFramework` naming retained as frozen IDs but documented as in-app scope, never asserting an OS API.
+- §2.5 honest limits verbatim: "No native Windows toast framework is shipped. 0.97 adds preferences over the existing in-app toast/outbox path only. Notifications appear inside ReaDM, not in the Windows Action Center, and are never delivered after ReaDM closes."
+- RES-97-02 (native OS toast — DEFERRED, OWNER DECISION REQUIRED): blocked on package identity / COM activator registration + new notification dependency, none authorized. Distinct from RES-97-01 (soak, AD-82-02). Neither waived.
+- DP-10 emphasis: prove no-post-close by REAL app-close observation, not the trivial in-app consequence.
+- Re-freeze v1.1 SHA 6B18796E75D9D33A187175A2CBACEE44FC03D742382094CA6792D6FAA41017BB; self-audit §5 50 pins, §6 20 rows 6/6/8 == enumerated; nothing dropped.
+
+B15 baseline confirmed: Core 2864 + Installer 4 (2864 = 2815 + 49 Task096 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task097, not deleted).
+
+Load-bearing build order (Qwen directive): build R-97-09/10/11 (user-initiated, no automatic mutation, no post-close delivery) and R-97-19/45 (no new framework, no new loop) first — the honesty cores.
+
+No self-acceptance; owner acceptance pending.

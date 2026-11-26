@@ -1,0 +1,47 @@
+{
+  "F1_dst": {
+    "tz": "Eastern Standard Time",
+    "total_simulated_days": 35,
+    "spring_forward_range_days": 30,
+    "fall_back_range_days": 5,
+    "spring_transition": "2026-03-08 02:00 EST -\u003E 03:00 EDT",
+    "fall_transition": "2026-11-01 02:00 EDT -\u003E 01:00 EST",
+    "spring_observations": 170,
+    "spring_distinct_changes": 170,
+    "fall_observations": 28,
+    "fall_distinct_changes": 28,
+    "dst_gap_windows_detected": 0,
+    "note": "Both DST directions exercised via the same real Eastern TZ at two date ranges; a real TZ cannot contain both transitions within 35 consecutive days."
+  },
+  "F2_oracle": {
+    "method": "independent brute-force wall-clock predicate recomputation at 1-min granularity, NOT using ScheduleEvaluator",
+    "spring_observed_eq_oracle": true,
+    "fall_observed_eq_oracle": true,
+    "spring_obs": 170,
+    "spring_oracle": 170,
+    "fall_obs": 28,
+    "fall_oracle": 28
+  },
+  "F3_precedence": {
+    "p0_bytes": 5000000,
+    "p1_bytes": 1000000,
+    "result_bytes": 5000000,
+    "binding": "p0",
+    "expect": "p0/5000000 (NOT min 1000000)",
+    "pass": true
+  },
+  "F4_boundary": {
+    "step_seconds": 5,
+    "boundary": "2026-11-23T13:00:00.0000000\u002B00:00",
+    "first_detected_utc": "2026-11-23T13:00:00.0000000\u002B00:00",
+    "detection_latency_seconds": 0,
+    "bound_seconds": 60,
+    "pass": true
+  },
+  "F7_no_catchup": {
+    "skipped_boundaries": 5,
+    "emissions_after_jump": 0,
+    "expect": "0 or 1 to current state (never 5)",
+    "pass": true
+  }
+}

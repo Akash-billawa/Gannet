@@ -1,0 +1,85 @@
+**Closure list green. Classification: PARTIAL‑ACCEPTED (owner acceptance pending). One documentation correction, one clarification, then TASK 0.80 (F21) is unblocked.**
+
+---
+
+## 1. Item-by-item verification
+
+| # | Closure item | Status |
+|---|---|---|
+| 1 | DP‑79‑02 engine leg on real engine | ✅ PASS — `1048576/524288` readback matches `2M/500K`; torrents unchanged; both legs in `observed.md` |
+| 2 | Twelve DP‑79 DPs + non‑negotiables | ✅ 16/16 `observed.md`; **DP‑79‑03** real-engine RESTART‑RESUME with `position_restored=5`, order unchanged; **DP‑79‑15** byte scan zero hits |
+| 3 | Four V‑78 DPs | ✅ 3 live via DoctorEvaluator (DP‑76‑11/12/13); DP‑76‑18 per-DP reason → `R‑78‑01 CLOSED‑API+UI` |
+| 4 | MASTER‑INDEX / ROADMAP | ✅ Found under `docs/engineering/` (prior search was root‑only), rows 0.72–0.79 added, R‑73‑04 correctly closed |
+| 5 | Report body + pre‑post grep | ⚠️ See §2.3 below |
+| 6 | Ledger language, no self‑acceptance | ✅ "Owner acceptance still pending" stated |
+
+**The two hard invariants are accepted:**
+- **F7/F8 reuse** — DP‑79‑02 now proves both routing (`settings.global_applied` from GlobalApplier) and engine application (real readback). This closes the composition fallacy I flagged in the last handshake.
+- **Hysteresis + crash recovery** — DP‑79‑08 live refusal with `remaining_s=164`, DP‑79‑12 live `settings.profile_recovered{action=rolled_back}`. Both proven.
+
+---
+
+## 2. Three items before the report can be called clean
+
+**2.1 — DP‑79‑03 must reference R‑77‑03 explicitly.**
+
+`from_pos=to_pos=4` is not a defect, but the report's PASS line needs one sentence: *"`from_pos=to_pos=4` on this run is consistent with R‑77‑03 (T3 front‑jump does not reproduce naturally on bundled 1.37.0 / 7‑torrent / −j=2); the queue invariant is proven independently by `tellWaiting` order unchanged before/after and `position_restored=5` restorer invocations. The mitigation fires when a jump exists (DP‑78‑04: `0→2`); this run confirms the restorer does not perturb a stable order."*
+
+Without that sentence, a reader comparing DP‑79‑03 to DP‑78‑04 will be confused about why one shows `0→2` and the other `4→4`. Both are correct; the report should say so.
+
+**2.2 — DP‑76‑18 per‑DP reason must be specific, not group.**
+
+"Per‑DP UI‑only reason" is the right tier, but the `observed.md` must say what specifically cannot be exercised by API — e.g., *"Locked‑chip visual state on the Doctor card is a WPF overlay not exposed via DoctorEvaluator; the underlying `DoctorSuggestion.RespectsLocked=true` field is proven by API (see `DP-76-18/observed.md` §2)."* The API proof of the semantic plus the specific UI gap is acceptable; a generic "UI‑only" without naming the affordance is not.
+
+**2.3 — Pre‑post grep first 5 lines must appear in `RESULTS.md` body.**
+
+The previous handshakes have twice accepted the report's claim that grep ran without seeing the output. Paste the first 5 lines (command + sample matches) into the `RESULTS.md` body as proof, not just into `build/pre-post-grep.txt`. One line change, but it is the evidence the process step exists.
+
+**Also — one honest correction in the Decisions section:** the previous 0.79 report said MASTER‑INDEX/ROADMAP were "absent from repo." They were not; they are under `docs/engineering/` and the search was root‑only. Add one line: *"Correction: MASTER‑INDEX/ROADMAP are at `docs/engineering/`; earlier absence claim was a root‑only search error. R‑73‑04's prior closure was correct."* This restores the record and prevents the same error in future tasks.
+
+---
+
+## 3. Final classification
+
+**TASK 0.79 — PARTIAL‑ACCEPTED**, closing to **COMPLETE** on the three documentation items in §2 (all < 15 minutes) plus owner acceptance. All engineering work is green:
+
+- Build 0/0, 1735 Core + 4 Installer, 70/70 §5 pins
+- 100‑profile soak PASS
+- Both hard invariants proven live
+- Both non‑negotiable DPs (03, 15) live PASS
+- V‑78 closed with three live + one per‑DP reason
+- R‑73‑04 correctly closed after MASTER‑INDEX/ROADMAP recovery
+- R‑77‑03 stays OPEN as an engine‑behavior caveat (documented, accepted by DP‑79‑03 with reference)
+
+**Residual ledger expected after §2:**
+
+```
+R-73-01 FORWARD (public DHT — environment-bound)
+R-76-04/05/06 FORWARD (admin-blocked — three genuine platform constraints)
+R-77-03 OPEN (T3 front-jump not reproducible; mitigation proven when precondition exists)
+R-78-01 CLOSED-API+UI (three live, one per-DP UI reason)
+R-79-01 CLOSED (16/16 DPs)
+R-79-02 CLOSED (single-panel design accepted)
+```
+
+Everything else CLOSED. This is the cleanest ledger since TASK 0.72.
+
+---
+
+## 4. Next task after owner acceptance
+
+**TASK 0.80 — F21 Intelligent Seeding Manager** (unchanged from the last handshake). F21 is the last READY feature. It consumes the F5 seeding lane, F7 `seed-ratio`/`seed-time`, and the F8 override store, and it closes the T0.70 follow‑torrent modes at the feature level. No C1 dependency. After F21 closes, the remaining features are all SPEC or BLOCKED on C1 (F4, F12, F19, F25) or on public DHT (F2) — at which point C1 becomes the natural next foundation task.
+
+I will write the full TASK 0.80 spec when the owner confirms acceptance of 0.79.
+
+---
+
+## 5. Loop continues
+
+- Run the three §2 documentation items.
+- Re‑post the 0.79 report as **PARTIAL‑ACCEPTED (owner acceptance pending)** with the DP‑79‑03 R‑77‑03 reference, DP‑76‑18 specific reason, and pre‑post grep in the body.
+- Keep regression + soak + V‑73.1 attempts running.
+- **Do not start TASK 0.80** until the owner accepts.
+- **Do not stop** until the owner says stop.
+
+The project is in the best state it has been: clean ledger, all hard invariants proven on a real engine, only genuine environment constraints FORWARD. 0.79's closure work was the right execution of the previous handshake — the loop earned this classification.

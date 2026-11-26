@@ -1,0 +1,13 @@
+TASK 0.39 - LIVE D-045 VERIFICATION READOUTS (disposable profile e6d1096b...; all launches --test-mode --test-profile)
+
+[initial run pid=15372, fresh profile]
+1. BT job passkey-two added via fixture URL (auth tracker 18998 requires SECRET_TOKEN_037; a10da131... accepted) -> job started; app gracefully closed mid-flight (payload incomplete at close; persisted State=2).
+2. Outbox persisted all 6 actions Delivered (attempts=1) for cycle 1af26ad7...
+3. App relaunched (pid=13260) -> row restored; NO "Download Complete" dialog opened on restore (UIA window enumeration: only Tip of the Day + ReaDM; zero completion windows).
+4. Redownload triggered from the row context menu (RedownloadRow assigns a NEW CycleId 45ceacad...) -> fresh payload download; completion event -> EXACTLY ONE "Download Complete" window (hwnd 26805962 enumerated).
+5. App closed; relaunched (pid=24220) -> ZERO "Download Complete" windows on restore (UIA enumeration again).
+6. Redownload triggered a second time -> payload re-downloaded (announce accepted by auth tracker; seeder restarted twice after silent deaths - known pattern) -> completion -> EXACTLY ONE "Download Complete" window (hwnd 21235164).
+7. "Delete file from disk" on the completed row (ConfirmDeleteYes) -> the window enumeration after delete reports the stale completion window 21235164 was AUTO-CLOSED by the delete action (closedWindowHwnds=[21235164] on the delete-confirm click).
+8. App closed; profile store empty; outbox retains 18 records, all Delivered.
+
+Unit pins added (Release net8.0, suite 931/931): RestartIdempotency_DeliveredCycleNotReenqueued_RedownloadFresh (CompletionOutboxTests) pins deliver-once per cycle + fresh intents after Redownload. D-045 fixed in MainWindow (lock + TryAdd + store-membership guard) and new CloseCompletionDialogForRow() called from RemoveRow.

@@ -1,0 +1,19 @@
+{
+  "wp72": {
+    "status": "PASS",
+    "processKillIterations": 100,
+    "replayGaps": 0,
+    "spuriousPowerActions": 0,
+    "finalPowerState": "Idle",
+    "transferFlapWorkers": 16,
+    "flapResponsesHandled": 64,
+    "diskFullFixtureBytes": 209715200,
+    "diskFullCircuitBreakerEngaged": true,
+    "fuzzIterations": 10000,
+    "fuzzBypasses": 0,
+    "fuzzUnhandledExceptions": 0,
+    "authLeakOnRedirect": false,
+    "durationSeconds": 10.6919189
+  },
+  "generatedUtc": "2026-11-26T02:25:17.0703332\u002B00:00"
+}

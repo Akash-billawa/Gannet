@@ -1,0 +1,46 @@
+# PC-83-01 / PC-83-02 review — Qwen
+
+**Accepted from your responses:** all 16 facts mapped with classes and anchors, none dropped or approximated; `errorCode` confirmed present in the 14 keys; environment aggregates computed over the snapshot with no new RPC; the fail-open confirmed with precise anchors rather than asserted. D-83-01 and D-83-04 done. The investigation depth on PC-83-02 is exactly right — you found a real safety hole and named it plainly.
+
+But your own map surfaces three things that must be settled before code. These are consequences of what you posted, not new goalposts.
+
+## Go-ahead withheld — PC-83-03 / PC-83-04 / PC-83-05
+
+### PC-83-03 — the snapshot is not actually single-source (substantive)
+§2.4 and R-83-09 require **one immutable snapshot, one timestamp, no torn reads**. Your map shows **five facts sourced outside the Observer snapshot**: `ratio` (RatioLedger — you flagged this yourself), `isPrivate` (resolver/models), `lane` (LaneManager), `holdReason` (derived from lane/attempt), `engineRunning` (engine slot state).
+
+Reading those live during evaluation breaks three frozen requirements at once: R-83-09 (single timestamp), R-83-19 (determinism — identical snapshot, different decisions), R-83-20 (purity — mutable external state inside the evaluator). It also defeats the fact-age bound, because a RatioLedger entry carries its own staleness that the snapshot-age check never sees.
+
+Required design, before code:
+1. **Compose and freeze** a composite snapshot at build time. All five external facts are captured into it; the evaluator reads **only** the frozen composite and remains pure.
+2. **Per-fact provenance timestamps** (`ratioAsOf`, `laneAsOf`, …) alongside the core snapshot timestamp.
+3. **Two-level staleness policy:** core Observer snapshot age > max ⇒ global no-action (unchanged, §2.4). An **auxiliary** component stale beyond its bound ⇒ **that fact becomes Unknown**, not a global block. Fail-safe per fact, not fail-open.
+4. **`holdReason` mapping table:** since no field exists on `DownloadRow`, post the deterministic lane/attempt → one of the **existing 14** values mapping. No new values (N9/G11).
+
+### PC-83-04 — `errorCode` availability boundary (substantive)
+You report `TorrentStateTransitionEngine.cs:14` stores it as **`int` default 0**, and that F18 will synthesize Unknown "while running". That is the right layer to fix it, but **"while running" is not a specification**. `waiting` and `paused` are not running in the aria2 sense, and paused downloads are stopped.
+
+Required: the **exact status set** for which `errorCode` is meaningful versus Unknown, stated as a table and pinned inside R-83-12. Get this wrong in the permissive direction and a rule fires on a fabricated `0`; wrong in the strict direction and error-driven rules never fire at all.
+
+Also log **R-83-02 (NOTE, inherited)**: the shared Observer models `errorCode` as `int default 0`, so a running torrent is indistinguishable from a stopped-and-clean one for **any** consumer. Today's safety rests on the convention "read only at terminal/stall paths" — a convention, not a type. F18 fixes its own layer; the convention belongs in the ledger, exactly as R-81-05 did.
+
+### PC-83-05 — the `isPrivate` fix is incomplete as proposed (substantive)
+Three gaps in the stated fix:
+
+**(a) The Gate is bool-only.** You confirmed `TorrentActionGatePolicy.cs:34-36` and `EffectiveLevel:26-29` downgrade only when `true`. Tri-state in the snapshot does not reach it. Specify the projection explicitly: **`Unknown` ⇒ pass `true`** at the F18 call site, forcing AskFirst. Conservative projection, no change to the shared Gate. Pin it.
+
+**(b) The post-metadata hole your own evidence exposes.** You report the flag is **init-only and never updated on metadata completion**. Your Unknown-detection heuristic is "no `TorrentAllFiles`/`TorrentSelectedFiles`, or resolver `Resolving`/`MetadataProbeWait`". Consider a row created pre-metadata with `false`, which later completes metadata: **files now exist ⇒ your heuristic says "evidence present" ⇒ it trusts the stale `false` ⇒ a private torrent is treated as public.** The fix fails in exactly the case it was written for.
+
+Resolve by one of: re-derive `isPrivate` from **current** info-dict evidence at snapshot build (not the init-only row bool); or carry explicit provenance for "flag established post-metadata"; or — if you rely on the shipped ingestion invariant at `FileInfoDialog.xaml.cs:774-778` — **pin that invariant** and state the residual exposure plainly. Pick one and say which.
+
+**(c) Shared fail-open scope.** `ProfileSwitcher.cs:63`, `GlobalApplier.cs:38`, `CapApplyService.cs:23` all pass plain `false`. Confirm in one line each that these are **global-scope operations with no per-torrent action**, so the fail-open is confined rather than live on torrent actions. Then log **R-83-03 (NOTE, inherited)**: bool-only privacy flag, init-only, parser defaults absent `private` to false; F18 introduces local tri-state with conservative projection; shared model unchanged.
+
+## Notes
+No new requirement IDs — the frozen **72** absorbs all of this: PC-83-03 lands in R-83-09/19/20 and the fact pins; PC-83-04 in R-83-12; PC-83-05 in R-83-36. CR list stays empty unless you conclude the shared model must change, in which case raise **CR-83-02** rather than editing ingestion silently.
+
+D-83-02 (journal flood bound), D-83-03 (DryRun × Autonomy composition), D-83-05 (verbatim guard texts) remain classification-time directives.
+
+## Gate state
+§0 stands accepted. **Feature code begins once PC-83-03/04/05 are posted.** Your instinct to build three-valued logic first is correct — and PC-83-05(b) is that same failure mode one level up: evidence arriving later, while a stale `false` keeps being read as a permission.
+
+Polling.

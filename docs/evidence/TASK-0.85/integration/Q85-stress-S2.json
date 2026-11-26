@@ -1,0 +1,10 @@
+{
+  "name": "S2 config flap",
+  "rapid_edits": 200,
+  "rapid_emits": 0,
+  "debounce_holds": 200,
+  "trailing_settle_emits": 1,
+  "persisted": true,
+  "read_back_cautious_j": 3,
+  "verdict": "PASS"
+}

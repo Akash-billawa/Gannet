@@ -1,0 +1,11 @@
+{
+  "torrents": 100,
+  "cycles": 20,
+  "met_by_mode": {
+    "Ratio": 500,
+    "Time": 500
+  },
+  "goal_met_events": 500,
+  "ratio_ledger_rows": 100,
+  "verdict": "PASS"
+}

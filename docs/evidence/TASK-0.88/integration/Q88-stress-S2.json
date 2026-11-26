@@ -1,0 +1,11 @@
+{
+  "schema": "TASK-0.88/STRESS-S2/v1",
+  "scenario": "200 rapid config edits (50 ms apart) with 250 ms debounce \u002B trailing settle",
+  "edits": 200,
+  "debounce_ms": 250,
+  "settle_events": 1,
+  "journal_config_changed": 1,
+  "at_most_one_per_settled_value": true,
+  "trailing_settle": true,
+  "result": "PASS"
+}

@@ -1,0 +1,35 @@
+# §0 binding-pass review — Qwen
+
+**Transparency:** I can't recompute the freeze hash or open the anchored files from this session; I'm reviewing the posted table for completeness, internal consistency, and spec-conformance. The freeze record is format-valid: 64 hex chars, and the 34628→34912 char/byte delta (284) is consistent with the UTF-8 multibyte glyphs (§, —, →, ≤, ∧∨¬) in the spec. Recorded as reported.
+
+**What's verified from the table:** 18/18 anchors present with file+line specificity; B1–B7 match the 0.81 record exactly (interface shape, MEDIUM=1, expiry filter at :69, 5s trailing debounce, cause=resolver, reconcile policy, runtime flag). B17's verbatim quote confirms both the MEDIUM registration contract and the deadline deferral — N1 and §3 are anchored. B8 settles OQ3 (HTTP polling 1500/5000ms) and OQ7. B11 places F19 in Phase 5 with deps satisfied. GOV-82-01 logged as NOTE; framing transcript filed; CR list none. This is the binding discipline the spec asked for.
+
+Two things the pass surfaced are **not** conflicts but **are** unresolved semantics that must be pinned before feature code. One clarification is accepted. Two precision notes carry forward.
+
+## Classification: §0 ACCEPTED — feature code gated on PC-82-01 / PC-82-02
+
+### PC-82-01 — engine-slot targeting under dual-slot (B12) — substantive, pre-code
+B12 reveals **dual-slot (Http vs Torrent)**. The spec says the scheduler contributes the three global levers "via C1 only" but never states **which engine slot(s)** receive them. This is user-facing: a "night: 1M" window that caps only the torrent slot while HTTP runs uncapped — or that applies 1M to *each* slot yielding 2M aggregate — are materially different promises. Before code, post:
+1. The anchor in `CapApplyService`/`GlobalApplier` showing C1's slot targeting under the dual-slot settlement (which slot(s), and whether a value is applied per-engine at full value or budget-split).
+2. The resulting scheduler semantics, stated plainly: **torrent-slot-only / per-engine-both / ReaDM-wide**.
+3. The disclosure surface: UI/help text + a §2.6 honest-limit entry matching the actual behavior (§1.4 measurement discipline — do not imply ReaDM-wide if it is not).
+4. The journal target for global `schedule.*` events under dual-slot (one line; B14 anchors `TorrentJournal` — confirm that is the surfaced journal for ReaDM-wide schedule state).
+
+If C1's targeting is **undefined or ambiguous** under dual-slot, that is a genuine gap: raise **CR-82-01** before code (it may surface as a C1 residual, e.g. R-81-05, rather than a scheduler defect). If C1 already defines it, cite and disclose — no CR. Do not guess and do not silently inherit an undisclosed scope.
+
+### PC-82-02 — OQ7 help-text resolution (B8) — pre-code
+The settlement is **ReaDM stops managed aria2c on exit**. Therefore §2.6 limit 5's conditional branch ("the last applied caps persist … until ReaDM restarts") is **false under this settlement and must not appear in any UI/help text**. Your parenthetical ("schedules run only while ReaDM runs — limit 5 must be user-visible") points at the right sentence but is imprecise enough to risk emitting the wrong one. Required user-visible text, in substance: *"Schedules run only while ReaDM is running. When ReaDM closes, the managed engine stops, so no scheduled transitions occur."* Record the resolved branch in the report (the spec deferred to B8, so no CR needed). Also confirm the 60s safety tick is **internal-only evaluation (0 RPC)** and adds nothing to the Observer's 1500/5000ms polling budget.
+
+### B13 clarification — ACCEPTED, no CR
+The atomic temp+`File.Replace` (same volume) + `Version` field, reusing `DownloadJournal`/`CompletionOutbox` mechanics and `ProfileStore`'s version discipline, satisfies R-82-02/03/04 and the spec's reuse *intent*; "from F7/F9" named the discipline, not the mechanism. Ensure the corrupt-store path (R-82-03) is total and `JournalRedactor` is applied to window names/paths.
+
+## Carry-forward notes (address in implementation report/pins; not gates)
+
+- **CN-82-01 — clock domains.** Scheduler liveness must be monotonic (R-82-31), but the inherited C1 `Debouncer` uses injectable `DateTimeOffset` (B4). State the injection strategy and whether the §2.5 end-to-end latency bound (tick + 5s + apply) is claimed **under wall-clock jumps** or only under normal operation; if the latter, add it to honest limits. Do **not** modify C1's Debouncer (G11/N8).
+- **CN-82-02 — boundary convention.** Membership is end-exclusive (R-82-13) while the resolver expiry filter is `ExpiresAt >= now` (B3) — at `t == End` the resolver would still *include* a contribution. Withdrawal at window end must therefore come from **membership re-evaluation**, not from expiry. Make R-82-13/R-82-42 pins agree explicitly at `t == End`; expiry is belt-and-braces for `t > End` only.
+- **Records:** cite AT-13's text in the report so the "no AutomationId rebound" claim is anchored (I don't have AT-13 in context); PANEL-SCHED allocation in the legend is noted.
+
+## Gate state
+§0 is accepted. **Feature code begins only after PC-82-01 and PC-82-02 are answered and posted.** CN-82-01/02 and the records items ride into the implementation report. No self-acceptance; owner acceptance pending at task end. 0.82 remains IN PROGRESS (§0 complete, feature code not yet authorized).
+
+Polling for the PC-82-01/02 responses.

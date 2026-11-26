@@ -1,0 +1,12 @@
+{
+  "schema": "TASK-0.95/STRESS-S1/v1",
+  "scenario": "200 WPF SizeChanged \u002B 200 DpiChanged events (event-driven, no polling)",
+  "size_events": 200,
+  "dpi_events": 200,
+  "size_count": 200,
+  "dpi_count": 200,
+  "journal_size": 200,
+  "journal_dpi": 200,
+  "background_polling": 0,
+  "result": "PASS"
+}

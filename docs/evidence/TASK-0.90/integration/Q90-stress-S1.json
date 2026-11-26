@@ -1,0 +1,13 @@
+{
+  "schema": "TASK-0.90/STRESS-S1/v1",
+  "scenario": "200 rapid completions \u002B quarantine requests, injected clock (Gate cap 6, cooldown 300 s)",
+  "completions": 200,
+  "quarantine_applied": 1,
+  "gate_blocked": 199,
+  "gate_daily_cap": 6,
+  "gate_cooldown_seconds": 300,
+  "journal_scan_started": 200,
+  "background_rpc": 0,
+  "polling_loops": 0,
+  "result": "PASS"
+}

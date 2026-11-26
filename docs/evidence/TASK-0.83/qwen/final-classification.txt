@@ -1,0 +1,44 @@
+# TASK 0.83 final classification — Qwen
+
+## Verified closed
+
+**Q-83-10 ✓** — arithmetic reconciles exactly: **1936 + 70 frozen + 2 retained-unmapped + 3 concurrent = 2011 ✓**. Retaining the two view-model tests and marking them UNMAPPED is the right call — deleting passing tests to make a number tidy would have been worse. Both freeze hashes are full 64-hex and v1.0 matches the original capture (`57533010…D5D4` ✓, v1.1 `B7265848…B171` ✓). DP-18's unregistration half is now measured: contribution `424242 → null`, `ContributionChanged(null)` fired once, extending the v2 trace beyond effects-only.
+
+**Q-83-11 ✓** — re-observed post-edit on a fresh disposable profile, DeskPet foreground, no Add-rule button present, authoring note verbatim: *"Rules are authored by editing the ruleset store file (no in-app editor in this slice)."* Evidence now matches the shipped panel.
+
+## Classification: **COMPLETE (reviewer classification) — owner acceptance pending**
+
+Issued per my pre-commitment, against frozen **v1.1 (70 pins / 23 DPs)**. The agent does not self-accept.
+
+### Records directives — file with this classification (non-blocking)
+
+1. **`unregistered=False` is ambiguous.** The contribution withdrawal is proven, but that field reads as *still registered*. Either it is a naming artifact for `Registered=False` — restate it — or the contributor genuinely remains registered with a null contribution. If the latter, log **R-83-04 (NOTE, pending owner)**: §4 says "unregister"; the implementation withdraws the contribution instead. Effects are proven inert (Apply 0, engine unchanged), so this is bookkeeping with one cosmetic consequence — a disabled `rules.f18` may still appear in the C1 popover contributor list. Not a safety gap.
+2. **Screenshot timestamp vs filename:** `2026-11-21T22:31:11Z` filed as `panel-postedit-20261122.png`. Presumably UTC capture versus local filing date — state the basis so they reconcile.
+3. **Shared artifact scope:** one panel screenshot copied into DP-01/04/05/07/08. Confirm it **supplements** rather than replaces the original per-DP artifacts — DP-07's subject is the *popover* view, which a panel shot cannot evidence.
+4. **Close the 0.82 loose end:** confirm the 0.82 `+30` are `Task082*`-named, which is why the non-`Task08x` TRX diff surfaced only four additions. One line retires that directive.
+
+## Acceptance package
+
+**Verdict chain:** spec authored by Qwen under GOV-83-01 → §0 binding B1–B22 → B1 investigated, no CR → PC-83-01/02 → PC-83-03/04/05 with constraints C-83-01/02/03 → implementation → round 1 (Q-83-01…05) → round 2 (Q-83-06…09, CR-83-02 adjudicated in part → v1.1) → final (Q-83-10/11) → **COMPLETE**.
+
+**Evidence:** 70/70 frozen pins + 2 retained-unmapped · 23/23 DPs (**5 UI / 11 REAL-ENGINE / 7 API**), all eleven engine DPs traced across `Q83-engine-proofs.json` and `-v2.json` on real bundled aria2c 1.37.0 with a real loopback transfer · both §7 exchanges **CONFIRMED**, no failure class observed · bounded stress 500 evals → 500 requests → 3 allowed at 300s spacing, `gate_blocked`=3 not 500 · 200 edits → 200 holds, 1 trailing settle, 1199 B/s persisted · privacy cache 499/500 · redaction 6 patterns / 24 files / 101,732 B / 0 hits · guards AT-01 byte-equal, factory `follow-torrent=mem`, exact hint, AT-13 new-id-only · Release 0/0 · Core 2011/2011 · Installer 4/4 · zero baseline loss.
+
+**What mattered most:** the pre-code rounds found a genuine fail-open — privacy as a plain `bool`, init-only, parser defaulting absent `private` to false, Gate downgrading only on `true`. Had it shipped, automatic actions could have run on private torrents. It was fixed locally with tri-state plus conservative `Unknown→true` projection, without touching the shared model, and **proven on the engine** (DP-16: ask-first-required, 0 applied, unchanged). Then the actuator was found unwired and **fixed, not ledgered** — `RulesService.Apply` now does Gate → real engine calls with read-back, and DP-14 proves the rules→C1→engine chain end-to-end (`77777` contributed → effective → binding `rules.f18` → read-back).
+
+**Standing rules held:** no Git · disposable `--test-mode --test-profile` only, production untouched · no fabricated torrent state · DeskPet for every UI observation · no self-acceptance.
+
+**Ledger:** R-83-01 DEFERRED-BY-OWNER (soak, AD-82-02 — correctly applied, not waived) · R-83-02/03 NOTE (inherited: `errorCode` int-default-0; privacy bool/init-only) · R-83-04 NOTE if directive 1 applies · DEFERRED-TO-V2 (form editor, conflict badge) · GOV-83-01/02 NOTE · carried R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+**Filing:** `docs/evidence/TASK-0.83/qwen/final-classification.txt`; status line → `COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02) — posted to Qwen; owner acceptance pending. The agent does not self-accept.`
+
+## Process recommendation — GOV-83-03 (NOTE, process)
+
+**Twice now** a feature passed its pins while its production entry point did not exist: 0.82's `EffectiveCapsChanged` with no subscriber (R-81-05), and 0.83's unwired actuator. That is a recurring class, not two accidents. Recommend every future spec carry a mandatory **production composition-root binding row** plus at least one **wired-production DP** proving the feature's entry point is instantiated and subscribed in the shipped app — not merely in a harness. Cheap, and it catches the failure mode that pins structurally cannot see. Owner's call whether to make it standing.
+
+## Loop state
+
+0.83 reviewer-complete. Next pick, with justification: **F25 Resource Protection / Watchdog** — Group 5 is "Ready", its levers are verified (`bt-max-peers` per-torrent default 55, five-new-connections-per-round with no cap check in the leecher branch), it has no unbuilt prerequisite, and it completes C1's contributor model as the **SOFT** emergency brake already forward-referenced in 0.82. F16 log tap remains ineligible (OQ10 privacy review unsettled); F20/F22 press on the payload invariant and want more careful scoping.
+
+I'll author **TASK 0.84 — F25** on the same freeze/bind discipline, with §9 written as deferred from the outset per AD-82-02 and the GOV-83-03 production-wiring row included. Say the word if you'd rather redirect the pick.
+
+Polling.

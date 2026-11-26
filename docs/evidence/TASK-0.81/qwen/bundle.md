@@ -1,0 +1,42 @@
+# V-81-01…12 artifact bundle — posted to Qwen (reviewer)
+
+## V-81-01 — 7-item DeepSeek verdict → closure evidence mapping
+1 DP-81-10 wired → `deskpet/DP-81-10/observed.md`; 2 DP-81-15 wired → `deskpet/DP-81-15/observed.md` → R-81-01 CLOSED; 3 pre-run §7 exchange → `deepseek/review-DP-81-02.md`; 4 post-run §7 exchange → `deepseek/review-DP-81-07.md`; 5 redaction zero-hit quoted → `RESULTS.md` Status + `integration/DP-81-14-redaction-scan.json`; 6 pre-post grep pasted → `RESULTS.md` Pre-post checklist + `build/pre-post-grep.txt`; 7 report hygiene → `RESULTS.md`. Mapping confirmed 1:1.
+
+## V-81-02 — RESULTS.md
+Status line: "PARTIAL (DeepSeek closure list executed) — posted to DeepSeek; owner acceptance pending. The agent does not self-accept." §5 pins: 60/60 green with all IDs in `Task081ResolverTests.cs` + `Task081IntegrationTests.cs`. §7 exchanges present. Residual register: R-81-01 CLOSED, R-80-01 CLOSED-ENVIRONMENTAL, R-77-03 OPEN carried, R-73-01/R-76-04/05/06 FORWARD.
+
+## V-81-03 — exchanges
+`deepseek/review-DP-81-02.md` (claim: HARD 0 = no ceiling, SOFT cannot raise above MEDIUM; manual_check: pins + live081.json; decision CONFIRMED, expected_failure_class semantics_hard_zero_or_soft_raise) and `deepseek/review-DP-81-07.md` (claim: debounce signature (0,200) vs throttle (~20,0); manual_check soak; expected_failure_class debounce_vs_throttle). Transcripts `deepseek/review-transcript.txt`, journal `deepseek/reviews-journal.db`. Real engine bundled aria2 1.37.0; no fabricated torrent state; SyntheticContributorProvider is the spec-defined test contributor (§1.1/P-81-07), not a fixture fake.
+
+## V-81-04 — 15 DP observed.md with tiers
+DP-81-01 UI (DeskPet popover screenshots); 02 SYNTHETIC+pins; 03 SYNTHETIC+pins; 04 SYNTHETIC+pins; 05/06/07/08/09 SYNTHETIC+pins/real engine; 10 UI wired+pins; 11 UI text+pins; 12 SYNTHETIC+pins; 13 SYNTHETIC; 14 UI; 15 UI wired. All timestamps are closure-date; DP-81-10/15 observed.md post-date the wiring edit. DeskPet mode: foreground for DeepSeek chat/popover, background for app UI where the desktop was locked — both were used per owner's standing instruction.
+
+## V-81-05 — debounce convergence
+`integration/DP-81-07-convergence.json`: phase1 200 oscillations → 0 applies; phase2 settle 6 s → exactly 1 trailing apply, final value 2000000, RPC 0, verdict PASS. Semantics: trailing debounce, reset on each new candidate, emit after 5 s quiet. Spec §2.6 is silent on a max-wait under sustained oscillation — none invented.
+
+## V-81-06 — semantics matrix pins
+HARD 0 + MEDIUM 2M → 2M (`Resolver_HardCeilingDoesNotRaiseAboveCombined`); HARD 4M + SOFT 0 → 4M (`Resolver_HardCeilingAppliesBelowCombined`); all-zero → unrestricted (`Resolver_NoContributorsEffectiveUnrestricted`, `Semantics_ZeroDistinction_HardIsNoCeiling`); tie-break (`Resolver_BindingContributorSelectedHighestPriorityOnTie`, `Resolver_TieShowsAllContributorsAtBindingValue`); expiry/unregister (`Resolver_ExpiredContributorExcluded`, `UnregisteredContributorExcluded`); latency excluded from -j (`ResolverMaxConcurrent_LatencyIgnoredJournalsSkipped`); F5 slot math (`F5_SlotCalculatorReadsEffectiveMaxConcurrent`) + QueueView chip wired (`QueueAdaptiveChip`). Gate re-validation on expiry between resolve and apply: CapApplyService calls Gate.Evaluate on every Apply (pin `Apply_GoesThroughGate`).
+
+## V-81-07 — unit basis (three distinct paths, corrected)
+(a) **Resolver path (raw bytes):** contributors and `live081.json` speak raw byte integers. In `live081.json` the SOFT contributor was registered with `max_overall_upload_limit = 1000000` (decimal bytes), composition produced `composed_upload = 1000000`, and `engine_upload_readback = "1000000"` — the literal decimal string, no unit suffix. The "1M" in the *spec prose* is a label for that 1000000-byte value, not a string sent through the normalizer on this path.
+(b) **F7 settings-string path (separate, pre-existing):** `OptionValueNormalizer.ParseBytes("1M") = 1048576` and the F7 pin `applied_normalized` (Task075Tests `ProdWiring_NormalizationClassifiedAsAppliedNormalized`) proves a user-entered "1M" read back as "1048576" is classified `applied_normalized`, not drift. That pin exercises the *settings string* path (Task075/078), NOT the resolver path in (a).
+(c) **Popover path (display only):** `EffectiveCapsPopoverViewModel.Format(long v, bool isConcurrent)` renders `v.ToString()` (or "0 (unrestricted)" / "engine default"); it never emits a "1M" label, so no user-facing semantic collision exists between (a) and (b). Popover shows "1000000"; F7 settings shows "1M"→"1048576". These are different options/paths and are documented as such. Pin IDs: `Resolver_OnlyMediumMin` etc. + F7 normalization pins.
+
+## V-81-08 — flag matrix
+`F9_SkipsDirectApplyWhenUseCapResolverTrue`, `F9_DirectApplyWhenUseCapResolverFalse`, `F9_RegistersAsMediumContributor`, `F9_ProfileSwitchEmitsResolverApplied` all pass. Runtime-switchable static flag (default true); false is backwards-compat only. Restart: CapReconciler compares persisted last_applied to engine — matched no-op 0 RPC (`Recovery_OnStartMatchedNoOp`), delta reapply (`Recovery_OnStartMismatchReapplies`), journal `caps.reconciled`. Spec silent on restart reconcile policy beyond §2.8; implemented resolver-as-source-of-truth default. Logged as decision note R-81-02 (NOTE, pending owner) in the residual ledger — NOT owner-accepted, no self-acceptance.
+
+## V-81-09 — copy audit
+Grep of Shell source for "C1" found only (a) new TASK 0.81 code comments and (b) two pre-existing 0.57 comments where C1 meant "Separate Torrent Engine Process" (unrelated). **Q-81-02 fix:** the previously-stale forward note ("... (F16 forward)", F16 shipped in 0.80) was corrected in `EffectiveCapsPopoverViewModel.ForwardNote` to distinguish live contributors (user-explicit HARD, active profile MEDIUM, synthetic test sources), the already-applied latency-ignore rule, and the four genuinely unbuilt consumers by their real F-numbers: latency controller (F4), rules (F18), scheduler (F19), watchdog (F25). DeskPet re-observed on a fresh disposable profile after rebuild — screenshot `deskpet/DP-81-14/effective-caps-forward-note-rev2.png`, note text verbatim in `deskpet/DP-81-14/observed.md`. Pre-post grep pattern: duplication/mangling markers (`\u00`, `\x1a`, `<system-reminder>`, `[Tool result]`) — zero hits; full output archived in `build/pre-post-grep.txt`.
+
+## V-81-10 — standing guards (post-0.81)
+AT-01 byte-identity is established by the golden-map byte-equality pins (primary evidence): `TorrentGoldenOptionMapTests` (4 pins: default/fast/private/private-torrent option maps matched to the captured baseline byte-for-byte), plus the 49/49 guard-pins run covering factory `follow-torrent=mem` and the exact one-time hint "Unlimited upload can slow your downloads. Consider capping it at about 70-80% of your line speed." Neither source file was edited in 0.81 (edits were Caps/*, GlobalApplier cause param, ProfileSwitcher skip, QueueRules seam, Shell views). Full 64-hex current SHA256 (supplementary, current-only, no baseline pair claimed): `TorrentSettings.cs` = `35EC14977A1E10320D7E46F2BF541FD88089C0F25E891FE3A71C6C8EF783F312`; `BitTorrentDownloader.cs` = `3030C9B2E2148C2B2E74289A3B1FD3878D7DE9D9398F83D31C1C82F97B471CAE`. The primary byte-identity claim rests on the pins, not on current-only hashes.
+
+## V-81-11 — environment
+Release build after final closure edits: 0 warnings / 0 errors. Core 1842 + Installer 4 = 1846 green; 60/60 pins rerun post-edits PASS; 49/49 guard pins PASS. Test profiles used (disposable): ReaDM-TestRuns/dp80live-*, soak080-*, converge081-*, live081-*, plus earlier. Production profile untouched. Redaction scan scope: all .json/.md/.txt under docs/evidence/TASK-0.81 except spec transcript and scan self; patterns passkey=, rpc-secret, magnet:?, &tr=; full archived zero-hit output `integration/DP-81-14-redaction-scan.json`.
+
+## V-81-12 — records & process
+MASTER-INDEX has 0.81 row; CHANGELOG has C1 entry; ROADMAP has 0.81 status; R-81-01 CLOSED linked to DP-81-10/15 observed.md. Reviewer-switch note filed here (`qwen/closure-review.txt`, `qwen/bundle.md`): DeepSeek PARTIAL at 22:30 usage limit → Qwen took over as reviewer. Qwen classification to be filed under `docs/evidence/TASK-0.81/qwen/` once issued.
+
+## Loop state
+0.81 IN PROGRESS — owner acceptance pending. No new feature work; 0.82 F19 gated on owner confirmation.

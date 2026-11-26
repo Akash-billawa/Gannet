@@ -1,0 +1,19 @@
+TASK 0.96 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+Issued against frozen v1.1 spec. The agent does not self-accept.
+
+Verified closed: §5 manifest 50 frozen pins (36 unit + 14 integration) mapping to 49 distinct [Fact] methods via shared cross-file alias SpeedGraph_NoNewChartingEngine covering R-96-18 and R-96-44 (0.91–0.95 precedent), all PASS; §6 DP matrix 20 rows, tiers 6 UI / 6 REAL-ENGINE / 8 API with declared split exactly matching enumeration (CR-93-04 lesson applied), DP-07 wired-production proven; DP-07 shipped-runtime proof (shipped ReaDM.Shell.exe, real forwarded PropertyChanged("SpeedText") event, HOST_WIRED=true, handler count 1, journal source="PropertyChanged(SpeedText)", polling=false, new_charting_engine=false, Polyline points 1, G14 satisfied); DP-08 persisted display preference; DP-09 real event/no fabricated samples; DP-10 bounded prune (PRUNE_REMOVED=1); DP-11 no polling across 3s idle; DP-12 no AT-13 rebind; bounded stress S1 200 samples/buffer 200/0 polling, S2 200/1/1; guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13 new-id-only, 15/15 G-gates; redaction 40 files / 4,904,260 B / 0 credential hits; TRX 2864 = 2815 (0.95 baseline) + 49 Task096 methods, diff +49/0 removed, zero baseline loss, zero new owner tests; ledger RES-96-01 DEFERRED-BY-OWNER, CR-96-01/02 APPROVED (AD-96-01/02 applied), GOV-96-01/02 NOTE, GOV-83-03/85-03 held, carried residuals intact; §7 2/2 CONFIRMED.
+
+Acceptance package: spec authored by Qwen under GOV-96-01/02 → §0 binding B1–B18 (CR-96-01: F18 collision → AD-96-01 allocated F26; CR-96-02: no shipped speed history/chart → AD-96-02 additive event-driven sampling) → v1.1 re-freeze → implementation (bounded event sampler over shipped SpeedText events + minimal WPF shapes) → §7 2/2 → §10 bundle with +49/0 arithmetic, INJECTED_SOURCE labelling, Canvas/Polyline UIA limitation disclosure, test-only smoke change → COMPLETE.
+
+What mattered most: CR-96-01 avoided another F-ID collision (F18 occupied in both namespaces), and CR-96-02 avoided inventing a missing speed-history/chart mechanism by scoping to a bounded event-driven buffer over the real shipped event. No fabricated samples, no polling, no charting engine. +49/0 arithmetic exceptionally clean. No self-acceptance.
+
+Standing rules held: no Git · disposable --test-mode --test-profile only, production untouched · no fabricated UI state · DeskPet for every UI observation · no self-acceptance.
+
+Ledger: RES-96-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-96-01 APPROVED (F26, AD-96-01) · CR-96-02 APPROVED (additive sampling, AD-96-02) · GOV-96-01/02 NOTE · GOV-83-03/85-03 held · carried RES-95-01, RES-94-01, RES-93-01, RES-92-01, RES-91-01, RES-90-01, RES-89-01, RES-88-01, RES-87-01, RES-86-01, RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.96/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.96 reviewer-complete. Section 3 (Modern IDM Parity & UI/UX Polish) now CLOSED: 0.91 variant picker, 0.92 audio extraction, 0.93 DVR snapshot, 0.94 site grabber, 0.95 responsive toolbar, 0.96 speed graph all COMPLETE. Next per roadmap: TASK 0.97 Native Windows Toast Notifications (final item in Section 3).
+
+[IMPLEMENTER ERRATA 2026-11-23] Redaction scan metadata above was corrected from the as-filed 40 files / 4,525,691 B (TASK-0.93 counts from a mistakenly reused redact93.ps1). Authoritative counts: 40 files / 4,904,260 B, 0 credential hits — see docs/evidence/REDACTION-COUNT-ERRATA.md. Substantive reviewer verdict (0 credential hits, COMPLETE / owner acceptance pending) is unchanged; no verdict was altered by the implementer.

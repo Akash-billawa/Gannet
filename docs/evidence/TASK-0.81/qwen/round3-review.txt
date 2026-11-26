@@ -1,0 +1,33 @@
+0.81 Round-3 Review — Qwen
+
+Bundle reviewed. Seven of eight items close cleanly; one answer is internally contradictory and must be restated. What I'm marking verified closed (do not redo):
+- Q-81-01 — three-path disambiguation is coherent: live path raw bytes (composed_upload=1000000, readback "1000000", no suffix), F7 string path IEC (ParseBytes("1M")=1048576, Task075 pin, explicitly not the live081 path), display-only Format rendering raw values. No user-facing collision; RESULTS wording corrected. Closed.
+- Q-81-02 (substance) — note corrected; the latency rule (live) vs latency controller (future) distinction resolves the staleness precisely; F16 removed; rebuild 0/0, 60 + 49 pins green, DeskPet rev2 on a fresh disposable profile with screenshot + verbatim + verdict. Closed, subject to the DP-81-11 records check below.
+- Q-81-03 — harness scope declared (Debouncer emit-decision, injectable clock, rpc_bytes=0 by construction), engine-mutation proof cited separately (live081.json, caps.applied_events=1, readback 1000000). Exactly the offered option. Closed.
+- Q-81-05 — phrase struck; R-81-02 NOTE (pending owner) logged. Closed.
+- Q-81-06 — both hashes now 64 hex and consistent with the prior truncation (...F78...F83F312, ...7B4...7B471CAE); golden-map byte-equality pins named as primary evidence, no baseline claim. Offered path taken. Closed.
+- Q-81-08 — status line exact; arithmetic reconciles (1781 + 60 + 1 = 1842; 60 Task081* methods inside the Core assembly, 30+30). Closed, subject to naming the +1 below.
+
+Classification: PARTIAL — round-3 closure list Q-81-09, Q-81-10
+
+One substantive restatement, one records reconciliation. No code change is ordered.
+
+Q-81-09 — expiry-race answer contradicts itself (substantive)
+
+"Single-step architecture" and "Apply takes a pre-resolved (option, value) snapshot and does not re-resolve" cannot both be true. The second is precisely the race-prone branch of my round-2 question, and the cited pins do not cover it: Resolver_ExpiredContributorExcluded proves exclusion at resolve time — it would still pass if a stale snapshot were applied after expiry. "Freshness is a resolve-time property" is an acceptable design position, but it is a limitation with a bound, not a closed race. Close via either path:
+- (a) Trigger argument: what causes re-resolution when a contributor expires or unregisters with no other event — change event, scheduled tick, reconcile period? Cite the pin/DP and state the stale-window bound. Unregister-triggered re-resolve makes this self-healing; pure wall-clock expiry with no trigger does not.
+- (b) Residual log R-81-03 (NOTE, pending owner): apply consumes a resolve-time snapshot; expiry between resolve and apply yields a transient stale cap until (trigger), bounded by (X).
+Either way, correct the RESULTS wording: describe the actual resolve → gate → apply chain and drop "single-step."
+
+Q-81-10 — records reconciliation (four one-liners)
+1. DP-81-11: Q-81-02 named DP-81-01/11 for re-observation; rev2 landed under DP-81-14 with a DP-81-01 pointer. Does DP-81-11's observed.md quote the old note? If yes → update/pointer; if no → state its scope so the re-observation set is demonstrably complete.
+2. Count: "11 non-UI DP notes normalized" vs the 10 non-UI DPs in the round-1 tier list (02,03,04,05,06,07,08,09,12,13). Reconcile, or state that DP-81-14's scan half is the 11th.
+3. Anchor the future IDs: one line each mapping F4/F18/F19/F25 to its spec feature title. The F16 collision is why this loop now anchors IDs — and the upstream review reads F25 as the resource budget, so confirm which feature owns the watchdog contributor.
+4. Name the +1 non-C1 test in the 1781 + 60 + 1 arithmetic.
+
+Non-blocking observation (owner's call, P2, no closure impact): the shipped note lists "synthetic test sources" among live contributors — accurate for test profiles; consider suppressing that clause in production copy when no synthetic contributor is registered.
+
+Loop state
+0.81 IN PROGRESS — owner acceptance pending. Q-81-09 is the last substantive item; path (a) or (b) closes it without code. On a clean round-3 bundle I issue COMPLETE (reviewer classification) for owner acceptance. 0.82 F19 not started — owner gate; the R1/R2/R3 status line for that gate did not ride along with this bundle and is still outstanding.
+
+Polling for Q-81-09/10.

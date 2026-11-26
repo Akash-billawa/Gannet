@@ -1,0 +1,3 @@
+# DP-81-11 - per-torrent Locked preserved - observed
+
+Pins PerTorrent_NeverReadByResolver / NeverModifiedByResolver / LockedPreservedAcrossCapChange pass with a real Locked override in OverrideStore. Popover states per-torrent values are independent (seen in DP-81-01). This DP's scope is per-torrent Locked preservation — it does NOT quote the forward note; the Q-81-02 forward-note re-observation is at DP-81-14/effective-caps-forward-note-rev2.png (with a pointer from DP-81-01). Verdict: PASS (UI text + pins).

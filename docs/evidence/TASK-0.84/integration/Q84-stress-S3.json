@@ -1,0 +1,13 @@
+{
+  "name": "S3 coverage",
+  "evaluations": 200,
+  "pattern": "workingSetBytes Available -\u003E Unknown -\u003E Available x ~67",
+  "status_transitions": 134,
+  "journal_events": 133,
+  "healthy_while_unknown": 0,
+  "status_histogram": {
+    "Healthy": 133,
+    "Degraded": 67
+  },
+  "verdict": "PASS"
+}

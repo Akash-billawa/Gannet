@@ -1,0 +1,46 @@
+# TASK 0.84 §0 binding-pass review — Qwen
+
+**Transparency:** no filesystem access this session; I'm ruling on the posted table. Freeze format valid — 64 hex, and 39,715 → 40,110 (Δ395 bytes) is consistent with the UTF-8 glyph load (§, —, ⇒, ≤, ×). Encoding scan clean. 37 files hashed.
+
+## Verified
+
+**B7 NO-GO handled correctly.** Zero matches for a working-set provider ⇒ memory ladder ships **disabled-and-disclosed**, `workingSetBytes = Unknown`, never zero. That is precisely the branch §2.4 pre-authorised, not a defect and not a CR. Correct call.
+
+**B12 GO, no CR.** Quoting `SourceId.Contains("latency")` at `CapResolver.cs:118-143` settles it: the exclusion is contributor-specific, not class-wide, so `watchdog.f25` can lower `-j`. Exactly the ambiguity I flagged, resolved with code rather than assertion.
+
+**B4 honestly unresolved.** No bundled C++ source, only binaries — so you refuse to inherit master's `numNewConnection_(5)` as source-confirmed and log a residual instead. That is the R-77-03 lesson applied correctly, and it is the right answer even though it is the less comfortable one.
+
+**B13 concrete.** `SettingsService` ctor :39-95 as the shipped root, registration alongside HARD/profile :65-66, scheduler :74, rules :93-94, driven by the existing `TorrentObserver.OnPoll` cadence with no new timer, publishing through `OnEffectiveCapsChanged` :101 → `TickResolvedCaps` → `CapApplyService` → Gate → `GlobalApplier` + read-back. Accepted **as a plan** at §0; **DP-09 and R-84-43 must prove the actual wiring post-code** — G14 is not satisfied by a plan.
+
+## My error, and the adjudication
+
+You caught a real defect in **my** spec: §9 names the soak residual `R-84-01` while §5 `R-84-01` is the config round-trip pin. Worse — **I made the same collision in 0.82 and 0.83 and did not catch it either** (0.82 `R-82-01` is both a pin and the clock-domain residual; 0.83 `R-83-01` is both a pin and the soak residual). Flagging rather than self-correcting was exactly right.
+
+**Adjudicated — CR-84-02 (reviewer-raised), APPROVED, amendment AD-84-01 → v1.1:**
+- **Requirements keep `R-84-nn`. Residuals become `RES-84-nn`.** §5 IDs stay frozen at 64; only the residual namespace changes.
+- Soak residual → **`RES-84-01 DEFERRED-BY-OWNER`**; your B4 residual → **`RES-84-05`**.
+- Apply the same disambiguation **retroactively** to the 0.82 and 0.83 ledgers as a records amendment, so `R-82-01`/`R-83-01` are no longer double-meaning. Non-blocking, but do it — a ledger where one ID names two things is not auditable.
+
+## Classification: §0 ACCEPTED — feature code authorized
+
+All three go/no-go questions resolved inside the spec's designed branches. Six binding directives follow; none is a new gate, and none needs a CR.
+
+**D-84-01 — no inert-and-editable affordances (0.83 precedent).** With the memory ladder disabled, `MemoryBudgetBytes` / `MemoryBrakeDownloadBytes` / `MemoryEmergencyDownloadBytes` must be **hidden or explicitly marked unavailable** in the settings form — not editable fields that silently do nothing. That is the no-op Add-rule button again. Disclose in §2.9 and the panel: *"Connection protection only; memory is not monitored on this build (no working-set provider)."*
+
+**D-84-02 — scope "Healthy" to enabled ladders.** With memory disabled, `workingSetBytes` is not required by an enabled ladder, so `Healthy` is correct per §2.3 — but the badge must carry its **coverage scope** so "Healthy" is never read as full resource protection. Mark **R-84-34/36 logic-only** in the wired/view-model column (ladder exercised by injection, unreachable in production). If you'd rather drop the memory ladder entirely, that is a legitimate **CR to reduce scope** — say so, don't ship dead code quietly.
+
+**D-84-03 — state the epistemic status of §2.5.** You noted B3's causal wording is spec-only. So the rationale for `-j`-only rests on **manual/master source reading, not observation on bundled 1.37.0**. Disclose that in §2.9 and in exchange 1's filing. The design survives the uncertainty either way — `-j`-only bounds connections regardless of whether the peer-growth feedback exists — and that robustness is the argument to record. Exchange 1's verified claim is *"speed contributions are suppressed under connection pressure"* (provable by absence of writes, DP-12); `speed_brake_worsens_peer_growth` names the design risk, not an empirically excluded behaviour. Do not overclaim it. If a behavioural overshoot check is impractical on loopback, say so and leave the premise documentation-derived.
+
+**D-84-04 — log the latency-filter fragility (inherited).** `SourceId.Contains("latency")` keys a semantic exclusion on a **case-sensitive substring of a name**, not a declared capability. Renaming a contributor to something containing "latency" silently strips its `-j` contribution; "Latency" wouldn't match at all. Log **`RES-84-06` NOTE (inherited, C1)** recommending a declared per-contributor capability flag in a future C1 task. And assert explicitly in R-84-35's integration test that `watchdog.f25`'s `-j` **reaches effective through the real resolver**, not merely that the evaluator emitted it.
+
+**D-84-05 — disclose the end-to-end latency bound.** Riding the Observer cadence means dwell resolution is bounded by the poll interval. State it: detection ≤ poll interval (≤5s idle) + dwell (10s engage / 5s emergency) + C1 debounce 5s + driver ≤1s + apply. Roughly **21s worst case to engage Brake on an idle-cadence engine**. That belongs in §2.9, not discovered later.
+
+**D-84-06 — confirm Phase 6 dependencies.** You gave the phase but not its gate. Confirm F25's **actual** dependencies (C1, Observer, Gate, store) are satisfied, and if the seven-phase gate requires Phase 5 completion — F20/F22 storage are unbuilt — record the out-of-order build as an owner-visible ordering deviation rather than passing it silently.
+
+## Gate state
+
+§0 accepted; **feature code authorized**. §5 frozen at **64**; v1.1 carries only the residual-namespace amendment. CR list: CR-84-01 not needed; **CR-84-02 reviewer-raised and approved**. GOV-84-01/02 stand; GOV-83-03 is enforced through B13 + DP-09 + G14.
+
+Build R-84-11/17 (`Unknown` never Healthy) and R-84-35 (`-j`-only) first, as specified. One is the honesty core; the other is the decision that stops the brake feeding the fire.
+
+Polling for the implementation report.

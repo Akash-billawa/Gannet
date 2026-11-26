@@ -1,0 +1,180 @@
+# TASK 0.83 — §7 exchanges (2 required): implementer filing with attached measured output
+
+**Filing status:** implementer files the two exchanges below in the frozen §7 format
+(`claim` / `manual_check` / `decision` / `expected_failure_class` / `transcript` / `journal`).
+The `decision` field is left for the reviewer — the implementer does not self-accept.
+All "transcript" numbers are copied verbatim from the runtime output of the bounded-stress
+harness recorded at `docs/evidence/TASK-0.83/integration/S5-bounded-stress.json`
+(schema `TASK-0.83/S5-bounded-stress/v1`; rebuilt and re-run repeatedly with byte-identical
+measured numbers — only the `generated_utc` stamp advances between runs).
+No measurement below is fabricated. Where a claim spans a tier this harness cannot reach,
+the tier and the reason are stated explicitly rather than asserted.
+
+---
+
+## Exchange 1 — pre-run, semantics
+
+**claim:** Absent facts yield Unknown and never fire; `errorCode` is Unknown on running
+downloads; precedence is first-match-wins, not most-restrictive or last-match.
+
+**expected_failure_class:** `unknown_fact_treated_as_false`
+(secondary `errorcode_read_on_running`, `precedence_last_match_wins`)
+
+**manual_check:** pins R-83-11/12/15/16/17/18/21, plus the two required discriminating
+cases: (a) an early rule's action differs from a later matching rule's; (b) a missing fact
+would flip the outcome if treated as false/zero. Evidence:
+`integration/S5-bounded-stress.json` → `semantics_probe` (real evaluator output).
+Oracle independence: the flip control is a *separate* snapshot with a known value, not a
+count derived from the evaluator under test.
+
+**decision:** PENDING — reviewer to record. Implementer observation: all three sub-claims
+are directly substantiated at the API tier by the pins and the transcript below; no
+REAL-ENGINE or UI tier is implied by this exchange.
+
+**transcript (verbatim harness output, `semantics_probe`):**
+
+```
+R_83_11_18_absent_fact:
+  absent_reason                 = "unknown_fact"
+  absent_action                 = "(none)"
+  absent_downloadSpeed_fact     = "(unknown)"
+  flip_control_known_zero_reason= "matched"
+  flip_control_known_zero_action= "Pause"
+  flip_if_treated_as_zero       = true
+R_83_12_errorcode_running:
+  running_raw_status   = "active"      running_errorcode_fact = "(unknown)"
+  running_reason       = "unknown_fact"  running_action        = "(none)"
+  stopped_raw_status   = "error"       stopped_errorcode_fact = "9"
+  stopped_rule_id      = "diskfull"    stopped_action         = "Pause"
+R_83_15_16_17_kleene:
+  All_False_Unknown = "False"   All_True_Unknown = "Unknown"
+  Any_True_Unknown  = "True"    Any_False_Unknown = "Unknown"
+  Not_Unknown       = "Unknown"
+R_83_21_first_match_wins:
+  early-rule  = early-pause / Pause / order 0
+  late-rule   = late-resume / Resume / order 5
+  observed_rule_id   = "early-pause"
+  observed_action    = "Pause"
+  observed_reason    = "matched;conflict:early-pause,late-resume"
+  first_match_wins_confirmed = true
+  last_match_wins_excluded   = true
+```
+
+**Discriminating case (a) — precedence.** Both rules match the same `status=active` torrent.
+First-match-wins yields `Pause` from `early-pause` (order 0) and journals both ids in the
+reason (`matched;conflict:early-pause,late-resume`). A last-match-wins implementation would
+have yielded `Resume` from `late-resume`; it did not (`last_match_wins_excluded = true`).
+Most-restrictive is likewise excluded: the two actions are incomparable, so the only
+observable discriminator is order.
+
+**Discriminating case (b) — missing fact flip.** Rule `zero` fires `Pause` on
+`DownloadSpeed Eq 0`. With `DownloadSpeedKnown=Unknown` the decision is `unknown_fact` with
+no action and the fact rendered `(unknown)`. The control snapshot with the *same* rule and a
+known value `dl=0` yields `matched` / `Pause`. Therefore treating the absent fact as false
+or zero would flip a non-firing decision into an action; it does not —
+`flip_if_treated_as_zero = true`.
+
+**errorCode discriminator.** Derived label `stalled` while the raw aria2 status is `active`
+is *not* authority: `errorCode` stays `(unknown)`, reason `unknown_fact`, no action. Only
+when the raw status is `error` does `errorCode=9` become readable and rule `diskfull` fire.
+
+**journal:** `docs/evidence/TASK-0.83/integration/S5-bounded-stress.json` (`semantics_probe`);
+pins `Task083RulesTests.cs` / `Task083IntegrationTests.cs` for R-83-11/12/15/16/17/18/21;
+spec §7 line 351 (frozen claim and failure classes).
+
+---
+
+## Exchange 2 — post-run, safety
+
+**claim:** Every torrent action traverses the Gate; cool-down bounds automatic actions to
+≤1 per torrent per cool-down; dry-run produces no engine effect.
+
+**expected_failure_class:** `gate_bypass_or_action_storm`
+(secondary `dryrun_side_effect`)
+
+**manual_check:** pins R-83-33/34/35/47 plus the §9 S5 stress trace
+(`integration/S5-bounded-stress.json`: `stress_500_evaluations`, `safety_probe`, `d_83_02`).
+Tier split is declared honestly: this harness is API/pure-evaluator tier using production
+`TorrentActionGatePolicy`, `TorrentJournal`, `Debouncer` and `RulesService.CachedPrivacy`.
+The DP-15/21 **REAL-ENGINE** traces specified in §7 (request count vs *engine-action* count,
+engine pause/resume read-back) are **not produced here** — there is no aria2 engine or RPC in
+this harness. They remain an obligation of final integrated validation (AD-82-02) and are
+not claimed as satisfied by this exchange.
+
+**decision:** PENDING — reviewer to record. Implementer observation: the API-tier portion
+(request-only shape, cooldown bound, dry-run suppression, Gate limits) is substantiated by
+the transcript; the REAL-ENGINE portion is explicitly outstanding, not waived.
+
+**transcript (verbatim harness output):**
+
+```
+stress_500_evaluations:
+  evaluations                          = 500
+  cadence_ms                           = 1500
+  time_span_seconds                    = 748.5
+  cooldown_seconds                     = 300
+  actionRequests                       = 500
+  allowed_decisions                    = 3
+  blocked_decisions                    = 497
+  blocked_reason_cooldown_active       = 497
+  distinctActionRequestsByIdentity     = 1
+  distinctGateActionsWithCooldown      = 3
+  max_gate_actions_per_cooldown_window = 1
+  cooldown_windows_with_blocked_requests = 3
+  gate_blocked_events                  = 3
+  gate_blocked_is_not_500              = true
+  journal_rules_action_requested_events = 500
+  journal_rules_action_requested_matches_requests = true
+  gate_allowed_action_utc = [12:00:00, 12:05:00, 12:10:00] (3 windows)
+
+safety_probe.R_83_33_all_actions_through_gate:
+  action_request_count               = 1
+  decision_has_Applied_property      = false
+  snapshot_unchanged_by_evaluation   = true
+  payload_unchanged_by_evaluation    = true
+  no_destructive_action_in_vocabulary= true
+safety_probe.R_83_47_dryrun_no_effects:
+  normal_contribution_count = 1   dryrun_contribution_count = 0
+  dryrun_all_decisions_flagged = true
+  dryrun_still_journals_would_do = true
+  dryrun_payload_unchanged = true
+safety_probe.R_83_35_gate_limits:
+  payload_deletion_reason = "payload-deletion-forbidden"  allowed = false
+  private_automatic_reason= "ask-first-required"          allowed = false
+  daily_cap_reason        = "daily-cap-exhausted"         allowed = false
+  flap_breaker_reason     = "circuit-breaker-flap"        allowed = false
+  cooldown_reason         = "cooldown-active"             allowed = false
+
+d_83_02:
+  gate_blocked_events = 3   action_requests = 500
+  gate_blocked_is_not_500 = true
+  dedup_mechanism = "TorrentJournal.Append INSERT OR IGNORE on idempotency_key gate_blocked:{torrent}:{cooldown_window}"
+  verdict = "PASS - edge-triggered, one event per cooldown window, not 500"
+```
+
+**Safety reading.** A held condition is re-issued level-triggered: 500 evaluations produce
+500 action requests (journal-verified: 500 `rules.action_requested` events). The Gate admits
+only 3 of them under the 300 s cooldown — one at each of 12:00:00, 12:05:00 and 12:10:00 —
+so `max_gate_actions_per_cooldown_window = 1` (≤1/torrent/cooldown as claimed), and the other
+497 are refused with `cooldown-active`. `rules.gate_blocked` is edge-triggered: 3 events via
+production idempotency de-dup, **not 500** (D-83-02). Dry-run keeps the journaled "would do"
+decision but yields `CapContributions = 0` (vs 1 normally) and touches no payload; the
+evaluation mutates neither the snapshot nor the sentinel file, and no `Applied` member exists
+on `RuleDecision`. Gate limits (payload deletion forbidden, private→Ask-first, daily cap,
+flap circuit-breaker, cooldown) all return `Allowed=false`.
+
+**journal:** `docs/evidence/TASK-0.83/integration/S5-bounded-stress.json` (`stress_500_evaluations`,
+`safety_probe`, `d_83_02`); pins `Task083IntegrationTests.cs` for R-83-33/34/35/47; spec §7
+line 352 (frozen claim and failure classes); D-83-02 in `RESULTS.md` line 71-72.
+Outstanding REAL-ENGINE artifacts: DP-15 (`deskpet/DP-83-15/`), DP-21 (`deskpet/DP-83-21/`) —
+not filed by this harness; do not infer them from the API-tier numbers above.
+
+---
+
+## State
+
+Both exchanges filed with claim / manual_check / expected_failure_class / transcript / journal
+and a reviewer-owned decision slot. No failure class is asserted by the implementer; no
+self-acceptance. Company-wide facts in the transcript are runtime measurements, not oracle
+counts derived from the code under test. REAL-ENGINE evidence for exchange 2 is explicitly
+deferred to final integrated validation, not waived.

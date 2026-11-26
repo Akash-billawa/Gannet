@@ -1,0 +1,25 @@
+{
+  "task": "0.78",
+  "dp": "DP-78-20",
+  "torrents": 100,
+  "options": 20,
+  "engine_version": "1.37.0",
+  "rows_before": 80,
+  "count_preview_ms": 0.002,
+  "count_preview_le_500ms": true,
+  "batch_result": "OK",
+  "batch_seconds": 0.001,
+  "batch_le_30s": true,
+  "applied_sample": {
+    "bt-max-peers": "55",
+    "bt-request-peer-speed-limit": "49152",
+    "disk-cache": "16777216"
+  },
+  "rows_after": 80,
+  "queue_order_unchanged": true,
+  "orphans": 0,
+  "rpc_bytes": 141375,
+  "rpc_kbps_est": 138061.5,
+  "journal_events_expected": "settings.batch_started + settings.batch_completed{applied=20,deferred=...,failed=0}",
+  "verdict": "PASS"
+}

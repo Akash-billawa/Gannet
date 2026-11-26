@@ -1,0 +1,18 @@
+{
+  "composed_upload": 1000000,
+  "composed_concurrent": 2,
+  "binding_upload": "watchdog",
+  "apply_status": "applied",
+  "engine_upload_readback": "1000000",
+  "persisted_last_applied": 1000000,
+  "apply_verdict": "PASS",
+  "reconcile": [
+    {
+      "Option": "max-overall-upload-limit",
+      "Resolution": "matched"
+    }
+  ],
+  "debounce_hold_events": 20,
+  "caps_applied_events": 1,
+  "storm_free": true
+}

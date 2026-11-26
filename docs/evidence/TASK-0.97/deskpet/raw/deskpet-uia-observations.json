@@ -1,0 +1,78 @@
+{
+  "schema": "TASK-0.97/DESKPET-UIA/v1",
+  "tool": "DeskPet foreground (deskpet_environment / deskpet_inspect / deskpet_window)",
+  "captured_utc": "2026-11-22T22:44:30Z",
+  "execution_mode": "foreground",
+  "note": "All observations below are verbatim projections of DeskPet tool output for ReaDM processes launched by this evidence run. The shell agent's separate ReaDM process (PID 24824, executable ...\\r97ui-build\\ReaDM.Shell.exe) was observed but never touched or stopped. Only PIDs started by this run (25092=A, 15016=B, 25352=C) were stopped after capture.",
+  "scenarios": [
+    {
+      "scenario": "A (baseline, event=completion, no toggle arg)",
+      "parent_pid": 25092,
+      "main_window_hwnd": 26544268,
+      "panel_window_hwnd": 5112778,
+      "panel_snapshot_ids": ["snap_350", "snap_352", "snap_353", "snap_355", "snap_356", "snap_359"],
+      "main_window_snapshot_id": "snap_357",
+      "panel_automationids_observed": [
+        "ToastPreferencesDialog",
+        "ToastMasterToggle",
+        "ToastCompletionToggle",
+        "ToastErrorToggle",
+        "ToastWarningToggle",
+        "ToastStatusDisplay",
+        "ToastExistingUINote",
+        "ToastHonestLimits"
+      ],
+      "panel_uia_excerpt": {
+        "snap_350_elementCount": 9,
+        "snap_352_elementCount": 12,
+        "isUiaDeadEnd": false,
+        "isPartial": false,
+        "ToastMasterToggle": {"controlType": "CheckBox", "isEnabled": true, "patterns": ["Toggle"]},
+        "ToastCompletionToggle": {"controlType": "CheckBox", "isEnabled": true, "patterns": ["Toggle"]},
+        "ToastErrorToggle": {"controlType": "CheckBox", "isEnabled": true, "patterns": ["Toggle"]},
+        "ToastWarningToggle": {"controlType": "CheckBox", "isEnabled": true, "patterns": ["Toggle"]},
+        "ToastStatusDisplay_text": "No changes yet — toggles publish a user-initiated request on the shipped host edge.",
+        "ToastExistingUINote_text": "Completion, error and duplicate-link notifications are still rendered by the existing in-app ShowToast surface (the same window TextBlocks as before). This panel only decides whether that existing call is made; it does not create a new toast control, a Windows Action Center entry, or a second notification framework. Existing AutomationIds are unchanged (AT-13).",
+        "ToastHonestLimits_text": "No native Windows toast framework is shipped. 0.97 adds preferences over the existing in-app toast/outbox path only. Notifications appear inside ReaDM, not in the Windows Action Center, and are never delivered after ReaDM closes. Per-event-type toggles gate whether the existing in-app ShowToast is invoked; no new notification framework, no native OS notification API, no new rendering path, no second polling loop (the shipped completion dispatcher timer is reused), and no fabricated toasts. Toasts reflect only real completion/outbox events. Default behavior and existing AutomationIds are unchanged (AT-13). Native OS toast is a documented CANNOT (RES-97-02, owner decision required)."
+      },
+      "main_window_preexisting_automationids_observed": [
+        "OverflowButton", "AddUrlButton", "SearchBox", "SchedPanelButton",
+        "SchedulerButton", "SettingsButton", "MinimizeButton"
+      ],
+      "main_window_uia_excerpt": {
+        "snap_357_elementCount": 20,
+        "isUiaDeadEnd": false,
+        "SearchBox": {"name": "Search downloads", "controlType": "Edit", "patterns": ["Value", "Scroll", "Text"]},
+        "AddUrlButton": {"name": "Add URL", "controlType": "Button"},
+        "SettingsButton": {"name": "Settings", "controlType": "Button"}
+      },
+      "screenshot": "scenario-A-panel.png"
+    },
+    {
+      "scenario": "B (toggle warning:on, event=warning)",
+      "parent_pid": 15016,
+      "panel_window_hwnd": 18420060,
+      "panel_snapshot_id": "snap_362",
+      "panel_automationids_observed": ["ToastWarningToggle"],
+      "visual_readback": "screenshot scenario-B-panel.png shows Warning toasts CHECKED while Completion/Error remain checked (default-on types); consistent with persisted ShowWarningToast=true and GATE_WARNING=true in scenario-B-report.json.",
+      "screenshot": "scenario-B-panel.png"
+    },
+    {
+      "scenario": "C (toggle error:off, event=error)",
+      "parent_pid": 25352,
+      "main_window_hwnd": 27790652,
+      "panel_window_hwnd": 14551668,
+      "panel_snapshot_id": "snap_370",
+      "main_window_snapshot_id": "snap_371",
+      "panel_automationids_observed": ["ToastErrorToggle"],
+      "visual_readback": "screenshot scenario-C-panel.png shows Error toasts UNCHECKED (and Warning unchecked at its default); consistent with persisted ShowErrorToast=false and GATE_ERROR=false in scenario-C-report.json.",
+      "main_window_preexisting_automationids_observed": ["SearchBox"],
+      "main_window_uia_excerpt": {
+        "snap_371_elementCount": 1,
+        "SearchBox": {"name": "Search downloads", "controlType": "Edit", "patterns": ["Value", "Scroll", "Text"]}
+      },
+      "screenshot": "scenario-C-panel.png"
+    }
+  ],
+  "at13_conclusion": "The 8 new Toast* AutomationIds appear only on the new panel window; pre-existing main-window AutomationIds (SearchBox, AddUrlButton, SettingsButton, SchedPanelButton, SchedulerButton, MinimizeButton, OverflowButton and the PANEL-* menu ids) are still present after toast interaction and carry unchanged names. No existing id was rebound (AT-13)."
+}

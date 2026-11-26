@@ -1,0 +1,85 @@
+{
+  "scenario": "nostall",
+  "cli": "--test-mode --test-profile \u003Cdisposable\u003E --smoke-url http://127.0.0.1:40132/nostall.torrent --smoke-dir \u003Cdisposable\u003E --smoke-swarm-report \u003Cdisposable\u003E --smoke-swarm-scenario nostall",
+  "report": {
+    "HOOK": "SwarmSmoke/AutoSmokeSwarm",
+    "SCENARIO_ARG": "nostall",
+    "ENGINE_DOWN_ARG": "False",
+    "WAIT_TICKS": "9",
+    "STATE_INITIAL": "Running",
+    "GID_INITIAL": "44eca85cc548b598",
+    "FILESIZE": "8388608",
+    "ISPRIVATE_ROW": "False",
+    "ENGINE_PID_BEFORE": "41768",
+    "PAYLOAD_EXISTS_BEFORE": "True",
+    "PAYLOAD_BYTES_BEFORE": "8388608",
+    "BT_TRACKER_BEFORE": "(absent)",
+    "TEST_CONFIG": "window=500,dwell=500,speed=1024,cooldown=600000",
+    "TICK_0": "status=active,completed=16384,speed=167183,conns=1,seeds=0",
+    "TICK_1": "status=active,completed=65536,speed=144991,conns=1,seeds=0",
+    "TICK_2": "status=active,completed=98304,speed=122268,conns=1,seeds=0",
+    "TICK_3": "status=active,completed=131072,speed=113580,conns=1,seeds=0",
+    "TICK_4": "status=active,completed=163840,speed=108791,conns=1,seeds=0",
+    "TICK_5": "status=active,completed=212992,speed=114696,conns=1,seeds=0",
+    "TICK_6": "status=active,completed=245760,speed=111203,conns=1,seeds=0",
+    "TICK_7": "status=active,completed=294912,speed=115110,conns=1,seeds=0",
+    "TICK_8": "status=active,completed=327680,speed=112488,conns=1,seeds=0",
+    "TICK_9": "status=active,completed=360448,speed=110465,conns=1,seeds=0",
+    "RECOVERY_REQUEST_COUNT": "0",
+    "APPLIED_COUNT": "0",
+    "BLOCKED_COUNT": "0",
+    "GID_FINAL": "44eca85cc548b598",
+    "STATE_FINAL": "Running",
+    "PAYLOAD_EXISTS": "True",
+    "PAYLOAD_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ce67fca1ce70483fb0bdb19ba625be55\\downloads\\Torrents\\flow.bin",
+    "PAYLOAD_BYTES": "8388608",
+    "BT_TRACKER_FINAL_ON_INITIAL_GID": "(absent)",
+    "BT_TRACKER_FINAL": "(absent)",
+    "BT_MAX_PEERS_FINAL": "55",
+    "DONE": "1"
+  },
+  "rpc_methods": [
+    "aria2.getVersion",
+    "aria2.tellActive",
+    "aria2.getOption"
+  ],
+  "active_gids": [
+    "44eca85cc548b598"
+  ],
+  "options_by_gid": {
+    "44eca85cc548b598": {
+      "bt-tracker": "(absent)",
+      "bt-max-peers": "55"
+    }
+  },
+  "rpc_after_stop": null,
+  "announce_requests_before": 4,
+  "announce_requests_after": 5,
+  "torrent_sha256": "DCEB90824F69DC6DF0BD98953D7151F32142AF76E0D15662450DBECDC23F020B",
+  "journal_swarm_kinds": [
+    "swarm.config_changed",
+    "swarm.stall_detected"
+  ],
+  "swarm_stall_evidence": [
+    "{\u0022reason\u0022:\u0022baseline-established\u0022,\u0022can_determine\u0022:true,\u0022sub_signals\u0022:[\u0022numSeeders=0\u0022],\u0022privacy\u0022:\u0022Public\u0022,\u0022stall\u0022:false}",
+    "{\u0022reason\u0022:\u0022progress-advancing\u0022,\u0022can_determine\u0022:true,\u0022sub_signals\u0022:[\u0022numSeeders=0\u0022],\u0022privacy\u0022:\u0022Public\u0022,\u0022stall\u0022:false}"
+  ],
+  "journal_all_kinds": [
+    "resolver.capability",
+    "caps.contributor_registered",
+    "torrent.added",
+    "observer.state.changed",
+    "caps.debounce_hold",
+    "health.factor_unknown",
+    "swarm.config_changed",
+    "swarm.stall_detected",
+    "health.score_changed",
+    "gate.decision",
+    "settings.global_applied",
+    "caps.applied"
+  ],
+  "journal_count": 29,
+  "c1_swarm_registrations": 0,
+  "audit_swarm_lines": [],
+  "error": null
+}

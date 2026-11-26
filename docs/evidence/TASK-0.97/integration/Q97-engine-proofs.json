@@ -1,0 +1,259 @@
+{
+  "schema": "TASK-0.97/REAL-ENGINE/v1",
+  "tier": "REAL-ENGINE",
+  "composition_qualifier": "shipped",
+  "measurement_kind": "measured+readback",
+  "captured_utc": "2026-11-22T22:44:53Z",
+  "task": "TASK 0.97 — F27 In-App Toast Notification Preferences",
+  "spec_binding": {
+    "spec_file": "docs/specs/TASK-0.97-SPEC.md",
+    "version": "v1.1",
+    "sha256": "6B18796E75D9D33A187175A2CBACEE44FC03D742382094CA6792D6FAA41017BB",
+    "length_chars": 22415,
+    "section0_status": "ACCEPTED",
+    "adoption": "AD-97-01",
+    "title_correction": "Native Windows Toast Notifications -> In-App Toast Notification Preferences (load-bearing, applied)"
+  },
+  "executable_under_test": {
+    "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q97-engine-build\\ReaDM.Shell.exe",
+    "sha256": "8068AE074984A202A88673C22BC1D6C480EC921761031845DA120487F62FA606",
+    "core_dll_sha256": "11400A154388649C1D9B39898D2715AF93F2F0962869B9DBFB9CCCB02F32DCF5",
+    "provenance": "Built from this working tree with C:/Users/Akash/.dotnet/dotnet.exe 8.0.427, dotnet build src/ReaDM.Shell/ReaDM.Shell.csproj -c Release -o <temp>. Build succeeded: 0 errors, 4 pre-existing CS8601 warnings in DownloadManager.cs:4134-4135. Build only to a disposable temp output; no production profile used."
+  },
+  "scenarios": [
+    {
+      "id": "A",
+      "raw_witnesses": ["deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-A-child.json", "deskpet/raw/scenario-A-postclose.json"],
+      "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f317dd82e0b24ffb9e3eee93001b9332",
+      "child_profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\b30ad971764f473a864342868f7702a0",
+      "switches": ["--test-mode", "--test-profile <root>", "--smoke-toast-report <path>", "--smoke-toast-event completion"],
+      "captured_utc": "2026-11-22T22:39:42Z"
+    },
+    {
+      "id": "B",
+      "raw_witnesses": ["deskpet/raw/scenario-B-report.json", "deskpet/raw/scenario-B-child.json", "deskpet/raw/scenario-B-postclose.json", "deskpet/raw/scenario-B-idle-stability.json"],
+      "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e460f109465e42b2a9c6ec0714c02268",
+      "switches": ["--test-mode", "--test-profile <root>", "--smoke-toast-report <path>", "--smoke-toast-event warning", "--smoke-toast-toggle warning:on"],
+      "captured_utc": "2026-11-22T22:41:11Z"
+    },
+    {
+      "id": "C",
+      "raw_witnesses": ["deskpet/raw/scenario-C-report.json", "deskpet/raw/scenario-C-child.json", "deskpet/raw/scenario-C-postclose.json"],
+      "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\dd36dae6447d49739f3b174919109e9f",
+      "switches": ["--test-mode", "--test-profile <root>", "--smoke-toast-report <path>", "--smoke-toast-event error", "--smoke-toast-toggle error:off"],
+      "captured_utc": "2026-11-22T22:42:23Z"
+    }
+  ],
+  "deskpet": {
+    "mode": "foreground",
+    "raw_witnesses": ["deskpet/raw/deskpet-uia-observations.json", "deskpet/raw/static-source-checks.json", "deskpet/raw/scenario-A-panel.png", "deskpet/raw/scenario-B-panel.png", "deskpet/raw/scenario-C-panel.png"],
+    "process_hygiene": "Only the three parent processes started for these scenarios (PIDs 25092, 15016, 25352) were stopped. The shell agent's separate ReaDM process (PID 24824) and all other pre-existing processes were left untouched."
+  },
+  "dp_verdicts": [
+    {
+      "id": "DP-07",
+      "title": "WIRED-PRODUCTION (GOV-83-03/G14, load-bearing)",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T22:39:42Z",
+      "measurement": {
+        "DONE": 1,
+        "HOST_WIRED": true,
+        "CONFIG_VALID": true,
+        "TEST_MODE_ENABLED": true,
+        "DISPATCHER_HOOK_SUBSCRIBER_COUNT": 1,
+        "REAL_OUTBOX_ACTION_ID": "toast-smoke:dispatcher-e421f85bd2f1433d83e0a3090a73ba21|74cefb9f6c0f4d36a7c00603c0080b12|PayloadComplete|CompletionExtras",
+        "REAL_OUTBOX_STATUS": "Delivered",
+        "REAL_OUTBOX_MAPPED_TYPE": "Completion",
+        "REAL_DISPATCHER_PROCESSED_DELTA": 1,
+        "LAST_DELIVERY_DELIVERED": true,
+        "LAST_DELIVERY_REASON": "enabled_by_preference",
+        "GATE_COMPLETION": true
+      },
+      "readback": [
+        "deskpet/raw/scenario-A-report.json (measured report)",
+        "profile completion-outbox.json record status=Delivered for REAL_OUTBOX_ACTION_ID (on-disk readback)",
+        "profile toast-preferences.json versioned atomic store (on-disk readback)",
+        "SOURCE_ANCHORS verbatim in report: SettingsService.cs -> ToastPreferencesHost -> ToastStore/ToastPreferencesService -> journal; CompletionActionDispatcher.TickAsync -> ToastEventHook -> MainWindow.OnToastDispatcherEvent -> ToastPreferencesHost.ProcessEvent; MainWindow Finished(:3318)/Failed(:3345)/Duplicate(:4036) -> ToastShouldDeliver -> ShowToast(:6299)"
+      ],
+      "reason": "The shipped composition root is live in the shipped executable: a REAL CompletionOutbox.EnqueuePayloadComplete action was claimed and MarkDelivered by the PRE-EXISTING guarded CompletionActionDispatcher.TickAsync, which then invoked the additive ToastEventHook (1 subscriber) and the shipped host gated the shipped in-app ShowToast via ShouldDeliver. No new framework, no new rendering path, no native OS toast API, no second polling loop. INJECTED_SOURCE labels injected id+event-type only and is never a tier; the dispatcher/gate/rendering path is shipped code.",
+      "evidence_refs": ["deskpet/DP-97-07/observed.md", "deskpet/raw/scenario-A-report.json", "deskpet/raw/static-source-checks.json"]
+    },
+    {
+      "id": "DP-08",
+      "title": "Real display preference persists and applies",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T22:41:11Z",
+      "measurement": {
+        "scenario_B_toggle": {"TOGGLE_TYPE": "Warning", "TOGGLE_VISIBLE": true, "TOGGLE_REQUEST_CREATED": true, "TOGGLE_SOURCE": "toast-panel", "TOGGLE_COUNT_DELTA": 1, "TOGGLE_STATIC_SUBSCRIBER_COUNT": 1, "TOGGLE_PERSISTED": true, "GATE_WARNING": true},
+        "scenario_C_toggle": {"TOGGLE_TYPE": "Error", "TOGGLE_VISIBLE": false, "TOGGLE_REQUEST_CREATED": true, "TOGGLE_SOURCE": "toast-panel", "TOGGLE_COUNT_DELTA": 1, "TOGGLE_PERSISTED": true, "GATE_ERROR": false, "GATE_TOGGLED_TYPE": false},
+        "scenario_A_default_note": "GATE_WARNING=false with ShowWarningToast=false (frozen default), disclosed in DEFAULT_WARNING_NOTE"
+      },
+      "readback": [
+        "scenario-B profile toast-preferences.json on disk: ShowWarningToast=true, IsValid=true",
+        "scenario-C profile toast-preferences.json on disk: ShowErrorToast=false, IsValid=true",
+        "DeskPet UIA snap_362 + scenario-B-panel.png: Warning toasts checkbox visually CHECKED",
+        "DeskPet UIA snap_370 + scenario-C-panel.png: Error toasts checkbox visually UNCHECKED",
+        "PANEL_OPENED=true and 8 new panel AutomationIds observed through the shipped PANEL-TOAST-MENU -> OnOpenToastPreferences edge"
+      ],
+      "reason": "A user-initiated toggle via the shipped host edge (source=toast-panel) persisted through the versioned atomic ToastStore and changed the real gate (warning default-off -> on; error on -> off). Persistence is an on-disk readback, not an in-memory assertion; the panel readback is both a UIA observation and a visual screenshot. No automatic/system source mutates display state.",
+      "evidence_refs": ["deskpet/DP-97-08/observed.md", "deskpet/raw/scenario-B-report.json", "deskpet/raw/scenario-C-report.json", "deskpet/raw/scenario-B-panel.png", "deskpet/raw/scenario-C-panel.png"]
+    },
+    {
+      "id": "DP-09",
+      "title": "Real completion event triggers in-app toast (no fabrication)",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T22:42:23Z",
+      "measurement": {
+        "scenario_A": {
+          "REAL_OUTBOX_STATUS": "Delivered",
+          "REAL_DISPATCHER_PROCESSED_DELTA": 1,
+          "LAST_DELIVERY_DELIVERED": true,
+          "LAST_DELIVERY_REASON": "enabled_by_preference",
+          "INJECTED_EVENT_PROCESSED": true,
+          "INJECTED_EVENT_DELIVERED": true,
+          "INJECTED_EVENT_REASON": "enabled_by_preference",
+          "JOURNAL_KIND_COUNTS": {"toast_display_toggled": 1, "toast_event_processed": 0, "toast_delivered": 2, "toast_config_changed": 1, "toast_flag_changed": 0, "toast_recovered": 0, "toast_invalid_store": 0}
+        },
+        "scenario_C_suppression": {
+          "REAL_OUTBOX_STATUS": "Delivered",
+          "REAL_DISPATCHER_PROCESSED_DELTA": 1,
+          "INJECTED_EVENT_PROCESSED": true,
+          "INJECTED_EVENT_DELIVERED": false,
+          "INJECTED_EVENT_REASON": "disabled_by_preference",
+          "SUPPRESSED_COUNT": 1,
+          "JOURNAL_KIND_COUNTS": {"toast_display_toggled": 1, "toast_event_processed": 1, "toast_delivered": 1, "toast_config_changed": 1, "toast_flag_changed": 0, "toast_recovered": 0, "toast_invalid_store": 0}
+        }
+      },
+      "readback": [
+        "deskpet/raw/scenario-A-report.json and scenario-C-report.json (measured journal-kind counts)",
+        "REAL_OUTBOX_ACTION_ID present with Status=Delivered in the profile completion-outbox.json on disk",
+        "INJECTED_SOURCE verbatim: 'INJECTED_SOURCE (id + event type only) ... The PROCESSING, delivered/suppressed counting, preference gating, persistence and journal emission are all real shipped code. The dispatcher probe below uses a REAL CompletionOutbox.EnqueuePayloadComplete action claimed by the SHIPPED dispatcher TickAsync — not a fabricated event count. No real download is synthesized and no OS toast is issued.'"
+      ],
+      "reason": "The outbox action was claimed/delivered by the shipped dispatcher (real source), the additive hook published only AFTER real MarkDelivered, and the shipped service recorded delivered=true/enabled_by_preference. With error toggled off, the same shipped path recorded delivered=false/disabled_by_preference and journal toast.event_processed=1 — a real gate suppression, not a fabricated toast. No new toast control, no Windows Action Center entry, no new rendering path. INJECTED_SOURCE labels injected id+type only; it is never a tier and never upgrades a fabricated event into a real one.",
+      "evidence_refs": ["deskpet/DP-97-09/observed.md", "deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-C-report.json"]
+    },
+    {
+      "id": "DP-10",
+      "title": "REAL no-post-close delivery (OQ7)",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T22:39:42Z",
+      "measurement": {
+        "POST_CLOSE_PROBE": "REAL app-close observation: second SHIPPED ReaDM process, same executable, fresh validated --test-mode profile",
+        "POST_CLOSE_CHILD_EXITED": true,
+        "POST_CLOSE_CHILD_EXIT_CODE": 0,
+        "CHILD_DONE": true,
+        "CHILD_APP_CLOSE_INITIATED": true,
+        "CHILD_PROCESSED_COUNT": 2,
+        "CHILD_DELIVERED_COUNT": 2,
+        "CHILD_SUPPRESSED_COUNT": 0,
+        "POST_CLOSE_EVENT_ID": "toast-smoke:postclose-242d92f066bf48deb936bc320c0393df|af6d16e388554702b27de08fa1479223|PayloadComplete|CompletionExtras",
+        "POST_CLOSE_OUTBOX_STATUS": "Pending",
+        "POST_CLOSE_DELIVERED_UTC": null,
+        "POST_CLOSE_DELIVERED_AFTER_EXIT": false,
+        "POST_CLOSE_NO_DELIVERY_AFTER_EXIT": true
+      },
+      "readback": [
+        "deskpet/raw/scenario-A-postclose.json child proof: status_before_close=Pending, pid=5900, profile_root=<childRoot>, reported_utc=2026-11-22T22:39:42.3456465+00:00",
+        "deskpet/raw/scenario-A-child.json: CHILD_DONE=true, APP_CLOSE_INITIATED=true",
+        "Child profile completion-outbox.json read by the PARENT AFTER child exit: matching record still Status=Pending with null DeliveredUtc",
+        "deskpet/raw/scenario-A-report.json parent measurement of the post-exit read"
+      ],
+      "reason": "This is a REAL process-close observation (Qwen AD-97-01 hard requirement), not the trivial in-app consequence: a second shipped ReaDM process processed a real outbox event, queued a second real action, exited via MainWindow.Close() with exit code 0, and the parent read that process's outbox after exit — the record remained Pending with null DeliveredUtc. No dispatch, no toast and no OS notification is possible after the process is gone. Internal child close-probe uses env var READM_TOAST_SMOKE_CLOSE_PROBE=1 (not a user switch).",
+      "evidence_refs": ["deskpet/DP-97-10/observed.md", "deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-A-child.json", "deskpet/raw/scenario-A-postclose.json"]
+    },
+    {
+      "id": "DP-11",
+      "title": "No new polling loop",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T22:42:11Z",
+      "measurement": {
+        "PRE_EXISTING_TIMER_DISCLOSURE_verbatim": "CompletionActionDispatcher.Start (lines ~73-78) creates a 500 ms DispatcherTimer and the single guarded TickAsync claim/deliver loop (lines ~94-104). Both PRE-DATE 0.97 (F7/F11) and are unchanged. 0.97 adds only the ToastEventHook invocation AFTER a real MarkDelivered; no second timer, no new loop, no delivery-policy change.",
+        "static_new_timer_pattern_hits_in_f27_sources": 0,
+        "static_dispatcher_new_dispatchertimer_count": 1,
+        "static_os_toast_api_hits_in_production_src": 0,
+        "idle_window_seconds": 8,
+        "expected_timer_ticks": 16,
+        "idle_outbox_sha256_unchanged": true,
+        "idle_outbox_record_count_unchanged": true,
+        "idle_journal_db_len_and_lastwrite_unchanged": true,
+        "idle_journal_wal_len_and_lastwrite_unchanged": true,
+        "idle_prefs_sha256_unchanged": true,
+        "exact_event_counts_scenario_A": {"TOGGLE_COUNT": 1, "PROCESSED_COUNT": 2, "DELIVERED_COUNT": 2, "SUPPRESSED_COUNT": 0, "JOURNAL_EMISSION_COUNT": 3}
+      },
+      "readback": [
+        "deskpet/raw/static-source-checks.json: zero 'new DispatcherTimer'/'DispatcherTimer('/'new Timer'/'new PeriodicTimer'/'PeriodicTimer('/'System.Timers'/'Task.Delay' hits across 7 F27 sources; exactly one 'new DispatcherTimer' in CompletionActionDispatcher.cs; verbatim lines '_timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)' and 'ToastEventHook?.Invoke(action.Id, ToastEventTypeFor(action.ActionType));'",
+        "deskpet/raw/scenario-B-idle-stability.json: t0 vs t0+8s lock-safe signals all identical (outbox SHA-256 D7B3A682EB6281BB5C36BEAD3FC86736C2069A3806FC1F164C8AB89A38924D99, 1 record; journal DB 4096 bytes, WAL 593312 bytes with unchanged last-write; prefs SHA-256 F036D3BBAD8D04E0276E01BBA458EB82C7BD8C0764334DCE64652B65FF07158F)",
+        "measurement_note (verbatim from idle witness): observer-journal.db is held open by the live ReaDM process (SQLite), so a file hash was not readable; lock-safe signals used instead.",
+        "Pre-existing stress evidence Q97-stress-S1.json / Q97-stress-S2.json records background_polling=0 (context, not re-measured here)."
+      ],
+      "reason": "No new Timer/DispatcherTimer exists in any F27 source; the only DispatcherTimer is the disclosed pre-existing 500 ms guarded loop at CompletionActionDispatcher.cs:94-104, hooked additively after real MarkDelivered. An 8 s live idle window (~16 timer ticks) produced no new outbox claim, journal write or preference write, and exact event counts match the measured reports. Honest limit: journal DB hash was unreadable while locked; byte size + last-write UTC were used as lock-safe proxies and were unchanged.",
+      "evidence_refs": ["deskpet/DP-97-11/observed.md", "deskpet/raw/static-source-checks.json", "deskpet/raw/scenario-B-idle-stability.json"]
+    },
+    {
+      "id": "DP-12",
+      "title": "Zero UI mutation during active interaction (AT-13)",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T22:39:42Z",
+      "measurement": {
+        "PANEL_OPENED": true,
+        "PANEL_AT_IDS": "ToastPreferencesDialog, ToastCompletionToggle, ToastErrorToggle, ToastWarningToggle, ToastStatusDisplay, ToastHonestLimits, ToastMasterToggle, ToastExistingUINote",
+        "NO_AT13_REBIND": true,
+        "NO_NEW_RENDERING_PATH": true,
+        "DeskPet_panel_ids_observed": 8,
+        "DeskPet_main_window_preexisting_ids_observed": ["OverflowButton", "AddUrlButton", "SearchBox", "SchedPanelButton", "SchedulerButton", "SettingsButton", "MinimizeButton"],
+        "DeskPet_uia_isUiaDeadEnd": false,
+        "DeskPet_uia_isPartial": false
+      },
+      "readback": [
+        "deskpet/raw/deskpet-uia-observations.json (verbatim DeskPet snapshot projections snap_350/352/353/355/356/357/362/370/371)",
+        "deskpet/raw/static-source-checks.json: 8 new AutomationIds in ToastPreferencesPanel.xaml; literal PANEL-TOOLBAR-MENU/PANEL-GRABBER-MENU/PANEL-DVR-MENU/PANEL-HEALTH-MENU/PANEL-SPEED-GRAPH-MENU/PANEL-TOAST-MENU all present with unchanged names in MainWindow.xaml",
+        "deskpet/raw/scenario-A-panel.png / scenario-B-panel.png / scenario-C-panel.png visual readback"
+      ],
+      "reason": "DeskPet foreground UIA observed exactly 8 new Toast* AutomationIds on the new panel window and confirmed pre-existing main-window AutomationIds (SearchBox, AddUrlButton, SettingsButton, SchedPanelButton, SchedulerButton, MinimizeButton, OverflowButton, PANEL-* menu ids) still present after the toast interaction with unchanged names. No existing id was rebound (AT-13), no existing ShowToast rendering control was replaced, and no OS toast surface was introduced.",
+      "evidence_refs": ["deskpet/DP-97-12/observed.md", "deskpet/raw/deskpet-uia-observations.json", "deskpet/raw/static-source-checks.json"]
+    }
+  ],
+  "overall_verdict": {
+    "verdict": "PROVEN",
+    "tier": "REAL-ENGINE",
+    "composition_qualifier": "shipped",
+    "proven": 6,
+    "not_proven": 0,
+    "total": 6,
+    "counts_by_tier": {"REAL-ENGINE": 6},
+    "counts_by_composition_qualifier": {"shipped": 6}
+  },
+  "context_not_remasured": {
+    "core_method_arithmetic": "Core 2913 = 2864 baseline + 49 Task097 methods; diff +49/0; zero new owner tests. Pre-existing non-Task097 baseline carried, not deleted. Stated as context only; not re-measured in this package.",
+    "section6_split": "20 DPs declared and enumerated 6 UI / 6 REAL-ENGINE / 8 API; this package covers the 6 REAL-ENGINE DPs only.",
+    "pin_count": "50 frozen pins (36 unit + 14 integration) at spec v1.1; §0.4 encoding scan CLEAN.",
+    "frozen_pin_name_mismatches": "Toast_OutputViaWindowsToast / NoNewNotificationFramework retained as frozen IDs but documented as in-app scope (name/scope mismatch disclosed per AD-97-01, 0.90 HoldReason.Scan precedent). Never asserts an OS API.",
+    "default_warning_off": "Frozen config default ShowWarningToast=false: the duplicate-link Warning toast is gated off until the user enables it; Completion/Error defaults stay on. Disclosed verbatim via DEFAULT_WARNING_NOTE and GATE_WARNING=false in scenario A.",
+    "res_97_02": "Native OS toast CANNOT / DEFERRED (owner decision required): no Action Center / OS notification API shipped; not waived."
+  },
+  "honesty_disclosures": [
+    "INJECTED_SOURCE labels injected event id + event type only; it is never a tier. Processing, delivered/suppressed counting, preference gating, persistence and journal emission are shipped code. The dispatcher probe uses a REAL CompletionOutbox action claimed by the shipped dispatcher TickAsync.",
+    "No native OS toast API, no new notification framework, no new rendering path, no second polling loop, no fabricated toasts, no post-close delivery, no C1/Gate action, no AT-13 rebind.",
+    "No production file was modified by this evidence run; the shipped test-mode hook (ToastPreferencesSmoke.cs + App.xaml.cs dispatch) was sufficient. See integration/engine-hook-disclosure.md.",
+    "No Git mutations; only read-only git status / diff --stat were used.",
+    "No self-acceptance. Owner acceptance is pending."
+  ]
+}

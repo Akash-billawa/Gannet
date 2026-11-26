@@ -1,0 +1,12 @@
+{
+  "schema": "TASK-0.88/STRESS-S1/v1",
+  "scenario": "300 stall/recovery cycles, injected clock (Gate cooldown 300 s, cap 6)",
+  "cycles": 300,
+  "applied": 1,
+  "gate_blocked": 299,
+  "circuit_broken_events": 1,
+  "gate_cooldown_seconds": 300,
+  "journal_change_only": true,
+  "background_rpc": 0,
+  "result": "PASS"
+}

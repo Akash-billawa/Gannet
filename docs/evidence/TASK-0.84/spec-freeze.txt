@@ -1,0 +1,16 @@
+spec_file=docs\specs\TASK-0.84-SPEC.md
+SHA256=492D9917BF6805E0FD6B859F03CA9F31EBCCE24721DB2BFCD1049DFFE5AC3CB5
+char_count=39715
+byte_count=40110
+captured_utc=2026-11-22T00:00:00Z
+capture_method=DeskPet foreground click on message-level copy icon (screen_coords:628,849); clipboard -> raw capture -> sliced from "# TASK 0.84" header
+raw_capture=docs\evidence\TASK-0.84\qwen\spec-capture-raw.txt
+encoding_scan_0_4=0 hits; U+FFFD=0
+schema=1
+note=Frozen per TASK-0.84-SPEC section 0.1. Section 5 IDs frozen (R-84-01..R-84-64). Deviations via CR-84-xx before code. GOV-84-01/02 + carried GOV-83-03. Soak deferred per AD-82-02 (RES-84-01 DEFERRED-BY-OWNER after v1.1). B13 production composition root + DP-09 wired-production are mandatory (GOV-83-03).
+v1_0_sha256=492D9917BF6805E0FD6B859F03CA9F31EBCCE24721DB2BFCD1049DFFE5AC3CB5
+amendment=AD-84-01 appended 2026-11-22 - CR-84-02 reviewer-raised+approved: residual namespace RES-84-nn (requirements keep R-84-nn); retroactive disambiguation of 0.82/0.83 ledgers
+v1_1_sha256=BFDBCD1F6FFADE4E850D70E58556858D5FF67F9E33A7D93D4EDF3D89891266AF
+amendment2=AD-84-02 issued by reviewer 2026-11-22 — §2.7 persist-dwell release semantics; §8 adds watchdog.signal_restored; R-84-28/29 cadence pin (one level per evaluation once dwell satisfied); coincident events both emitted via WatchdogResult.JournalEventKinds; dedup key kind:level:reason unchanged
+v1_2_sha256=1244B721964CB781180DB5DA4EC77D7C30471C2C9BB596EE0CB9F45CC6D24AAC
+v1_2_bytes=43406

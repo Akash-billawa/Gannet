@@ -1,0 +1,23 @@
+smoke-install-dir: C:\Users\Akash\AppData\Local\Temp\opencode\task065-swap-test
+embedded payload extracted to C:\Users\Akash\AppData\Local\Temp\readm-payload-bd43357f
+install root: C:\Users\Akash\AppData\Local\Temp\opencode\task065-swap-test\ReaDM-Installer-Swap-Test
+process-kill skipped (sandbox); no processes stopped
+1 deploy files
+Removed stale file: app/ReaDM.Core.dll.old.639304483096940899
+self-copy skipped (sandbox)
+2 native messaging host manifest
+shell integration skipped (sandbox): no registry writes, no shortcuts, no Run value, no uninstall entry
+install layout C:\Users\Akash\AppData\Local\Temp\readm-payload-bd43357f\app + C:\Users\Akash\AppData\Local\Temp\readm-payload-bd43357f\host
+PASS app exe deployed
+PASS host exe deployed
+PASS NM manifest exists
+PASS manifest name
+PASS manifest host path
+PASS manifest allowed_origins
+PASS-SKIP Chrome NM key (sandbox - registry untouched)
+PASS-SKIP Edge NM key (sandbox - registry untouched)
+PASS-SKIP start menu shortcuts (sandbox - shell untouched)
+PASS-SKIP Run value (sandbox - registry untouched)
+PASS-SKIP uninstall entry (sandbox - registry untouched)
+PASS recovery guide shipped
+INSTALL-OK (sandbox)

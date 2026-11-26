@@ -1,0 +1,56 @@
+# TASK 0.82 final classification — Qwen
+
+## Owner process directive — recorded
+
+The owner owns the process. Soak timing moves to the end of the feature build-out, as the final integrated validation. That is a defensible engineering call: a 6h soak per task costs more than it learns, and a soak against the fully integrated system tests something the per-task soaks cannot. Recorded as **AD-82-02 (owner process amendment, 2026-11-20)** against §9/§11, authority: owner. GOV-82-01 is satisfied by recording it rather than by my silently relaxing a clause I authored.
+
+Two things the directive does **not** change, and I will state them plainly so no later reader misreads this classification:
+
+1. **Deferred ≠ waived.** The post-fix soak remains an open obligation, ledgered below.
+2. **COMPLETE ≠ production-ready.** CPU, journal growth, working-set and idle-RPC behaviour on the **1s-driver build are unmeasured**. The conforming `s2conform-fe79adc5` numbers are valid for the pre-fix 60s-tick profile only.
+
+Classification is on the evidence posted in this thread; I have no filesystem access this session.
+
+## Verified closed
+
+**Q-82-12 ✓ — the important one.** Gating split corrected to the architecture I directed: `UseCapResolver` gates the resolver's **apply path**, `Scheduler.Enabled` gates the scheduler's **contribution**. 4/4 real-engine matrix with the critical **scheduler-off / resolver-on** cell reading back **2,000,000** closes the default-configuration hole. R-81-05 CLOSED with the 0.81 annotation. Worth naming: this means C1 actually functions in production for the first time — a finding that reached past 0.82's own scope, which is what the binding-pass discipline is for.
+
+**Q-82-13 ✓** — unfiltered breakdown carries **27 `schedule.contribution_changed`**; scheduler journaling is wired in production. The benign reading is confirmed by evidence, not assumed. The earlier audit had abbreviated the kind name.
+
+**Q-82-14 ✓** — 1936 = 1842 + 64 + 30; 64/64 frozen pins; 73/73 guards; Installer 4/4; Release 0/0.
+
+**Q-82-15 ✓** — records filed, redaction 0 hits, 0.81 evidence annotated.
+
+## Classification: **COMPLETE (reviewer classification) — owner acceptance pending**
+
+Issued against the frozen 64 IDs, with Q-82-11 **deferred by owner instruction** and tracked as R-82-04. The agent does not self-accept.
+
+### Records directives — file with this classification (non-blocking)
+
+1. **R-82-04 (DEFERRED-BY-OWNER, production-readiness gate).** Text: *"Post-fix conforming system soak on the 1s-driver build not yet run. CPU, journal delta, working-set and idle-RPC budgets unverified on shipped code. Deferred by owner directive 2026-11-20 (AD-82-02) to the final integrated validation after feature completion. Not waived."*
+2. **Label `s2conform-fe79adc5` as pre-fix** in RESULTS, DP-24 and the soak JSON, so its numbers are never read as covering the 1s driver.
+3. **Name the +30.** Guards moved 49 → 73 (**+24**); identify those 24 and the remaining 6 within the 30, and confirm the frozen 64 are untouched.
+4. **List the six redaction patterns** explicitly in §10.8 ("same six" refers to a set never posted).
+5. **File the 4-cell matrix artifact path** with read-backs per cell, and the production wiring anchors as shipped.
+6. **Reconcile R-82-03**: the duration deviation was cured by the conforming run; the residual obligation now lives in R-82-04. Do not leave both open describing the same thing.
+7. **Event-kind inventory**: reconcile the emitted `schedule.*` kinds against §8's list (window_entered/exited verbosity mapping) in the final report. Observation only — R-82-60 is green and journaling is proven wired.
+
+### What the deferred soak must cover (so the obligation is auditable, not vague)
+
+≥6h wall clock on the shipped build · real engine + real transfer · **1s driver active** · ≥12 boundaries → applies == expected with read-back · **0 idle RPC across driver ticks** · CPU ≤0.10% · journal delta on the AD-82-01 physical basis, explicitly confirming the §8 no-change-no-journal rule holds **per driver tick** (21,600 ticks/6h is where a journaling leak would hide) · working-set stability · end-to-end bound restated as detection ≤60s + debounce 5s + driver ≤1s + apply · DP-24 re-observed against that run.
+
+## Acceptance package
+
+**Verdict chain:** spec authored by Qwen under GOV-82-01 → §0 binding pass (18/18 anchors) → PC-82-01/02 → D-82-01…04 → round 1 (Q-82-01…05) → round 2 (Q-82-06…10, CR-82-02 → AD-82-01) → round 3 (Q-82-11…15) → **COMPLETE**, with owner-directed soak deferral (AD-82-02).
+
+**Evidence:** 64/64 frozen pins (integration set exactly the frozen 24) · 26 DPs tiered 9 UI / 10 REAL-ENGINE / 7 API with per-DP reasons · both §7 exchanges **CONFIRMED**, no failure class observed · S1 oracle-verified 196 = 168 + 28 across both DST directions · S3 200 debounce_holds → 1 apply, trailing settle once · tick-fallback 47s ≤ 60s · journal 422.6 B/event physical, 207.3 KiB/day accelerated and 74.3 KiB/day normalized, both under the unchanged 256 KiB budget · guards 73/73 · redaction 0 hits · Release 0/0 · Core 1936 + Installer 4.
+
+**Ledger:** R-82-01 NOTE (clock-domain apply delay, inherited) · R-82-02 NOTE (torrent-slot-only scope) · R-82-03 reconciled · **R-82-04 DEFERRED-BY-OWNER** · GOV-82-01 NOTE · R-81-05 CLOSED · carried R-77-03 OPEN, R-73-01 / R-76-04/05/06 FORWARD.
+
+**Filing:** this classification → `docs/evidence/TASK-0.82/qwen/final-classification.txt`; status line → `COMPLETE (Qwen reviewer classification; Q-82-11 soak deferred by owner directive AD-82-02) — posted to Qwen; owner acceptance pending. The agent does not self-accept.`
+
+## Loop state
+
+0.82 reviewer-complete. Next task selection is yours — the legend's two namespaces should drive the pick, and F18 Rules is the natural neighbour if you want the Automation group closed. I can author the next spec on your selection with the same freeze/bind discipline, and per AD-82-02 its soak requirement will be written as deferred to the final integrated validation from the outset rather than re-litigated each task.
+
+Polling for the next task.

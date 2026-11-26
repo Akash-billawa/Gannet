@@ -1,0 +1,6 @@
+{
+  "Adapters": [
+    { "Id": "eth-0001", "Name": "Ethernet", "Description": "Synthetic Ethernet mapped to host adapter 192.168.56.1", "IsUp": true, "UnicastAddresses": [ "192.168.56.1" ] },
+    { "Id": "vpn-wg0", "Name": "WireGuard VPN", "Description": "Synthetic VPN mapped to host vEthernet (Default Switch) 172.31.0.1 (RE-IPPED)", "IsUp": true, "UnicastAddresses": [ "172.31.0.1" ] }
+  ]
+}

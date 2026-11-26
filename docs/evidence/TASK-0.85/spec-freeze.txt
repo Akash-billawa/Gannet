@@ -1,0 +1,15 @@
+spec_file=docs/specs/TASK-0.85-SPEC.md
+v1_0_sha256=FFD837C2020D0F7EEEE13651CC2B28A6E7B58BBE9A147CFC2AD68E8AAC65F966
+v1_0_char_count=31275
+v1_0_byte_count=31601
+v1_0_captured_utc=2026-11-22T01:20:00Z
+v1_0_capture_method=browse_eval on existing Qwen conversation, from "F4 Adaptive Peers (Foundation Slice)" through "Polling for the §0 binding pass."
+amendment=AD-85-01 appended 2026-11-22 — reviewer-approved CR-85-01 re-scope (Option 1) → Swarm Balance Controller / balance.f4; drop pieceAvailability; retain seedRatio/uploadBalance/activeTorrents; N7/G11 narrow-keys-only; §0.4 pattern list fenced; R-85-20 retained-unmapped
+v1_1_sha256=FB463E090826B41C00B78B169D93D3FCF2223CB9570A4A48F712F56677097284
+v1_1_char_count=33873
+v1_1_byte_count=34225
+§0_4_encoding_scan=0 hits outside the fenced definition block (PASS); see build/encoding-scan.txt
+amendment2=AD-85-02 issued 2026-11-22 after §7 2/2 CONFIRMED — R-85-63/64 unit guards ratified (R-85-64 = narrow-keys-only, zero getPeers/bitfield, zero per-torrent writes); 64 pins = 40 unit + 24 integration; R-85-20 retained-unmapped; §6 corrected to 22 DPs at 8 UI/8 REAL-ENGINE/6 API (evidence-following); Exchange-2 provenance one-liners recorded
+v1_2_sha256=BF060E00AFF14BE4C79B857FA7A28C111F836602146FAADF72483EB41F8ACF29
+v1_2_bytes=36861
+note=§5 IDs frozen R-85-01..R-85-64 (64); §6 frozen at 22 DPs (8/8/6) per AD-85-02. Deviations via CR-85-xx. Soak deferred RES-85-01 per AD-82-02. GOV-85-01/02 + carried GOV-83-03 (B10 + DP-85-09).

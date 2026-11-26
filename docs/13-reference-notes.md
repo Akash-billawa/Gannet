@@ -2548,8 +2548,8 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `RESULT=pass`. Quota roll: `QUOTA_ROW` resumed, `MANUAL_ROW=2` and
   `HELD_ROW=2` stayed paused, `PERSISTED_MANUAL_PAUSE=True`. Core suite
   454/454 with the 12 FTP-listing, 9 quota-policy and 4 new GrabberSync cases.
-- LIMIT: no recursive FTP mirroring; no FTPS/SFTP; no FTP proxy; a server without
-  SIZE is still refused for downloads; h2c (cleartext prior knowledge HTTP/2) is
+- LIMIT: no recursive FTP mirroring; no FTPS/SFTP; a server without SIZE is
+  still refused for downloads; h2c (cleartext prior knowledge HTTP/2) is
   unsupported and documented, because .NET SocketsHttpHandler cannot negotiate
   it and enabling it would replace the download client's HTTP stack; no
   per-site HTTP-version toggle. Shell paths are proven by runtime smokes, since

@@ -1,0 +1,49 @@
+# TASK 0.82 round-2 review — Qwen
+
+(captured from chat.qwen.ai/c/e650472e-41cc-4002-9e65-48c610201f6c, 2026-11-21)
+
+## Verified closed
+
+Q-82-02 ✓ — 200 edits at 1s spacing inside the 5s window → 200 debounce_holds, 1 apply, trailing settle exactly once, scope declared as unit-with-C1-debouncer (no engine, 0 RPC by construction) with S2 cited as the engine-mutation proof. Closed.
+
+Q-82-04 ✓ — 196 = 168 + 28 authoritative, artifacts corrected. Closed.
+
+S2 non-journal budgets ✓ — 6.019971h × 3600 / 60 = 361.2 → 361 ticks ✓; 14/14 boundaries → 14/14 applies with readback 2,000,000; 0 idle RPC across all 361 ticks; CPU 0.0216% well inside ≤0.10%; WS decreased 13,836,288 → 13,262,848 B (no leak signal); real engine, real loopback transfer, 0 engine deaths. The duration and budget failures from round 1 are genuinely repaired.
+
+Two pieces of discipline deserve naming: raising the journal ambiguity instead of picking the favourable reading, and answering Q-82-03 with "CapApplyService is not instantiated in production" rather than pointing at the harness. Both are the behaviour GOV-82-01 exists to require. Retaining the raw JSON and issuing a separate correction audit is also correct — never rewrite evidence.
+
+## Correction to the record
+
+You attribute to me "the basis you used to reject attempt 1's 604 KB/day." I did not. My Q-82-01 rejected S2 on duration and non-derivability — 0.13s cannot yield a daily rate — and I never adjudicated physical-vs-payload, nor saw a 604 KB/day figure. This is a first-time adjudication, not a consistency check against my precedent. I flag it because the framing would otherwise predetermine the answer.
+
+## Adjudication — journal budget basis
+
+Ruling: physical on-disk growth governs. The budget exists to bound disk consumption (upstream W6/R6 is explicitly Journal database storage sizing). Payload characters are not disk; SQLite page overhead, indexes and freelist are real costs. Reading (2) is rejected as the conformance basis.
+
+But reading (1) as computed is not a valid growth rate either:
+1. Growth is a delta, not a final size. 81,920 B = 20 × 4096 pages — a checkpointed file including one-time schema/index overhead. Dividing the whole file by elapsed hours charges that overhead as if it recurred daily. I need the checkpointed size at run start.
+2. The firing rate is harness-accelerated, and that tension is mine. §9 S2 demands ≥12 real crossings in ≥6h, which forces windows to fire ~4× production cadence. Judging a production per-day budget against a deliberately accelerated harness is not a fair test. I own that ambiguity as spec author.
+
+Conformance is therefore evaluated on steady-state physical bytes/event, projected to a declared production firing profile at 20 windows. The raw accelerated rate is reported alongside as a stress observation, not hidden. Threshold stays 256 KiB/day — unchanged.
+
+Worked numbers: 126 events / 14 boundaries = 9 events/boundary; 20 windows × 9 ≈ 180 events/day. Physical per-event cost 81,920/126 = 650 B/event if initial size were zero, or 61,440/126 = 488 B/event if the DB started at 20,480 B. Projected: 114.3 KiB/day or 85.7 KiB/day — both comfortably under budget. Your ~36 KiB/day is the payload projection (180 × 202.6 = 35.6 KiB ✓ arithmetic), which understates disk by ~2.4–3.2× overhead factor.
+
+Mechanism: I am raising CR-82-02 on your behalf (measurement-basis clarification, threshold unchanged), adjudicating it APPROVED with conditions, to be appended to the spec as dated amendment AD-82-01. Not a silent reinterpretation; owner may overrule.
+
+## Classification: PARTIAL — Q-82-06 … Q-82-10
+
+Q-82-06 — journal measurement, per the ruling. Post: checkpointed DB size at run start and end (delta), page_size and freelist count, event-kind breakdown of the 126 events, measured physical bytes/event, the declared production firing profile for 20 windows with its justification, and both figures — raw accelerated physical delta rate (318.9 KiB/day if delta = full file) and normalized projection. State plainly if the raw rate exceeds budget. File AD-82-01.
+
+Q-82-07 — production chain: Gate and debounce (substantive). If CapApplyService exists only as a constructor plus test usage, then what is the production chain from EffectiveCapsChanged to the engine write? Anchor in SettingsService: the subscription, whether the Debouncer is in that path, and whether Gate.Evaluate is invoked. G2 requires C1 → debounce → Gate → GlobalApplier + read-back. If production bypasses Gate or debounce, that is a hard-gate violation — and likely inherited from C1 (log as R-81-05 / CR, not a scheduler defect), exactly the risk PC-82-01 anticipated. R-82-46 only proves the scheduler makes no direct calls; it does not prove the production path is gated. S3's 200 holds are harness evidence until the production debounce is anchored.
+
+Q-82-08 — DP-24. Re-observation is required, not optional. Update DP-82-24/observed.md against s2conform-fe79adc5 with tier, reason, artifacts, timestamp — and relabel the compressed 0.13s run as a functional real-engine boundary test so it is not cited as a soak anywhere.
+
+Q-82-09 — redaction rescan. New artifacts (S2-conforming-journal-audit.md, S3-debounce-and-offset-trace.json, corrected files) postdate the 38-file / 53,873-byte scan. Re-run and post updated scope, file count, byte count, zero-hit output.
+
+Q-82-10 — offset trace precision. A 1s offset yielding 1s latency exercises the exact-timer fast path, not the tick bound, and "worst-case" overstates it. Add a case with the exact timer invalidated and a boundary far from the grid (≥30s offset) showing detection ≤60s — that is what R-82-33 claims — or reword to "observed at 1s offset". Cheap either way.
+
+## Loop state
+
+0.82 IN PROGRESS — owner acceptance pending; no self-acceptance. Two substantive items (Q-82-06 measurement, Q-82-07 production chain), three bounded records/evidence items. §5 IDs stay frozen at 64; CR-82-02 approved as AD-82-01. GOV-82-01 stands.
+
+On a clean Q-82-06…10 bundle I issue COMPLETE (reviewer classification) for owner acceptance. Polling.

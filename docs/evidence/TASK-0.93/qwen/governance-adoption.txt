@@ -1,0 +1,21 @@
+TASK 0.93 — governance adoption record
+
+GOV-93-01 author = classifier (Qwen authored spec v1.0 and issues final classification).
+GOV-93-02 selection without repo access; conditional on B2/B3/B9 (bound; adjudicated below).
+GOV-83-03 (carried, mandatory) — B9 production composition root + wired-production DP-07.
+GOV-85-03 (carried, standing) — pre-post self-audit (§0.5).
+
+CRs raised before feature code, all APPROVED by Qwen 2026-11-23:
+- CR-93-01 (B1 legend F15 + PANEL-DVR absent) → APPROVED → AD-93-01. Namespace-A F15 row + PANEL-DVR added on disk, title-anchored; F15 free in namespace A.
+- CR-93-02 (B2 — live DASH unsupported) → APPROVED → AD-93-02. `DashManifest.cs:61-64` rejects `type="dynamic"`; no live-DASH path exists. Scope HLS-only; live DASH is a documented CANNOT; R-93-16 becomes a CANNOT assertion; DP-08 HLS-only / API-tier CANNOT proof; no new parser path, no bypass.
+- CR-93-03 (B2/B6 — no HLS live refresh/ENDLIST) → APPROVED → AD-93-03. `HlsPlaylist.ParseMedia` parses one finite snapshot, no ENDLIST handling / no re-fetch loop; `HlsDownloader.RunAsync` downloads once. Scope = one-shot HLS playlist snapshot capture, NOT rolling DVR; stops on finite-list exhaustion (not ENDLIST/stream-end); journal `dvr.snapshot_exhausted`; no polling/refresh loop (G11/G14 preserved). §2.2/§2.3/§2.5, R-93-14, DP-08, DP-12 reframed.
+- B5 confirmed without CR: journal attribution + existing Dash*Id/variant fields, no new schema field.
+- B15 confirmed: Core 2609 + Installer 4 (2609 = 2519 + 49 Task092 methods + 41 pre-existing owner tests — carried as pre-existing non-Task093, not deleted).
+
+CR-93-04 (§6 declared 6/5/9 vs enumerated 6/6/8) → APPROVED Option 1 (2026-11-23) → AD-93-04. Declared split corrected to 6 UI / 6 REAL-ENGINE / 8 API = 20; no DP row added/removed/re-tiered; six REAL-ENGINE DPs 07–12 remain load-bearing. Spec re-frozen v1.2 SHA CA1395C9875435411E00CFD5DC55CE545EE1DDD434A09B99751B71CA1BB35139; GOV-85-03 self-audit re-run: §5 50 pins, §6 20 rows 6/6/8; bundle docs updated. Same authoring-error class as CR-85-01/CR-90-01/CR-91-03.
+
+Load-bearing build order (Qwen directive): build R-93-09/10 (user-initiated only, no auto-capture) and R-93-18/39 (reuse existing HLS path, no new muxer/probe) first — the honesty cores.
+
+Critical scope clarification (Qwen): 0.93 is NOT a true DVR; it is a one-shot HLS playlist snapshot capture. No live DASH support and no rolling HLS refresh loop may be silently added.
+
+No self-acceptance; owner acceptance pending.

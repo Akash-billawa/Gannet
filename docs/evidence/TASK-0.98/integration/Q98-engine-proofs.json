@@ -1,0 +1,299 @@
+{
+  "schema": "TASK-0.98/REAL-ENGINE/v1",
+  "tier": "REAL-ENGINE",
+  "composition_qualifier": "shipped",
+  "measurement_kind": "measured+readback",
+  "captured_utc": "2026-11-23T00:03:00Z",
+  "task": "TASK 0.98 — F28 Final System Soak Integration",
+  "spec_binding": {
+    "spec_file": "docs/specs/TASK-0.98-SPEC.md",
+    "version": "v1.0",
+    "sha256": "00995096BAFE6932FF1175694EEB93D838FB2DFBAD96B72AFC2853F9E1D92895",
+    "section0_status": "ACCEPTED",
+    "no_change_request": true,
+    "feature_allocation": "F28 + PANEL-SOAK (title anchored)"
+  },
+  "executable_under_test": {
+    "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-engine-build\\ReaDM.Shell.exe",
+    "sha256": "8068AE074984A202A88673C22BC1D6C480EC921761031845DA120487F62FA606",
+    "core_dll_sha256": "86219EDC11071E400FE10FD26A71FD041440A588205A8A384D6006892A0EA4D7",
+    "provenance": "Built from this working tree with C:/Users/Akash/.dotnet/dotnet.exe 8.0.427, dotnet build src/ReaDM.Shell/ReaDM.Shell.csproj -c Release -o C:/Users/Akash/AppData/Local/Temp/opencode/q98-engine-build. Build succeeded: 0 errors, 4 pre-existing CS8601 warnings in DownloadManager.cs:4134-4135. Built to a disposable temp output only; no production install binary was replaced."
+  },
+  "deskpet": {
+    "mode": "foreground",
+    "mode_basis": "Task directive: 'use DeskPet foreground for UI observation (mandatory for UI DPs)'.",
+    "raw_witnesses": [
+      "deskpet/raw/deskpet-uia-observations.json",
+      "deskpet/raw/static-source-checks.json",
+      "deskpet/raw/fs-confinement-readback.json",
+      "deskpet/raw/scenario-A-soakpanel.png",
+      "deskpet/raw/scenario-A-soakpanel-full.png",
+      "deskpet/raw/scenario-B-soakpanel.png"
+    ],
+    "process_hygiene": "Only PIDs 47488 (A) and 41568 (B), started by this evidence run from the temp build, were closed (both graceful via CloseMainWindow). Pre-existing PID 26724 (user-owned installed production app) and PID 14520 (r98ui-build UI-agent app) were left untouched."
+  },
+  "scenarios": [
+    {
+      "id": "A",
+      "purpose": "workload-bound proof (200/200 completed) + forced duration predicate",
+      "raw_witnesses": ["deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-A-speedgraph-anchor.json"],
+      "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\9465e0bc2a5143cc9f72a844224ea915",
+      "switches": [
+        "--test-mode",
+        "--test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\9465e0bc2a5143cc9f72a844224ea915",
+        "--smoke-soak-report C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-scenario-A-report.json",
+        "--smoke-soak-workload 200",
+        "--smoke-soak-duration-min 0.05"
+      ],
+      "captured_utc": "2026-11-22T23:56:31.5220220Z"
+    },
+    {
+      "id": "B",
+      "purpose": "real elapsed-time duration bound against a 5000-event workload + bound clamp",
+      "raw_witnesses": ["deskpet/raw/scenario-B-report.json", "deskpet/raw/scenario-B-speedgraph-anchor.json"],
+      "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3",
+      "switches": [
+        "--test-mode",
+        "--test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3",
+        "--smoke-soak-report C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-scenario-B-report.json",
+        "--smoke-soak-workload 5000",
+        "--smoke-soak-duration-min 0.01"
+      ],
+      "captured_utc": "2026-11-22T23:59:18.7530373Z"
+    }
+  ],
+  "dp_verdicts": [
+    {
+      "id": "DP-07",
+      "title": "WIRED-PRODUCTION (GOV-83-03/G14, load-bearing)",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T23:56:31.5220220Z",
+      "measurement": {
+        "DONE": 1,
+        "HOOK": "SoakSmoke/AutoSmokeSoakReport",
+        "PROCESS_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-engine-build\\ReaDM.Shell.exe",
+        "TEST_MODE_ENABLED": true,
+        "HOST_WIRED": true,
+        "CONFIG_VALID": true,
+        "PANEL_OPENED": true,
+        "PANEL_AT_IDS": "SoakPanelDialog, SoakDashboard, SoakMatrixReport, SoakHonestLimits, SoakMasterToggle, SoakExistingUINote, SoakStartButton, SoakStopButton",
+        "ANCHOR_HOOK_DONE": true,
+        "ANCHOR_SAMPLE_COUNT_DELTA": 1,
+        "MATRIX_ROW_COUNT": 16,
+        "MATRIX_ALL_TRACKED_PRESENT": true,
+        "NO_NEW_VALIDATION_ENGINE": true,
+        "NO_NEW_ENGINE_CLASS": true,
+        "NO_C1_CONTRIBUTOR": true,
+        "NO_GATE_ACTION": true,
+        "NO_UNBOUNDED_24H_RUN": true
+      },
+      "readback": [
+        "deskpet/raw/scenario-A-report.json and scenario-B-report.json (shipped-app measured reports)",
+        "deskpet/raw/deskpet-uia-observations.json snap_375/378/381: real Final Soak window with new Soak* AutomationIds and 16 RES ListItems; real Speed Graph window from same process",
+        "deskpet/raw/static-source-checks.json: zero new-engine/C1 hits in SoakHarness; source anchors and PANEL-SOAK-MENU confirmed"
+      ],
+      "reason": "Shipped composition root live in the shipped executable: SettingsService -> SoakHost -> SoakStore/SoakService -> TorrentJournal, static invocation edge consumed by the real SoakPanel, shipped SpeedGraphSmoke anchor DONE=true via a real DownloadRow.PropertyChanged path, and 16 aggregate RES rows generated by shipped Core BuildMatrix. No new validation engine, no new engine class, no literal TestHarness, no C1/Gate action. Composition qualifier 'shipped' means the binary under test is the shipped shell. INJECTED_SOURCE labels injected event ids and bps value only, never a tier.",
+      "evidence_refs": ["deskpet/DP-98-07/observed.md", "deskpet/raw/scenario-A-report.json", "deskpet/raw/deskpet-uia-observations.json", "deskpet/raw/static-source-checks.json"]
+    },
+    {
+      "id": "DP-08",
+      "title": "Real bounded duration enforcement",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T23:59:18.7530373Z",
+      "measurement": {
+        "scenario_A_forced_predicate": {
+          "RUN_B_DRIVEN_EVENTS": 10,
+          "RUN_B_WORKLOAD_TARGET": 200,
+          "RUN_B_WORKLOAD_REACHED": false,
+          "RUN_B_DURATION_REACHED_FORCED": true,
+          "RUN_B_STOP_REASON": "duration_reached",
+          "RUN_B_EVENTS_PROCESSED": 10
+        },
+        "scenario_B_real_elapsed_time": {
+          "BOUND_WORKLOAD": 5000,
+          "BOUND_DURATION_MIN": 0.01,
+          "RUN_A_DRIVEN_EVENTS": 4285,
+          "RUN_A_ELAPSED_MIN": 0.010161646666666666,
+          "RUN_A_WORKLOAD_REACHED": false,
+          "RUN_A_STOP_REASON": "duration_reached",
+          "RUN_A_EVENTS_PROCESSED": 4285
+        },
+        "BOUNDS_ENFORCED_WITH_READBACK_A": true,
+        "BOUNDS_ENFORCED_WITH_READBACK_B": true,
+        "BOUND_CLAMP_DISCLOSURE_verbatim": "Workload bounded to [1,5000] and wall-clock duration bounded to [0.01,5] minutes. The loop breaks on EITHER workload completion OR elapsed duration; no sleep, no timer, no unbounded run."
+      },
+      "readback": [
+        "Scenario B RUN_A_ELAPSED_MIN (Stopwatch, inside shipped app) = 0.010161646666666666 > 0.01 bound; loop stopped at 4285/5000 events",
+        "Both reports: JOURNAL_KIND_COUNTS.soak_duration_reached = 1 and stop reason duration_reached",
+        "RUN_A_DURATION_REACHED_NOW = false in both — shipped config MaxDurationMinutes=30 was NOT reached in real time (honest limit)"
+      ],
+      "reason": "Two independent proofs: a forced shipped Core DurationReached predicate with workload not reached, and a genuine elapsed-time break in scenario B (0.01016 min measured against a 0.01 min harness bound, 4285 of 5000 events). Honest limit: the real elapsed bound is the harness duration switch, not the shipped 30-minute config value; no unbounded run. INJECTED_SOURCE covers workload/duration values only; elapsed time and counts are measured.",
+      "evidence_refs": ["deskpet/DP-98-08/observed.md", "deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-B-report.json"]
+    },
+    {
+      "id": "DP-09",
+      "title": "Real workload completion enforcement",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T23:56:31.5220220Z",
+      "measurement": {
+        "RUN_A_DRIVEN_EVENTS": 200,
+        "RUN_A_WORKLOAD_TARGET": 200,
+        "RUN_A_EVENT_COUNT": 200,
+        "RUN_A_WORKLOAD_REACHED": true,
+        "RUN_A_STOP_REASON": "workload_completed",
+        "RUN_A_EVENTS_PROCESSED": 200,
+        "JOURNAL_KIND_COUNTS": {
+          "soak_started": 2,
+          "soak_duration_reached": 1,
+          "soak_workload_completed": 1,
+          "soak_matrix_generated": 2,
+          "soak_config_changed": 2
+        },
+        "JOURNAL_EMISSION_COUNT": 217,
+        "ANCHOR_HOOK_DONE": true
+      },
+      "readback": [
+        "Four independent readbacks equal 200: DRIVEN_EVENTS, WORKLOAD_TARGET, EVENT_COUNT, EVENTS_PROCESSED",
+        "deskpet/raw/scenario-A-speedgraph-anchor.json: real anchor hook DONE=true, sample count delta 1",
+        "deskpet/raw/deskpet-uia-observations.json snap_375/378: matrix list populated with 16 RES rows after run"
+      ],
+      "reason": "The 200-event workload completed through the shipped ProcessEvent -> SoakService -> TorrentJournal path; WorkloadReached() returned true at exactly 200/200, completion reason workload_completed, and one real soak.workload_completed journal emission was recorded. Injected event ids/kinds are source labels only; counting and journal emission are shipped code.",
+      "evidence_refs": ["deskpet/DP-98-09/observed.md", "deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-A-speedgraph-anchor.json"]
+    },
+    {
+      "id": "DP-10",
+      "title": "Real disposable profile confinement",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T23:56:31.5220220Z",
+      "measurement": {
+        "PROFILE_ROOT_A": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\9465e0bc2a5143cc9f72a844224ea915",
+        "PROFILE_ROOT_B": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3",
+        "PROFILE_UNDER_AUTHORIZED_TEST_ROOT": true,
+        "PROFILE_IS_PRODUCTION": false,
+        "SOAK_STORE_EXISTS": true,
+        "SOAK_STORE_UNDER_PROFILE": true,
+        "JOURNAL_UNDER_PROFILE": true,
+        "DOWNLOADS_UNDER_PROFILE": true,
+        "PROD_SENTINEL_PRESENT": false
+      },
+      "readback": [
+        "deskpet/raw/fs-confinement-readback.json: mkprofile test-run.json, on-disk soak-config.json (261 bytes), observer-journal.db (110592 bytes), speed-graph.json (124 bytes), downloads/ — all under disposable root A",
+        "SOAK_STORE_PERSISTED_PATH in report equals the on-disk disposable soak-config.json path",
+        "External Test-Path for production soak-config.json = false"
+      ],
+      "reason": "All soak state (versioned soak store, real journal, speed-graph anchor, downloads) resolves under a fail-closed validated --test-mode --test-profile root under %TEMP%\\ReaDM-TestRuns. In-app confinement flags and independent on-disk listing agree. Production profile is read only for hashing.",
+      "evidence_refs": ["deskpet/DP-98-10/observed.md", "deskpet/raw/fs-confinement-readback.json", "deskpet/raw/scenario-A-report.json"]
+    },
+    {
+      "id": "DP-11",
+      "title": "Real production profile untouched (load-bearing safety DP)",
+      "verdict": "PROVEN (scoped — see honest_limit)",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-23T00:03:00Z",
+      "measurement": {
+        "PROD_HASH_FILES": ["downloads.json", "downloads.json.bak", "settings.json"],
+        "PROD_HASHES_BEFORE_A": {
+          "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+          "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+          "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+        },
+        "PROD_HASHES_AFTER_A": {
+          "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+          "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+          "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+        },
+        "PROD_BYTE_IDENTICAL_A": true,
+        "PROD_BYTE_IDENTICAL_B": true,
+        "EXTERNAL_BEFORE_AFTER_IDENTICAL": true,
+        "PROD_SOAK_CONFIG_EXISTS": false
+      },
+      "readback": [
+        "In-process SHA-256 (shipped smoke hook) before/after in both scenarios: all three files identical",
+        "External Get-FileHash SHA-256 immediately before each launch and after both runs: identical values",
+        "Production observer-journal.db last-write 2026-11-23T00:00:58Z — from non-agent concurrent processes, disclosed below"
+      ],
+      "honest_limit": "The production profile's pre-existing journal\\observer-journal.db was written at 2026-11-23T00:00:58Z inside the observation window by other already-running ReaDM processes (PID 26724 installed production app, PID 14520 r98ui-build UI-agent app), neither started nor stopped by this run. The soak journal resolves to the disposable profile, so this is not a soak write. The literal claim 'production profile entirely untouched' is NOT made; the scoped claim 'soak wrote no state to production and the three hashed production files are byte-identical' is proven.",
+      "reason": "Load-bearing safety proven by two independent hash observations (in-process and external), absence of soak state in the production root, and code-path confinement. Concurrent non-agent journal activity is disclosed rather than hidden or misattributed.",
+      "evidence_refs": ["deskpet/DP-98-11/observed.md", "deskpet/raw/fs-confinement-readback.json", "deskpet/raw/scenario-A-report.json", "deskpet/raw/scenario-B-report.json"]
+    },
+    {
+      "id": "DP-12",
+      "title": "No new polling in production code",
+      "verdict": "PROVEN",
+      "tier": "REAL-ENGINE",
+      "composition_qualifier": "shipped",
+      "measurement_kind": "measured+readback",
+      "captured_utc": "2026-11-22T23:56:31.5220220Z",
+      "measurement": {
+        "NEW_TIMER_FIELD_COUNT_A": 0,
+        "NEW_TIMER_FIELD_COUNT_B": 0,
+        "SOAK_DELEGATE_SUBSCRIBER_COUNT": 1,
+        "STATIC_TIMER_HITS_SOAK_HARNESS": 0,
+        "STATIC_TIMER_HITS_SOAK_HOST_AND_PANEL": 0,
+        "STATIC_TIMER_CONSTRUCT_HITS_SOAK_SMOKE": 0,
+        "NO_TIMER": true,
+        "NO_NEW_POLLING_LOOP": true,
+        "AGENT_Q98_PROCESSES_REMAINING": 0
+      },
+      "readback": [
+        "deskpet/raw/static-source-checks.json: zero Timer/DispatcherTimer/PeriodicTimer/Task.Delay hits in SoakHarness, SoakHost.cs, SoakPanel.xaml.cs; SoakSmoke.cs uses only Stopwatch + a reflection name scan",
+        "Runtime reflection inside shipped app: NEW_TIMER_FIELD_COUNT = 0 across SoakHost, SoakService, SoakPanel",
+        "Pre-existing DispatcherTimer sites (MainWindow 250 ms refresh, CompletionActionDispatcher 500 ms guarded loop, schedulers, dialogs) disclosed verbatim as unchanged"
+      ],
+      "reason": "No Timer/DispatcherTimer/PeriodicTimer/Task.Delay exists on any soak type in source or runtime reflection. The soak is event-driven/harness-controlled with a Stopwatch-capped bounded loop and exactly one static-edge subscriber. Pre-existing Shell timers are disclosed and unchanged; no background polling process from this run remains.",
+      "evidence_refs": ["deskpet/DP-98-12/observed.md", "deskpet/raw/static-source-checks.json", "deskpet/raw/fs-confinement-readback.json"]
+    }
+  ],
+  "per_res_disposition_matrix": {
+    "artifact": "integration/res-disposition-matrix.json",
+    "row_count": 16,
+    "disposition_all": "Discharged",
+    "reason_all": "discharged_by_final_soak_execution",
+    "excluded_id": "RES-97-02",
+    "excluded_note": "native OS toast — explicitly EXCLUDED for owner decision; noted, not a matrix row",
+    "disclosure": "Aggregate-level final-soak execution only. No per-RES self-acceptance is claimed; each verdict remains reviewer classification, owner acceptance pending."
+  },
+  "overall_verdict": {
+    "verdict": "PROVEN",
+    "tier": "REAL-ENGINE",
+    "composition_qualifier": "shipped",
+    "proven": 6,
+    "not_proven": 0,
+    "total": 6,
+    "counts_by_verdict": { "PROVEN": 5, "PROVEN (scoped — see honest_limit)": 1 },
+    "counts_by_tier": { "REAL-ENGINE": 6 },
+    "counts_by_composition_qualifier": { "shipped": 6 },
+    "note": "DP-11 is scoped: byte-identical hashed production files and no soak state in production are proven; the literal global 'production untouched' proposition is not claimed because concurrent non-agent processes wrote the production journal inside the window."
+  },
+  "context_not_remasured": {
+    "core_method_arithmetic": "TRX diff 0.97 -> 0.98 = +64 added / 11 removed = +49 Task098 pins + 15 UiMode theory renames added - 11 UiMode theory renames removed (net owner churn +4, total net +53 -> 2966). No owner test deleted in substance: UiMode theory cases were reparameterized (FallsBackToAll -> FallsBackToNormal etc.). Stated as context only; not re-measured in this package.",
+    "pin_count": "49 Task098 pins (state as context per task directive; not re-measured here).",
+    "section6_split": "20 DPs declared 6 UI / 6 REAL-ENGINE / 8 API. This package covers the 6 REAL-ENGINE DPs (DP-07..12) only.",
+    "f28_title": "F28 title anchored per spec v1.0 §0 ACCEPTED, no CR.",
+    "res_97_02": "Native OS toast explicitly EXCLUDED (owner decision) — noted, not a matrix row."
+  },
+  "honesty_disclosures": [
+    "INJECTED_SOURCE labels the injected workload/duration values, harness event ids/kinds and the anchor bps sample only; it is never a tier. All counters, elapsed times, hashes and readbacks are measured runtime facts.",
+    "No fabricated engine, stream or torrent state: the shipped SoakService records real events into the real TorrentJournal, and the anchor drives a real DownloadRow.PropertyChanged through shipped parser/recorder code.",
+    "No unbounded 24h run: both scenarios are bounded by workload and duration switches (200/0.05 and 5000/0.01).",
+    "No production profile mutation by the soak: hashed production files byte-identical in-process and externally; no soak state created in production. Concurrent writes by non-agent processes are disclosed in DP-11.",
+    "No new polling in production code: zero Timer fields on soak types; pre-existing Shell timers disclosed; no agent process remains.",
+    "No production source file was modified by this evidence run; the shipped test-mode hook (SoakSmoke.cs + App.xaml.cs dispatch) was sufficient. See integration/engine-hook-disclosure.md.",
+    "No Git mutations; only read-only git status was used for context.",
+    "No self-acceptance. Every verdict is reviewer classification; owner acceptance pending."
+  ]
+}

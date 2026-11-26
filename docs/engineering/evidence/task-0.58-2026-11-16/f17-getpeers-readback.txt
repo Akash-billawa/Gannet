@@ -1,0 +1,46 @@
+aria2.getPeers RPC readback — LIVE capture during TASK 0.58 F17 verification (2026-11-16).
+--------------------------------------------------------------------------
+
+This file documents the live getPeers readbacks taken over the loopback
+JSON-RPC endpoint while the throttled (max-download-limit=16384, i.e.
+16 KiB/s) loopback jobs were actively transferring from the seed on
+127.0.0.1:6977. The endpoint, port and secret are per-run random
+(masked here); requests went straight to the engine, exactly as the app
+issues them.
+
+1) Public fixture job (readm-test-single.torrent, infohash a9615fdc...,
+   gid fdc99899719b8849, throttled to 16 KiB/s, ~35 s transfer):
+
+   {"jsonrpc":"2.0","id":"1","method":"aria2.getPeers","params":["token:<32-hex>","fdc99899719b8849"]}
+   -> HTTP 200
+   {"id":"1","jsonrpc":"2.0","result":[{"amChoking":"true","bitfield":"fffffffffc","downloadSpeed":"17011","ip":"127.0.0.1","peerChoking":"false","peerId":"A2%2D1%2D37%2D0%2D%EF%7D5%84%2E%A3D%B5K%F7","port":"6977","seeder":"true","uploadSpeed":"0"}]}
+
+   (peerId is percent-encoded on the wire; it identifies the loopback seeder.)
+
+2) Public fixture job — tellStatus readback moments later (mid-transfer):
+
+   {"jsonrpc":"2.0","id":"1","method":"aria2.tellStatus","params":["token:<32-hex>","fdc99899719b8849",["status","downloadSpeed","numPeers","numSeeders","connections","completedLength","totalLength"]]}
+   -> HTTP 200
+   {"id":"1","jsonrpc":"2.0","result":{"completedLength":"196608","connections":"1","downloadSpeed":"17052","numSeeders":"1","status":"active","totalLength":"614400"}}
+
+   Effective option on the gid (proves the 16 KiB/s override was live):
+   {"jsonrpc":"2.0","id":"1","method":"aria2.getOption","params":["token:<32-hex>","fdc99899719b8849"]}
+   -> HTTP 200 ... "max-download-limit":"16384" ...
+
+3) Public fixture job is also the state the app captured in its log:
+   engine-spawn role=torrent ... and the UI showed
+   "Connected peers: 1 (Seeders: 1)" with list item
+   "127.0.0.1:6977 | Seeder | DL: 14.1 KB/s | UL: 0 B/s | Progress: 95% | Choke: AmChoking/Open"
+   (see readm-0.58-testA-live-peers2.png and the UIA dump).
+
+4) Private fixture job (readm-test-private.torrent, infohash 4b781e65...):
+   the live UIA capture during the same throttled transfer showed the same
+   seeder peer with DL: 13.5 KB/s, Progress: 38% (see
+   readm-0.58-testB-private-inspector.png). After that job completed the
+   engine reports "GID not found" / "No peer data is available for GID#<gid>"
+   for getPeers, which is aria2's documented answer for detached/completed
+   jobs - the app already handles this and reports "Connected peers: 0" with
+   an honest empty-state message.
+
+No credential of any kind is in this file; tokens are masked. The RPC
+secret of the live engine is not present.

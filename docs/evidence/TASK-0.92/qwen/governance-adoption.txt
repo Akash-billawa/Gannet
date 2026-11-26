@@ -1,0 +1,20 @@
+TASK 0.92 — governance adoption record (2026-11-22)
+
+GOV-92-01 author = classifier (Qwen authored spec v1.0 and issues final classification).
+GOV-92-02 selection without repo access; conditional on B2/B3/B5/B10 (all bound; Qwen adjudicated the four CRs below).
+GOV-83-03 (carried, mandatory) — B10 production composition root + wired-production DP-07.
+GOV-85-03 (carried, standing) — pre-post GOV self-audit (§0.5), re-run on v1.1.
+
+CRs raised before feature code, all APPROVED by Qwen 2026-11-22:
+- CR-92-01 (B1 legend F14 + PANEL-AUDIO-EXTRACT absent) → APPROVED → AD-92-01. Legend row + panel allocation added on disk (title-anchored; F14 free in both namespaces; F14 keyboard-shortcut label at MainWindow.xaml:439 unrelated).
+- CR-92-02 (B2/B3/B9 — .m4a/.mp3 conversion already shipped; no AutoConvert flag; re-scope UI-only) → APPROVED → AD-92-02. Spec re-scoped: conversion via existing DashMuxer.ExtractAudio + bundled ffmpeg; R-92-17/18/19/20 reframed as reuse/UI-gating; DP-10 relabelled "via existing shipped path"; honest limit of m4a-bytes-to-.mp3-name when ffmpeg absent disclosed in §2.5.
+- CR-92-03 (B5 — quick-action is UI shortcut to existing AudioOnly state) → APPROVED → AD-92-03. R-92-08/09/10/33/34 reframed: new UI affordance (new AutomationId, AT-13) driving shipped AddDownloadAsync; no new download path.
+- CR-92-04 (B8/DP-11 — DRM refusal already shipped; real commercial DRM stream unavailable) → APPROVED → AD-92-04. DP-11 stays REAL-ENGINE using shipped --smoke-*-drm path with locally-served DRM-tagged manifest labelled INJECTED_SOURCE (never a tier); real Error, never-partial, no bypass.
+
+CR-92-05 (REAL-ENGINE DP-10 exposed pre-existing shipped .mp3 defect; B3/B9 binding conclusion wrong) → APPROVED Option 1 (2026-11-22) → AD-92-05. Minimal fix to the SHIPPED path only: DashDownloader.cs:100 audio-only temp carries final extension; HlsDownloader.cs:179-187 converter output uses a real .mp3 temp then hands back the standard .part temp (equivalent outcome to the adjudicated :150 anchor — disclosed). No new muxer/probe/API/flag; 0.92 remains UI-only. Spec re-frozen v1.2 SHA 0FD06B2284E306CC176863B60E6B7FFAA1F674647C5418F537772B41F2E56843; §2.3/§2.5/R-92-18/B3/B9 corrected. Interpretation note: the ffmpeg-UNAVAILABLE m4a-bytes-to-.mp3-name limitation is retained because still factually true (the unconditional form never existed in v1.1) — disclosed in spec-freeze.txt.
+
+Also fixed during REAL-ENGINE evidence (implementation defect of 0.92 itself, no CR required): MainWindow.OnAudioExtractRequested now derives StreamType from URL (dash/hls) instead of "music" — shipped routing at DownloadManager.cs:1357 only dispatches hls/dash/torrent; "music" was normalized to "" at :474-475. Build clean, 49/49 pins pass.
+
+Load-bearing build order (Qwen directive): build R-92-12/13 (user-initiated only, no auto-extract) and R-92-24/28 (reuse existing path, no DRM bypass) first — the honesty cores.
+
+No self-acceptance; owner acceptance pending.

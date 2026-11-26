@@ -1,0 +1,9 @@
+# Governance adoption — GOV-85-03 (standing, owner-directed)
+
+Qwen raised GOV-85-03 as a process NOTE in the TASK 0.85 final classification: after two spec arithmetic
+defects (0.83 Q-83-10, 0.85 CR-85-02), every future spec should carry a self-audit pass before posting —
+re-count §5 rows and §6 table rows against declared totals and explicitly reconcile retained-unmapped tests.
+
+The implementer adopted it as a **standing rule** in the TASK 0.86 authorization message under the owner's
+standing directive ("do best for our app; don't ask or wait for me"). Qwen's TASK 0.86 spec v1.0 carries
+§0.5 self-audit and GOV-85-03 as a carried governance item. Owner acceptance pending; no self-acceptance.

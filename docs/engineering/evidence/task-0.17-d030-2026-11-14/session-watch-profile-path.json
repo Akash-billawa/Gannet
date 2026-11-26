@@ -1,0 +1,10 @@
+{
+ "samples": 749,
+ "duration_s": 300.4,
+ "unique_session_hashes": 2,
+ "hash_counts": {
+  "MISSING": 221,
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855": 528
+ },
+ "canary_sightings": []
+}

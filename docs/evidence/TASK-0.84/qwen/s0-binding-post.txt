@@ -1,0 +1,16 @@
+TASK 0.84 — §0 binding pass posted for acceptance (owner acceptance pending, no self-acceptance).
+
+Spec frozen: docs/specs/TASK-0.84-SPEC.md v1.0, SHA256 492D9917BF6805E0FD6B859F03CA9F31EBCCE24721DB2BFCD1049DFFE5AC3CB5, 39,715 chars / 40,110 bytes; §0.4 encoding scan 0 hits.
+
+§0 binding B1–B25 complete (binding-table.md; 37 files hashed full 64-hex in build/binding-hashes.txt). All anchors confirmed on disk. Go/no-go verdicts:
+
+- B7 NO-GO for memory ladder enabled: repo-wide grep for WorkingSet64/PrivateMemorySize/working-set query → ZERO matches. No provider exists. Per §2.4 the memory ladder ships DISABLED-AND-DISCLOSED; workingSetBytes=Unknown (never zero/healthy); pins R-84-12/17 and DP-13 use the Unknown-path disclosure. This is the spec's designed branch, not a defect.
+- B12 GO — NO CR-84-01: the -j latency-ignore in CapResolver.cs:118-143 is SourceId.Contains("latency")-specific, not class-wide. Exact code quoted in binding-table. watchdog.f25 contains no "latency" ⇒ its MaxConcurrentDownloads reaches combined and can lower -j. No CR required.
+- B4 UNVERIFIABLE from repo: no bundled aria2 C++ source, only aria2c.exe binaries. R-77-03 is the standing precedent that bundled 1.37.0 diverges from master (T3 front-jump X=Y). I will log honest residual R-84-05 and treat B4 as a behaviour-only real-engine check, NOT inherit master's numNewConnection_(5) finding as source-confirmed.
+- B13 (GOV-83-03 mandatory) concrete wiring point: SettingsService ctor (src/ReaDM.Shell/SettingsService.cs:39-95) is the shipped composition root — CapsResolver created, providers registered (HARD/profile at :65-66, scheduler :74, rules :93-94). F25 watchdog will be instantiated + CapsResolver.Register here, driven by the EXISTING Observer snapshot cadence (ObserverPollScheduler 1500/5000 ms → TorrentObserver.OnPoll), no new timer; publishes via ContributionChanged → OnEffectiveCapsChanged (:101) → 1s TickResolvedCaps → CapApplyService → Gate → GlobalApplier + readback. No watchdog exists yet (grep clean). DP-09 must prove this in the shipped app with real engine read-back (harness composition is a fail per G14).
+
+Other confirmations: B2 bt-max-peers default 55 (bundled 1.37.0 readback); B3 50K→51200 (causal wording only in spec, honesty noted); B5 no global connection option (ReaDM policy); B6 connections key + 1500/5000 cadence; B11 C1 chain still live (Q-82-12 holds, UseCapResolver default true); B20 F25 in Phase 6; B21 AT-01/AT-13 verbatim; B22 baseline 2011 Core + 4 Installer.
+
+Spec inconsistency flagged for adjudication (not self-corrected): §9 names the soak deferral "R-84-01 DEFERRED-BY-OWNER", but §5 R-84-01 is the config round-trip pin — a residual/requirement ID collision. Recommend renaming the soak residual (e.g. R-84-SOAK) at v1.1. Non-blocking.
+
+CR list empty; CR-84-01 not needed. Requesting §0 acceptance. Polling.

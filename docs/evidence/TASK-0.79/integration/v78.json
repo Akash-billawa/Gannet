@@ -1,0 +1,20 @@
+{
+  "dp76_11_causes": [
+    "swarm_tracker",
+    "linter:remove-control-file"
+  ],
+  "dp76_11_verdict": "PASS",
+  "dp76_12_causes": [
+    "tracker_rate_limited",
+    "swarm_tracker"
+  ],
+  "dp76_12_evidence": "{\u0022min_interval_s\u0022:1800,\u0022retry_after_s\u0022:1800,\u0022tracker_host\u0022:\u0022tracker.example\u0022}",
+  "dp76_12_verdict": "PASS",
+  "dp76_13_causes": [
+    "hash_fail",
+    "swarm_tracker"
+  ],
+  "dp76_13_evidence": "{\u0022piece_index\u0022:3,\u0022retry_count\u0022:1,\u0022verify_pending\u0022:true}",
+  "dp76_13_verdict": "PASS",
+  "local_before_swarm": true
+}

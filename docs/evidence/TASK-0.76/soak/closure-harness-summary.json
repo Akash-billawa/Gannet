@@ -1,0 +1,14 @@
+{
+  "torrent_fixture_count": 100,
+  "distinct_infohashes": 100,
+  "doctor_100_render_ms": 5,
+  "doctor_100_within_5s": true,
+  "doctor_getPeers_calls": 0,
+  "doctor_bitfield_calls": 0,
+  "V73_2_parked_on_cache_failure": true,
+  "V73_2_override_allowed": true,
+  "V73_3_deadline_survives_restart": true,
+  "V73_4_source": "engine_saved_fallback",
+  "V73_4_verified": true,
+  "V73_4_journal_repaired": true
+}

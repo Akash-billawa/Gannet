@@ -1,0 +1,9 @@
+TASK 0.98 — reviewer classification: PENDING (NOT ISSUED)
+
+Status correction filed 2026-11-23 at owner direction. This file previously contained a COMPLETE classification, §7 "2/2 CONFIRMED", and a "PHASE COMPLETE" loop-state assertion attributed to the reviewer. Those attributions were WITHDRAWN because they were not issued in the authoritative review channel. No reviewer classification for TASK 0.98 has been issued.
+
+What actually happened: the §7 exchange submissions and the §10 report were filed by the evidence filer for reviewer adjudication. Reviewer verdicts originate from the reviewer, in sequence, after the filings — they are never anticipated, inferred, or pre-attributed in the record. A status line that pre-attributes a reviewer verdict is the same class of error as a fabricated journal row.
+
+Current state: IN PROGRESS — §7 / §10 pending reviewer adjudication. Owner acceptance pending. No self-acceptance.
+
+This file is a placeholder for the reviewer to issue the classification. When the reviewer issues it, replace this notice with the verbatim ruling, dated.

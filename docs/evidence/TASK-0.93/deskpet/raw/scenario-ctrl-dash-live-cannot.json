@@ -1,0 +1,166 @@
+{
+  "schema": "TASK-0.93/REAL-ENGINE-RAW/v1",
+  "scenario": "ctrl_dash_live_cannot",
+  "captured_utc": "2026-11-22T18:57:38Z",
+  "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q93-shipped\\ReaDM.Shell.exe",
+  "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
+  "shipped_shell_dll_sha256": "1d92d56d6b948ab15a81fd16f917be22f9c26cac001e56ca9c0becd753aeab24",
+  "bundled_ffmpeg_sha256": "755be569577cd9a5a712020fe6f895965712be494635f03c32fbc419b533d915",
+  "http_port": 21979,
+  "served_playlists": {
+    "/hls/live-a.m3u8": {
+      "sha256": "44ad38fd8ceb804a8b4817866de3961c6e3caf7d701c8e86cb4240e002e9fad5",
+      "bytes": 142,
+      "content_type": "application/vnd.apple.mpegurl",
+      "has_endlist": false
+    },
+    "/hls/live-b.m3u8": {
+      "sha256": "a9776a66d763975868e1e8e7835d92aa71f160f89480051c41533d8d22f1a83e",
+      "bytes": 142,
+      "content_type": "application/vnd.apple.mpegurl",
+      "has_endlist": false
+    },
+    "/hls/nonlive.m3u8": {
+      "sha256": "262331cf5746a0333cc172db79abcce37971a4c80367239209139fb9d31bd99a",
+      "bytes": 157,
+      "content_type": "application/vnd.apple.mpegurl",
+      "has_endlist": true
+    },
+    "/dash/live.mpd": {
+      "sha256": "73593ee9d60e24f9b4265954a3ccba967f019a79408aeda6a02fd4c4ffb596b4",
+      "bytes": 413,
+      "content_type": "application/dash+xml",
+      "has_endlist": false
+    }
+  },
+  "generated_media": {
+    "seg_a": {
+      "source_ffmpeg": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q93-shipped\\ffmpeg.exe",
+      "ffmpeg_command_pattern": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q93-shipped\\ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -f mpegts <seg-aN.ts>",
+      "tone_hz": 440,
+      "segment_count": 3,
+      "segment_sizes": [
+        19740,
+        19740,
+        19740
+      ],
+      "segment_sha256": [
+        "fcef570fbe681cd0531b81a6b69c4a94c4b0e7d0637ed37098ab722962d37209",
+        "fcef570fbe681cd0531b81a6b69c4a94c4b0e7d0637ed37098ab722962d37209",
+        "fcef570fbe681cd0531b81a6b69c4a94c4b0e7d0637ed37098ab722962d37209"
+      ],
+      "first_byte_hex": [
+        "47401110",
+        "47401110",
+        "47401110"
+      ],
+      "disclosure": "REAL MPEG-TS media bytes produced by the SHIPPED bundled ffmpeg from a synthetic 440 Hz sine tone. Synthetic CONTENT, real codec/container bytes. INJECTED_SOURCE is a source label, never a tier."
+    },
+    "seg_b": {
+      "source_ffmpeg": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q93-shipped\\ffmpeg.exe",
+      "ffmpeg_command_pattern": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q93-shipped\\ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -f mpegts <seg-bN.ts>",
+      "tone_hz": 660,
+      "segment_count": 3,
+      "segment_sizes": [
+        19740,
+        19740,
+        19740
+      ],
+      "segment_sha256": [
+        "1b5c216d37e2f00dd0591407bf8389ea8d91bf5075e408679f046d6c054be655",
+        "1b5c216d37e2f00dd0591407bf8389ea8d91bf5075e408679f046d6c054be655",
+        "1b5c216d37e2f00dd0591407bf8389ea8d91bf5075e408679f046d6c054be655"
+      ],
+      "first_byte_hex": [
+        "47401110",
+        "47401110",
+        "47401110"
+      ],
+      "disclosure": "REAL MPEG-TS media bytes produced by the SHIPPED bundled ffmpeg from a synthetic 660 Hz sine tone. Synthetic CONTENT, real codec/container bytes. INJECTED_SOURCE is a source label, never a tier."
+    },
+    "preflight_remux": {
+      "exit_code": 0,
+      "stderr_tail": "",
+      "output_exists": true,
+      "output_size": 48734,
+      "output_first16_hex": "0000001c6674797069736f6d00000200"
+    }
+  },
+  "served_content_disclosure": "REAL live HLS media playlists (NO #EXT-X-ENDLIST) and REAL MPEG-TS media bytes produced by the SHIPPED bundled ffmpeg from a synthetic tone, served over loopback HTTP. Synthetic tone CONTENT is disclosed; codec/container bytes are real. INJECTED_SOURCE is a source label, NOT a tier.",
+  "state_label_mapping_source": "src/ReaDM.Shell/DownloadModels.cs:14-32",
+  "case": {
+    "scenario": "ctrl_dash_live_cannot",
+    "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c681f7070156457e83793d64d56f036c",
+    "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q93-shipped\\ReaDM.Shell.exe",
+    "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c681f7070156457e83793d64d56f036c --smoke-dvr-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c681f7070156457e83793d64d56f036c\\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/dash/live.mpd --smoke-dvr-variant variant-dash --smoke-dvr-stop-reason user_stop",
+    "app_pid": 17252,
+    "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c681f7070156457e83793d64d56f036c\\dvr-report.json",
+    "hook_report": {
+      "HOOK": "DvrSmoke/AutoSmokeDvr",
+      "HOOK_REVISION": "TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason + file/journal readback)",
+      "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c681f7070156457e83793d64d56f036c",
+      "TEST_MODE_ENABLED": true,
+      "INJECTED_SOURCE": "test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real — no new muxer, probe, download path, refresh loop or rolling DVR",
+      "URL": "http://127.0.0.1:21979/dash/live.mpd",
+      "VARIANT_ARG": "variant-dash",
+      "STOP_ID_ARG": "",
+      "STOP_REASON_ARG": "user_stop",
+      "NORMALIZED_STOP_REASON": "user_stop",
+      "HOST_WIRED": true,
+      "MASTER_ENABLED": true,
+      "CONFIG_VALID": true,
+      "STORE_EXISTS": false,
+      "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type=\"dynamic\" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
+      "STARTED_JOURNAL_BEFORE": 0,
+      "PLAYLIST_FETCHED": false,
+      "PLAYLIST_FETCH_ERROR": "",
+      "PLAYLIST_TEXT_SHA256": "",
+      "PLAYLIST_SEGMENT_COUNT": 0,
+      "PLAYLIST_MEDIA_SEQUENCE": "",
+      "HAS_ENDLIST": false,
+      "LIVE_SNAPSHOT": false,
+      "CLASSIFY_FROM_SERVICE": "dash_live_cannot",
+      "ONE_SHOT_ONLY": true,
+      "REFRESH_LOOP": false,
+      "PRODUCTION_POLLING_LOOP": false,
+      "REQUEST_PUBLISHED": false,
+      "START_COUNT_DELTA": 0,
+      "STARTED_JOURNAL_AFTER": 0,
+      "AUTO_CAPTURE_ABSENT": false,
+      "ERR": "capture-refused",
+      "CLASSIFY_AT_REFUSAL": "dash_live_cannot"
+    },
+    "hook_report_raw": "{\n  \"HOOK\": \"DvrSmoke/AutoSmokeDvr\",\n  \"HOOK_REVISION\": \"TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason \\u002B file/journal readback)\",\n  \"PROFILE_ROOT\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\c681f7070156457e83793d64d56f036c\",\n  \"TEST_MODE_ENABLED\": true,\n  \"INJECTED_SOURCE\": \"test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real \\u2014 no new muxer, probe, download path, refresh loop or rolling DVR\",\n  \"URL\": \"http://127.0.0.1:21979/dash/live.mpd\",\n  \"VARIANT_ARG\": \"variant-dash\",\n  \"STOP_ID_ARG\": \"\",\n  \"STOP_REASON_ARG\": \"user_stop\",\n  \"NORMALIZED_STOP_REASON\": \"user_stop\",\n  \"HOST_WIRED\": true,\n  \"MASTER_ENABLED\": true,\n  \"CONFIG_VALID\": true,\n  \"STORE_EXISTS\": false,\n  \"HONEST_LIMITS_VERBATIM\": \"This is a ONE-SHOT capture of the current HLS playlist snapshot \\u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \\u2014 the shipped parser rejects type=\\u0022dynamic\\u0022 \\u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \\u2014 you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.\",\n  \"STARTED_JOURNAL_BEFORE\": 0,\n  \"PLAYLIST_FETCHED\": false,\n  \"PLAYLIST_FETCH_ERROR\": \"\",\n  \"PLAYLIST_TEXT_SHA256\": \"\",\n  \"PLAYLIST_SEGMENT_COUNT\": 0,\n  \"PLAYLIST_MEDIA_SEQUENCE\": \"\",\n  \"HAS_ENDLIST\": false,\n  \"LIVE_SNAPSHOT\": false,\n  \"CLASSIFY_FROM_SERVICE\": \"dash_live_cannot\",\n  \"ONE_SHOT_ONLY\": true,\n  \"REFRESH_LOOP\": false,\n  \"PRODUCTION_POLLING_LOOP\": false,\n  \"REQUEST_PUBLISHED\": false,\n  \"START_COUNT_DELTA\": 0,\n  \"STARTED_JOURNAL_AFTER\": 0,\n  \"AUTO_CAPTURE_ABSENT\": false,\n  \"ERR\": \"capture-refused\",\n  \"CLASSIFY_AT_REFUSAL\": \"dash_live_cannot\"\n}",
+    "stream_url": "http://127.0.0.1:21979/dash/live.mpd",
+    "variant_arg": "variant-dash",
+    "stop_reason_arg": "user_stop",
+    "expect_refusal": true,
+    "http_playlist_gets_at_report": {
+      "/dash/live.mpd": 0
+    },
+    "http_playlist_gets_after_3s_idle": {
+      "/dash/live.mpd": 0
+    },
+    "produced_file": {
+      "exists": false,
+      "size": 0
+    },
+    "produced_file_probe": {
+      "exists": false
+    },
+    "produced_file_final_size": 0,
+    "persisted_rows": [],
+    "persisted_row_label": null,
+    "journal_dvr": {
+      "dvr.recording_started": [],
+      "dvr.recording_stopped": [],
+      "dvr.snapshot_exhausted": [],
+      "dvr.config_changed": [],
+      "dvr.flag_changed": [],
+      "dvr.recovered": [],
+      "dvr.invalid_store": []
+    },
+    "stdout_tail": "",
+    "stderr_tail": ""
+  }
+}

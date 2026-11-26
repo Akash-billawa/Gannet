@@ -1,0 +1,12 @@
+spec_file=docs/specs/TASK-0.86-SPEC.md
+SHA256=F0112A34A868A83AAE57F618E489D9273AB5D86A86D8827DA94BADB5784F4F60
+char_count=22885
+byte_count=23102
+captured_utc=2026-11-22T05:15:00Z
+capture_method=browse_eval on existing Qwen conversation, from "TASK 0.86 - F12 Health Score..." through "Polling for the §0 binding pass."
+encoding_scan_hits_outside_0_4_definition=0
+self_audit=§5 56 rows (40 unit + 16 integration, integration set {02,09,11,13,14,16,18,26,33,34,35,36,37,38,42,55}); §6 20 rows (7 UI / 5 REAL-ENGINE / 8 API) — both reconciled in spec §0.5
+amendment=CR-86-01 APPROVED (Option 1, legend stale) / D-86-01 issued 2026-11-22 after §0 binding pass — legend F12 row amended; v1 factor-availability disclosure (tracker/piece/swarm-age Unknown or on-demand); §0 ACCEPTED conditional on both
+v1_1_sha256=E9E458C542EE50B3E3643C33E09459A1AA1AF050DC431D24EA321A81CE5620F4
+v1_1_bytes=25039
+note=§5 IDs frozen R-86-01..R-86-56; §6 20 DPs (7/5/8); deviations via CR-86-xx. Soak deferred RES-86-01 per AD-82-02. GOV-86-01/02 + carried GOV-83-03 (B9 + DP-08) + GOV-85-03 (standing self-audit).

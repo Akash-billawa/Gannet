@@ -1,0 +1,13 @@
+TASK 0.91 governance adoption — Qwen §0 binding-pass review, 2026-11-22
+Conversation: e650472e-41cc-4002-9e65-48c610201f6c
+
+B1–B19 binding complete. Six CRs raised before any feature code; all APPROVED.
+
+AD-91-01 (CR-91-01): existing DASH/HLS parsers do not expose the metadata the spec assumed (DASH audio has no Language/Label; HLS has no TYPE=SUBTITLES / NAME/LANGUAGE/AUTOSELECT). Resolution: read-only metadata-only enumeration helper OUTSIDE the pipeline; narrow R-91-11/14/15/16 to fields actually present; HLS subtitles as on-demand sidecar via existing TextTrackDownloader.PrepareHlsAsync; no DashPlan/HlsPlan modification, no new muxer/probe.
+AD-91-02 (CR-91-02): FEATURE-ID-LEGEND.md F13 row (Interactive Stream Variant Picker) title-anchored to TASK 0.91; PANEL-VARIANT-PICKER allocated; no F-ID collision (F13 free in both namespaces).
+AD-91-03 (CR-91-03): §6 declared split corrected to 6 UI / 5 REAL-ENGINE / 9 API = 20; stale R-90 prefix in §0.5 corrected to R-91; no DP row changes.
+AD-91-04 (CR-91-04): spec-freeze baseline corrected 2374 → 2429 Core + 4 Installer (0.90 baseline); expected post-0.91 2484 + 4; TRX artifacts unavailable for independent re-verification at binding time — evidence-doc-derived, disclosed in binding table.
+AD-91-05 (CR-91-05): no download-start event exists (only RowFinished completion edge); eager-start path can bypass picker. Picker invoked from File Info → RunFileInfoResult → AddDownloadAsync (MainWindow.xaml.cs:3870) before row is added; eager start suppressed until selection/default; VariantPickerHost writes existing Dash*Id fields via shipped hook; no C1, no engine write, no pipeline mutation.
+AD-91-06 (CR-91-06): per-download selection already persisted via DownloadRow.DashVideoId/DashAudioId/DashTextId; reuse those fields (no new schema). NOTE: DashTextId reused for both DASH and HLS text tracks. Global VariantPickerConfig uses versioned atomic store (ScannerStore pattern).
+
+Gate condition: apply AD-91-01..06, re-freeze v1.1, post SHA + GOV-85-03 self-audit; §5 = 55 pins (41 unit + 14 integration), §6 = 20 DPs (6/5/9). Build order: R-91-19/22/23 and R-91-30 first (honesty cores). Owner acceptance pending; no self-acceptance.

@@ -1,0 +1,14 @@
+{
+  "torrents": 100,
+  "cycles": 100,
+  "wall_seconds": 0.901,
+  "cpu_seconds": 1.047,
+  "cpu_percent_during_tight_loop": 116.25,
+  "cpu_seconds_per_60s_cycle": 0.01047,
+  "cpu_percent_of_one_core_at_60s_period": 0.0174,
+  "budget_percent": 2.0,
+  "rpc_bytes_from_f21_evaluator": 0,
+  "rpc_note": "SeedGoalEvaluator / RatioLedger / SeedGoalStore are in-process SQLite + POCO; no HTTP client, so F21's 60s evaluation loop emits zero RPC bytes by construction. Live-engine RPC legs are separate, bounded DPs.",
+  "sampler": "System.Diagnostics.Process.TotalProcessorTime / Stopwatch around N evaluation cycles; normalized to the 60 s evaluator period",
+  "verdict": "PASS"
+}

@@ -1,0 +1,16 @@
+TASK 0.87 governance adoption — Qwen §0 binding-pass review, 2026-11-22
+Conversation: e650472e-41cc-4002-9e65-48c610201f6c
+
+§0 binding pass B1–B20 complete. Three CRs raised before any feature code; all APPROVED Option 1. §0 ACCEPTED conditional on applying the resolutions and re-freezing the spec v1.1.
+
+AD-87-01 (from CR-87-01, capability semantics): Ship modes {RarestFirst, HeadTail} only. N3/Sequential deferred to a labelled head-heavy approximation (raise HeadPercent 10–20%) or v2; disclose in §2.6 and panel honest-limits. Upgrade §2.6 "likely restart-scope" to "confirmed restart-scope" with OptionClassification.cs:140-144 anchor. Metadata-pending (magnets): file sizes unknown at start => aria2 SIZE=1M default, journal piece.size_deferred, recompute head/tail bytes on metadata completion via existing event. Restart path: shipped RestartTorrentRowAsync (persist + Gate-reconnect), journal restart_required=true.
+
+AD-87-02 (from CR-87-02, F6 identity): FEATURE-ID-LEGEND.md:15 F6 row amended to "Bitfield Tiers & Streaming Piece Prioritization | v1 head/tail-only; Sequential deferred - TASK 0.87"; :21 task ref corrected 0.86 -> 0.87; PANEL-PIECE allocated in panel-ID list; F6 collision entry (warning triggers, TorrentWarningCopyHelper.cs:3) added to §C. Applied on disk.
+
+AD-87-03 (from CR-87-03, binding-label disclosures): B14 Linter classes corrected F7/F9 -> F10 (LinterDomain/LinterRegistry/LinterRules, no new class); B12 CANNOT list recorded documentation-derived (Z.ai Table 2 / aria2 master 9e72735) + bundled --help live-probe, not repo-anchored, same posture as 0.85/0.86; B9 restart path tension resolved by choosing persist + Gate-reconnect, journal restart_required=true. Disclosure-only.
+
+Self-audit (GOV-85-03) verified by reviewer: §5 = 56 pins (42 unit + 14 integration, integration set {10,12,13,14,19,24,25,26,27,29,32,36,37,38}); §6 = 20 DPs (6 UI / 6 REAL-ENGINE / 8 API). Arithmetic holds.
+
+Load-bearing build order directed by reviewer: R-87-17/23 (preview never auto-engaged) and R-87-31/34 (no background bitfield, 0 RPC) first (honesty + cost-model cores); R-87-13/14 (apply respects restart, records pending) and R-87-30 (restart preserves payload) also load-bearing now that restart-scope is confirmed.
+
+Gate state: §0 ACCEPTED conditional on resolutions applied + spec re-frozen v1.1. Feature code authorized after v1.1 SHA posted. Owner acceptance pending; no self-acceptance.

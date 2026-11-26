@@ -1,0 +1,72 @@
+{
+  "scenario": "rarest",
+  "cli": "--test-mode --test-profile \u003Cdisposable\u003E --smoke-url http://127.0.0.1:39907/payload.torrent --smoke-dir \u003Cdisposable\u003E --smoke-piece-report \u003Cdisposable\u003E --smoke-piece-mode RarestFirst",
+  "report": {
+    "HOOK": "PiecePrioritySmoke/AutoSmokePiece",
+    "MODE_ARG": "RarestFirst",
+    "PRIVATE_ARG": "False",
+    "SECOND_ARG": "False",
+    "ENGINE_DOWN_ARG": "False",
+    "WAIT_TICKS": "8",
+    "STATE_INITIAL": "Running",
+    "GID_INITIAL": "c3b82e82757c9dbf",
+    "FILESIZE": "8388608",
+    "ISPRIVATE_ROW": "False",
+    "ENGINE_PID_BEFORE": "51088",
+    "PAYLOAD_EXISTS_BEFORE": "True",
+    "PAYLOAD_BYTES_BEFORE": "8388608",
+    "R1_TORRENT_ID": "c3b82e82757c9dbf",
+    "R1_MODE": "RarestFirst",
+    "R1_HEAD_BYTES": "(null)",
+    "R1_TAIL_BYTES": "(null)",
+    "R1_VALUE": "",
+    "R1_RESTART_REQUIRED": "False",
+    "R1_APPLIED": "True",
+    "R1_STATUS": "Applied",
+    "R1_GATE_REASON": "allowed",
+    "R1_SIZE_DEFERRED": "False",
+    "R1_AS_OF_UTC": "2026-11-22T06:52:32.6775906\u002B00:00",
+    "R1_DISCLOSURE": "Piece priority is a ReaDM estimate derived from engine options and file sizes, not an aria2 fact. v1 ships RarestFirst and HeadTail (head/tail at tunable %), applied through the Gate. Strict Sequential is not available in aria2 1.37.0 and is deferred to a labelled head-heavy approximation or v2. A mode change is NOT instant: it is bounded by the Gate cool-down (300 s, daily cap 6) and, because bt-prioritize-piece is restart-scope, by restart time. No reactive per-piece tuning, no background bitfield polling. Preview engagement is always user-initiated.",
+    "APPLY_REQUEST_COUNT": "1",
+    "APPLIED_COUNT": "1",
+    "BLOCKED_COUNT": "0",
+    "GID_FINAL": "c3b82e82757c9dbf",
+    "STATE_FINAL": "Running",
+    "PAYLOAD_EXISTS": "True",
+    "PAYLOAD_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\68a0af6611cf4965bf57e60f0ae1bd6a\\downloads\\Torrents\\payload.bin",
+    "PAYLOAD_BYTES": "8388608",
+    "DONE": "1"
+  },
+  "rpc_methods": [
+    "aria2.getVersion",
+    "aria2.tellActive",
+    "aria2.getOption"
+  ],
+  "active_gids": [
+    "c3b82e82757c9dbf"
+  ],
+  "options_by_gid": {
+    "c3b82e82757c9dbf": {
+      "bt-prioritize-piece": "(absent)",
+      "bt-max-peers": "55",
+      "bt-request-peer-speed-limit": "51200"
+    }
+  },
+  "rpc_after_stop": null,
+  "journal_kinds": [
+    "resolver.capability",
+    "caps.contributor_registered",
+    "torrent.added",
+    "observer.state.changed",
+    "caps.debounce_hold",
+    "piece.mode_changed",
+    "health.factor_unknown",
+    "health.score_changed",
+    "gate.decision",
+    "settings.global_applied",
+    "caps.applied"
+  ],
+  "journal_count": 26,
+  "audit_piece_lines": [],
+  "error": null
+}

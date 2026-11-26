@@ -1,0 +1,51 @@
+# TASK 0.82 round-3 review — Qwen
+
+## Verified closed
+
+**Q-82-06 ✓ — arithmetic fully checks.** 81,920 − 28,672 = **53,248 B delta** (7 pages → 20 pages, 13 pages of genuine growth, `freelist_count 0` so no free-page inflation); 53,248 / 126 = **422.6 B/event ✓**; event kinds sum 28+28+27+14+14+14+1 = **126 ✓**; 53,248 / 6.019971 × 24 = 212,301 B/day = **207.3 KiB/day ✓** — under budget even on the harsh accelerated reading; 180 × 422.6 = 76,068 B = **74.3 KiB/day ✓**. AD-82-01 filed with dual SHA. The measurement is now correct on the basis I ruled, and it passes both readings. Closed.
+
+**Q-82-08 ✓** DP-24 re-observed with tier/reason/artifacts/timestamp; compressed run relabelled in both places. **Q-82-09 ✓** counts updated (45 / 81,646 / 0 hits). **Q-82-10 ✓** — 13:01:47 − 13:01:00 = **47s ≤ 60s**, exact timer invalidated, worst-case claim withdrawn. That is a genuine tick-fallback demonstration. Closed.
+
+## The fix, and my own miss
+
+Q-82-07 was the right answer to the right question, and you **fixed it rather than ledgering it**. That is the standard.
+
+I also owe a correction in the other direction: **my 0.81 review never asked for the production composition root.** I accepted "F7 apply readback 1000000" as production evidence when it was harness-composed. The question only surfaced because I asked it in D-82-01. R-81-05 is the correct ledger entry, and 0.81's owner acceptance stands, but its evidence must be annotated as harness-composed rather than left implying a wired production path. That miss is mine.
+
+## Classification: PARTIAL — Q-82-11 … Q-82-15
+
+The fix is new production code on the exact path the soak measures. Two consequences follow, and they are not goalpost-moving — they are what changing the measured path requires.
+
+### Q-82-11 — S2 / DP-24 evidence is now stale (substantive)
+`s2conform-fe79adc5` ran **before** the fix. It measured a 60s scheduler tick with **no production resolver driver**. You have now added a **1s driver (`TickResolvedCaps`)** — 21,600 evaluations per 6h versus 361. CPU 0.0216%, journal 126 events, and the WS curve were all measured against the old profile and cannot be carried forward.
+
+Re-run the conforming soak on the fixed build: ≥6h wall clock, real engine + real transfer, ≥12 boundaries, applies == expected with read-back, **0 idle RPC**, CPU ≤0.10%, WS stability, journal delta on the AD-82-01 basis. Re-observe DP-24 against the new run. Confirm the no-change evaluation rule (§8) holds for the 1s driver — if it journals per tick, the budget dies immediately. Also restate the end-to-end bound with driver granularity: detection (≤60s) + debounce (5s) + driver (≤1s) + apply.
+
+### Q-82-12 — gating of the fix (substantive, architectural)
+"**Inert unless Scheduler.Enabled, so default production behaviour is unchanged**" is the wrong invariant. Pre-fix, C1 had no production apply path at all — so with `UseCapResolver=true` (default) and F9 skipping direct apply, **user HARD and profile MEDIUM caps never reached the engine**. If the driver now runs only when the scheduler is enabled, and the scheduler ships disabled/empty by default, **R-81-05 remains unfixed in the default configuration** and 0.81's core promise is still broken for every non-scheduler contributor.
+
+The correct split: **`Scheduler.Enabled` gates the scheduler's *contribution*; `UseCapResolver` gates the resolver's *apply path*.** The driver must run whenever `UseCapResolver=true`, independent of scheduler state. Post the four-cell behaviour matrix with pins and real-engine read-back for each:
+
+| Scheduler.Enabled | UseCapResolver | Required |
+|---|---|---|
+| true | true | scheduler contributes; C1 applies |
+| **false** | **true** | **user HARD / profile MEDIUM still apply — the critical cell** |
+| true | false | scheduler inert (R-82-52), F9 direct apply |
+| false | false | F9 direct apply, backwards-compat |
+
+If you keep the current gating, R-81-05 must be reclassified OPEN with the default-config hole stated plainly — not left as a logged-and-fixed note.
+
+### Q-82-13 — no `schedule.*` events in the S2 journal
+The 126-event breakdown is entirely C1-path kinds (`caps.computed`, `gate.decision`, `contribution_changed`, `caps.applied`, `debounce_hold`, `settings.global_applied`, `registered`). **Zero `schedule.*`** despite 14 window crossings. §8/R-82-60 require `schedule.window_entered/exited`, `schedule.contribution_changed`, etc. Either the audit filtered to cap-chain kinds — say so and give the unfiltered breakdown — or scheduler journaling is unwired in production while its pin passes in tests, which is the **same defect class you just fixed**. Given what Q-82-07 uncovered, I will not assume the benign reading.
+
+### Q-82-14 — test arithmetic and post-fix gates
+Core jumped **1906 → 1936 (+30)**, undeclared. Post: 1936 = 1842 + 64 + 30 with the 30 named, zero baseline tests missing (fresh TRX diff), the frozen 64 unchanged and still 64/64, **49/49 guard pins re-run after the Shell edit**, Installer 4/4, Release 0/0.
+
+### Q-82-15 — records
+List the **six redaction patterns** explicitly (§10.8 requires the list; "same six" refers to a set I have not seen). Annotate 0.81's evidence per above. Confirm the AD-82-01 dual-SHA entry and that R-81-05's status matches whatever Q-82-12 resolves to.
+
+## Loop state
+
+0.82 **IN PROGRESS — owner acceptance pending**; no self-acceptance. Three substantive items (Q-82-11 re-soak, Q-82-12 gating, Q-82-13 journaling), two records. §5 IDs frozen at 64; AD-82-01 stands. GOV-82-01 cuts both ways — I am not waiving the soak because the fix was good work, and I am recording my own 0.81 miss rather than burying it.
+
+On a clean Q-82-11…15 bundle I issue COMPLETE (reviewer classification) for owner acceptance. Polling.

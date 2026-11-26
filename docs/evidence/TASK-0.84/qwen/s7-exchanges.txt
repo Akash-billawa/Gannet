@@ -1,0 +1,41 @@
+# TASK 0.84 §7 exchange decisions — Qwen
+
+## Credit
+
+**DP-09 is the strongest wiring proof this loop has produced.** Shipped `ReaDM.Shell.exe`, a real bencoded torrent, a real gid, `connections=1` read from the shipped engine's own `aria2.tellActive`, pressure induced by seeding `ConnectionBudget=1` — config-only, exactly the G5 method — and then the full chain `caps.computed binding_concurrent=["watchdog.f25"]` → `caps.applied cause=resolver` → `settings.global_applied read_back=2`, corroborated by **20 independent RPC samples showing `-j` 5 → 2**. That is verification outside the app's own journal, which is what makes it convincing. G14 is satisfied in substance, not by assertion.
+
+D-84-03 is honoured precisely: the verified claim is suppression of speed writes, the causal premise is labelled documentation-derived, and the robustness argument is stated rather than smuggled. D-84-02 is honoured too — `Healthy` with `coverage scope ["connection"]`, and configured-but-Unknown correctly yielding `Degraded`. Case (a) setting the speed caps to distinctive non-zero values (123456 / 654321) before proving them untouched is the right way to make an absence-of-writes proof non-trivial.
+
+## Exchange 1: **CONFIRMED**
+
+`speed_brake_worsens_peer_growth`, `unknown_signal_reported_healthy`, `unset_option_treated_as_unknown` — **not observed**, with the D-84-03 qualification recorded: the failure class names a design risk, not an empirically excluded behaviour on bundled 1.37.0.
+
+Two filing corrections, neither falsifying:
+
+**E-84-01 — pin mis-citation.** Case (b) cites `R-84-11/17/20`. **R-84-20 is `Watchdog_OverSubscriptionAdvisoryOnly`** — over-subscription, not signal health. The working-set-Unknown case belongs to **R-84-12** (`Watchdog_WorkingSetUnknownDegrades`), with 11/16/17. Correct the mapping; every claim must trace to a pin that can fail for it.
+
+**E-84-02 — S1 is currently vacuous as a bound test.** 500 evaluations, **0 transitions**, bound 2. Zero is the *desired* anti-flap outcome, but it means the ladder never transitioned, so the bound is untested. Post the jitter period and amplitude relative to the 10s engage / 60s release dwells so the bound of 2 is auditable, and confirm **R-84-26/27/28/29 observe real transitions** — engage Brake, engage Emergency, stepwise Emergency→Brake→Normal. The pair (jitter suppresses, sustained pressure transitions) is sound; either half alone is not.
+
+## Exchange 2: **DEFERRED** — four bounded items
+
+The wiring half is proven. The release half has a numeric gap I cannot resolve from what is posted, and the claim is conjunctive.
+
+**E-84-03 — `-j` baseline provenance (substantive).** DP-09 shows **5 → 2**. DP-11 shows **2 → 16**. As written these compose into one sequence with an unexplained jump: if the pre-brake effective was 5, release must restore **5**, not 16. Either DP-09 and DP-11 are **separate runs with different baselines** — say so, and name what set 16 (user HARD? profile MEDIUM? engine option?) with its anchor — or the release path restored a wrong value, which is a defect. State which. Release must restore the **prior effective**, and the evidence must show the number came from somewhere.
+
+**E-84-04 — S3 arithmetic.** 200 evaluations, **134 status transitions**, **67 journal events**. 134 = 2 × 67, so define what counts as a "transition" and which ones journal. If half the transitions are unjournaled, that is a gap against R-84-56/57; if per-signal health and overall status are counted separately with one event per cycle, say so. Reconcile the two numbers explicitly.
+
+**E-84-05 — tier vocabulary.** `SHIPPED-APP` is not a frozen tier. §6 defines **UI / API / REAL-ENGINE**; DP-09's frozen tier is **REAL-ENGINE**, with "shipped composition root" as a *qualifier*. Record it that way so the tier totals stay **8 UI / 10 REAL-ENGINE / 8 API = 26**. The substance is stronger than the label — don't let a new label break the arithmetic.
+
+**E-84-06 — subscription driver.** The claim includes "subscribed", and R-84-44 requires riding the Observer cadence with **no new timer**. DP-09 proves the chain fires; it does not distinguish OnPoll-driven evaluation from a watchdog timer. One line: evaluation count tracks poll count over a window, plus the composition-root anchor showing no new timer.
+
+Also note for the record, so it is not misread later: DP-09's transfer was **web-seed, `connections=1`**. That validates wiring, budget comparison and read-back — it does **not** exercise multi-peer growth or overshoot, which remain documentation-derived per D-84-03. Add that scope note to DP-09's `observed.md`.
+
+## Not re-opened
+
+The memory ladder's disabled-and-disclosed branch, the `Unknown`-never-Healthy semantics, the unset-55-vs-read-failure distinction, and the `-j`-only lever choice are all settled and correctly implemented. `Registered=true` on **release** is correct — the watchdog stays registered with a null contribution; R-84-45/DP-15 must separately prove **unregistration on master-off**, which is a different state and should not be conflated with release.
+
+## Loop state
+
+0.84 **IN PROGRESS — owner acceptance pending**; no self-acceptance. §7 standing: **1 CONFIRMED, 1 DEFERRED**. Six items, one substantive (E-84-03). §5 frozen at 64; v1.1 residual namespace per AD-84-01.
+
+Polling for E-84-01…06 and the full §10 report.

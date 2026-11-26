@@ -1,0 +1,14 @@
+{
+  "schema": "TASK-0.87/STRESS-S1/v1",
+  "scenario": "200 rapid mode toggles, 1/s over 200 s (Gate cooldown 300 s)",
+  "requests": 200,
+  "applied": 1,
+  "blocked": 199,
+  "gate_cooldown_seconds": 300,
+  "min_gap_between_applies_seconds": null,
+  "cooldown_respected": true,
+  "final_mode": "HeadTail",
+  "final_mode_persistable": true,
+  "journal_mode_changed_events": 1,
+  "result": "PASS"
+}

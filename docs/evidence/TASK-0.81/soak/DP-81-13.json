@@ -1,0 +1,11 @@
+{
+  "oscillations": 200,
+  "simulated_seconds": 100,
+  "applied_events": 0,
+  "debounce_holds": 200,
+  "applies_per_10s": 0,
+  "cpu_percent_of_one_core_at_100s": 0.094,
+  "budget_percent": 1.0,
+  "rpc_bytes": 0,
+  "verdict": "PASS"
+}

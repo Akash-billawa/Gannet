@@ -1,0 +1,18 @@
+{
+    "scope":  "all .json/.md/.txt under TASK-0.81 except spec transcript, scan self, and qwen reviewer doc (which quotes pattern names as prose)",
+    "detection":  "secret-bearing patterns: token followed by a non-placeholder value; real magnet btih; tracker announce with credentials",
+    "bytes_scanned":  46110,
+    "files_scanned":  24,
+    "patterns":  [
+                     "passkey=\u003cvalue\u003e",
+                     "rpc-secret=\u003cvalue\u003e",
+                     "magnet:?xt=urn:btih:",
+                     "\u0026tr=http",
+                     "LIVE_DIAG_SECRET",
+                     "SECRET###"
+                 ],
+    "hits":  [
+
+             ],
+    "verdict":  "PASS"
+}

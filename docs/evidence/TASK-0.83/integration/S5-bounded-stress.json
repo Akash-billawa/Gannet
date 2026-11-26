@@ -1,0 +1,141 @@
+{
+  "schema": "TASK-0.83/S5-bounded-stress/v1",
+  "generated_utc": "2026-11-21T21:38:04.1154559\u002B00:00",
+  "tier": "API / pure-evaluator simulation of the host/Gate/journal layer. The evaluator itself is pure and has no Gate, no clock reads and no journal; Gate cooldown, de-dup and journal events are simulated with PRODUCTION types (TorrentActionGatePolicy, TorrentJournal, Debouncer, RulesService.CachedPrivacy). REAL-ENGINE tiers (DP-11..21) are NOT claimed here.",
+  "stress_500_evaluations": {
+    "evaluations": 500,
+    "cadence_ms": 1500,
+    "time_span_seconds": 748.5,
+    "cooldown_seconds": 300,
+    "actionRequests": 500,
+    "allowed_decisions": 3,
+    "blocked_decisions": 497,
+    "blocked_reason_cooldown_active": 497,
+    "distinctActionRequestsByIdentity": 1,
+    "distinctGateActionsWithCooldown": 3,
+    "max_gate_actions_per_cooldown_window": 1,
+    "cooldown_windows_with_blocked_requests": 3,
+    "gate_blocked_events": 3,
+    "gate_blocked_is_not_500": true,
+    "journal_rules_action_requested_events": 500,
+    "journal_rules_action_requested_matches_requests": true,
+    "gate_allowed_action_utc": [
+      "2026-11-22T12:00:00.0000000\u002B00:00",
+      "2026-11-22T12:05:00.0000000\u002B00:00",
+      "2026-11-22T12:10:00.0000000\u002B00:00"
+    ]
+  },
+  "edits_200_ruleset_edits": {
+    "edits": 200,
+    "ruleStoreSavesOk": 200,
+    "ruleStoreSavesFailed": 0,
+    "debounce_stability_window_ms": 5000,
+    "edit_clock_step_ms": 100,
+    "debounceHolds": 200,
+    "debounceEmitsDuringEdits": 0,
+    "trailingSettleEmits": 1,
+    "trailingDuplicateEmits": 0,
+    "applies_per_settled_value": 1,
+    "settled_values": 1,
+    "journal_caps_debounce_hold_events": 200,
+    "final_persisted_cap_value": "1199",
+    "final_expected_cap_value": "1199",
+    "final_value_persisted_correctly": true
+  },
+  "privacy_cache": {
+    "privacy_cache_calls": 500,
+    "metadata_version": "metadata-v1",
+    "cache_hits": 499,
+    "cache_misses": 1,
+    "derive_invocations": 3,
+    "cache_hit_ratio": 0.998,
+    "metadata_version_change_misses": 1,
+    "explicit_invalidation_misses": 1,
+    "hit_miss_oracle": "derive() callback invocation count (CachedPrivacy exposes no hit counter)",
+    "steady_state_derivations_per_version": 1
+  },
+  "semantics_probe": {
+    "R_83_11_18_absent_fact": {
+      "absent_reason": "unknown_fact",
+      "absent_action": "(none)",
+      "absent_downloadSpeed_fact": "(unknown)",
+      "flip_control_known_zero_reason": "matched",
+      "flip_control_known_zero_action": "Pause",
+      "flip_if_treated_as_zero": true
+    },
+    "R_83_12_errorcode_running": {
+      "running_raw_status": "active",
+      "running_errorcode_fact": "(unknown)",
+      "running_reason": "unknown_fact",
+      "running_action": "(none)",
+      "stopped_raw_status": "error",
+      "stopped_errorcode_fact": "9",
+      "stopped_rule_id": "diskfull",
+      "stopped_action": "Pause"
+    },
+    "R_83_15_16_17_kleene": {
+      "All_False_Unknown": "False",
+      "All_True_Unknown": "Unknown",
+      "Any_True_Unknown": "True",
+      "Any_False_Unknown": "Unknown",
+      "Not_Unknown": "Unknown"
+    },
+    "R_83_21_first_match_wins": {
+      "early_rule_id": "early-pause",
+      "early_action": "Pause",
+      "early_order": 0,
+      "late_rule_id": "late-resume",
+      "late_action": "Resume",
+      "late_order": 5,
+      "observed_rule_id": "early-pause",
+      "observed_action": "Pause",
+      "observed_reason": "matched;conflict:early-pause,late-resume",
+      "first_match_wins_confirmed": true,
+      "last_match_wins_excluded": true
+    }
+  },
+  "safety_probe": {
+    "R_83_33_all_actions_through_gate": {
+      "action_request_count": 1,
+      "decision_has_Applied_property": false,
+      "snapshot_unchanged_by_evaluation": true,
+      "payload_unchanged_by_evaluation": true,
+      "no_destructive_action_in_vocabulary": true
+    },
+    "R_83_47_dryrun_no_effects": {
+      "normal_contribution_count": 1,
+      "dryrun_contribution_count": 0,
+      "dryrun_all_decisions_flagged": true,
+      "dryrun_still_journals_would_do": true,
+      "dryrun_payload_unchanged": true
+    },
+    "R_83_35_gate_limits": {
+      "payload_deletion_reason": "payload-deletion-forbidden",
+      "payload_deletion_allowed": false,
+      "private_automatic_reason": "ask-first-required",
+      "private_automatic_allowed": false,
+      "daily_cap_reason": "daily-cap-exhausted",
+      "daily_cap_allowed": false,
+      "flap_breaker_reason": "circuit-breaker-flap",
+      "flap_breaker_allowed": false,
+      "cooldown_reason": "cooldown-active",
+      "cooldown_allowed": false
+    },
+    "tier_note": "API tier: proves request-only shape, suppression and Gate verdicts. It cannot prove an engine pause/resume/read-back; DP-11..21 REAL-ENGINE traces are required for that and are out of scope for this pure harness."
+  },
+  "d_83_02": {
+    "claim": "rules.gate_blocked is edge-triggered/de-duped per cooldown, not per evaluation",
+    "gate_blocked_events": 3,
+    "action_requests": 500,
+    "gate_blocked_is_not_500": true,
+    "dedup_mechanism": "TorrentJournal.Append INSERT OR IGNORE on idempotency_key gate_blocked:{torrent}:{cooldown_window}",
+    "verdict": "PASS - edge-triggered, one event per cooldown window, not 500"
+  },
+  "honesty_notes": [
+    "Every numeric field below is measured by this harness at runtime; none is hard-coded as an expected value.",
+    "actionRequests=500 is the raw level-triggered request count from 500 pure evaluations with an unchanged (held) condition.",
+    "distinctGateActionsWithCooldown counts Gate-ALLOWED actions under the production 300s cooldown; distinctActionRequestsByIdentity counts unique (torrent,rule,action) requests and is 1.",
+    "Privacy hit/miss is inferred from the independent derive() callback invocation count because RulesService.CachedPrivacy does not expose a hit counter (C-83-03).",
+    "No aria2 engine, no RPC and no live torrent state are used; DP-15/21 REAL-ENGINE traces remain the obligation of final integrated validation (AD-82-02)."
+  ]
+}

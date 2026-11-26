@@ -1,0 +1,10 @@
+{
+  "schema": "TASK-0.91/STRESS-S1/v1",
+  "scenario": "200 download starts with picker enabled \u002B user selections",
+  "starts": 200,
+  "picker_shown": 200,
+  "selections": 200,
+  "journal_shown": 200,
+  "background_polling": 0,
+  "result": "PASS"
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "TASK-0.98/FS-CONFINEMENT/v1",
+  "captured_utc": "2026-11-23T00:03:00Z",
+  "method": "Independent PowerShell Get-FileHash / Get-ChildItem readback outside the app process, in addition to the in-process hashes written by the shipped smoke hook.",
+  "production_profile_root": "C:\\Users\\Akash\\AppData\\Local\\ReaDM",
+  "production_hashes": {
+    "files": ["downloads.json", "downloads.json.bak", "settings.json"],
+    "before_launch_A": {
+      "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+      "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+      "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+    },
+    "before_launch_B": {
+      "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+      "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+      "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+    },
+    "after_both_runs": {
+      "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+      "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+      "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+    },
+    "byte_identical_external": true,
+    "byte_identical_in_process_scenario_A": true,
+    "byte_identical_in_process_scenario_B": true,
+    "note": "The production settings.json hash (BBADC734...) differs from the shell agent's earlier probe (172B4E18...) because the user-owned production process rewrote it before this evidence run began. All hashes in this artifact are measured by THIS run; no value is carried from the earlier probe."
+  },
+  "production_soak_state_check": {
+    "soak-config_json_exists_in_production": false,
+    "soak_journal_is_production_journal": false,
+    "production_observer_journal_last_write_utc": "2026-11-23T00:00:58Z",
+    "honest_limit": "The production profile's pre-existing journal\\observer-journal.db was written at 2026-11-23T00:00:58Z, inside the wall-clock observation window. That write is attributable to OTHER ReaDM processes that were already running (PID 26724, installed production app; PID 14520, r98ui-build UI-agent app), neither started nor stopped by this evidence run. The soak's journal resolves to the disposable profile (see scenario reports JOURNAL_PATH), so this is NOT a soak write. The literal claim 'production profile entirely untouched' is therefore NOT made; the scoped, proven claim is: the soak wrote no state to the production profile and the three hashed production files are byte-identical before and after."
+  },
+  "disposable_profiles": [
+    {
+      "scenario": "A",
+      "root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\9465e0bc2a5143cc9f72a844224ea915",
+      "created_by": "mkprofile -- q98-engine-A",
+      "under_authorized_test_root": true,
+      "is_production": false,
+      "soak_config_on_disk": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\9465e0bc2a5143cc9f72a844224ea915\\soak-config.json (261 bytes, written 2026-11-22T23:56:31Z)",
+      "soak_journal_on_disk": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\9465e0bc2a5143cc9f72a844224ea915\\journal\\observer-journal.db (110592 bytes, written 2026-11-22T23:56:31Z)",
+      "other_state_on_disk": ["speed-graph.json (124 bytes)", "downloads/ (dir)", "settings.json (7314 bytes)", "queue.db", "caps.db"],
+      "note": "Soak store persisted path readback in scenario-A-report.json SOAK_STORE_PERSISTED_PATH equals this soak-config.json path."
+    },
+    {
+      "scenario": "B",
+      "root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3",
+      "created_by": "mkprofile -- q98-engine-B",
+      "under_authorized_test_root": true,
+      "is_production": false,
+      "soak_config_on_disk": "soak-config.json present under root (see scenario-B-report.json SOAK_STORE_EXISTS=true)",
+      "soak_journal_on_disk": "journal\\observer-journal.db present under root (see scenario-B-report.json JOURNAL_UNDER_PROFILE=true)"
+    }
+  ],
+  "process_hygiene": {
+    "agent_started_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-engine-build\\ReaDM.Shell.exe",
+    "agent_started_pids": [47488, 41568],
+    "both_closed_gracefully": true,
+    "remaining_agent_q98_processes": 0,
+    "pre_existing_processes_left_untouched": [
+      { "pid": 26724, "path": "C:\\Program Files\\ReaDM\\app\\ReaDM.Shell.exe", "owner": "user-owned production" },
+      { "pid": 14520, "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\r98ui-build\\ReaDM.Shell.exe", "owner": "other agent UI run" }
+    ]
+  },
+  "background_polling_in_trace": "0. No agent-started process remains; the only polling-capable code reached by the soak path is the pre-existing window refresh timer (disclosed in static-source-checks.json), which produced no soak event after the bounded runs completed (journal counts in the reports are exactly the measured run totals)."
+}

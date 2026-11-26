@@ -1,0 +1,10 @@
+{
+  "imported": 100,
+  "first_switch_allowed": true,
+  "second_switch_refused": true,
+  "second_switch_reason": "cooldown:cooldown",
+  "profile_count": 103,
+  "active_profile": "b",
+  "queue_invariant": "pass",
+  "verdict": "PASS"
+}

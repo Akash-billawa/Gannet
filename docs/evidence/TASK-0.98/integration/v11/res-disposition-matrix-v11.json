@@ -1,0 +1,169 @@
+{
+  "schema": "TASK-0.98/RES-DISPOSITION-MATRIX/v2 (v1.1 per AD-98-01)",
+  "captured_utc": "2026-11-23T04:04:32.1974891+00:00",
+  "source": "Measured from the v1.1 shipped app: integration/v11/shell-soak-smoke-report.json (Run A + Run B, CompleteWithSegments). Raw v1.0 witness integration/res-disposition-matrix.json retained unaltered.",
+  "scope_disclosure": "Each row disposition + reason is derived from that obligation's OWN named feature-exercising segment anchor and readback per AD-98-01. No blanket string. No per-RES self-acceptance; every verdict remains reviewer classification, owner acceptance pending.",
+  "row_count": 16,
+  "rows": [
+    {
+      "res_id": "RES-82-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F19 Smart Scheduler: ReaDM.Core.Scheduling.ScheduleEvaluator.Resolve (Scheduling/ScheduleEvaluator.cs:62) -> ScheduleDocument/Windows membership + precedence;readback=DownloadLimit=104857600;BindingDownloadId=peak;UploadLimit=0;MaxConcurrent=3;Any=True;ActiveWindowIds=[peak+fallthrough]",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F19 Smart Scheduler: ReaDM.Core.Scheduling.ScheduleEvaluator.Resolve (Scheduling/ScheduleEvaluator.cs:62) -> ScheduleDocument/Windows membership + precedence",
+      "segment_readback": "DownloadLimit=104857600;BindingDownloadId=peak;UploadLimit=0;MaxConcurrent=3;Any=True;ActiveWindowIds=[peak+fallthrough]",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-83-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F18 Rules Engine: ReaDM.Core.Rules.RuleEvaluator.Evaluate (Rules/RuleEvaluator.cs:34) -> frozen RuleSnapshot + first-match-wins decision + global-cap composition;readback=DecisionCount=1;Reason=matched;Action=ContributeGlobalCap;RuleId=cap;CapContributions=[max-concurrent-downloads=4]",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F18 Rules Engine: ReaDM.Core.Rules.RuleEvaluator.Evaluate (Rules/RuleEvaluator.cs:34) -> frozen RuleSnapshot + first-match-wins decision + global-cap composition",
+      "segment_readback": "DecisionCount=1;Reason=matched;Action=ContributeGlobalCap;RuleId=cap;CapContributions=[max-concurrent-downloads=4]",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-84-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F25 Watchdog: ReaDM.Core.Watchdog.BrakeEvaluator.Evaluate (Watchdog/BrakeEvaluator.cs:68) -> connection-ladder Brake + -j contribution + journal kind;readback=Status=Healthy;Level=Brake;ConnectionLevel=Brake;Reason=connection_brake:observed=500,budget=400;ConcurrentCap=2;JournalEventKind=watchdog.level_changed;Observed=500;Budget=400",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F25 Watchdog: ReaDM.Core.Watchdog.BrakeEvaluator.Evaluate (Watchdog/BrakeEvaluator.cs:68) -> connection-ladder Brake + -j contribution + journal kind",
+      "segment_readback": "Status=Healthy;Level=Brake;ConnectionLevel=Brake;Reason=connection_brake:observed=500,budget=400;ConcurrentCap=2;JournalEventKind=watchdog.level_changed;Observed=500;Budget=400",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-85-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F4 Swarm Balance: ReaDM.Core.Balance.BalanceEvaluator.Evaluate (Balance/BalanceEvaluator.cs:61) -> Poor quality -> Restricted ladder + -j contribution + journal kind;readback=Status=Healthy;Level=Restricted;Score=Poor;SeedRatio=0.01;UploadBalance=0;Reason=poor:seedRatio=0.01,uploadBalance=0,activeTorrents=5;ConcurrentCap=1;JournalEventKind=balance.level_changed",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F4 Swarm Balance: ReaDM.Core.Balance.BalanceEvaluator.Evaluate (Balance/BalanceEvaluator.cs:61) -> Poor quality -> Restricted ladder + -j contribution + journal kind",
+      "segment_readback": "Status=Healthy;Level=Restricted;Score=Poor;SeedRatio=0.01;UploadBalance=0;Reason=poor:seedRatio=0.01,uploadBalance=0,activeTorrents=5;ConcurrentCap=1;JournalEventKind=balance.level_changed",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-86-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F12 Health Score: ReaDM.Core.Health.HealthEvaluator.Evaluate (Health/HealthEvaluator.cs:22) -> normalized weighted score + band + partial confidence + display score;readback=Score=54;Band=Fair;Confidence=Partial;Reason=partial_unknown;DisplayScore=54;HasMeasuredScore=True;UnknownFactors=[tracker+swarm_age]",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F12 Health Score: ReaDM.Core.Health.HealthEvaluator.Evaluate (Health/HealthEvaluator.cs:22) -> normalized weighted score + band + partial confidence + display score",
+      "segment_readback": "Score=54;Band=Fair;Confidence=Partial;Reason=partial_unknown;DisplayScore=54;HasMeasuredScore=True;UnknownFactors=[tracker+swarm_age]",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-87-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F6 Piece Prioritization: ReaDM.Core.PiecePriority.PiecePriorityEvaluator.Translate (PiecePriority/PiecePriorityEvaluator.cs:28) + PercentToBytes (:15) -> exact bt-prioritize-piece value;readback=Value=head=20000,tail=20000;HeadBytes=20000;TailBytes=20000;SizeDeferred=False;RarestFirstValue=;ConfigValid=True;FileSize=1000000",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F6 Piece Prioritization: ReaDM.Core.PiecePriority.PiecePriorityEvaluator.Translate (PiecePriority/PiecePriorityEvaluator.cs:28) + PercentToBytes (:15) -> exact bt-prioritize-piece value",
+      "segment_readback": "Value=head=20000,tail=20000;HeadBytes=20000;TailBytes=20000;SizeDeferred=False;RarestFirstValue=;ConfigValid=True;FileSize=1000000",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-88-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F2 Self-Healing Swarm: ReaDM.Core.SwarmRecovery.SwarmRecoveryEvaluator.Evaluate (SwarmRecovery/SwarmRecoveryEvaluator.cs:12) + MayAutoRecover (:93) + NextAction (:98) -> stall heuristic + privacy fail-safe;readback=CanDetermine=True;IsStalled=True;Reason=stall-heuristic-confirmed;Privacy=Unknown;SubSignals=[numSeeders=0+connections=0];MayAutoRecover=False;NextAction=SubstituteTrackers",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F2 Self-Healing Swarm: ReaDM.Core.SwarmRecovery.SwarmRecoveryEvaluator.Evaluate (SwarmRecovery/SwarmRecoveryEvaluator.cs:12) + MayAutoRecover (:93) + NextAction (:98) -> stall heuristic + privacy fail-safe",
+      "segment_readback": "CanDetermine=True;IsStalled=True;Reason=stall-heuristic-confirmed;Privacy=Unknown;SubSignals=[numSeeders=0+connections=0];MayAutoRecover=False;NextAction=SubstituteTrackers",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-89-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F23 VPN Guard: ReaDM.Core.VpnGuard.VpnGuardEvaluator.Evaluate (VpnGuard/VpnGuardEvaluator.cs:10) + MayPause (:29) + MayResume (:33) + FailSafe (:26) -> injected AdapterObservation;readback=State=Bound;CanDetermine=True;Reason=adapter-up-and-bound;MayAct=True;ConfigValid=True;MayPause=False;MayResume=True;FailSafeUnknown=Unbound;EnumFailState=Unknown/Reason=enumeration-failed",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F23 VPN Guard: ReaDM.Core.VpnGuard.VpnGuardEvaluator.Evaluate (VpnGuard/VpnGuardEvaluator.cs:10) + MayPause (:29) + MayResume (:33) + FailSafe (:26) -> injected AdapterObservation",
+      "segment_readback": "State=Bound;CanDetermine=True;Reason=adapter-up-and-bound;MayAct=True;ConfigValid=True;MayPause=False;MayResume=True;FailSafeUnknown=Unbound;EnumFailState=Unknown/Reason=enumeration-failed",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-90-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F24 Antivirus Scanner: ReaDM.Core.Scanner.ScannerEvaluator.ValidateCommand (Scanner/ScannerEvaluator.cs:16) + Substitute (:35) + MapExitCode (:47) + ParseThreatNames (:55) -> allowlist/argument-injection validation;readback=ValidCommand=True;Reason=valid;Tokens=[C:\\AV\\scan.exe|{path}];Rejected=False/forbidden-metacharacter;Exit2=ThreatDetected;ThreatNames=[Threat detected: Trojan:Win32/Fso];Args=[C:\\AV\\scan.exe|C:\\downloads\\movie.mp4]",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F24 Antivirus Scanner: ReaDM.Core.Scanner.ScannerEvaluator.ValidateCommand (Scanner/ScannerEvaluator.cs:16) + Substitute (:35) + MapExitCode (:47) + ParseThreatNames (:55) -> allowlist/argument-injection validation",
+      "segment_readback": "ValidCommand=True;Reason=valid;Tokens=[C:\\AV\\scan.exe|{path}];Rejected=False/forbidden-metacharacter;Exit2=ThreatDetected;ThreatNames=[Threat detected: Trojan:Win32/Fso];Args=[C:\\AV\\scan.exe|C:\\downloads\\movie.mp4]",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-91-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F13 Variant Picker: ReaDM.Core.Engine.HlsPlaylist.ParseMaster (Engine/HlsPlaylist.cs:55) + ParseAudioPlaylists (:33) + IsMaster (:30) -> in-memory HLS master playlist, no HTTP;readback=IsMaster=True;Variants=1;Variant0Bandwidth=1000000;Variant0Uri=https://example.invalid/v.m3u8;AudioTracks=1;Audio0=https://example.invalid/a.m3u8",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F13 Variant Picker: ReaDM.Core.Engine.HlsPlaylist.ParseMaster (Engine/HlsPlaylist.cs:55) + ParseAudioPlaylists (:33) + IsMaster (:30) -> in-memory HLS master playlist, no HTTP",
+      "segment_readback": "IsMaster=True;Variants=1;Variant0Bandwidth=1000000;Variant0Uri=https://example.invalid/v.m3u8;AudioTracks=1;Audio0=https://example.invalid/a.m3u8",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-92-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F14 Audio Extract: ReaDM.Core.AudioExtract.AudioFacts.ExtensionFor (AudioExtract/AudioExtractModel.cs:57) + AudioExtractConfig.Validate (:21) -> pure format/target-extension resolution, no download;readback=MP3=.mp3;M4A=.m4a;DefaultFormat=M4A;ConfigValid=True;ValidateErrors=0",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F14 Audio Extract: ReaDM.Core.AudioExtract.AudioFacts.ExtensionFor (AudioExtract/AudioExtractModel.cs:57) + AudioExtractConfig.Validate (:21) -> pure format/target-extension resolution, no download",
+      "segment_readback": "MP3=.mp3;M4A=.m4a;DefaultFormat=M4A;ConfigValid=True;ValidateErrors=0",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-93-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F15 DVR: ReaDM.Core.DvrRecorder.DvrLiveProbe.IsLiveSnapshot (DvrRecorder/DvrLiveProbe.cs:12) + IsHlsUrl (:17) + IsDashUrl (:21) -> in-memory playlist classification, no HTTP;readback=LiveSnapshot=True;VodSnapshot=False;IsHlsUrl=True;IsDashUrl=True;EmptyIsLive=False",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F15 DVR: ReaDM.Core.DvrRecorder.DvrLiveProbe.IsLiveSnapshot (DvrRecorder/DvrLiveProbe.cs:12) + IsHlsUrl (:17) + IsDashUrl (:21) -> in-memory playlist classification, no HTTP",
+      "segment_readback": "LiveSnapshot=True;VodSnapshot=False;IsHlsUrl=True;IsDashUrl=True;EmptyIsLive=False",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-94-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F22 Site Grabber: ReaDM.Core.Grabber.HtmlLinkExtractor.Extract (Grabber/HtmlLinkExtractor.cs:47) -> pure in-memory HTML link/base resolution, no crawl/network;readback=LinkCount=2;BaseUrl=https://site.example.invalid/;Title=;Links=[https://site.example.invalid/a,https://site.example.invalid/b]",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F22 Site Grabber: ReaDM.Core.Grabber.HtmlLinkExtractor.Extract (Grabber/HtmlLinkExtractor.cs:47) -> pure in-memory HTML link/base resolution, no crawl/network",
+      "segment_readback": "LinkCount=2;BaseUrl=https://site.example.invalid/;Title=;Links=[https://site.example.invalid/a,https://site.example.invalid/b]",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-95-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F17 Toolbar: MainWindow.AutoSmokeToolbarReport (Shell/ToolbarResponsiveSmoke.cs:35) -> JSON DONE/SIZE_EVENT_FIRED/DENSITY_STATE_APPLIED;readback=DONE=True;SIZE_EVENT_FIRED=True;DENSITY_STATE_APPLIED=True;SIZE_COUNT_DELTA=1;LAYOUT_TIER=Compact;ERR=",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F17 Toolbar: MainWindow.AutoSmokeToolbarReport (Shell/ToolbarResponsiveSmoke.cs:35) -> JSON DONE/SIZE_EVENT_FIRED/DENSITY_STATE_APPLIED",
+      "segment_readback": "DONE=True;SIZE_EVENT_FIRED=True;DENSITY_STATE_APPLIED=True;SIZE_COUNT_DELTA=1;LAYOUT_TIER=Compact;ERR=",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-96-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F26 SpeedGraph: MainWindow.AutoSmokeSpeedGraphReport (Shell/SpeedGraphSmoke.cs:33) -> JSON DONE/PARSE_OK/REAL_EVENT_DISPATCHED;readback=DONE=True;PARSE_OK=True;REAL_EVENT_DISPATCHED=True;PARSED_BPS=1572864;SAMPLE_DELTA=1;ERR=",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F26 SpeedGraph: MainWindow.AutoSmokeSpeedGraphReport (Shell/SpeedGraphSmoke.cs:33) -> JSON DONE/PARSE_OK/REAL_EVENT_DISPATCHED",
+      "segment_readback": "DONE=True;PARSE_OK=True;REAL_EVENT_DISPATCHED=True;PARSED_BPS=1572864;SAMPLE_DELTA=1;ERR=",
+      "segment_passed": true
+    },
+    {
+      "res_id": "RES-97-01",
+      "disposition": "Discharged",
+      "reason": "anchor=F27 Toast Preferences: ReaDM.Core.ToastPreferences.ToastFacts.EnabledFor (ToastPreferences/ToastPreferencesModel.cs:59) -> pure per-event-type gating decision (delivered/suppressed);readback=Completion=delivered:enabled_by_preference;Error=delivered:enabled_by_preference;Warning=suppressed:disabled_by_preference;ConfigValid=True;ShowCompletion=True;ShowError=True;ShowWarning=False",
+      "at_utc": "2026-11-23T09:29:24.2884868+05:30",
+      "segment_anchor": "F27 Toast Preferences: ReaDM.Core.ToastPreferences.ToastFacts.EnabledFor (ToastPreferences/ToastPreferencesModel.cs:59) -> pure per-event-type gating decision (delivered/suppressed)",
+      "segment_readback": "Completion=delivered:enabled_by_preference;Error=delivered:enabled_by_preference;Warning=suppressed:disabled_by_preference;ConfigValid=True;ShowCompletion=True;ShowError=True;ShowWarning=False",
+      "segment_passed": true
+    }
+  ],
+  "excluded": {
+    "res_id": "RES-97-02",
+    "status": "EXCLUDED — owner decision (spec v1.1 §0 / A-98-01); reviewer recommendation: v1.1 backlog. Not waived.",
+    "is_matrix_row": false
+  },
+  "cross_checks": {
+    "segment_count": 16,
+    "segment_passed_count": 16,
+    "discharged": 16,
+    "partial": 0,
+    "deferred": 0,
+    "no_blanket_reason": true,
+    "res9702_not_a_row": true,
+    "bounds_enforced": true,
+    "prod_byte_identical": true
+  }
+}

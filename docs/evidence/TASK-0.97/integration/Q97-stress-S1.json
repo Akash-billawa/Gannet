@@ -1,0 +1,12 @@
+{
+  "schema": "TASK-0.97/STRESS-S1/v1",
+  "scenario": "200 event-driven completion/outbox deliveries with per-event-type gating",
+  "events": 200,
+  "processed": 200,
+  "delivered": 134,
+  "suppressed": 66,
+  "journal_delivered": 134,
+  "journal_processed": 66,
+  "background_polling": 0,
+  "result": "PASS"
+}

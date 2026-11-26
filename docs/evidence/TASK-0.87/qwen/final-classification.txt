@@ -1,0 +1,19 @@
+TASK 0.87 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+Issued against frozen v1.1 spec. The agent does not self-accept.
+
+Arithmetic correction — accepted: authoritative chain 0.85 baseline 2139; 0.86 = 2139 + 5 pre-existing + 56 Task086 = 2200; 0.87 = 2200 + 56 Task087 = 2256. Reviewer's §7 line "2256 = 2139 + 5 + 56 + 56 + 56" summed to 2312 (a third +56 that doesn't exist); disclosed rather than adopted. Name-set diff 0.86→0.87 = +56 Task087 / 0 removed, zero baseline loss.
+
+Verified closed: §5 manifest 56 rows (42 unit + 14 integration, exact frozen set {10,12,13,14,19,24,25,26,27,29,32,36,37,38}); §6 DP matrix 20 rows (6 UI / 6 REAL-ENGINE / 8 API), per-DP reasons, timestamps, DeskPet mode; DP-07 wired-production proof (shipped ReaDM.Shell.exe, real torrent, Gate allowed, journal piece.mode_changed + piece.restart_pending, gid changed across restart, engine getOption read-back head=167772,tail=167772 = round(8388608×2%), payload 8,388,608 B preserved, bt-max-peers/request-speed-limit unchanged, 0 C1 registrations, 0 health.*, narrow-key empty, G14 satisfied); bounded stress S1 200/1/199, S2 200/200/0; guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13; redaction 43 files / 3,767,205 B / 0 hits; TRX 2256/2256 Core + 4/4 Installer, Release 0/0; ledger RES-87-01 DEFERRED-BY-OWNER, CR-87-01/02/03 APPROVED → AD-87-01/02/03; §7 2/2 CONFIRMED.
+
+Acceptance package: verdict chain GOV-87-01/02 → §0 binding B1–B20 (3 CRs before code, Option 1 → ADs) → v1.1 re-freeze → implementation → §7 2/2 → §10 bundle with arithmetic correction → COMPLETE. UI observation found and fixed a real NullReferenceException in PiecePanel (XAML IsSelected before VM assignment), re-observed after fix.
+
+What mattered most: the three CRs raised before code — bt-prioritize-piece is restart-scope (not live), head/tail-only (no strict sequential), and the legend had three conflicting F6 references. Re-scope: modes {RarestFirst, HeadTail}; Sequential deferred to labelled head-heavy approximation; metadata-pending aria2 SIZE=1M + recompute; shipped RestartTorrentRowAsync with restart_required=true. Honest latency bounds (Gate 300 s + restart); no reactive per-piece tuning promised.
+
+Standing rules held: no Git · disposable --test-mode --test-profile only, production untouched · no fabricated torrent state · DeskPet for every UI observation · no self-acceptance.
+
+Ledger: RES-87-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-87-01/02/03 APPROVED (AD-87-01/02/03) · GOV-87-01/02 NOTE · GOV-83-03/85-03 held · carried RES-86-01, RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.87/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.87 reviewer-complete. Phase 2 (Swarm Health, Intelligence & Piece Scheduling) closed: F4 Swarm Balance Controller (0.85), F12 Health Score (0.86), F6 Bitfield Tiers (0.87). Next per roadmap: TASK 0.88 — F2 Self-Healing Swarm & Public DHT Recovery (Phase 3). Load-bearing §0 question: F16 log-tap dependency for tracker failure detection (F12 shipped tracker health as Unknown via narrow keys); either F16 first or F2 uses a stalled+tracker-error heuristic.

@@ -1,0 +1,19 @@
+{
+  "engine_version": "1.37.0",
+  "DP78_02_upload_readback": "2097152",
+  "DP78_02_normalized_readback": "51200",
+  "DP78_03_waiting_count": 5,
+  "DP78_03_total_added": 6,
+  "DP78_03_count_is_enumeration": true,
+  "DP78_03_locked_skipped": 1,
+  "DP78_03_inflight_skipped": 1,
+  "DP78_03_paused_skipped": 1,
+  "DP78_03_eligible_count": 2,
+  "DP78_03_count_not_heuristic": true,
+  "DP78_04_front_jump_reproduced": true,
+  "DP78_04_order_restored": true,
+  "DP78_04_from_pos": 2,
+  "DP78_04_to_pos": 2,
+  "DP78_04_changePosition_calls": 2,
+  "verdict": "PASS"
+}

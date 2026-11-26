@@ -1,0 +1,19 @@
+# TASK 0.85 spec authoring — Qwen (existing conversation)
+
+Reviewer accepted the §4 decision (option (a): Phase 1 stale → skip to Phase 2 / 0.85 F4 Adaptive Peers),
+with the F4 "automatic peer banning" hard-CANNOT flagged up front, and authored `TASK-0.85-SPEC.md` v1.0 in
+the same freeze/bind discipline, including:
+- §9 soak DEFERRED from the outset per AD-82-02 → RES-85-01 DEFERRED-BY-OWNER.
+- GOV-83-03 carried: B10 production composition-root row + DP-85-09 wired-production proof mandatory.
+- 64 frozen pins R-85-01..R-85-64 (40 Core + 24 Integration, integration set 09–15, 19, 20, 22, 23, 24, 35–46).
+- 24 DPs (8 UI / 7 REAL-ENGINE / 9 API), 2 §7 exchanges, S1/S2/S3 stress, guards, redaction.
+
+Two implementer notes from the reviewer:
+1. Run §0 before feature code; B2 decides whether `getPeers` is available at the cadence needed, and B5 is the
+   hard blocker — if aria2 exposes any peer-level control not covered, raise CR-85-01 rather than building
+   around a false CANNOT.
+2. Build R-85-11/17 (Unknown never Healthy) and R-85-24 (no per-torrent writes) first — the honesty core and
+   the design decision that keeps F4 within aria2's actual surface.
+
+The reviewer closed with "Polling for the §0 binding pass." Spec frozen as recorded in `spec-freeze.txt`.
+Owner acceptance pending; no self-acceptance.

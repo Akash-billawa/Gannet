@@ -1,0 +1,13 @@
+{
+  "name": "S3 coverage Unknown-\u003EAvailable",
+  "evaluations": 200,
+  "status_transitions": 134,
+  "journal_events": 133,
+  "healthy_while_unknown": 0,
+  "journal_kinds": {
+    "balance.signal_unknown": 67,
+    "balance.signal_restored": 66
+  },
+  "snapshot_build": "pure builder, no RPC; cost O(signals) per evaluation",
+  "verdict": "PASS"
+}

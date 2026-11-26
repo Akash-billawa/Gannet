@@ -1,0 +1,9 @@
+{
+  "name": "com.readm.host",
+  "description": "ReaDM native messaging host",
+  "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\readm-sandbox-0.39\\install\\host\\ReaDM.Host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "s1": {
+    "simulated_days": 35,
+    "steps": 1680,
+    "emissions": 196,
+    "distinct_contribution_changes": 196,
+    "emission_breakdown": "168 spring-forward range (30 days) + 28 fall-back range (5 days) = 196, oracle-verified via independent brute-force predicate (S1-DST-oracle-traces.json)",
+    "spurious_emissions": 0,
+    "rpc_bytes": 0,
+    "double_emits_at_coincidence": 0,
+    "elapsed_ms": 766,
+    "cpu_pct_estimate": 0,
+    "journal_bytes": 102400,
+    "supersession": "pre-oracle figure was 200; superseded by oracle-verified 196 (Q-82-04). 200 remains only as the S3 edit count."
+  },
+  "s3": {
+    "edits": 200,
+    "superseded_by": "S3-debounce-and-offset-trace.json (200 debounce_holds, 1 apply, C1 debouncer in path)",
+    "note": "This original S3 row had debounce_holds=0 and did not exercise C1 debounce; replaced per Q-82-02."
+  },
+  "notes": "S1 corrected to 196 (Q-82-04); S3 replaced by S3-debounce-and-offset-trace.json (Q-82-02); S2 real-engine conforming soak in S2-conforming.json (Q-82-01)."
+}

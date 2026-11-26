@@ -1,0 +1,15 @@
+TASK 0.90 governance adoption — Qwen §0 binding-pass review, 2026-11-22
+Conversation: e650472e-41cc-4002-9e65-48c610201f6c
+
+B1–B21 binding complete. Six CRs raised before any feature code; all APPROVED.
+
+AD-90-01 (CR-90-01): §6 tier split corrected to 6 UI / 5 REAL-ENGINE / 9 API = 20; no DP row changes. §0.5 self-audit updated.
+AD-90-02 (CR-90-02): shared Gate daily cap 6 / cooldown 300 s govern quarantine. Config MaxQuarantinePerDay/QuarantineCooldownMs are advisory hints that must be >= Gate limits; below-limit values rejected (inert + Doctor), not clamped. Applied to §2.1, R-90-08, §2.6.
+AD-90-03 (CR-90-03): quarantine requires a RECORDED per-torrent QuarantineApproved opt-in (actor/timestamp/source journaled), then the Gate is invoked with Automatic autonomy because the user already approved. No auto-approval, no AskFirst deny loop, no nonexistent ExecuteConsequential API. Applied to §2.6, R-90-22.
+AD-90-04 (CR-90-04): allowlist tokens {path}/{file} + ProcessStartInfo.ArgumentList with UseShellExecute=false (reuse DashMuxer.cs:83-95); reject only & | ; < >; backslash and braces allowed (Windows paths/placeholders). No cmd.exe, no escaped command string. Applied to §2.5, R-90-13.
+AD-90-05 (CR-90-05): a partial legacy AV scanner already ships (DownloadModels AvEnabled/AvCommand/AvParameters, MainWindow.RunAvScan raw Arguments + {file}, cmd.exe smoke hook). F24 supersedes when MasterEnabled=true, with compat field mapping (AvEnabled→MasterEnabled, AvCommand→CustomCommandTemplate, AvParameters {file}→{path}) and duplicate-scan prevention. New §2.9 Legacy AV scanner migration. Test-mode smoke hook remains inert in normal runs and is disclosed.
+AD-90-06 (CR-90-06): FEATURE-ID-LEGEND.md F24 row amended to "Antivirus & Security Scanner | v1 post-completion scan + MOVE quarantine + restore; legacy AV scanner superseded - TASK 0.90"; PANEL-SCANNER allocated. Applied on disk.
+
+Capability verdicts: HoldReason.Scan exists (value 9; 14 reasons total) with vocabulary + classifier but no production set/resume call site; MpCmdRun.exe present (4.18.25080.5) with no repo exit-code documentation (spec-supplied 0/2/other); no quarantine directory/restore utility (new mechanism, MOVE not delete); safe ArgumentList precedent exists but no validator utility; Gate constants 300 s / 6; production root = SettingsService ctor + RowFinished completion event + legacy RunAvScan completion edge.
+
+Gate condition: apply AD-90-01..06, re-freeze v1.1, post SHA + GOV-85-03 self-audit; §5 = 55 pins (41 unit + 14 integration), §6 = 20 DPs (6/5/9). Build order: R-90-19/22 and R-90-13 first (safety cores). Owner acceptance pending; no self-acceptance.

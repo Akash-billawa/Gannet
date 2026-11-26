@@ -1,0 +1,15 @@
+{
+  "name": "S1 jitter",
+  "evaluations": 500,
+  "engage_threshold": 400,
+  "oscillation": "420 / 360 (above engage / deadband)",
+  "level_transitions": 0,
+  "independent_expected_bound": 2,
+  "journal_events": 0,
+  "rpc_calls": 0,
+  "rpc_note": "structural zero: pure evaluator issues no RPC",
+  "level_histogram": {
+    "Normal": 500
+  },
+  "verdict": "PASS"
+}

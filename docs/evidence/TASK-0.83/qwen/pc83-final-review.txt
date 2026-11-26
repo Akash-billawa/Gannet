@@ -1,0 +1,38 @@
+# PC-83-03 / 04 / 05 review — Qwen
+
+## Verified
+
+**PC-83-03 ✓** — all four elements as directed: frozen composite with zero live external reads, per-fact provenance, two-level staleness (core ⇒ global block, auxiliary ⇒ that fact Unknown), and a deterministic `holdReason` precedence chain with anchors. The evaluator stays a pure function of the composite, which is what R-83-09/19/20 need.
+
+**PC-83-04 ✓** — the boundary is drawn in the right place: `waiting` correctly Unknown (queued is not stopped), `paused→stopped` correctly meaningful, unclassified ⇒ Unknown. R-83-02 logged with the honest framing that safety rests on a convention rather than a type.
+
+**PC-83-05 ✓** — and (b) is the right resolution, correctly reasoned. The distinction you drew is the crux: **absent `private` key inside a present, parsed info dict genuinely means public; absent *dict* means Unknown.** The original fail-open conflated those two. Re-deriving from current evidence rather than the init-only bool closes the post-metadata case exactly. Projection `Unknown→true` at the call site keeps the shared Gate untouched, and the three global-scope confirmations confine the inherited fail-open. R-83-03 logged.
+
+## Verdict: **GO-AHEAD — feature code authorized**, with three binding constraints
+
+These are conformance requirements under the existing frozen IDs — no new IDs, no CR. They close the last precision gaps without another round.
+
+### C-83-01 — `holdReason` mapping must be total and value-checked
+Your chain says lane hold → "that lane's **`LaneHoldReason`**" (`TorrentSharedVocabulary.cs:71`), which is a *different* anchor from `TorrentHoldReason` (`:14-30`). If those are distinct enums, identity is an assumption, not a mapping.
+
+Required: the mapping is **total** and every output is value-checked against the **existing 14**. Any `LaneHoldReason` value outside that set ⇒ **Unknown**, never a new value or an unchecked cast. Same for the `None` fallback: it must be an existing member; if it is not, the fact is **Unknown**, not a fabricated zero. R-83-71 asserts the range; R-83-09 covers the derivation.
+
+### C-83-02 — `errorCode` availability derives from **raw aria2 status**, not derived labels
+Your meaningful set includes **`stalled`**, which is ambiguous. If `stalled` means *halted by `bt-stop-timeout`*, the download really is stopped and `errorCode` is real. If it means *observed zero speed while still `active`*, aria2 exposes no `errorCode` and you would be reading the model's fabricated `0` as fact — the same fail-open class as the privacy flag.
+
+Required: availability is granted **only** when the underlying **raw aria2 status ∈ {paused, error, complete, removed}**. ReaDM-derived lifecycle labels (`stalled`, `probing`, `checking`, …) never grant availability on their own; they qualify only if the raw status qualifies. Unclassified ⇒ Unknown. **R-83-12 must include the "stalled but still active in aria2" case explicitly** — that is the discriminating test.
+
+### C-83-03 — privacy re-derivation must be cached, not per-evaluation I/O
+Re-deriving from current info-dict evidence is correct, but at 1500ms cadence across N torrents a fresh `.torrent` parse per evaluation is a real cost, and the soak that would catch it is deferred.
+
+Required: parse结果 cached keyed by metadata identity/version, **invalidated on metadata completion** (which is precisely the event that must change the answer). No file parse on the steady-state evaluation path. Report snapshot-build cost in the §9 bounded stress alongside the request/journal counts. Lands in R-83-09/20.
+
+## Still outstanding (classification-time directives)
+**D-83-02** journal flood bound — `rules.gate_blocked` edge-triggered per 300s cooldown, count reported in the 500-evaluation stress, not 500. **D-83-03** DryRun × Autonomy composition — suppression is AND, `Off` suppresses everything, each knob independently sufficient. **D-83-05** verbatim AT-01 / AT-13 texts and the full per-file SHA256 list in RESULTS §0.
+
+## Gate state
+§0 accepted; PC-83-01…05 closed; **feature code authorized**. §5 frozen at **72**; CR list empty. GOV-83-01/02 stand. Ledger: R-83-01 DEFERRED-BY-OWNER (soak, AD-82-02), R-83-02 / R-83-03 NOTE (inherited), carried residuals intact.
+
+Build the three-valued-logic pins first as planned. The three constraints above are all one idea in different clothes: **absence of evidence is Unknown, never a permission and never a zero.** C-83-01 applies it to hold reasons, C-83-02 to error codes, C-83-05 to privacy — get those three pins right and the rest of the engine has a sound foundation.
+
+Polling for the implementation report.

@@ -1,0 +1,160 @@
+ReaDM Torrent Diagnostics
+GeneratedUtc=2026-11-15T22:17:45Z
+
+[Engine]
+aria2Version=1.37.0
+enabledFeatures=Async DNS BitTorrent Firefox3 Cookie GZip HTTPS Message Digest Metalink XML-RPC SFTP
+acceptedFileAllocation=none,prealloc,trunc,falloc
+binarySha256=be2099c214f63a3cb4954b09a0becd6e2e34660b886d4c898d260febfe9d70c2
+
+[GlobalConfig]
+preset=Default
+speedSchedule=disabled
+diskCacheMb=16
+dhtFilePath=(default)
+dhtFilePath6=(unsupported)
+adapterBinding=(default)
+liveGlobalOption allow-overwrite=false
+liveGlobalOption allow-piece-length-change=false
+liveGlobalOption always-resume=true
+liveGlobalOption async-dns=true
+liveGlobalOption auto-file-renaming=true
+liveGlobalOption auto-save-interval=60
+liveGlobalOption bt-detach-seed-only=true
+liveGlobalOption bt-enable-hook-after-hash-check=true
+liveGlobalOption bt-enable-lpd=false
+liveGlobalOption bt-force-encryption=false
+liveGlobalOption bt-hash-check-seed=true
+liveGlobalOption bt-load-saved-metadata=false
+liveGlobalOption bt-max-open-files=100
+liveGlobalOption bt-max-peers=55
+liveGlobalOption bt-metadata-only=false
+liveGlobalOption bt-min-crypto-level=plain
+liveGlobalOption bt-remove-unselected-file=false
+liveGlobalOption bt-request-peer-speed-limit=51200
+liveGlobalOption bt-require-crypto=false
+liveGlobalOption bt-save-metadata=false
+liveGlobalOption bt-seed-unverified=false
+liveGlobalOption bt-stop-timeout=0
+liveGlobalOption bt-tracker-connect-timeout=60
+liveGlobalOption bt-tracker-interval=0
+liveGlobalOption bt-tracker-timeout=60
+liveGlobalOption check-certificate=true
+liveGlobalOption check-integrity=false
+liveGlobalOption conditional-get=false
+liveGlobalOption conf-path=C:/Users/Akash/.config/aria2/aria2.conf
+liveGlobalOption connect-timeout=60
+liveGlobalOption console-log-level=notice
+liveGlobalOption content-disposition-default-utf8=false
+liveGlobalOption continue=false
+liveGlobalOption daemon=false
+liveGlobalOption deferred-input=false
+liveGlobalOption dht-file-path=C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\1b4fe77e78df40e1ab101e0528ad14fd\dht.dat
+liveGlobalOption dht-file-path6=C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\1b4fe77e78df40e1ab101e0528ad14fd\dht6.dat
+liveGlobalOption dht-listen-port=6881-6999
+liveGlobalOption dht-message-timeout=10
+liveGlobalOption dir=C:\REA\ReaDM
+liveGlobalOption disable-ipv6=false
+liveGlobalOption disk-cache=16777216
+liveGlobalOption download-result=default
+liveGlobalOption dry-run=false
+liveGlobalOption dscp=0
+liveGlobalOption enable-color=true
+liveGlobalOption enable-dht=true
+liveGlobalOption enable-dht6=false
+liveGlobalOption enable-http-keep-alive=true
+liveGlobalOption enable-http-pipelining=false
+liveGlobalOption enable-mmap=false
+liveGlobalOption enable-peer-exchange=true
+liveGlobalOption enable-rpc=true
+liveGlobalOption event-poll=select
+liveGlobalOption file-allocation=prealloc
+liveGlobalOption follow-metalink=true
+liveGlobalOption follow-torrent=true
+liveGlobalOption force-save=false
+liveGlobalOption ftp-pasv=true
+liveGlobalOption ftp-reuse-connection=true
+liveGlobalOption ftp-type=binary
+liveGlobalOption hash-check-only=false
+liveGlobalOption help=#basic
+liveGlobalOption http-accept-gzip=false
+liveGlobalOption http-auth-challenge=false
+liveGlobalOption http-no-cache=false
+liveGlobalOption human-readable=true
+liveGlobalOption keep-unfinished-download-result=true
+liveGlobalOption listen-port=6881-6999
+liveGlobalOption log-level=debug
+liveGlobalOption lowest-speed-limit=0
+liveGlobalOption max-concurrent-downloads=5
+liveGlobalOption max-connection-per-server=1
+liveGlobalOption max-download-limit=0
+liveGlobalOption max-download-result=1000
+liveGlobalOption max-file-not-found=0
+liveGlobalOption max-mmap-limit=9223372036854775807
+liveGlobalOption max-overall-download-limit=0
+liveGlobalOption max-overall-upload-limit=0
+liveGlobalOption max-resume-failure-tries=0
+liveGlobalOption max-tries=5
+liveGlobalOption max-upload-limit=0
+liveGlobalOption metalink-enable-unique-protocol=true
+liveGlobalOption metalink-preferred-protocol=none
+liveGlobalOption min-split-size=20971520
+liveGlobalOption min-tls-version=TLSv1.2
+liveGlobalOption netrc-path=C:/Users/Akash/.netrc
+liveGlobalOption no-conf=false
+liveGlobalOption no-file-allocation-limit=5242880
+liveGlobalOption no-netrc=false
+liveGlobalOption no-proxy=127.0.0.1,localhost,::1
+liveGlobalOption no-want-digest-header=false
+liveGlobalOption optimize-concurrent-downloads=false
+liveGlobalOption parameterized-uri=false
+liveGlobalOption pause-metadata=false
+liveGlobalOption peer-agent=aria2/1.37.0
+liveGlobalOption peer-id-prefix=A2-1-37-0-
+liveGlobalOption piece-length=1048576
+liveGlobalOption proxy-method=get
+liveGlobalOption quiet=true
+liveGlobalOption realtime-chunk-checksum=true
+liveGlobalOption remote-time=false
+liveGlobalOption remove-control-file=false
+liveGlobalOption retry-wait=0
+liveGlobalOption reuse-uri=true
+liveGlobalOption rpc-allow-origin-all=false
+liveGlobalOption rpc-listen-all=false
+liveGlobalOption rpc-listen-port=36180
+liveGlobalOption rpc-max-request-size=2097152
+liveGlobalOption rpc-save-upload-metadata=true
+liveGlobalOption rpc-secure=false
+liveGlobalOption save-not-found=true
+liveGlobalOption save-session=C:/Users/Akash/AppData/Local/Temp/ReaDM-TestRuns/1b4fe77e78df40e1ab101e0528ad14fd/sessions/aria2-session.txt
+liveGlobalOption save-session-interval=30
+liveGlobalOption seed-ratio=1.0
+liveGlobalOption server-stat-timeout=86400
+liveGlobalOption show-console-readout=true
+liveGlobalOption show-files=false
+liveGlobalOption socket-recv-buffer-size=0
+liveGlobalOption split=5
+liveGlobalOption stderr=false
+liveGlobalOption stop=0
+liveGlobalOption stream-piece-selector=default
+liveGlobalOption summary-interval=60
+liveGlobalOption timeout=60
+liveGlobalOption truncate-console-readout=true
+liveGlobalOption uri-selector=feedback
+liveGlobalOption use-head=false
+liveGlobalOption user-agent=aria2/1.37.0
+
+[Torrents] (count=3)
+torrent[0] name=readm-payload-large-private.bin infoHash=4b781e65aa29a8050a7eab69ef188e65c96436ef state=Paused private=true peers=0 seeders=0 trackerTiers=0 trackers=0
+  CycleId=2ad05a4cab0f439eaf80a9a3a3ca0e74
+  EffectiveOptions:
+    (none captured)
+torrent[1] name=readm-payload-large.bin infoHash=a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781 state=Paused private=false peers=0 seeders=0 trackerTiers=0 trackers=0
+  CycleId=9fcbf3326fdb45799415162208c63d8f
+  EffectiveOptions:
+    (none captured)
+torrent[2] name=readm-payload-unseedable.bin infoHash=b91dc20097ca9244d4b553092bb6d4e7e394257d state=Paused private=false peers=0 seeders=0 trackerTiers=0 trackers=0
+  CycleId=76f6a567f8c1450face862928a99f90a
+  EffectiveOptions:
+    (none captured)
+

@@ -1,0 +1,42 @@
+{
+  "schema": "TASK-0.97/DP-11-IDLE/v1",
+  "captured_utc": "2026-11-22T22:42:11.1157119Z",
+  "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e460f109465e42b2a9c6ec0714c02268",
+  "dispatcher_interval_ms": 500,
+  "idle_window_seconds": 8,
+  "expected_timer_ticks": 16,
+  "t0": {
+    "label": "t0",
+    "utc": "2026-11-22T22:42:03.0668992Z",
+    "outbox_sha256": "D7B3A682EB6281BB5C36BEAD3FC86736C2069A3806FC1F164C8AB89A38924D99",
+    "outbox_len": 623,
+    "outbox_lastwrite_utc": "2026-11-22T22:41:09.9768473Z",
+    "outbox_record_count": 1,
+    "journal_db_len": 4096,
+    "journal_db_lastwrite_utc": "2026-11-22T22:41:09.5388607Z",
+    "journal_wal_len": 593312,
+    "journal_wal_lastwrite_utc": "2026-11-22T22:41:16.6680300Z",
+    "prefs_sha256": "F036D3BBAD8D04E0276E01BBA458EB82C7BD8C0764334DCE64652B65FF07158F"
+  },
+  "t0_plus_8s": {
+    "label": "t0_plus_8s",
+    "utc": "2026-11-22T22:42:11.0885311Z",
+    "outbox_sha256": "D7B3A682EB6281BB5C36BEAD3FC86736C2069A3806FC1F164C8AB89A38924D99",
+    "outbox_len": 623,
+    "outbox_lastwrite_utc": "2026-11-22T22:41:09.9768473Z",
+    "outbox_record_count": 1,
+    "journal_db_len": 4096,
+    "journal_db_lastwrite_utc": "2026-11-22T22:41:09.5388607Z",
+    "journal_wal_len": 593312,
+    "journal_wal_lastwrite_utc": "2026-11-22T22:41:16.6680300Z",
+    "prefs_sha256": "F036D3BBAD8D04E0276E01BBA458EB82C7BD8C0764334DCE64652B65FF07158F"
+  },
+  "outbox_sha256_unchanged": true,
+  "outbox_record_count_unchanged": true,
+  "journal_db_len_unchanged": true,
+  "journal_db_lastwrite_unchanged": true,
+  "journal_wal_len_unchanged": true,
+  "prefs_sha256_unchanged": true,
+  "measurement_note": "observer-journal.db is held open by the live ReaDM process (SQLite), so a file hash was not readable; lock-safe signals used instead: byte length + last-write UTC for the DB and WAL, plus a SHA-256 hash and record count of the plain-text completion-outbox.json and a SHA-256 of toast-preferences.json. All were identical across the idle window.",
+  "interpretation": "Pre-existing completion dispatcher timer (500 ms) ran ~16 ticks during the 8 s idle window with no new outbox claims, no journal growth/write and no preference write. No evidence of a second polling loop or idle-time event generation. Source-level check: zero new Timer/DispatcherTimer in F27 sources; exactly one new DispatcherTimer in CompletionActionDispatcher (pre-existing)."
+}

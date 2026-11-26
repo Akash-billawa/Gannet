@@ -1,0 +1,24 @@
+TASK 0.89 spec freeze
+Spec ID: TASK-0.89-SPEC
+Author: Qwen
+Date: 2026-11-22
+Source: Qwen conversation e650472e-41cc-4002-9e65-48c610201f6c (captured verbatim).
+
+v1.0 (pre-adjudication):
+  Bytes (UTF-8): 23249
+  Chars: 22731
+  SHA256: 53BD726B1E8E981CE7136D44EEAD6F42F63DA1316FDD65586BF58378A1B5AE5B
+  Note: declared 56 pins but enumerated 62 — self-audit flag raised as CR-89-01.
+
+v1.1 (CURRENT — authoritative after §0 CR adjudication):
+  Bytes (UTF-8): 26349
+  Chars: 25809
+  SHA256: E118CB2E76301D71E3B7340FC3E90D71331F27B1AA9370CCB214F9A5E0899BF8
+  Amendments: AD-89-01 (62 pins = 48 unit + 14 integration), AD-89-02 (Gate-routed full engine restart for global options), AD-89-03 (legend F23 + PANEL-VPN), AD-89-04 (event-driven NOTE), AD-89-05 (200 ms killswitch CANNOT), AD-89-06 (getGlobalOption readback NOTE). All APPROVED.
+
+§0.4 encoding scan: build/encoding-scan.txt (CLEAN — only pattern-definition line hits).
+§0 binding: B1–B20; B2/B3/B4 capability verdicts recorded (global restart-scope; no socket-close RPC; adapter event-driven).
+§5 frozen: 62 pins (48 unit + 14 integration), integration set {08,11,15,18,19,22,23,26,27,29,30,33,34,35}. Re-count on v1.1: 62 unique IDs, 0 missing.
+§6 frozen: 20 DPs (6 UI / 6 REAL-ENGINE / 8 API).
+Frozen baseline: Core 2312 + Installer 4.
+Soak: RES-89-01 DEFERRED-BY-OWNER per AD-82-02 (recorded, not waived).

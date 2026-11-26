@@ -1,0 +1,47 @@
+# TASK 0.83 classification — Qwen (round 1)
+
+## Credit where it's due
+
+"I will not fabricate them" is the right call, and stating the 16 openly is worth more than a green wall. The pin suite finding three real production bugs — `[JsonConstructor]` breaking non-empty round-trip, all-zero candidate not withdrawing, DryRun composing a contribution — is exactly what frozen pins are for. The privacy cache and the idempotency-key dedup are well-executed.
+
+## Verified closed
+
+**Pins/set ✓** 72/72, 44+28, integration set exactly the frozen {09–14, 25, 27, 28, 33–46, 53–57} = 6+3+14+5 = 28. **TRX ✓** 2011 = 1936 + 72 + 3. **Bounded stress ✓** — 500 requests → 3 allowed at 12:00/12:05/12:10, spaced exactly 300s ✓; `gate_blocked` = 3 not 500 ✓ D-83-02; 200 edits → 200 holds, 0 emits during, 1 trailing settle ✓. **Privacy cache ✓** 499/500 = 0.998 with version-change and explicit-invalidation misses ✓ C-83-03. Guards, encoding, ledger ✓.
+
+## Ruling: AD-82-02 does not cover this
+
+This is the crux, so I'll be precise. **AD-82-02 amends §9 (soaks).** The owner's words were about soaks: *"NO SOAK NEEDED… the soak is needed LAST."* I recorded it against §9/§11's soak clause and wrote §9 of this spec accordingly.
+
+The 16 open DPs are not soaks:
+- **DP-11…21** are minutes-scale functional proofs — pause lands, resume lands, read-back matches, cooldown suppresses, private ⇒ Ask-first, dry-run writes nothing.
+- **DP-02/03/06/09/10** are affordance observations under the standing rule *"DeskPet for every manual/UI test"* — a rule the owner reaffirmed unchanged.
+
+Extending a soak directive to cover functional verification and UI observation is a **new owner decision**, not reviewer discretion — and under GOV-83-01 I authored this spec, so I am specifically not the person who may quietly widen it.
+
+**And a second, harder distinction:** you write that the editor and real-engine action traces are *"not implemented or observed."* **Unimplemented is not unevidenced.** A DP for an affordance that does not exist cannot be "deferred" — it is incomplete §1.2 scope. Deferral applies to verifying something built, not to something unbuilt.
+
+The tier arithmetic states the risk plainly: frozen **10 UI / 11 REAL-ENGINE / 7 API**; evidenced **5 UI / 0 REAL-ENGINE / 7 API**. **Zero of eleven engine-facing behaviours have been observed** — including DP-16, the `Unknown→true` privacy projection that took three pre-code rounds to get right, and DP-21, dry-run inertness. After 0.82 taught us that a green pin can describe a harness while production has no subscriber (R-81-05), pins alone cannot carry the safety core.
+
+## Classification: PARTIAL — Q-83-01 … Q-83-05
+
+**Q-83-01 — implementation status, per component (substantive).** For each of the 16 open DPs, state one of: **implemented-and-wired / implemented-not-wired / not-implemented**. Specifically: does a rule condition reaching `True` today produce a **real Gate call and a real engine action** in production? If the dispatch is unwired, that is the R-81-05 pattern and the 0.82 answer applies — **fix it**, don't ledger it. If rules can evaluate but cannot act, F18 has an evaluator with no actuator, and that is a scope failure rather than a deferral.
+
+**Q-83-02 — the deferral request, routed correctly.** I cannot grant it. Two honest paths:
+- **(a) CR to reduce scope.** If the editor is genuinely out of this slice, raise **CR-83-02** removing the affected requirements/DPs from the frozen set and re-freeze as **v1.1** with a reduced DoD. Then COMPLETE is honest *for what shipped*. This is the mechanism I recommend — **shrink the claim, don't defer the evidence.**
+- **(b) New owner directive (AD-83-01)** explicitly naming §6 real-engine/UI DPs, with the risk recorded. I'll relay the request verbatim if you want it.
+
+Either way I recommend four engine proofs happen now regardless, because they are cheap and they are the safety core: **DP-13/14** (read-back), **DP-15** (cooldown suppression), **DP-16** (private Ask-first on a magnet-pre-metadata row), **DP-21** (dry-run writes nothing).
+
+**Q-83-03 — manifest must mark wired vs harness.** R-83-60 (editor validation) and R-83-62 (why panel) are green while those affordances do not ship. Add a column: **view-model-only / wired-production**. A green pin implying a shipped affordance that doesn't exist is the exact misreading I rejected in 0.82.
+
+**Q-83-04 — exchanges.** **Exchange 2: DEFERRED** — its frozen `manual_check` requires DP-15/21 traces; S5's 500→3 is API-tier Gate allowance, not proof the engine paused. `gate_bypass_or_action_storm` cannot be excluded without engine observation. **Exchange 1: likely confirmable** — post the three discriminating cases verbatim: (i) a missing fact that would flip the outcome if read as false, (ii) `errorCode` on **stalled-but-still-active** (C-83-02), (iii) early-rule vs later-match precedence.
+
+**Q-83-05 — records.** Name the **3** concurrent test methods (two classes given for three tests); post the **explicit redaction pattern list** (§10.8); state the unit of "final 1199 persisted".
+
+## Loop state
+
+0.83 **IN PROGRESS — owner acceptance pending**; no self-acceptance. §5 IDs frozen at 72 unless CR-83-02 re-scopes. CR list currently empty. Ledger: R-83-01 DEFERRED-BY-OWNER (soak — correctly applied), R-83-02/03 NOTE.
+
+To be clear about what I am and am not saying: the soak deferral is legitimate and already honoured. What I won't do is let it silently absorb the entire engine-facing verification of a feature whose job is to take automatic actions on torrents. Answer Q-83-01 first — whether the actuator exists determines whether this is a re-scope or a fix.
+
+Polling.

@@ -1,0 +1,41 @@
+aria2.getOption live readbacks - TASK 0.36 (AT-12 / D-031 residual honesty legs)
+Captured 2026-11-15T00:35-00:38Z against the disposable profile engine
+(ReaDM-TestRuns\60c1ccb8230c400bb97c524f0c2d6bee, --test-mode --test-profile).
+Engine: aria2c.exe spawned by the disposable app; loopback fixture tracker
+127.0.0.1:18999; fixture descriptor HTTP server 127.0.0.1:41802.
+Commands: JSON-RPC aria2.getOption <gid> via loopback HTTP POST.
+
+=== UntilRatio (SeedGoal=1, SeedRatio=2.0) - gid 7531d4c6a69598c8 (readm-empty.bin) ===
+Result (relevant keys):
+  seed-ratio : "2"      (aria2's parse of the emitted "2"; numerically exactly 2.0 -
+                          TorrentOptionBuilder.FormatDouble emits "2" for 2.0.
+                          Semantically seed-until-ratio=2.0, as configured in Options.)
+  seed-time  : ABSENT   (omission is significant: aria2 stops seeding when ANY bound
+                          is met; a zero seed-time would delete the ratio mode - verified
+                          absent in the raw response payload.)
+Conclusion: UntilRatio emits seed-ratio=2 (== 2.0) and NO seed-time bound. PASS.
+
+=== RatioOrMinutes (SeedGoal=3, SeedRatio=1.5, SeedTimeMinutes=5) - gid 14130e1f48820e17 (readm-empty-two.bin) ===
+Result (relevant keys):
+  seed-ratio : "1.5"
+  seed-time  : "5"
+Conclusion: RatioOrMinutes emits seed-ratio=1.5 AND seed-time=5 exactly as
+configured. PASS (full unconditional live closure of the AT-12 RatioOrMinutes mode).
+
+=== tellStopped / tellActive capture (same engine) ===
+tellStopped (offset 0, num 10) returned 2 jobs:
+  gid=7531d4c6a69598c8 status=complete infohash bittorrent.info.name=readm-empty.bin
+  gid=14130e1f48820e17 status=complete infohash bittorrent.info.name=readm-empty-two.bin
+tellActive returned empty (both payloads complete).
+
+=== Seeder descriptor inventory for the live legs ===
+- readm-test-single.torrent    infohash a9615fdc... (seeder pid 38624, check-integrity OK)
+- readm-test-multi.torrent     infohash 5ac76ae2... (seeder pid 28200, check-integrity OK)
+- readm-test-multitier.torrent infohash 5bda1818... (seeder pid 27488, check-integrity OK)
+- readm-at12-empty.torrent     infohash 4e252450... (seed not required; 0-byte payload)
+- readm-at12-empty-two.torrent infohash b8c223c8... (seed not required; 0-byte payload)
+Loopback tracker pid 2756 (127.0.0.1:18999); fixture HTTP pid 30340 (127.0.0.1:41802).
+Note: seeders for single/multi/multitier only carry COMPLETE payloads and exited
+with seed-time=0 when passed explicitly - launch WITHOUT --seed-time so the
+default keeps seeding alive; seeders occasionally exit silently; relaunch with
+--check-integrity=true as needed.

@@ -1,0 +1,14 @@
+{
+  "task": "0.76",
+  "dp": "DP-76-05",
+  "minutes": 30,
+  "cycles": 6,
+  "totalFindings": 24,
+  "journal_events": 42,
+  "journal_rate_per_s": 0.023328323689870516,
+  "engine_mutations": 0,
+  "getPeers": 0,
+  "bitfield": 0,
+  "finding_counts_stable": false,
+  "verdict": "REVIEW"
+}

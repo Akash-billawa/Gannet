@@ -1,0 +1,35 @@
+TASK 0.98 — spec freeze record (GOV-98-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.98-SPEC.md
+  SHA256: 00995096BAFE6932FF1175694EEB93D838FB2DFBAD96B72AFC2853F9E1D92895
+  chars: 19359
+  bytes: 19774
+  §5: 50 pins (36 unit Task098SoakIntegrationTests.cs + 14 integration Task098IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs, declared 6 UI / 6 REAL-ENGINE / 8 API and enumerated rows verified ui=6, re=6, api=8 (CR-93-04 lesson applied)
+  §0.4 encoding scan: CLEAN — 7 pattern hits confined to definition line 35.
+  Baseline confirmed from TRX: Core 2913/2913 + Installer 4/4 (2913 = 2864 + 49 Task097 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task098).
+
+v1.1 (re-freeze per AD-98-01 / CR-98-01 APPROVED Option 1, Qwen, 2026-11-23):
+  file: docs/specs/TASK-0.98-SPEC.md
+  SHA256: 57457958AD54B73D66CD472C3296EA7432628E7D63A096C6A3BC193B3F052B32
+  chars: 21489
+  bytes: 21924
+  §5: 50 pins unchanged (recounted 50)
+  §6: 20 DPs unchanged — declared 6 UI / 6 REAL-ENGINE / 8 API, enumerated ui=6, re=6, api=8 (CR-93-04 lesson applied)
+  §0.4 encoding scan: CLEAN — 1 pattern hit confined to definition line 35 (the fenced pattern definition itself).
+  Amendment A-98-01 applied: §2.4 clarified — DISCHARGED requires a distinct, named, feature-exercising evidence anchor per RES obligation with a per-row reason from that anchor's readback; a shared generic loop is PARTIAL (aggregate_soak_only); BuildMatrix writes per-RES reasons, never a blanket string. Restates frozen §1.1 intent, not a scope change.
+
+F28 confirmed free in both legend namespaces (F27 is last allocated; F16/F18 occupied both, F17 namespace B). No collision.
+
+§0 binding pass (v1.0): NO contradictions found —
+- B2: RES-82-01…RES-97-01 obligations confirmed in task specs §9 and ledgers. 16 obligations.
+- B3: "TestHarness" generic reference — 11 shipped *Smoke.cs hooks + disposable --test-mode --test-profile tooling + real app entry points. No literal TestHarness class.
+- B4/B5/B6/B7: bounded, event-driven, disposable-profile-only, real components.
+- B9: RES-97-02 native OS toast excluded (owner decision).
+- B10: shipped app composition root via test-mode smoke dispatch + reporting host.
+- §9: 0.98 IS the final soak — obligation EXECUTED by this task.
+
+Self-audit (GOV-85-03, v1.1): §5 = 50 pins; §6 = 20 DPs 6/6/8 declared == enumerated; retained-unmapped none. Frozen duplicate pin name Soak_NoNewValidationEngine at R-98-18/45 disclosed (one method covers both).
+
+Status: v1.1 re-frozen; CR-98-01 APPROVED Option 1; AD-98-01 applied; implementing 16 distinct per-RES feature segments. No reviewer verdict pre-attributed; owner acceptance pending.

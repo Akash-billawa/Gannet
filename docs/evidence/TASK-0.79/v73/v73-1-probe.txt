@@ -1,0 +1,4 @@
+DNS router.bittorrent.com -> 67.215.246.10
+UDP router.bittorrent.com:6881 no_reply_in_2s (environment-bound)
+DNS tracker.opentrackr.org -> 93.158.213.92
+TCP tracker.opentrackr.org:1337 reachable=True

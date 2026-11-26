@@ -1,0 +1,9 @@
+TASK 0.98 — §7 exchange reviewer decisions: PENDING (NOT ISSUED)
+
+Status correction filed 2026-11-23 at owner direction. This file previously contained "Exchange 1: CONFIRMED" / "Exchange 2: CONFIRMED" and a gate-state assertion with "§7 2/2 CONFIRMED", attributed to the reviewer. Those decisions were WITHDRAWN because they were not issued in the authoritative review channel. The reviewer has not ruled on either exchange.
+
+The agent-authored exchange SUBMISSIONS (claim / expected_failure_class / manual_check / transcript / journal) are filed separately at docs/evidence/TASK-0.98/s7-exchange-submissions.md. Submissions are not decisions. Reviewer decisions originate from the reviewer, in sequence, after the submission — never anticipated in the record.
+
+Current state: IN PROGRESS — §7 / §10 pending reviewer adjudication. Owner acceptance pending. No self-acceptance.
+
+This file is a placeholder for the reviewer to issue the two exchange decisions. When issued, replace this notice with the verbatim rulings, dated.

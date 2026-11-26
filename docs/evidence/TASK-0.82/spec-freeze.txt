@@ -1,0 +1,12 @@
+spec_file=docs\specs\TASK-0.82-SPEC.md
+SHA256=529B125D06203920CB4CA96150D114AC8B8904938794CE9D5D8E5F8ED7306A0F
+char_count=34628
+byte_count=34912
+captured_utc=2026-11-20T12:32:42.2103707Z
+schema=1
+note=Frozen per TASK-0.82-SPEC section 0.1. Section 5 IDs are frozen; deviations via CR-82-xx before code.
+frozen_v1_sha256=529B125D06203920CB4CA96150D114AC8B8904938794CE9D5D8E5F8ED7306A0F
+amendment=AD-82-01 appended 2026-11-21 per reviewer-adjudicated CR-82-02 (GOV-82-01, threshold unchanged, owner may overrule)
+current_sha256_after_amendment=45767730CD2E6CB6A69BCB1C80437BF2C4C290AEA748ADE2B526D1D84CAC3B6E
+amendment_2=AD-82-02 appended 2026-11-22 owner-directed soak deferral to final integrated validation (Q-82-11 / R-82-04 DEFERRED-BY-OWNER, not waived)
+current_sha256_after_amendment_2=83111714FD197538D1F62B5AEEF8D4ECE403784A17B337986036BAD30924F71B

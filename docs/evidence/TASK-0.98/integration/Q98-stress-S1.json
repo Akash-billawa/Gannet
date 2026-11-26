@@ -1,0 +1,13 @@
+{
+  "schema": "TASK-0.98/STRESS-S1/v1",
+  "scenario": "200 bounded soak events \u002B aggregate 16-RES matrix",
+  "events": 200,
+  "processed": 200,
+  "stop_reason": "workload_completed",
+  "matrix_rows": 16,
+  "all_discharged": true,
+  "res9702_excluded": true,
+  "journal_matrix": 1,
+  "background_polling": 0,
+  "result": "PASS"
+}

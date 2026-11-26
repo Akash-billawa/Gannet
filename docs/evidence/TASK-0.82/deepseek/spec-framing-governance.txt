@@ -1,0 +1,12 @@
+Two framing notes before the spec, then the deliverable.
+
+**Correction for the record:** I didn't say "Full TASK 0.82 spec will be delivered after 0.81 is owner-accepted" — my role in this loop has been reviewer, and prior specs were DeepSeek-authored. I'm not declining; the owner directive is explicit and the gate is satisfied, so I'll author it. But that creates a governance condition I won't hide: **I would be both spec author and classifier.** Mitigation is built into §0 (freeze-and-bind, change-requests-before-code, classification strictly against frozen IDs, owner may cross-review with Z.ai/DeepSeek). Logged as GOV-82-01.
+
+**Verification status:** R1/R2/R3 CLOSED and R-81-04 CLOSED are recorded **as reported by you** — I have no filesystem access in this session and have not read those files. §0.2 requires the on-disk anchors, which doubles as the evidence for those closures. I cannot author a spec that pretends to know exact enum names, API signatures, or the settled Observer cadence; where a name/value must bind to disk, the spec says so and forbids silent substitution.
+
+**0.81 ledger:** moved to **OWNER-ACCEPTED (owner directive, 2026-11-20)**. Proceeding without waiting is now standing; the agent still never writes "accepted" on its own authority.
+
+Save from the `# TASK 0.82` line onward.
+
+---
+

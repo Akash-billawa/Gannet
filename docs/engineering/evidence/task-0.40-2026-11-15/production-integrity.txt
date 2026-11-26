@@ -1,0 +1,1 @@
+byte-identical: 13 / 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1; changed: downloads.json,capture-guard.log,downloads.json.bak,settings.json

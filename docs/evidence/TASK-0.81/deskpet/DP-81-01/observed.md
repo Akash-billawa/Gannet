@@ -1,0 +1,3 @@
+# DP-81-01 - popover contributors - observed
+
+DeskPet opened the Effective caps toolbar entry on a disposable test profile. Popover shows Upload/Download/Concurrent effective values, a contributors DataGrid (user-explicit HARD, profile-builtin-full-speed MEDIUM). Screenshot: effective-caps-with-contributors.png. The forward note shown here was the pre-fix text; it was corrected under Q-81-02 and re-observed at `DP-81-14/effective-caps-forward-note-rev2.png` (corrected text quoted in `DP-81-14/observed.md`). Verdict: PASS (UI).

@@ -1,0 +1,25 @@
+{
+  "BinaryPath": "C:\\Users\\Akash\\AppData\\Local\\Programs\\ReaDM\\app\\aria2c.exe",
+  "BinarySha256": "be2099c214f63a3cb4954b09a0becd6e2e34660b886d4c898d260febfe9d70c2",
+  "FileLength": 5649408,
+  "LastWriteUtc": "2023-11-15T14:51:46Z",
+  "Version": "1.37.0",
+  "EnabledFeatures": [
+    "Async DNS",
+    "BitTorrent",
+    "Firefox3 Cookie",
+    "GZip",
+    "HTTPS",
+    "Message Digest",
+    "Metalink",
+    "XML-RPC",
+    "SFTP"
+  ],
+  "SupportedFileAllocationValues": [
+    "none",
+    "prealloc",
+    "trunc",
+    "falloc"
+  ],
+  "ProbedAtUtc": "2026-11-15T13:14:32.525854Z"
+}

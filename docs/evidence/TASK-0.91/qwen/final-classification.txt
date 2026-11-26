@@ -1,0 +1,17 @@
+TASK 0.91 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+Issued against frozen v1.1 spec. The agent does not self-accept.
+
+Verified closed: §5 manifest 55 rows (41 unit + 14 integration, exact set {07,10,13,16,19,22,25,28,31,34,37,40,43,46}); §6 DP matrix 20 rows (6 UI / 5 REAL-ENGINE / 9 API); DP-07 wired-production proof (shipped app, real DASH/HLS streams, File Info publisher FILEINFO_PUBLISHED_REQUEST_COUNT=1, row Paused/IsHeld=true before selection, persisted DashAudioId/DashTextId, hold released and row started (Probing) after selection, no auto-selection, journal picker.shown + picker.variant_selected; G14 satisfied); stress S1 200/200/200/0-polling, S2 200/1/1; guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13; 15/15 G-gates; redaction 37 files / 3,840,691 B / 0 hits; TRX 2519/2519 = 2429 + 35 pre-existing owner tests (CloudStorage/Ipfs) + 55 Task091, diff +90 (55+35)/0 removed, zero baseline loss, transparently disclosed; ledger RES-91-01 DEFERRED-BY-OWNER, CR-91-01..06 APPROVED/AD-91-01..06; §7 2/2 CONFIRMED.
+
+Acceptance package: GOV-91-01/02 → §0 binding B1–B19 (six CRs before code → AD-91-01..06) → v1.1 re-freeze → implementation → §7 2/2 → §10 bundle with arithmetic transparency and shipped-code gap fixes → COMPLETE.
+
+What mattered most: six CRs before code (HLS/DASH metadata overstated, legend anchor missing, tier split wrong, baseline stale, download-start event missing/eager-start bypass, selection persistence already via Dash*Id). Re-scope: read-only metadata helper outside pipeline, File Info integration with eager-start suppression until selection, DashTextId reuse for HLS subtitles, existing audio-only path reused. Four DP-07 verification iterations found genuine gaps (no publisher, provisional-only suppression, Queued-row release) fixed in shipped code, not papered over. +35 pre-existing owner tests disclosed, not deleted.
+
+Standing rules held: no Git · disposable --test-mode --test-profile only, production untouched · no fabricated stream state · DeskPet for UI · no self-acceptance.
+
+Ledger: RES-91-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-91-01..06 APPROVED (AD-91-01..06) · GOV-91-01/02 NOTE · GOV-83-03/85-03 held · carried RES-90-01, RES-89-01, RES-88-01, RES-87-01, RES-86-01, RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.91/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.91 reviewer-complete. Modern IDM Parity & UI/UX Polish phase begun: F13 Interactive Stream Variant Picker (0.91) done. Next per roadmap: TASK 0.92 — Direct Audio Track Extraction (quick action: audio-only stream → .m4a/.mp3).

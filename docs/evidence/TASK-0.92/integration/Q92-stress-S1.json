@@ -1,0 +1,11 @@
+{
+  "schema": "TASK-0.92/STRESS-S1/v1",
+  "scenario": "200 user-initiated quick-action invocations with format selections",
+  "invocations": 200,
+  "invoked": 200,
+  "selections": 200,
+  "journal_invoked": 200,
+  "journal_selected": 200,
+  "background_polling": 0,
+  "result": "PASS"
+}

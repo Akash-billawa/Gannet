@@ -1,0 +1,39 @@
+TASK 0.92 — spec freeze record (GOV-92-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.92-SPEC.md
+  SHA256: 2F003100C042881D37636E345C5C00467743E16AFF8F387D213C5CF626A02972
+  chars: 19466
+  bytes: 19888
+  §5: 50 pins declared (36 unit Task092AudioExtractTests.cs + 14 integration Task092IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs declared (6 UI / 5 REAL-ENGINE / 9 API)
+  §0.4 encoding scan: CLEAN — all 7 pattern-family hits confined to the single §0.4 fenced definition line (line 36); zero hits elsewhere.
+  §0 binding pass: 4 CRs raised before code, all APPROVED → AD-92-01..04.
+
+v1.1 (re-frozen after AD-92-01..04 applied, 2026-11-22):
+  file: docs/specs/TASK-0.92-SPEC.md
+  SHA256: F073D2DF669D188BCF0CC8A1D34B3AE6C71D9FF37777DD368375A472A6D4955C
+  chars: 22947
+  bytes: 23399
+  End marker: "End of TASK-0.92-SPEC v1.1."
+  Applied: AD-92-01 legend F14 + PANEL-AUDIO-EXTRACT (on disk); AD-92-02 re-scope UI-only, removal of AutoConvert engine flag, reuse/UI-gating pin reframes, m4a-bytes-to-.mp3 honest limit in §2.5; AD-92-03 quick-action = UI shortcut to existing AudioOnly state; AD-92-04 DP-11 via shipped --smoke-*-drm + INJECTED_SOURCE manifest.
+
+GOV-85-03 self-audit on v1.1 (re-run, standing):
+  §5: 50 rows recounted / 50 declared (36 unit + 14 integration), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45} = 14 ✓. Frozen duplicate name Audio_NoNewMuxerProbe at R-92-24 and R-92-47 — one method covers both (0.91 precedent, disclosed not deleted).
+  §6: 20 rows recounted / 20 declared (6 UI / 5 REAL-ENGINE / 9 API) ✓.
+  Retained-unmapped: none.
+  Baseline confirmed from TRX: Core 2519/2519 + Installer 4/4 (2519 = 2429 + 35 pre-existing owner tests + 55 Task091 — carried as pre-existing non-Task092, not deleted).
+  Soak: RES-92-01 DEFERRED-BY-OWNER per AD-82-02, recorded not waived.
+
+v1.2 (re-frozen after AD-92-05, REAL-ENGINE DP-10 defect fix, 2026-11-22):
+  file: docs/specs/TASK-0.92-SPEC.md
+  SHA256: 0FD06B2284E306CC176863B60E6B7FFAA1F674647C5418F537772B41F2E56843
+  chars: 24294
+  bytes: 24751
+  End marker: "End of TASK-0.92-SPEC v1.2."
+  Applied AD-92-05: B3/B9 binding conclusions corrected (.mp3 conversion was broken in the shipped path — fixed); §2.3/§2.5 honest limits document that bundled ffmpeg now genuinely encodes .mp3 via the shipped libmp3lame branch, with the ffmpeg-absent m4a-bytes-to-.mp3-name limitation retained as still applicable; R-92-18 updated; end marker v1.2. Pins 50 / DPs 20 unchanged.
+  AD-92-05 fix anchors (shipped path, NOT 0.92 new code): DashDownloader.cs:100 audio-only temp target uses final extension; HlsDownloader.cs:179-187 converter output uses a real .mp3 temp then hands back the standard .part temp (equivalent outcome to the adjudicated :150 anchor — disclosed). No new muxer/probe/API/flag.
+
+Interpretation note: AD-92-05 said "remove the m4a-bytes-to-.mp3 limitation (no longer applicable after the fix)". The limitation is retained ONLY in its ffmpeg-UNAVAILABLE form because that case remains factually true; the unconditional form never existed in v1.1. Disclosed, not silently changed.
+
+Status: v1.2 frozen; §0 ACCEPTED (v1.1); AD-92-05 APPROVED and applied; pins re-run 49/49 PASS; DP-10 re-verification requested.

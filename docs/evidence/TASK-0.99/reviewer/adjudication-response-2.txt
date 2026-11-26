@@ -1,0 +1,19 @@
+Reviewer adjudication for TASK 0.99 — CR-F29-04 (build blocker)
+Source: Gemini (gemini.google.com), substitute reviewer. Filed after issuance; no verdict self-attributed. 2026-11-23.
+
+AD-F29-04 — APPROVED: Option B' (Direct Inbox WinRT Windows.UI.Notifications)
+Status: Supersedes AD-F29-01 (Windows App SDK self-contained).
+
+Rationale:
+- Zero toolchain drift: keeps the build self-contained on the existing bare .NET SDK 8.0.427 environment without Visual Studio Build Tools or AppxPackage MSBuild dependencies.
+- Verified green baseline: TFM net8.0-windows10.0.19041.0 without Microsoft.WindowsAppSDK is build-verified with 0 errors.
+- Contract intact: all F29 guarantees unchanged — opt-in, default OFF, zero OS writes when OFF, native toasts alongside in-app, real OS readback via ToastNotificationManager.History.GetHistory(aumid), elevated/OS-suppression CANNOTs unchanged (50/20/2 spec pins/DPs/exchanges preserved).
+- Contained trade-offs: manual XML toast payload construction and AUMID/COM activator registration for cold-start click handling are bounded implementation details, preferable to environment/toolchain expansion or dropping the feature.
+
+Implementation Authorization: PROCEED with F29 under Option B'.
+Constraints:
+- Target net8.0-windows10.0.19041.0 with no Microsoft.WindowsAppSDK package and no self-contained requirement.
+- Zero OS writes (no Start Menu shortcut, registry, or COM/AUMID registration) while F29 is OFF.
+- Record AD-F29-04 superseding AD-F29-01 in the TASK-0.99 evidence trail before acceptance.
+
+Adjudication only — no acceptance issued. Owner acceptance pending.

@@ -1,0 +1,20 @@
+TASK 0.89 governance adoption — Qwen §0 binding-pass review, 2026-11-22
+Conversation: e650472e-41cc-4002-9e65-48c610201f6c
+
+B1–B20 binding complete. Six CRs raised before any feature code; all APPROVED.
+
+AD-89-01 (CR-89-01): Keep all 62 IDs R-89-01..62; declared counts corrected to 62 = 48 unit + 14 integration; integration set unchanged {08,11,15,18,19,22,23,26,27,29,30,33,34,35}. Safety pins R-89-57..62 preserved. §0.5 self-audit updated.
+
+AD-89-02 (CR-89-02): Global aria2 options (--interface, disable-ipv6, listen-port) require Gate-routed FULL engine restart via RestartTorrentEngineAsync (new PID, >1 s), NOT the single-row RestartTorrentRowAsync. RestartTorrentRowAsync reserved for per-torrent options (F6/F8). Applied to §2.2, §4, R-89-12, DP-07 with latency disclosure.
+
+AD-89-03 (CR-89-03): FEATURE-ID-LEGEND.md F23 row amended to "VPN Guard & Network Interface Binding | v1 engine-restart binding + event-driven pause; 200ms killswitch CANNOT - TASK 0.89"; PANEL-VPN allocated. Applied on disk.
+
+AD-89-04 (CR-89-04): B7 NOTE — FOUNDATION.md:118 prescribes 2 s VPN poll, but v1 is strictly event-driven (NetworkChange.NetworkAvailabilityChanged) with 0 RPC. Follow-up CR required before any polling fallback.
+
+AD-89-05 (CR-89-05): 200 ms killswitch retired as CANNOT (no socket-close RPC; forcePauseAll not wrapped). R-89-33 re-scoped to "never claim socket closure not achieved"; R-89-34 = Gate-routed full engine restart (>1 s); DP-16 = documented absence + measured process-restart latency. B15 records NOTE: code Phase 6 vs ROADMAP "Phase 3" sequencing label.
+
+AD-89-06 (CR-89-06): records NOTE — DP-07 readback anchors on engine getGlobalOption directly, not the AllGlobalOptions inventory array (which omits interface).
+
+Capability verdicts: --interface / disable-ipv6 / listen-port are global engine-startup options, restart-scope (full process restart); no socket-close RPC on bundled aria2 1.37.0; Windows adapter enumeration foundation exists (NetworkAdapterInspector.cs / TorrentNetworkAdapterGuard.cs) but NO existing NetworkChange event subscription; NetworkChange.NetworkAvailabilityChanged is available in the BCL (event-driven, no poll).
+
+Gate condition: apply AD-89-01..06, re-freeze v1.1, post SHA + GOV-85-03 self-audit; §5 = 62 rows (48 unit + 14 integration), §6 = 20 DPs (6/6/8). Build order: R-89-24/25 and R-89-22/46 first (safety + cost-model cores). Owner acceptance pending; no self-acceptance.

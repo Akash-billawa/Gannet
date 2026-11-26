@@ -1,0 +1,2 @@
+role=TORRENT pid=2324 port=53501 HTTP 200 version=1.37.0 features=Async DNS/BitTorrent/Firefox3 Cookie/GZip/HTTPS/Message Digest/Metalink/XML-RPC/SFTP
+role=HTTP pid=24676 port=53515 HTTP 200 version=1.37.0 features=Async DNS/BitTorrent/Firefox3 Cookie/GZip/HTTPS/Message Digest/Metalink/XML-RPC/SFTP

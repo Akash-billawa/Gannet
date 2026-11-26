@@ -1,0 +1,42 @@
+{
+  "schema": "TASK-0.98/RES-DISPOSITION-MATRIX/v1",
+  "captured_utc": "2026-11-22T23:56:31.5220220Z",
+  "source": "Measured from the shipped app: SoakHost.MatrixSnapshot() in deskpet/raw/scenario-A-report.json (MATRIX_ROWS) and scenario-B-report.json. Core BuildMatrix (src/ReaDM.Core/SoakHarness/SoakService.cs) is the producer.",
+  "scope_disclosure": "DISPOSITION IS AGGREGATE-LEVEL. Each tracked obligation is marked DISCHARGED by the final bounded system-soak execution (workload_completed in A, duration_reached in A/B, 16 rows per run, real journal emissions). This is NOT per-RES self-acceptance and NOT an independent per-RES re-verification. Every verdict remains reviewer classification; owner acceptance pending.",
+  "correction_notice_2026_11_23": "The `rows[]` dispositions below are the RAW shipped-app measurement (Core BuildMatrix blanket reason). They are NOT the authoritative per-obligation verdict. At reviewer hold the blanket DISCHARGED claim was found to overstate the evidence (one generic event loop + one shipped anchor, not 16 distinct segments). The honest, authoritative interpretation is docs/evidence/TASK-0.98/build/res-per-obligation-linkage.md: 2 DISCHARGED (RES-96-01 direct hook, RES-97-01 by execution), 14 PARTIAL (aggregate_soak_only), RES-97-02 excluded. CR-98-01 raised for per-RES workload linkage. This measured JSON is retained unaltered as the raw witness.",
+  "row_count": 16,
+  "rows": [
+    { "res_id": "RES-82-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-83-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-84-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-85-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-86-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-87-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-88-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-89-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-90-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-91-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-92-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-93-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-94-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-95-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-96-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" },
+    { "res_id": "RES-97-01", "disposition": "Discharged", "reason": "discharged_by_final_soak_execution", "at_utc": "2026-11-22T23:56:31.5220220+00:00" }
+  ],
+  "excluded": {
+    "res_id": "RES-97-02",
+    "title": "native OS toast",
+    "status": "EXCLUDED — owner decision (spec v1.0 §0 / TASK-0.97-SPEC.md:213)",
+    "is_matrix_row": false,
+    "note": "Explicitly excluded; noted only. No native OS toast API shipped; not waived."
+  },
+  "cross_checks": {
+    "MATRIX_ROW_COUNT_A": 16,
+    "MATRIX_ROW_COUNT_B": 16,
+    "MATRIX_EXPECTED_COUNT": 16,
+    "MATRIX_ALL_TRACKED_PRESENT": true,
+    "MATRIX_EXCLUDED_ID": "RES-97-02",
+    "MATRIX_EXCLUDED_NOT_A_ROW": true,
+    "MATRIX_DISCLOSURE_verbatim": "Per-RES disposition is at the AGGREGATE final-soak execution level (frozen Core BuildMatrix marks each tracked obligation DISCHARGED with reason discharged_by_final_soak_execution). No per-RES self-acceptance is claimed; every verdict remains reviewer classification, owner acceptance pending."
+  }
+}

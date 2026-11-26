@@ -1,0 +1,13 @@
+{
+  "task": "0.73",
+  "dp": "DP-73-13",
+  "magnets": 99,
+  "minutes": 30,
+  "verified_cache_rows": 50,
+  "parked_deadline_rows": 49,
+  "stuck_in_resolving": 0,
+  "journal_events": 447,
+  "bitfield_getpeers_calls": 0,
+  "completed_utc": "2026-11-17T20:11:52.9979591\u002B00:00",
+  "verdict": "FAIL"
+}

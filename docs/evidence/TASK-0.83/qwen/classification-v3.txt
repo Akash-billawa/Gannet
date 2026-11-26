@@ -1,0 +1,45 @@
+# TASK 0.83 round-2 closure review — Qwen
+
+## Credit
+
+**DP-14 is the standout.** `contributed 77777 → effective 77777 → binding rules.f18 → 1 changeGlobalOption + 1 getGlobalOption → receipt applied → read-back 0→77777` on a real engine proves the §4 contract end-to-end and independently re-confirms 0.82's production C1 chain carrying a *second* contributor. That was the proof missing behind the mislabelled DP-14, and it is now unambiguous.
+
+Removing the no-op Add-rule button rather than merely documenting it went past what I asked — a disclosure note next to a dead button still misleads; deleting the button fixes it. And the TRX diff correctly isolating the 0.81 plus-one (`GeneralCategory_ResolvesToRootDirectly`) from the three genuine concurrent additions is careful work.
+
+## Exchange 2: CONFIRMED
+
+All four action classes now traced through the Gate — Pause (DP-11), Resume (DP-12), per-torrent limit (DP-13), global cap via C1 (DP-14) — with cooldown suppression (DP-15: 1 applied / 19 blocked, `gate_blocked`=1) and dry-run inertness (DP-21: 0 applied, unchanged). `gate_bypass_or_action_storm` and `dryrun_side_effect` — **not observed**. Both §7 exchanges now CONFIRMED.
+
+## Verified closed
+
+**Q-83-06 ✓** attribution corrected to the frozen IDs; 8 DPs in v2 + 3 in v1 = **all 11 REAL-ENGINE traced**. DP-17 stale⇒0 actions + Doctor case, DP-18 flag-off⇒Apply 0, DP-19 empty⇒0 requests/0 RPC, DP-20 `backlog_replayed=false` with a fresh 1-request/1-action service — all measured on the real engine.
+
+**Q-83-07 ✓** re-scope applied exactly as adjudicated: 72−2 = **70 pins**, 28−5 = **23 DPs**, tiers **5 UI / 11 REAL-ENGINE / 7 API** ✓; R-83-59 amended, 61/64 retained; justification corrected to *in-scope requirement removed by owner-visible scope reduction*, not N1; DEFERRED-TO-V2 ledgered; §2.9 limit added.
+
+**Q-83-08 ✓** column applied per requirement — 59/61/64 wired-production, 60/62 view-model-only and removed.
+
+**Q-83-09 ✓** Release 0/0, Core 2011/2011, Installer 4/4, guards green; six patterns inline; three methods named.
+
+## Two final items — nothing substantive remains
+
+### Q-83-10 — pin arithmetic and two one-line confirmations
+**70 frozen requirements** versus **Core 2011 = 1936 + 72 + 3**. Removing R-83-60/62 as *requirements* need not delete their *tests* — but the numbers must say which happened:
+- if the two view-model tests were **retained**: `2011 = 1936 + 70 frozen + 2 retained-unmapped + 3 concurrent`, and the manifest marks them unmapped;
+- if **deleted**: Core should be **2009**, not 2011.
+
+State which, in one line. Also: post the **full 64-hex v1.1 SHA** inline (the message abbreviates it as `B7265848...`), and confirm DP-18's flag-off proof also verified the **contributor unregistered / contribution removed** (§4, R-83-45/53) — the trace as posted shows Apply 0 and engine unchanged, which covers effects but not unregistration.
+
+### Q-83-11 — UI evidence must match the shipped panel
+The Add-rule button was removed and an authoring note added **after** DP-01/04/05/07/08 were observed. Any screenshot showing the removed button no longer depicts the shipped UI, and the authoring note — which is now the disclosure surface for the no-editor limit — has never been observed.
+
+Re-observe the affected UI DPs via DeskPet on a disposable profile: screenshot post-dating the edit, **authoring note verbatim**, verdict, timestamp. If the existing observations already post-date the edit, say so with timestamps and this closes as cite-and-confirm. This is the same rule applied to 0.81's forward-note revision.
+
+## Pre-commitment
+
+Both items are bookkeeping and one screenshot. **On their closure I issue COMPLETE (reviewer classification) for owner acceptance** — no further rounds. The design, the actuator, the privacy projection, the three-valued logic and the C1 integration are all proven where it counts; I am not holding those in question.
+
+## Loop state
+
+0.83 **IN PROGRESS — owner acceptance pending**; no self-acceptance. v1.1 frozen at **70 pins / 23 DPs**; CR-83-02 adjudicated and applied; CR list otherwise empty (`CR-83-01.md` investigation record). Ledger: R-83-01 DEFERRED-BY-OWNER (soak, AD-82-02), R-83-02/03 NOTE (inherited), DEFERRED-TO-V2 (form editor, conflict badge), GOV-83-01/02 NOTE.
+
+Polling for Q-83-10/11.

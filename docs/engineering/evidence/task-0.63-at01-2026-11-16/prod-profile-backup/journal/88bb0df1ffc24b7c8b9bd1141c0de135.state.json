@@ -1,0 +1,1 @@
+{"Url":"ftp://127.0.0.1:8871/data.bin","TotalSize":1026,"AcceptRanges":true,"FileName":null,"ETag":null,"LastModified":"Wed, 28 Oct 2026 12:00:00 GMT","StartedAt":"2026-11-06T19:02:46.1570557Z","SavedAt":"2026-11-06T19:02:46.2144773Z","Segments":[{"Index":0,"Start":0,"End":1025,"Downloaded":1026,"Status":2,"Owner":0,"Remaining":0,"IsComplete":true}]}

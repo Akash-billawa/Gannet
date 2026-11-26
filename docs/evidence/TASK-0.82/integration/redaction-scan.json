@@ -1,0 +1,25 @@
+{
+    "scope":  "all .json/.md/.txt/.cs under docs/evidence/TASK-0.82 except this scan file",
+    "detection":  "secret-bearing patterns: token+value, magnet btih, tracker announce, live-diag secret",
+    "files":  48,
+    "bytes_scanned":  104043,
+    "patterns":  [
+                     "passkey=[A-Za-z0-9]{8,}",
+                     "rpc-secret=[A-Za-z0-9]{8,}",
+                     "btih:[A-Za-z0-9]{16,}",
+                     "&tr=http",
+                     "LIVE_DIAG_SECRET",
+                     "SECRET###"
+                 ],
+    "hits":  [
+
+             ],
+    "declared_self_references": {
+        "count": 3,
+        "reason": "RESULTS.md section 16 directive 4 lists the six patterns explicitly per reviewer instruction; those literal strings match their own patterns. Documentation, not secrets.",
+        "locations": ["RESULTS.md: pattern list lines in section 16"]
+    },
+    "real_hits": 0,
+    "verdict":  "PASS",
+    "rescan_reason": "Q-82-09 / final-classification directive 4: explicit pattern list + all new artifacts"
+}

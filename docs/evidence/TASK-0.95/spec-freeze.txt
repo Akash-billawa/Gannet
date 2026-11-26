@@ -1,0 +1,27 @@
+TASK 0.95 — spec freeze record (GOV-95-01/02)
+
+v1.0 (initial author capture, Qwen, 2026-11-22):
+  file: docs/specs/TASK-0.95-SPEC.md
+  SHA256: BCB56A4DD83ABC40C12CE20E1025219EB01BFA8033191E540E81BC7282093282
+  chars: 19102
+  bytes: 19518
+  §5: 50 pins (36 unit Task095ResponsiveToolbarTests.cs + 14 integration Task095IntegrationTests.cs), integration set {06,09,12,15,18,21,24,27,30,33,36,39,42,45}
+  §6: 20 DPs; declared 6 UI / 6 REAL-ENGINE / 8 API and enumerated rows verified ui=6, re=6, api=8 (CR-93-04 lesson applied)
+  §0.4 encoding scan: CLEAN — 7 pattern hits confined to definition line 34.
+  Baseline confirmed from TRX: Core 2766/2766 + Installer 4/4 (2766 = 2717 + 49 Task094 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task095).
+
+§0 binding pass: 1 CR raised before feature code — CR-95-01 (responsive toolbar already shipped: `OnWindowSizeChanged → ToolbarDensityTier → ApplyToolbar` at MainWindow.xaml.cs:213,1591-1629,2212,2233+; DpiChanged event available in WPF but NOT subscribed). Per §0 conflict rule, STOP before code.
+
+F17 note (no CR): namespace A has no F17, but namespace B has F17 = "Peer / tracker inspector (0.58)" (legend line 40). Spec provides namespace + title + task anchoring, so unambiguous; record in binding table.
+
+v1.1 (re-frozen after AD-95-01 re-scope, 2026-11-23):
+  file: docs/specs/TASK-0.95-SPEC.md
+  SHA256: CC3205DDC167FC6E9FE11E505B3939E8086676DFE1BCD270545D48B28938F355
+  chars: 20917
+  bytes: 21356
+  End marker: "End of TASK-0.95-SPEC v1.1."
+  Applied AD-95-01: §1.1/§2.2/§2.3/§2.5 re-scoped to additive UI integration + proof over shipped responsive toolbar; R-95-09 and DP-10 reframed as additive DpiChanged subscription driving the existing path; §2.5 honest limit added; header amended.
+
+GOV-85-03 self-audit on v1.1 (final): §5 = 50 pins (36 unit + 14 integration); §6 = 20 DPs declared 6 UI / 6 REAL-ENGINE / 8 API matching enumerated rows; retained-unmapped none. Baseline Core 2766 + Installer 4 confirmed from TRX. Soak RES-95-01 DEFERRED-BY-OWNER per AD-82-02.
+
+Status: v1.1 frozen; §0 ACCEPTED pending Qwen confirmation; feature code authorization requested.

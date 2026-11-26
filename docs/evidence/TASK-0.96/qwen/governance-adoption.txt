@@ -1,0 +1,16 @@
+TASK 0.96 — governance adoption record
+
+GOV-96-01 author = classifier (Qwen authored spec v1.0, issues final classification).
+GOV-96-02 selection without repo access; conditional on B2/B3/B9 (bound: event source identified, no shipped chart control, composition root to be implemented).
+GOV-83-03 (carried, mandatory) — B9 production composition root + wired-production DP-07.
+GOV-85-03 (carried, standing) — pre-post self-audit (§0.5). §6 declared 6/6/8 == enumerated at v1.0 (CR-93-04 lesson applied).
+
+CR-96-01 (F18 occupied in BOTH legend namespaces) → APPROVED Option 1 (2026-11-23) → AD-96-01. F18 rejected: namespace A Rules (0.83, TASK 0.83) + namespace B Watch folder (0.59). Allocated F26 (free in both; F16→F22 precedent). Spec header + B1 amended; legend namespace-A F26 row + PANEL-SPEED-GRAPH added on disk; title+namespace+task anchored.
+
+CR-96-02 (no shipped speed history / chart control) → APPROVED Option 1 (2026-11-23) → AD-96-02. Re-scoped to ADDITIVE event-driven sampling: subscribe to existing `DownloadRow.PropertyChanged("SpeedText")` (DownloadModels.cs:539,1243,1314,1423-1424, fed by shipped NoteProgress calls), retain bounded ring buffer of HistoryWindowSeconds samples (no timers/polling), render with minimal built-in WPF shapes (Polyline/Canvas) — explicitly NOT a new charting engine/library. R-96-08/16 and DP-07/09 reframed to name the real source; §2.5 honest limit added. Option 2 (graph CANNOT) rejected — additive buffer is genuine value with no polling violation.
+
+B15 baseline confirmed: Core 2815 + Installer 4 (2815 = 2766 + 49 Task095 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task096, not deleted).
+
+Load-bearing build order (Qwen directive): build R-96-09/10 (user-initiated display, no automatic mutation) and R-96-18/45 (reuse existing WPF rendering, no new charting engine) first — the honesty cores.
+
+No self-acceptance; owner acceptance pending.

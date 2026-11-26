@@ -1,0 +1,30 @@
+{
+  "dp79_04_applied": 0,
+  "dp79_04_deferred": 1,
+  "dp79_04_changed_keys": [],
+  "dp79_04_verdict": "PASS",
+  "dp79_05_accepted": true,
+  "dp79_05_stored": true,
+  "dp79_06_rejected": true,
+  "dp79_06_block_findings": [
+    "remove-control-file"
+  ],
+  "dp79_06_linter_runs": 4,
+  "dp79_05_verdict": "PASS",
+  "dp79_06_verdict": "PASS",
+  "dp79_07_has_passkey": false,
+  "dp79_07_has_proxy_secret": false,
+  "dp79_07_has_scheme_host_port": true,
+  "dp79_07_verdict": "PASS",
+  "dp79_09_active_after_restart": "imp-ok",
+  "dp79_09_verdict": "PASS",
+  "dp79_11_failed": 1,
+  "dp79_11_download_before": "0",
+  "dp79_11_download_after": "1048576",
+  "dp79_11_upload_before": "0",
+  "dp79_11_upload_after": "0",
+  "dp79_11_rollback_events": 1,
+  "dp79_11_verdict": "PASS",
+  "dp79_15_scan_hits": [],
+  "dp79_15_verdict": "PASS"
+}

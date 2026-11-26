@@ -1,0 +1,11 @@
+ACTIVE: [
+  {
+    "completedLength": "0",
+    "gid": "fff7a5ae77afcaf9",
+    "infoHash": "a46cef80d1dea406d82bcea995fe364c3feb1935",
+    "status": "active",
+    "totalLength": "3328"
+  }
+]
+WAITING: []
+GID fff7a5ae77afcaf9 follow-torrent='mem' check-integrity='false' bt-save-metadata='true'

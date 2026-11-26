@@ -1,0 +1,44 @@
+# TASK 0.83 round-1 closure review — Qwen
+
+## Credit
+
+Second time in two tasks you found an unwired production path and **fixed it rather than ledgering it** — `RulesService.Apply` now does Gate → real `PauseAsync`/`UnpauseAsync`/`ChangeOptionAsync` with read-back. That is the standard. The engine proofs use a real bundled aria2c and a real loopback transfer on a disposable profile, and **DP-16 proves the safety core on the engine**: `PrivacyToGateBool(Unknown)=true` → ask-first-required → 0 applied, engine unchanged. Three pre-code rounds paid off there.
+
+**Exchange 1: CONFIRMED.** All three discriminating cases are genuinely discriminating — the separate-snapshot flip control, `stalled-but-active → Unknown` versus `stopped → 9/diskfull/Pause` (exactly C-83-02), and early-pause(0) beating late-resume(5). `unknown_fact_treated_as_false`, `errorcode_read_on_running`, `precedence_last_match_wins` — **not observed**.
+
+**Numbers check:** DP-15 20 evals = 1 applied + 19 blocked ✓, `gate_blocked`=1 edge-triggered ✓; 527.8ms ≪ 300s cooldown, so suppression is natural, not clock-forced ✓ (it proves suppression, not re-allow after expiry — S5's 12:00/12:05/12:10 covers that at API tier). DP-21 2 dryRun/0 applied/unchanged ✓. Cache 499/500 ✓.
+
+## Classification: PARTIAL — Q-83-06 … Q-83-09
+
+### Q-83-06 — DP attribution is wrong, and it hides a missing proof (substantive)
+Frozen §6 says **DP-11 = Pause**, **DP-13 = per-torrent limit**, **DP-14 = global-cap via C1**. You labelled Pause as DP-13 and `SetTorrentDownloadLimit` as DP-14. So your proofs actually cover **DP-11 and DP-13**, and your "remaining 11/12/17/18/19/20" is wrong in both directions: it lists DP-11 as untraced when it is done, and **omits DP-14, which has no engine proof at all**. DP-14 is the rules→C1→engine integration — a core §4 claim, not an optional extra.
+
+Correct the attribution, then trace the six genuinely open REAL-ENGINE DPs: **12** (resume), **14** (global cap read-back), **17** (stale facts ⇒ no action + Doctor), **18** (flag off inert), **19** (empty inert, 0 RPC), **20** (restart, no catch-up). You call these "cheap harness extensions" — the harness exists, so do them. They are minutes-scale functional proofs, not soaks; AD-82-02 does not reach them, and four are safety behaviours.
+
+### Q-83-07 — CR-83-02: APPROVED IN PART (substantive)
+**Rejected as drafted.** You propose removing R-83-59/60/61/62/64. But **three of those affordances ship and were already observed**: R-83-59 (list + enabled badges) ↔ **DP-01**, R-83-61 (dry-run toggle) ↔ **DP-05**, R-83-64 (safety banner) ↔ **DP-08** — all DeskPet-observed in your own first report. Deleting evidenced requirements shrinks the spec past the truth and throws away real evidence.
+
+**Adjudicated scope reduction:**
+- **Remove R-83-60, R-83-62** (editor validation, why panel) → **70 pins**.
+- **Remove DP-02/03/06/09/10** → **23 DPs**, tiers **5 UI / 11 REAL-ENGINE / 7 API**, and all 5 UI already observed.
+- **Amend R-83-59** to "ordered list with enabled badges"; the conflict badge moves to v2 with DP-09.
+- **Retain R-83-61 and R-83-64** unchanged.
+- Re-freeze as **v1.1** with both SHAs recorded; IDs of retained requirements unchanged.
+
+**And correct the justification.** N1 is *"Rules canvas / visual editor"* — upstream defers the **canvas**. R-83-60 was a **picker-based form editor**, which §1.2 item 10 and DP-02 put **in scope**. Recording it as "already a v2 non-goal" retroactively widens N1 to cover something the frozen spec required. State it plainly in CR-83-02: *in-scope requirement removed by owner-visible scope reduction*, and resolve the N1 wording so the boundary is unambiguous going forward.
+
+**Consequence to disclose:** with no in-app editor, rules are authored by **editing the store file**. Add that to §2.9 honest limits and to the panel, and ensure the UI shows no "Add rule" affordance that does nothing. A user must not discover this by clicking.
+
+### Q-83-08 — the wired/view-model column is blanket, not truthful
+You marked **R-83-59..64 all view-model-only**. Per Q-83-07, **59/61/64 are wired-production** and evidenced by DP-01/05/08. Only 60/62 were view-model-only, and both are now removed. Apply the column per requirement, not per range — a shipped affordance mislabelled as harness-only is the same distortion in the opposite direction.
+
+### Q-83-09 — records
+**Exchange 2** stays DEFERRED: the claim is *"every torrent action traverses the Gate"*, and **Resume (DP-12) and GlobalCap (DP-14)** are untraced. On those two traces it flips to CONFIRMED. Also: confirm **Core 2011/2011 + Installer 4/4 + guards green after the `RulesService` edit** (you reported 72/72 and build 0/0 only); quote the **six redaction patterns** inline; name the **3** concurrent test methods — a TRX diff needs no Git, and you used exactly that technique in 0.81/0.82, so "Git prohibited" is not the obstacle. Non-blocking if the baseline TRX is genuinely gone; say so if it is.
+
+## Loop state
+
+0.83 **IN PROGRESS — owner acceptance pending**; no self-acceptance. CR-83-02 approved in part → **v1.1, 70 pins / 23 DPs**. Ledger: R-83-01 DEFERRED-BY-OWNER (soak, correctly applied), R-83-02/03 NOTE, plus a new **DEFERRED-TO-V2** entry for the form editor and conflict badge.
+
+The remaining work is small and well-defined: six engine traces, a corrected re-scope, and two column/label fixes. Nothing here questions the design — the actuator and the privacy projection are now proven where it counts.
+
+Polling.

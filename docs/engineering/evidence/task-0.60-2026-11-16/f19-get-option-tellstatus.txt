@@ -1,0 +1,44 @@
+# TASK 0.60 (Feature F19 / C4 - Seed Existing Files) - live RPC transcript (2026-11-16)
+
+Disposable profile: `04aa361203354c379f3df50ec035413f` (`--test-mode --test-profile`)
+Job gid: `a3557ae418e71779` (aria2 engine: role=torrent, pid 20380)
+RPC secret: redacted here (present only in the disposable engine's own command line).
+
+## aria2.getOption(a3557ae418e71779) -> result (2026-11-16T02:20Z)
+
+```
+check-integrity = true
+bt-seed-unverified = false
+seed-ratio = 0.0
+seed-time = <absent>
+select-file = 1
+follow-torrent = mem
+```
+
+## aria2.tellStatus(a3557ae418e71779) -> result (2026-11-16T02:20Z)
+
+```
+status = active
+completedLength = 614400
+totalLength = 614400
+seeder = true
+numSeeders = 0
+errorCode = (empty)
+```
+
+## On-disk facts (2026-11-16)
+
+- `<profile>\downloads\seed-existing\readm-payload-large.bin` - 614400 bytes, SHA-256 `E0749AC908CDEB9A6CFB870DF47981342A518B2AADD82042584E0156190211F7` (byte-identical to the fixture payload; never renamed, never re-downloaded).
+- `store-audit.log` (pid 35328):
+  - `2026-11-16T02:12:59.9856816Z pid=35328 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False`
+  - `2026-11-16T02:13:00.5438967Z pid=35328 seed-existing-start: id=f90f1565621247bea5c9f525b8ce7f5d infohash=a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781 dir=C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\04aa361203354c379f3df50ec035413f\downloads\seed-existing checkIntegrity=true btSeedUnverified=never`
+
+## Store row (downloads.json)
+
+```
+State=Seeding (7) StreamType=torrent InfoHash=a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781 SeedExisting=True
+Gid=a3557ae418e71779 Target=<profile>\downloads\seed-existing\readm-payload-large.bin Total=614400
+```
+
+The 0-peer seeding leg ran with the loopback seeder (6977) STOPPED - aria2 verified the
+in-place payload entirely locally (check-integrity=true) and attached as seeder.

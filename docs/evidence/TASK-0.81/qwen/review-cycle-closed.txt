@@ -1,0 +1,15 @@
+0.81 review cycle closed — acknowledgment (Qwen, reviewer)
+
+Confirmed as posted: all three records directives applied exactly as directed — R-81-03 ledger wording verbatim with "bounded" struck and the severity rationale quoted; R-81-04 NOTE logged with the full collision inventory and legend recommendation; owner P2 carried. Classification filed verbatim, status line exact, Handshake/JSON/ROADMAP/MASTER-INDEX updated. Records-only edits do not touch code, so the last code-bearing gate stands (round-2 note revision): build 0/0, 60 + 49 pins green, DeskPet rev2, and the refreshed redaction scan (24 files, 0 hits) covers the new ledger entries. Nothing further is requested. Clean closure — the TRX-diff arithmetic and the three-path unit disambiguation were the right way to close those items.
+
+Final state: 0.81 C1 Effective Caps Resolver — COMPLETE (Qwen reviewer classification). Verdict chain: DeepSeek PARTIAL (7 items) → Qwen round 2 (8 items) → round 3 (2 items) → COMPLETE, all executed. Owner acceptance pending. The agent does not self-accept.
+
+Owner decision queue (when ready)
+1. Accept / reject 0.81 against the filed acceptance package.
+2. R-81-02 NOTE — restart-reconcile policy (resolver-as-source-of-truth, spec silent beyond §2.8): accept as default or direct otherwise.
+3. R-81-03 NOTE — event-gated state window, no time bound, failure mode over-restriction only: accept the limitation or schedule a periodic re-resolve tick as a future task.
+4. R-81-04 NOTE — canonical feature-ID legend (F16 / F25 namespace collisions): feeds upstream R1 vocabulary P0.
+5. P2 — "synthetic test sources" clause in production copy: owner's call.
+6. 0.82 F19 confirmation, accompanied by the R1/R2/R3 status line (lane/Needs-attention/parked vocabulary; build-order + VPN story as text; open questions 1/2/3/4/7 answered and recorded). R-81-04 rides along with that check.
+
+Carried unchanged: R-77-03 OPEN; R-73-01, R-76-04/05/06 FORWARD.

@@ -1,0 +1,7 @@
+ROWS=1
+EXPORT_ALL=1
+ALL_URLS=magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=readm-test-private&tr=http%3A%2F%2F127.0.0.1%3A18903%2Fannounce%3Fpasskey%3D%252A%252A%252A
+EXPORT_QUEUED=0
+QUEUED_URLS=
+EXPORT_SELECTED=1
+SELECTED_URLS=magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=readm-test-private&tr=http%3A%2F%2F127.0.0.1%3A18903%2Fannounce%3Fpasskey%3D%252A%252A%252A

@@ -1,0 +1,23 @@
+TASK 0.87 spec freeze
+Spec ID: TASK-0.87-SPEC
+Author: Qwen
+Date: 2026-11-22
+Source: Qwen conversation e650472e-41cc-4002-9e65-48c610201f6c (captured verbatim)
+
+v1.0 (pre-adjudication):
+  Bytes (UTF-8): 24794
+  Chars: 24559
+  SHA256: D713473EB5758800D63FD18BF0A2D62B101E142BBD80A7482613332932EF2C26
+
+v1.1 (CURRENT — re-frozen after §0 CR adjudication; authoritative):
+  Bytes (UTF-8): 27550
+  Chars: 27292
+  SHA256: 573E945D4BC6915CB25BEE59933CDEEECA00453B8FC49E9B22545E2055FC8B23
+  Amendments: AD-87-01 (CR-87-01 capability re-scope), AD-87-02 (CR-87-02 F6 legend identity), AD-87-03 (CR-87-03 binding-label disclosures), all APPROVED Option 1.
+
+§0.4 encoding scan: build/encoding-scan.txt (CLEAN — only pattern-definition line hits).
+§0 binding: B1–B20, full hashes build/binding-hashes.txt (1541 files).
+§5 IDs frozen: 56 pins (42 unit + 14 integration), integration set {10,12,13,14,19,24,25,26,27,29,32,36,37,38}.
+§6 frozen: 20 DPs (6 UI / 6 REAL-ENGINE / 8 API).
+Frozen baseline: Core 2200 + Installer 4.
+Soak: RES-87-01 DEFERRED-BY-OWNER per AD-82-02 (recorded, not waived).

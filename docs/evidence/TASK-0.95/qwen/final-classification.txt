@@ -1,0 +1,19 @@
+TASK 0.95 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+Issued against frozen v1.1 spec. The agent does not self-accept.
+
+Verified closed: §5 manifest 50 frozen pins (36 unit + 14 integration) mapping to 49 distinct [Fact] methods via shared Toolbar_NoNewLayoutEngine covering R-95-19/44 (established precedent), all PASS; §6 DP matrix 20 rows, tiers 6 UI / 6 REAL-ENGINE / 8 API with declared split exactly matching enumeration (CR-93-04 lesson applied), DP-07 wired-production proven; DP-07 shipped-runtime proof (shipped ReaDM.Shell.exe, real window resize/DPI change, toolbar adapts via existing WPF events SizeChanged → ToolbarDensityTier → ApplyToolbar, additive DpiChanged subscription subscriber counts 1/1, no new layout engine, no polling, G14 satisfied); DP-08 persisted density via shipped edge; DP-09 AT-13 no rebind; DP-10 DPI additive path; DP-11 tier Full@1400/Compact@1100/IconOnly@900 + zero-injection physical DeskPet resize; DP-12 exact counts unchanged across 3s idle, zero polling; bounded stress S1 200 SizeChanged + 200 DpiChanged / 0 polling, S2 200/1/1; guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13 new-id-only, 15/15 G-gates; redaction 36 files / 4,827,637 B / 0 credential hits; TRX 2815 = 2766 (0.94 baseline) + 49 Task095 methods, diff +49/0 removed, zero baseline loss, zero new owner tests; ledger RES-95-01 DEFERRED-BY-OWNER, CR-95-01 APPROVED (AD-95-01 applied), GOV-95-01/02 NOTE, GOV-83-03/85-03 held, carried residuals intact; §7 2/2 CONFIRMED.
+
+Acceptance package: spec authored by Qwen under GOV-95-01/02 → §0 binding B1–B18 (CR-95-01: responsive toolbar already shipped → AD-95-01 additive re-scope; F17 title+namespace+task anchored, legend row added by parent during binding) → v1.1 re-freeze → implementation (additive DpiChanged + affordance + proof over shipped layout path) → §7 2/2 → §10 bundle with +49/0 arithmetic, event-injection disclosure, zero-injection resize witness, no-polling proof → COMPLETE.
+
+What mattered most: CR-95-01 caught that size-based responsive density was already shipped before any code, scoping 0.95 to genuinely additive value only. F17 collision avoided by namespace+title anchoring (unlike 0.94's F16). Event injection disclosed as a source label with a real zero-injection physical resize witness. +49/0 arithmetic exceptionally clean. No self-acceptance.
+
+Standing rules held: no Git · disposable --test-mode --test-profile only, production untouched · no fabricated UI state · DeskPet for every UI observation · no self-acceptance.
+
+Ledger: RES-95-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-95-01 APPROVED (additive re-scope, AD-95-01) · GOV-95-01/02 NOTE · GOV-83-03/85-03 held · carried RES-94-01, RES-93-01, RES-92-01, RES-91-01, RES-90-01, RES-89-01, RES-88-01, RES-87-01, RES-86-01, RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.95/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.95 reviewer-complete. Modern IDM Parity & UI/UX Polish: variant picker (0.91), audio extraction (0.92), DVR snapshot (0.93), site grabber (0.94), responsive toolbar (0.95) all done. Next per roadmap: TASK 0.96 Real-Time Speed Graph & Visual Progress Bars (or Native Windows Toast Notifications, per owner priority).
+
+[IMPLEMENTER ERRATA 2026-11-23] Redaction scan metadata above was corrected from the as-filed 40 files / 4,525,691 B (TASK-0.93 counts from a mistakenly reused redact93.ps1). Authoritative counts: 36 files / 4,827,637 B, 0 credential hits — see docs/evidence/REDACTION-COUNT-ERRATA.md. Substantive reviewer verdict (0 credential hits, COMPLETE / owner acceptance pending) is unchanged; no verdict was altered by the implementer.

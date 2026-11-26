@@ -1,0 +1,331 @@
+{
+  "schema": "TASK-0.84/REAL-ENGINE/v1",
+  "tier": "REAL-ENGINE",
+  "generated_utc": "2026-11-22T06:27:47.9275688+05:30",
+  "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\Q84-engine-fd3730ac",
+  "dp": {
+    "DP-10": {
+      "claim": "DP-10: real connection pressure (budget below observed real connections) => SOFT -j contribution => C1 resolved => engine max-concurrent-downloads lowered, read back.",
+      "measured": {
+        "observed_real_connections": 4,
+        "configured_budget": 3,
+        "engage_level": "Brake",
+        "connection_pressure": true,
+        "brake_contribution": 2,
+        "effective_concurrent_from_C1": 2,
+        "binding_sources": [
+          "watchdog.f25"
+        ],
+        "service_is_subscribed": true,
+        "evaluation_count": 2,
+        "contributor_is_registered": true,
+        "change_global_calls": 1,
+        "changed_options": [
+          "max-concurrent-downloads"
+        ]
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "16",
+        "max-concurrent-downloads_after": "2",
+        "receipt_status": "applied",
+        "receipt_readback": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "Engine option value measured on bundled aria2c; snapshot dwell driven by injected clock (disclosed). Harness-composed Core service, NOT shipped wiring.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-11": {
+      "claim": "DP-11: pressure cleared => watchdog actively withdraws (no expiry reliance) => C1 resolves unconstrained HARD -j => engine restored, read back.",
+      "measured": {
+        "observed_real_connections": 4,
+        "release_budget": 400,
+        "level_after_release": "Normal",
+        "contribution_after_release_null": true,
+        "effective_concurrent_after_release": 16,
+        "contributor_is_registered": true,
+        "contribution_value": null
+      },
+      "readback": {
+        "max-concurrent-downloads_braked": "2",
+        "max-concurrent-downloads_restored": "16"
+      },
+      "tier": "REAL-ENGINE",
+      "baseline_provenance": "DP-11 is a SEPARATE harness run from DP-09, not a continuation of it. Its pre-brake effective -j = 16 was set by the harness FixedHardProvider (HARD provider, source_id 'fixed-hard', wdengine/Program.cs class FixedHardProvider, scenario NewScenario(hardJ:16, fixedHard:true)). DP-09's pre-brake -j = 5 was the shipped engine's default (no HARD/MEDIUM contributor). Release restored the PRIOR effective in each run: DP-11 2 -> 16 (its own baseline); DP-09's release path is covered by DP-11's withdrawal proof, not by a 5-readback in this artifact. The two runs must not be composed into one 5 -> 2 -> 16 sequence.",
+      "reason": "Active withdrawal proven by contributor state and engine read-back; release dwell driven by injected clock (disclosed). Separate baseline from DP-09 (see baseline_provenance).",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-12": {
+      "claim": "DP-12: under connection pressure the §2.5 -j-only decision holds: NO write to max-overall-download-limit/upload-limit (proven by engine read-back).",
+      "measured": {
+        "connection_pressure": true,
+        "download_contribution_present": false,
+        "upload_contribution_present": false,
+        "changed_options_during_brake_apply": [
+          "max-concurrent-downloads"
+        ],
+        "change_global_calls": 1
+      },
+      "readback": {
+        "max-overall-download-limit_before": "123456",
+        "max-overall-download-limit_after": "123456",
+        "max-overall-upload-limit_before": "654321",
+        "max-overall-upload-limit_after": "654321"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "Absence of writes proven by unchanged engine read-back and by the exact option name passed to changeGlobalOption.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-13": {
+      "claim": "DP-13: B7 absent => no working-set provider. Memory ladder configured-but-unknown => Degraded (never Healthy) and no memory speed-write; default config ships the ladder disabled-and-disclosed (connection-only coverage).",
+      "measured": {
+        "configured_unknown_status": "Degraded",
+        "configured_unknown_signals": [
+          "workingSetBytes:unknown"
+        ],
+        "configured_enabled_ladders": [
+          "connection",
+          "memory"
+        ],
+        "configured_memory_speed_contribution_present": false,
+        "default_enabled_ladders": [
+          "connection"
+        ],
+        "default_status": "Healthy",
+        "default_working_set_reported": "Unknown (not monitored on this build)"
+      },
+      "readback": {
+        "note": "No engine option is written by the memory ladder under Unknown pressure; connection ladder read-back is evidenced in DP-10..12.",
+        "max-overall-download-limit": "123456"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "Signal-health honesty is evaluated against the real API; engine read-back confirms no memory speed write occurred.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-14": {
+      "claim": "DP-14: SOFT never raises. A user HARD -j cap lower than the brake value wins C1 min-of-constraints; engine read-back stays at HARD.",
+      "measured": {
+        "soft_brake_value": 4,
+        "user_hard_value": 2,
+        "effective_concurrent_from_C1": 2,
+        "binding_sources": [
+          "user-explicit"
+        ],
+        "hard_provider": "user-explicit"
+      },
+      "readback": {
+        "max-concurrent-downloads_after": "2",
+        "expected_hard": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "Cross-class composition proven on the real engine with HARD < SOFT brake value.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-15": {
+      "claim": "DP-15: master off => contributor unregistered AND contribution removed (reported SEPARATELY, 0.83 R-83-04); engine unchanged.",
+      "measured": {
+        "Registered": false,
+        "contribution_value": null,
+        "contribution_object_null": true,
+        "watchdog_in_resolver_contribution_snapshot": false,
+        "status": "Idle",
+        "level": "Normal"
+      },
+      "readback": {
+        "max-concurrent-downloads_before_master_off": "2",
+        "max-concurrent-downloads_after_master_off": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "Registered and contribution value reported separately; engine option unchanged proves inertness.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-16": {
+      "claim": "DP-16: UseCapResolver=false => the apply path is inert (mirrors SettingsService.TickResolvedCaps early return); no fallback direct write; engine unchanged.",
+      "measured": {
+        "UseCapResolver": false,
+        "connection_pressure": true,
+        "contribution_published": 2,
+        "change_global_calls": 0
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "2",
+        "max-concurrent-downloads_after": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "Flag semantics mirror the shipped apply gate; engine read-back proves no direct fallback write.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-17": {
+      "claim": "DP-17: engine not running => Idle, Normal, no contribution; engine option unchanged.",
+      "measured": {
+        "snapshot_engine_running": "False (injected snapshot field; harness engine is actually alive)",
+        "status": "Idle",
+        "level": "Normal",
+        "connection_pressure": false,
+        "contribution_count": 0,
+        "contribution_value": null
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "2",
+        "max-concurrent-downloads_after": "2"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "engineRunning is a real snapshot field injected as False (engine-down state simulated); engine option read-back is real and unchanged.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-18": {
+      "claim": "DP-18: restart with fresh state => no stale brake replay; current (cleared) pressure re-evaluated; engine restored to current resolved value.",
+      "measured": {
+        "fresh_service_evaluation_count": 1,
+        "fresh_level": "Normal",
+        "fresh_contribution_count": 0,
+        "fresh_contribution_value": null,
+        "braked_effective_before_restart": 2,
+        "effective_after_restart": 16,
+        "simulation_note": "Restart simulated by a fresh WatchdogService/CapResolver/store with fresh dwell state; production carries no persisted brake replay queue."
+      },
+      "readback": {
+        "max-concurrent-downloads_braked_before_restart": "2",
+        "max-concurrent-downloads_after_restart": "16"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "No replay: fresh evaluation yields no contribution; engine option read-back shows the brake was cleared, not re-applied.",
+      "verdict": "PASS",
+      "composition": "harness"
+    },
+    "DP-09": {
+      "claim": "DP-09 (GOV-83-03/G14): SHIPPED ReaDM.Shell.exe + REAL torrent => watchdog.f25 SOFT registered in live C1, real connections >= budget, caps.computed binds watchdog.f25, caps.applied(max-concurrent-downloads, cause=resolver), and engine read-back == brake value. Harness composition is NOT used.",
+      "measured": {
+        "shipped_executable": "C:\\REA\\ReaDM\\src\\ReaDM.Shell\\bin\\Release\\net8.0-windows\\ReaDM.Shell.exe",
+        "launched": true,
+        "process_id": 44812,
+        "cli": "--test-mode --test-profile <disposable> --smoke-url http://127.0.0.1:<port>/payload.torrent --smoke-dir <profile>/downloads --smoke-info",
+        "disposable_profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c43cc4977dba4dc396e17f62d372680c",
+        "torrent_sha256": "230B5BB4228FD6B33883DA1558495B422F98EFCA51FEFFA9C149C7DCBBA2D8BF",
+        "torrent_web_seed": "http://127.0.0.1:39645/payload.bin",
+        "torrent_tracker": "http://127.0.0.1:39645/announce",
+        "seeded_watchdog_config": {
+          "ConnectionBudget": 1,
+          "MasterEnabled": true,
+          "EngageDwellMs": 1000,
+          "BrakeMaxConcurrent": 2
+        },
+        "torrent_probe": "own-engine torrent probe: gid=6bc9493b304cabc5 status=active connections=1 webseed=http://127.0.0.1:39645/payload.bin tracker=http://127.0.0.1:39645/announce",
+        "shipped_engine_rpc": {
+          "port": 32870,
+          "pid": 47332,
+          "rpc_error": null,
+          "discovery": "Win32_Process.CommandLine of the shipped app's aria2c child, anchored on the disposable profile path (--rpc-listen-port / --rpc-secret)"
+        },
+        "shipped_torrent_gid": "c946d8bfb8af4a97",
+        "shipped_torrent_status": "active",
+        "real_observed_connections_shipped_engine": 1,
+        "connection_source": "SHIPPED app's own aria2c via JSON-RPC aria2.tellActive (NOT harness-composed)",
+        "rpc_samples": [
+          "2026-11-22T00:56:58.4400297+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:56:58.9506051+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:56:59.4594881+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:56:59.9668685+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:00.4794652+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:00.9960304+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:01.5026542+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:02.0160219+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:02.5332164+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:03.0465645+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:03.5547245+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:04.0617559+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:04.5935251+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:05.1009424+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:05.6200546+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:06.1289593+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=5",
+          "2026-11-22T00:57:06.6349801+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=2",
+          "2026-11-22T00:57:07.1427808+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=2",
+          "2026-11-22T00:57:07.6531058+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=2",
+          "2026-11-22T00:57:08.1595144+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=2"
+        ],
+        "caps.contributor_registered(watchdog.f25/SOFT)": [
+          "2026-11-22T00:56:55.1963406+00:00 source_id=watchdog.f25 priority=SOFT"
+        ],
+        "(a) caps.computed binding=watchdog.f25": [
+          "2026-11-22T00:57:00.6420874+00:00 concurrent=2 binding_concurrent=[\"watchdog.f25\"] binding_sources=[\"watchdog.f25\"]"
+        ],
+        "(b) caps.applied(max-concurrent-downloads)": [
+          "2026-11-22T00:57:06.2063884+00:00 option=max-concurrent-downloads new=2 cause=resolver"
+        ],
+        "(c) settings.global_applied read-back": [
+          "2026-11-22T00:57:06.1909594+00:00 option=max-concurrent-downloads intended=2 read_back=2 status=applied cause=resolver"
+        ],
+        "watchdog.* events": [],
+        "stderr_tail": null
+      },
+      "readback": {
+        "max-concurrent-downloads_before": "5",
+        "max-concurrent-downloads_after_rpc": "2",
+        "brake_value_from_caps.applied": "2",
+        "read_back_value_from_settings.global_applied": "2",
+        "direct_rpc_sample_at_brake": "2026-11-22T00:57:43.5372768+00:00 connections=1 status=active gid=c946d8bfb8af4a97 max-concurrent-downloads=2",
+        "proof_c": "2026-11-22T00:57:06.1909594+00:00 option=max-concurrent-downloads intended=2 read_back=2 status=applied cause=resolver",
+        "source": "SHIPPED app engine JSON-RPC aria2.getGlobalOption AND its own settings.global_applied journal read_back"
+      },
+      "tier": "REAL-ENGINE",
+      "reason": "SHIPPED-app proof complete: real torrent produced 1 connections on the shipped engine; all three journal/RPC evidence classes (a) caps.computed binding, (b) caps.applied cause=resolver, (c) engine read-back=2 were captured from the SHIPPED app's own journal/engine. Disclosed: watchdog config (budget/dwell) is pre-seeded test setup; connections and engine state are real.",
+      "verdict": "PASS",
+      "tier_qualifier": "shipped composition root (SHIPPED app journal + engine RPC; no harness composition)",
+      "scope_note": "Web-seed-only real .torrent; observed connections=1 from the shipped engine's own TellStatus poll; budget seeded to 1; all numbers measured at runtime.",
+      "production_driver": "DownloadManager.EnginePollHook from real TellStatus poll (background thread, off UI thread); no UI DispatcherTimer drives the watchdog."
+    }
+  },
+  "honesty_notes": [
+    "ALL numbers (connections, engine version, option read-backs, counts, timings) are measured at runtime by this harness; none is a hard-coded expectation.",
+    "The engine is the REAL bundled aria2c 1.37.0 driven through ReaDM.Core.Engine.Aria2Engine; the transfer is a REAL loopback HTTP payload with a real active gid.",
+    "G5: pressure is induced by LOWERING WatchdogConfig.ConnectionBudget BELOW the observed real TellStatusAsync 'connections' value. No connection count is fabricated.",
+    "DP-10..18 SIMULATE only the passage of time (injected DateTimeOffset 'now') so engage/release dwells elapse deterministically; each evaluation REBUILDS the ResourceSnapshot from the REAL observed connection count with as-of = injected now.",
+    "DP-10..18 apply through the REAL chain CapResolver -> CapApplyService -> GlobalApplier -> engine.ChangeGlobalOptionAsync and read back with engine.GetGlobalOptionAsync. The watchdog itself issues 0 RPC and 0 direct Gate calls (it only publishes to C1).",
+    "DP-09 uses NO harness composition: the shipped ReaDM.Shell.exe is launched with --test-mode --test-profile and its OWN observer-journal.db is inspected for caps.contributor_registered(source_id=watchdog.f25, priority=SOFT) written by the shipped SettingsService ctor.",
+    "Harness-composed WatchdogService instances (DP-10..18) are NOT claimed as shipped-app wiring; DP-09 is the only shipped-wiring claim.",
+    "DP-09 was re-run against the SHIPPED app with a REAL .torrent (web seed + stub tracker). The watchdog CONFIG (budget/dwell) is pre-seeded test setup; connections, C1 events and engine read-back are all real and were captured from the SHIPPED app's own aria2c/JSON-RPC and journal.",
+    "DP-09 was re-run against the SHIPPED app with a REAL .torrent (web seed + stub tracker). The watchdog CONFIG (budget/dwell) is pre-seeded test setup; connections, C1 events and engine read-back are all real and were captured from the SHIPPED app's own aria2c/JSON-RPC and journal."
+  ],
+  "engine": {
+    "executable": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\wdengine\\bin\\Debug\\net8.0-windows\\aria2c.exe",
+    "version": "1.37.0",
+    "pid": 15568,
+    "role": "Torrent",
+    "endpoint": "http://127.0.0.1:63032/jsonrpc",
+    "log_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\Q84-engine-fd3730ac\\aria2.log"
+  },
+  "real_transfer": {
+    "listener_prefix": "http://127.0.0.1:39573/",
+    "payload_bytes": 8388608,
+    "gid": "6df98115db88b09f",
+    "status": "active",
+    "observed_connections_from_TellStatus": 4,
+    "measurement": "ReaDM sum over real aria2 TellStatusAsync(gid).connections; NOT fabricated"
+  },
+  "engine_baseline_readback": {
+    "max-concurrent-downloads": "16",
+    "max-overall-download-limit": "123456",
+    "max-overall-upload-limit": "654321"
+  },
+  "dp_pass_count": 10,
+  "dp_total": 10,
+  "overall_verdict": "PASS",
+  "dp09_run_utc": "2026-11-22T06:27:47.9275956+05:30",
+  "dp09_profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c43cc4977dba4dc396e17f62d372680c",
+  "harness_error": "System.Net.Http.HttpRequestException: No connection could be made because the target machine actively refused it. (127.0.0.1:44770)\r\n ---> System.Net.Sockets.SocketException (10061): No connection could be made because the target machine actively refused it.\r\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.ThrowException(SocketError error, CancellationToken cancellationToken)\r\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.System.Threading.Tasks.Sources.IValueTaskSource.GetResult(Int16 token)\r\n   at System.Net.Sockets.Socket.<ConnectAsync>g__WaitForConnectWithCancellation|285_0(AwaitableSocketAsyncEventArgs saea, ValueTask connectTask, CancellationToken cancellationToken)\r\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\r\n   --- End of inner exception stack trace ---\r\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\r\n   at System.Net.Http.HttpConnectionPool.ConnectAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\r\n   at System.Net.Http.HttpConnectionPool.CreateHttp11ConnectionAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\r\n   at System.Net.Http.HttpConnectionPool.AddHttp11ConnectionAsync(QueueItem queueItem)\r\n   at System.Threading.Tasks.TaskCompletionSourceWithCancellation`1.WaitWithCancellationAsync(CancellationToken cancellationToken)\r\n   at System.Net.Http.HttpConnectionPool.SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, Boolean async, Boolean doRequestAuth, CancellationToken cancellationToken)\r\n   at System.Net.Http.RedirectHandler.SendAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\r\n   at System.Net.Http.HttpClient.<SendAsync>g__Core|83_0(HttpRequestMessage request, HttpCompletionOption completionOption, CancellationTokenSource cts, Boolean disposeCts, CancellationTokenSource pendingRequestsCts, CancellationToken originalCancellationToken)\r\n   at WdShipProofs.Program.Rpc(Int32 port, String secret, String method, Object[] extra) in C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\wdship\\Program.cs:line 508\r\n   at WdShipProofs.Program.Main() in C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\wdship\\Program.cs:line 266",
+  "dp09_note": "Final run COMPLETE: DP-09 PASS (REAL-ENGINE tier, shipped composition-root qualifier). The harness_error field above is retained verbatim from an EARLIER failed iteration and is NOT the final verdict; the final shipped-app run used the web-seed torrent and produced the evidence in dp.DP-09.",
+  "torrent_probe": {
+    "note": "own-engine torrent probe: gid=6bc9493b304cabc5 status=active connections=1 webseed=http://127.0.0.1:39645/payload.bin tracker=http://127.0.0.1:39645/announce",
+    "verdict": "PASS",
+    "reason": "A real .torrent with an HTTP web seed produced real aria2 connections before the shipped-app attempt."
+  },
+  "tier_qualifier": "shipped composition root",
+  "scope_note": "DP-09: a real web-seed-only .torrent produced connections=1 on the shipped engine; ConnectionBudget was pre-seeded to 1, so the observed connection is genuine pressure. Every count and read-back is measured at runtime; no fixture runtime state."
+}

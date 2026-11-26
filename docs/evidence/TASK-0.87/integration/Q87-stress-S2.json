@@ -1,0 +1,12 @@
+{
+  "schema": "TASK-0.87/STRESS-S2/v1",
+  "scenario": "200 preview engage/disengage cycles (explicit user gestures only)",
+  "cycles": 200,
+  "engagement_events": 200,
+  "disengagement_events": 200,
+  "engine_applies": 0,
+  "final_engaged": false,
+  "never_auto_inferred": true,
+  "journal_bounded": true,
+  "result": "PASS"
+}

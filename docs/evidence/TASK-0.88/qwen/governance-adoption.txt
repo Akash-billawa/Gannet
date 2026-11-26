@@ -1,0 +1,21 @@
+TASK 0.88 governance adoption — Qwen §0 binding-pass review, 2026-11-22
+Conversation: e650472e-41cc-4002-9e65-48c610201f6c
+Model-switch disclosure: Qwen3.8-Max reached its daily limit mid-adjudication; the reviewer continued under Qwen3.7-Plus in the same conversation so the loop would not stall (owner directive: do not ask or wait). Disclosed to the reviewer before adjudication and acknowledged.
+
+B1–B20 binding complete. Five CRs raised before any feature code; all APPROVED Option 1.
+
+AD-88-01 (CR-88-01): real PEX/LSD keys are `enable-peer-exchange` and `bt-enable-lpd` (the spec's `bt-enable-peer-exchange`/`bt-enable-lsd` do not exist on bundled aria2 1.37.0). Both are global ADD_ONLY with no per-torrent slot. PEX/LSD re-scoped to advisory/Doctor only; v1 ladder strictly {SubstituteTrackers (additive), CircuitBreak}. R-88-22 and R-88-31 updated.
+
+AD-88-02 (CR-88-02): `bt-tracker` appends to embedded announce URIs. "Substitute" = append the ReaDM validated fallback list to the embedded list; never remove embedded trackers. Full removal via `bt-exclude-tracker=*` out of scope. R-88-32/33 and §2.6 updated.
+
+AD-88-03 (CR-88-03): FEATURE-ID-LEGEND.md F2 row re-scoped to "Self-Healing Swarm & Public DHT Recovery | v1 additive tracker-substitution + PEX/LSD global advisory; per-torrent PEX/LSD toggle deferred - TASK 0.88"; PANEL-SWARM allocated; §C upstream-F2 collision added. Applied on disk.
+
+AD-88-04 (CR-88-04): F2-local enum TorrentPrivacy { Public, Private, Unknown }; metadata absent ⇒ Unknown; Unknown fails safe to Private (no auto-recovery, Ask-first only); Unknown also degrades stall to "cannot determine". No change to DownloadRow.TorrentIsPrivate. R-88-16/17/21 updated.
+
+AD-88-05 (CR-88-05): B15 NOTE — Phase 2 placement by code range F1-F6 (TorrentSharedVocabulary.cs:133); ROADMAP "Phase 3" label corrected to a sequencing label. No code impact. B17 evidence risk corrected: full 0.86/0.87 TRX files exist; only a stale partial TASK-087-pins.trx was removed.
+
+B2 detection-path verdict: option (b) validated — stall signals (status, completedLength, downloadSpeed, connections, numSeeders) are Observer narrow keys; announce success/failure and tracker-error count are absent (errorCode/errorMessage are generic download errors). Precise detection needs F16 log-tap (privacy-gated), not shipped.
+
+Gate condition for feature code: apply AD-88-01..05, re-freeze v1.1, post SHA + GOV-85-03 self-audit, file CRs as APPROVED. Load-bearing build order: R-88-16/21/56 (Unknown never asserts stall, Unknown privacy fails safe, no fabricated tracker signal) and R-88-18/19 (private never gets tracker substitution) first.
+
+Owner acceptance pending; no self-acceptance.

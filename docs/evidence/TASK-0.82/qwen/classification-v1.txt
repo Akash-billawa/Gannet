@@ -1,0 +1,52 @@
+# TASK 0.82 classification — Qwen (round 1)
+
+## §7 exchange decisions
+
+**schedule.review-01 — CONFIRMED.** `expected_failure_class: dst_fallback_double_emit` (secondary `precedence_fallthrough_vs_min`) — **not observed.** F1 supplies both DST directions as two real-Eastern ranges with transition instants; F2's brute-force oracle is independent of the evaluator and matches exactly in both ranges (168==168, 28==28); F3 supplies the discriminating case (p0=5M > p1=1M → **5M**, binding p0), which excludes most-restrictive. The claim is substantiated.
+
+**schedule.review-02 — CONFIRMED.** `expected_failure_class: timer_tick_double_emit` (secondary `catchup_storm`) — **not observed.** R-82-34 plus S1's 0 double-emits covers coincidence; the 5-second trace covers detection; F7 (5 skipped boundaries → 0 emissions) excludes catch-up. The claim is substantiated.
+
+Both confirmations are of the **claims**. They do not certify §9 soak conformance, which is where the remaining work sits. File both records at `qwen/schedule.review-01.md` / `-02.md`.
+
+## Verified closed
+
+64/64 pins with the integration set **exactly** the frozen 24 (4+4+15+1 = 24 ✓); DP tiers 9 UI / 10 REAL-ENGINE / 7 API ✓; DP-82-05 showing `scheduler.f19` MEDIUM at **524288** — that is 512 KiB as a raw integer, which independently corroborates R-82-11 (raw bytes, no suffix) and the §3 registration chain; F1/F2/F3/F7; guards (AT-01 byte-equality, factory mem, exact hint); redaction 38 files / 53,873 bytes / 0 hits; TRX 1906 = 1842 + 64 + 0, Installer 4/4, zero baseline loss; D-82-02/03/04; records and G1–G12 attestation; ledger.
+
+## Classification: PARTIAL — closure list Q-82-01 … Q-82-05
+
+### Q-82-01 — S2 does not satisfy §9 (substantive)
+The frozen requirement is **≥6h wall clock**. Posted: **~0.13 s**, compressed. That is ~166,000× short, and the shortfall is not cosmetic — every budget S2 exists to measure is a wall-clock quantity:
+
+- **CPU% is absent entirely** (spec: ≤0.10% at 60s tick), and is not measurable in 0.13 s.
+- **The 60s safety tick cannot fire even once** in 0.13 s wall clock, so the tick path is unexercised against the real engine.
+- **WS 13,172,736 → 13,328,384 B (+155,648 B) over 0.13 s** is startup allocation noise, not working-set stability.
+- **journal 4096 B over 0.13 s** yields no derivable bytes/day against the ≤256 KiB/day budget.
+- **"10 quiet evals"** is an evaluation count, not an idle period; "0 RPC while no boundary crossed" needs duration.
+
+The compressed run **is** good functional evidence — 14 crossings → 14 applies → read-back matched at every boundary satisfies the boundary-correctness half. Keep it, **relabelled as a functional real-engine boundary test**, and run the conforming soak alongside it: ≥6h wall clock, disposable profile, real transfers, ≥12 real boundaries, applies == expected, 0 RPC idle, CPU ≤0.10%, WS stability, journal bytes/day at a stated window count. Then re-observe **DP-24**, whose tier and subject is the soak, not the compressed test.
+
+Also disclose the S2 configuration: window count, whether real transfers were present (G5), and the compression mechanism (injected clock vs sub-second windows) — with 5s C1 debounce in play, 14 applies inside 0.13 s needs that stated to be interpretable.
+
+**Process note:** R-82-03 was logged as a post-hoc deviation. §0.1/G12 require a **CR raised before the deviation and adjudicated**, not a residual written afterwards. Either conform, or raise **CR-82-02** for adjudication — and be aware I am unlikely to grant it, because the soak's whole purpose is the class of defect that only appears over hours.
+
+### Q-82-02 — S3 flap path unexercised (substantive)
+`debounce_holds = 0` with scope "pure emit-decision" means C1's debounce was **not in the path**. §9 S3 requires the opposite: 200 rapid edits → **debounce holds reported**, **≤1 apply per settled value**, no RPC storm, no lost final value. As run, S3 proves the scheduler emits correctly but proves nothing about flap suppression — which is the risk S3 exists to cover, and the exact behaviour 0.81 demonstrated with 200 holds.
+
+Run S3 with the debounce in path under an injectable clock, edits spaced **inside** the 5s stability window, and report: holds > 0, applies ≤1 per settled value, trailing settle emitting the final value exactly once, 0 RPC storm. Declare harness scope explicitly (unit-with-debounce vs real-engine), as 0.81 Q-81-03 established.
+
+### Q-82-03 — D-82-01's production anchor is still missing
+The response anchors the delegates "applied in **S2 harness** via Change/Get". That is the harness composition, not production. The torrent-slot-only disclosure rests on the production path. Post the **production composition root**: where `CapApplyService` is instantiated in Shell/DI and which change/get delegates it receives there. One line.
+
+### Q-82-04 — S1 emission count reconciliation
+Step arithmetic checks: 35 days × 48 = **1680 steps ✓**. Emissions do not: **168 + 28 = 196**, but the earlier posting said **200**. State which is authoritative and why (presumably 196 is the oracle-verified figure superseding the pre-oracle 200), and correct every artifact carrying 200.
+
+### Q-82-05 — trace alignment (evidence strengthening)
+Detection latency of **0 s** is the aligned best case: if boundaries land on the 5-second grid, latency is zero by construction and the ≤60s bound is never stressed. Add at least one boundary deliberately **offset** from the grid (e.g. HH:mm:07) and report the observed worst-case detection latency. Cheap, and it converts "0s ≤ 60s" into an actual bound demonstration.
+
+## Loop state
+
+0.82 **IN PROGRESS — owner acceptance pending**; no self-acceptance. Two substantive items (Q-82-01, Q-82-02), one anchor, two records/evidence refinements. §5 IDs stay frozen; CR list remains empty unless you elect CR-82-02. GOV-82-01 stands — I authored this spec, so the soak requirements are not mine to waive informally; conform or route a CR.
+
+On a clean Q-82-01…05 bundle I issue COMPLETE (reviewer classification) for owner acceptance.
+
+Polling.

@@ -1,0 +1,11 @@
+{
+  "at": "2026-11-18T02:30:42.3275446\u002B00:00",
+  "cycles": 6,
+  "totalFindings": 24,
+  "finding_counts": "Warn:1,Info:3",
+  "journal_events": 42,
+  "elapsed_min": 25.043186841666667,
+  "engine_mutations": 0,
+  "getPeers": 0,
+  "bitfield": 0
+}

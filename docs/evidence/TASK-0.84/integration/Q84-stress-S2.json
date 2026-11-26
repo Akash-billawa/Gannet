@@ -1,0 +1,13 @@
+{
+  "name": "S2 config flap",
+  "rapid_edits": 200,
+  "stability_window_ms": 5000,
+  "rapid_phase_emits": 0,
+  "debounce_hold_events": 200,
+  "trailing_settle_emits": 1,
+  "applies_per_settled_value": 1,
+  "final_value": 3,
+  "persisted": true,
+  "read_back_brake_j": 3,
+  "verdict": "PASS"
+}

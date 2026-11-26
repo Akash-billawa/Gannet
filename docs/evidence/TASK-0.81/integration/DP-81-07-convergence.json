@@ -1,0 +1,10 @@
+{
+  "phase1_applies": 0,
+  "phase2_trailing_emit_decisions": 1,
+  "final_value": 2000000,
+  "rpc_bytes": 0,
+  "semantics": "trailing debounce: new candidate resets the 5 s timer; emit once after 5 s quiet. Spec 2.6 is silent on a max-wait under sustained oscillation - none invented.",
+  "harness_scope": "This is a pure Debouncer emit-decision test with an injectable clock. It does NOT call CapApplyService or the engine; the '1 trailing emit' is a ShouldEmitAfterStability() true return, not an engine mutation. Therefore rpc_bytes=0 is correct by construction.",
+  "engine_mutation_proof": "Real-engine mutation for a resolver-produced apply is proven separately in integration/live081.json: caps.applied_events=1 and engine_upload_readback=1000000 after the composed value was applied.",
+  "verdict": "PASS"
+}

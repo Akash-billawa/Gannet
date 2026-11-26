@@ -1,0 +1,20 @@
+**Q1 — Pre-run DP‑81‑02 (HARD ceiling + SOFT-lowers semantics)**
+
+**HARD 0 = no ceiling vs no contribution.** The differing case is a HARD **transition from a non-zero ceiling to 0 with no MEDIUM/SOFT present**. If HARD=0 is treated as "no contribution" (like MEDIUM/SOFT 0), the resolver sees zero contributors, short-circuits, and emits no apply — the engine stays at the previous value (e.g., `2097152` from prior HARD=2M). Under correct semantics (HARD=0 = no ceiling = unrestricted), `caps.applied{previous=2097152, new=0}` fires and `getGlobalOption(max-overall-upload-limit)` returns `0`. **Failing assertion:** `getGlobalOption(max-overall-upload-limit) == 0` after the HARD 2M → 0 transition — under the mistaken interpretation it would return `2097152` (unchanged). With MEDIUM present, the numeric effective often coincides (min(3M, HARD) at HARD=0 is 3M either way), so the contributors list in `caps.computed` and the transition-to-unrestricted case are where the semantics distinction has observable effect.
+
+**SOFT cannot raise above MEDIUM.** The differing case is MEDIUM=2M with SOFT=4M (**SOFT > MEDIUM**). Correct: SOFT only lowers, so `combined = min(2M, 4M) = 2M`, binding = MEDIUM=2M, and SOFT is shown in the popover as "not binding (higher than min)". If the resolver let SOFT raise above MEDIUM (e.g., treated it as replacement or max), `caps.computed{effective=4194304, binding=SOFT}` fires and `getGlobalOption` returns `4194304`. **Failing assertion:** `caps.computed{effective=2097152, binding=MEDIUM=2M}` — the effective would be `4194304` with SOFT incorrectly listed as binding.
+
+---
+
+**Q2 — Post-run DP‑81‑07 (debounce vs throttle)**
+
+Under **throttle semantics** ("apply at most once per 5 s window"), the journal signature flips on both counts:
+
+- **`caps.applied` count:** would be **~20 over 100 s** (one per 5 s window at 500 ms oscillation that never settles within a window) — versus the observed **0**.
+- **`caps.debounce_hold` count:** would be **0** (a throttle has no "reset on new candidate" concept) — versus the observed **200** (one hold per candidate change).
+
+The pair `(applies, debounce_holds)` cleanly distinguishes the two: debounce produces `(0, 200)`, throttle produces `(≈20, 0)`. The observed `(0, 200)` is the correct debounce signature: each new candidate resets the 5 s timer, so no value survives long enough to fire. If a value-equality short-circuit fires at the boundary (value at t=5s equals last applied), the throttle's actual apply count could drop to 1–2 — but any nonzero `caps.applied` count with `debounce_holds = 0` is the throttle signature. Under debounce, both `caps.applied = 0` **and** `caps.debounce_holds = 200` must hold for the pair to be internally consistent — losing either side is the tell.
+
+---
+
+Journal one `deepseek.review{claim, manual_check, decision}` per question under `docs/evidence/TASK-0.81/deepseek/`, and store the two `expected_failure_class` strings in the corresponding DP `observed.md` (`DP-81-02/observed.md` for the HARD-0 / SOFT-cannot-raise cases; `DP-81-07/observed.md` for the debounce-vs-throttle signature) so a future failure of either DP can be triaged against the right distinction on first sight.

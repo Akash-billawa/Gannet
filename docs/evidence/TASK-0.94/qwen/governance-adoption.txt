@@ -1,0 +1,14 @@
+TASK 0.94 — governance adoption record
+
+GOV-94-01 author = classifier (Qwen authored spec v1.0, issues final classification).
+GOV-94-02 selection without repo access; conditional on B2/B3/B11 (bound: shipped GrabberCrawler is a real engine; B11 composition root to be implemented).
+GOV-83-03 (carried, mandatory) — B11 production composition root + wired-production DP-07.
+GOV-85-03 (carried, standing) — pre-post self-audit (§0.5). CR-93-04 lesson applied: §6 declared 6/6/8 matches enumerated rows exactly at v1.0.
+
+CR-94-01 (B1 — F16 feature-ID collision) → APPROVED Option 1 (2026-11-23) → AD-94-01. F16 was rejected: already occupied in namespace A (seeding panel / log-tap, 0.80-era) AND namespace B (separate torrent engine process, 0.57), with §C collision note. Allocated F22 (free in both namespaces). Spec header + B1 amended F16→F22; FEATURE-ID-LEGEND.md namespace-A F22 row + PANEL-GRABBER allocation added on disk; title-anchored (never a bare F-number). Spec re-frozen v1.1.
+
+Other bindings confirmed without CR: B2/B3/B4 — shipped GrabberCrawler is a real engine (breadth-first; CurrentSiteLevels/OtherSiteLevels depth counters at GrabberCrawler.cs:251-271,431-448; MaxPages 1000 / MaxFiles 10000 breadth-equivalent bounds at GrabberModels.cs:65-66; RespectRobots + RobotsAllowedAsync + /robots.txt fetch at GrabberCrawler.cs:23,632-666; IsCurrentSite same-domain at :783); GrabberProjectStore persists crawl results. No new crawler engine needed. B17 baseline Core 2717 + Installer 4 confirmed from TRX (2717 = 2609 + 49 Task093 methods + 59 pre-existing owner tests — carried as pre-existing non-Task094, not deleted).
+
+Load-bearing build order (Qwen directive): build R-94-09/10 (user-initiated only, no auto-crawl) and R-94-19/45 (reuse existing path, no new crawler engine) first — the honesty cores.
+
+No self-acceptance; owner acceptance pending.

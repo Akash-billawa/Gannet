@@ -1,0 +1,38 @@
+{
+  "schema": "TASK-0.83/redaction-scan/v1",
+  "generated_utc": "2026-11-21T21:40:06.5354698+00:00",
+  "scope": "docs/evidence/TASK-0.83/**/*.{json,md,txt} (recursive)",
+  "excluded_files": [
+    "redaction-scan.json"
+  ],
+  "method": "ReadAllBytes + Latin1 1:1 byte-to-char mapping + ordinal literal IndexOf over every byte",
+  "encoding_note": "Byte-level, not decoded-text; Latin1 preserves each byte value so offsets are byte offsets.",
+  "pattern_list": [
+    "passkey=",
+    "rpc-secret=",
+    "magnet:?",
+    "&tr=",
+    "LIVE_DIAG_SECRET",
+    "SECRET###"
+  ],
+  "pattern_count": 6,
+  "file_count": 24,
+  "byte_count": 101732,
+  "hit_count": 0,
+  "hits_by_pattern": {
+    "magnet:?": 0,
+    "SECRET###": 0,
+    "&tr=": 0,
+    "passkey=": 0,
+    "LIVE_DIAG_SECRET": 0,
+    "rpc-secret=": 0
+  },
+  "hits": [],
+  "self_references_declared": [],
+  "verdict": "PASS - 0 real hits across all scanned files",
+  "notes": [
+    "The scan file itself (integration/redaction-scan.json) is excluded because it must contain the pattern list verbatim.",
+    "No other scanned file was found containing any pattern in a pre-scan grep; any hit above is a real hit, not a documentation self-reference.",
+    "Case-sensitive ordinal matching; patterns are literal byte sequences."
+  ]
+}

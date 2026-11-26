@@ -1,0 +1,73 @@
+[
+  {
+    "Url": "magnet:?xt=urn:btih:a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781\u0026dn=readm-test-single\u0026tr=http%3A%2F%2F127.0.0.1%3A18999%2Fannounce",
+    "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\98b1ecb0299943b0b622912d2f830983\\downloads\\Other\\readm-payload-large.bin",
+    "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\98b1ecb0299943b0b622912d2f830983\\journal\\c5dd9a426e214f598235eac2862d2605.state.json",
+    "CycleId": "b8640bd099804350ba0b549b35647e2d",
+    "FileName": "readm-payload-large.bin",
+    "TotalSize": 614400,
+    "Connections": 8,
+    "Category": "Other",
+    "Queue": "General",
+    "SourceProject": "",
+    "AllowOverwrite": false,
+    "Description": null,
+    "ProxyProfile": "",
+    "AuthUser": "",
+    "AuthPass": "",
+    "Referrer": "",
+    "ParentUrl": "",
+    "SourceUrl": "",
+    "BrowserCookies": null,
+    "UserAgent": "",
+    "LastAttemptUtc": "2026-11-17T02:47:12.9535619Z",
+    "StartedUtc": "2026-11-17T02:47:12.931225Z",
+    "CompletedUtc": "2026-11-17T02:47:46.7148744Z",
+    "ActiveMilliseconds": 33773.9344,
+    "State": 3,
+    "Error": null,
+    "StreamType": "torrent",
+    "TorrentPayloadIndex": 1,
+    "TorrentFileSelection": [
+      1
+    ],
+    "TorrentRecoveryIntent": "Stopped",
+    "PayloadCompleteAtUtc": "2026-11-17T02:47:46.7144352+00:00",
+    "TorrentTrackers": null,
+    "SeedingActive": false,
+    "SeedingStopped": true,
+    "PayloadCompletionNotifiedAtUtc": null,
+    "IsPrivateTorrent": false,
+    "TorrentInfoHash": "a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781",
+    "TorrentRemoveUnselectedFiles": false,
+    "SeedExistingFiles": false,
+    "TorrentAllFiles": [
+      {
+        "Index": 1,
+        "Path": "readm-payload-large.bin",
+        "Length": 614400
+      }
+    ],
+    "TorrentRootFolder": "readm-payload-large.bin",
+    "Aria2Gid": "ddda1ff46621a978",
+    "TorrentOverrides": null,
+    "TorrentSelectedFiles": [
+      {
+        "Index": 1,
+        "Path": "readm-payload-large.bin",
+        "Length": 614400
+      }
+    ],
+    "DashVideoId": "",
+    "DashAudioId": "",
+    "DashTextId": "",
+    "Held": false,
+    "ManualPause": false,
+    "IsDeferred": false,
+    "ConnectionsUseGlobal": false,
+    "SpeedLimitKbPerSec": null,
+    "ShutdownOnComplete": false,
+    "ShowCompletionDialog": true,
+    "TorrentJobOptionsSnapshot": "{\u0022TorrentLinksAsPayload\u0022:true,\u0022KeepFetchedMetadata\u0022:true,\u0022ReverifyExistingData\u0022:1,\u0022FileAllocation\u0022:0,\u0022AutoFileAllocationByVolume\u0022:true,\u0022EnablePeerExchange\u0022:true,\u0022EnableLocalPeerDiscovery\u0022:false,\u0022FallbackTrackers\u0022:\u0022\u0022,\u0022ExcludedTrackers\u0022:\u0022\u0022,\u0022TrackerConnectTimeoutSeconds\u0022:60,\u0022TrackerTimeoutSeconds\u0022:60,\u0022TrackerIntervalSeconds\u0022:0,\u0022EncryptionMode\u0022:0,\u0022StallTimeoutSeconds\u0022:0,\u0022SeedGoal\u0022:2,\u0022SeedRatio\u0022:1,\u0022SeedTimeMinutes\u0022:0.5,\u0022PreviewPriority\u0022:0,\u0022SeedExistingFiles\u0022:false}"
+  }
+]

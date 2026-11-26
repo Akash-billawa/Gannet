@@ -1,0 +1,23 @@
+TASK 0.99 — spec freeze record (ADJUDICATED)
+
+v1.0 (draft 1 — superseded): SHA 35593D1C9005DC77300DE92A6C3B330C51DFFD542B45B3898C5384F69527D2D8, 14545 chars / 14782 bytes. Drafted by OpenCode from Gemini research.
+
+v1.0 (adjudicated — authoritative):
+  file: docs/specs/TASK-0.99-SPEC.md
+  SHA256: 146F8A65CC04E48E6F58E4B5377146B03E5EBE6CA54674B071D81DEBF9615236
+  chars: 16345
+  bytes: 16591
+  (supersedes adjudicated draft SHA E890F8319D…87C40 — AD-F29-04 Option B′ bound into B3/§2/§5/§6)
+  §5: 50 pins R-99-01..R-99-50 contiguous (36 unit + 14 integration; set {06,09,12,15,18,21,24,27,30,33,36,39,42,45})
+  §6: 20 DPs DP-01..DP-20 contiguous; declared 6 UI / 6 REAL-ENGINE / 8 API == enumerated (CR-93-04 lesson applied)
+  §7: 2 exchanges. Baseline: Core 2976 + Installer 4.
+  End marker present.
+
+AD BINDINGS (reviewer response filed at reviewer/adjudication-response.txt):
+- AD-F29-01 APPROVED Option A: TFM net8.0-windows10.0.19041.0+, Microsoft.WindowsAppSDK, WindowsPackageType=None, WindowsAppSDKSelfContained=true. Runtime-installer option rejected.
+- AD-F29-02 APPROVED Alongside: native OS toasts emitted IN ADDITION TO in-app ShowToast; default false ⇒ zero Register()/HKCU writes.
+- AD-F29-03 APPROVED Option 1: F27 disclosure amended/scoped to in-app path (A-97-02 applied to F27 spec and ToastFacts.HonestLimitsDisclosure); all frozen F27 pin substrings preserved; 49 toast tests pass.
+
+AD-F29-04 (APPROVED Option B′, reviewer/adjudication-response-2.txt) SUPERSEDES AD-F29-01: direct inbox WinRT ToastNotificationManager, TFM net8.0-windows10.0.19041.0, no Microsoft.WindowsAppSDK package, no self-contained. Build-verified 0 errors. CR-F29-04 filed at cr/CR-F29-04.md.
+
+AUTHORIZATION: reviewer granted implementation authorization under Option B′ in AD-F29-04. §0 ACCEPTED was not separately issued; it is not self-attributed. Owner acceptance pending for F29.

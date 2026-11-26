@@ -1,0 +1,218 @@
+{
+  "HOOK": "SoakSmoke/AutoSmokeSoakReport",
+  "HOOK_REVISION": "TASK-0.98/F28 (test-mode-only: shipped host \u002B static edge \u002B shipped panel \u002B shipped smoke anchor)",
+  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3",
+  "PROFILE_RUN_ID": "13421e98886f485ba69b2c24ab494cc3",
+  "PROFILE_HARNESS": "task083-deskpet",
+  "TEST_MODE_ENABLED": true,
+  "PROCESS_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-engine-build\\ReaDM.Shell.exe",
+  "ARG_WORKLOAD": 5000,
+  "ARG_DURATION_MIN": 0.01,
+  "BOUND_WORKLOAD": 5000,
+  "BOUND_DURATION_MIN": 0.01,
+  "BOUND_CLAMP_DISCLOSURE": "Workload bounded to [1,5000] and wall-clock duration bounded to [0.01,5] minutes. The loop breaks on EITHER workload completion OR elapsed duration; no sleep, no timer, no unbounded run.",
+  "INJECTED_SOURCE": "INJECTED_SOURCE (source label only, never a tier): (1) the smoke generates harness event ids \u0027soak-smoke:\u003Crun\u003E:\u003Cn\u003E\u0027 and rotates journal kinds from the frozen SoakFacts.JournalKinds; (2) the shipped SpeedGraphSmoke anchor formats an injected bytes-per-second VALUE into a shipped-style SpeedText string. No engine, stream or torrent state is fabricated \u2014 the SoakService records real events into the real TorrentJournal, and the anchor drives a real DownloadRow.PropertyChanged(\u0022SpeedText\u0022) through the shipped parser/recorder.",
+  "HONEST_LIMITS_VERBATIM": "0.98 IS the final system soak \u2014 it aggregates and discharges the deferred-soak obligations RES-82-01 through RES-97-01 from tasks 0.82\u20130.97. Execution is strictly bounded by MaxDurationMinutes or workload completion; there are NO unbounded 24h runs. Real shipped binaries and disposable --test-mode --test-profile profiles only \u2014 the production profile is never touched. The soak is harness-controlled/event-driven; no new polling is added to production code. Existing AutomationIds are unchanged (AT-13) \u2014 no rebind of pinned UI. No fabricated engine, stream or torrent state \u2014 real components and real pipelines, with INJECTED_SOURCE used only as a source label (never a tier). RES-97-02 (native OS toast) is explicitly EXCLUDED for owner decision. Per-RES disposition is DISCHARGED / PARTIAL / DEFERRED with an explicit reason. No self-acceptance \u2014 every verdict remains reviewer classification, owner acceptance pending.",
+  "RES_97_02_EXCLUDED": "RES-97-02 (native OS toast) is EXPLICITLY EXCLUDED for owner decision. It is noted here and is NOT a row in the aggregate matrix.",
+  "NO_UNBOUNDED_24H_RUN": true,
+  "NO_NEW_POLLING_LOOP": true,
+  "NO_TIMER": true,
+  "NO_NEW_VALIDATION_ENGINE": true,
+  "NO_NEW_ENGINE_CLASS": true,
+  "NO_C1_CONTRIBUTOR": true,
+  "NO_GATE_ACTION": true,
+  "NO_AT13_REBIND": true,
+  "NO_PRODUCTION_PROFILE_MUTATION": true,
+  "HARNESS_BINDING_B3": "No literal TestHarness class exists; harness infrastructure = 11 shipped *Smoke.cs hooks \u002B disposable --test-mode --test-profile profile tooling \u002B real shipped app entry points.",
+  "SOURCE_ANCHORS": "App.xaml.cs --smoke-soak-* dispatch -\u003E MainWindow.AutoSmokeSoakReport; SettingsService.cs -\u003E SoakHost (composition root) -\u003E SoakStore/SoakService -\u003E TorrentJournal; SoakService.StartSoak -\u003E SoakHost.SoakInvocationRequested -\u003E MainWindow.OnSoakInvocationRequested -\u003E BoundedWorkloadDriver -\u003E SoakHost.ProcessEvent; MainWindow.xaml PANEL-SOAK-MENU -\u003E OnOpenSoak -\u003E SoakPanel (new AT-13 ids only).",
+  "HOST_WIRED": true,
+  "MASTER_ENABLED": true,
+  "CONFIG_VALID": true,
+  "CONFIG_SNAPSHOT": {
+    "Version": 1,
+    "MasterEnabled": true,
+    "MaxDurationMinutes": 30,
+    "WorkloadMultiplier": 1,
+    "DisposableProfilePath": "%TEMP%\\ReaDM\\SoakProfile",
+    "IsValid": true
+  },
+  "SOAK_STORE_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3\\soak-config.json",
+  "SOAK_STORE_EXISTS": true,
+  "SOAK_STORE_PERSISTED_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3\\soak-config.json",
+  "PANEL_OPENED": true,
+  "PANEL_AT_IDS": "SoakPanelDialog, SoakDashboard, SoakMatrixReport, SoakHonestLimits, SoakMasterToggle, SoakExistingUINote, SoakStartButton, SoakStopButton",
+  "ANCHOR_HOOK": "SpeedGraphSmoke/AutoSmokeSpeedGraphReport",
+  "ANCHOR_REPORT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q98-scenario-B-report.speedgraph-anchor.json",
+  "ANCHOR_HOOK_DONE": true,
+  "ANCHOR_SAMPLE_COUNT_DELTA": 1,
+  "ANCHOR_PARSE_OK": true,
+  "ANCHOR_ERR": null,
+  "RUN_A_STARTED": true,
+  "RUN_A_DRIVER_CALLS": 1,
+  "RUN_A_DRIVEN_EVENTS": 4285,
+  "RUN_A_ELAPSED_MIN": 0.010161646666666666,
+  "RUN_A_DURATION_BOUND_MIN": 0.01,
+  "RUN_A_WORKLOAD_TARGET": 5000,
+  "RUN_A_EVENT_COUNT": 4285,
+  "RUN_A_WORKLOAD_REACHED": false,
+  "RUN_A_DURATION_REACHED_NOW": false,
+  "RUN_A_DURATION_REACHED_FORCED": true,
+  "RUN_A_STOP_REASON": "duration_reached",
+  "RUN_A_EVENTS_PROCESSED": 4285,
+  "RUN_A_MATRIX_ROWS": 16,
+  "RUN_B_STARTED": true,
+  "RUN_B_DRIVER_CALLS": 1,
+  "RUN_B_DRIVEN_EVENTS": 10,
+  "RUN_B_WORKLOAD_TARGET": 5000,
+  "RUN_B_WORKLOAD_REACHED": false,
+  "RUN_B_DURATION_REACHED_NOW": false,
+  "RUN_B_DURATION_REACHED_FORCED": true,
+  "RUN_B_STOP_REASON": "duration_reached",
+  "RUN_B_EVENTS_PROCESSED": 10,
+  "RUN_B_MATRIX_ROWS": 16,
+  "BOUNDS_ENFORCED_WITH_READBACK": true,
+  "MATRIX_ROWS": [
+    {
+      "res_id": "RES-82-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-83-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-84-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-85-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-86-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-87-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-88-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-89-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-90-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-91-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-92-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-93-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-94-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-95-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-96-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    },
+    {
+      "res_id": "RES-97-01",
+      "disposition": "Discharged",
+      "reason": "discharged_by_final_soak_execution",
+      "at_utc": "2026-11-22T23:59:18.7530373\u002B00:00"
+    }
+  ],
+  "MATRIX_ROW_COUNT": 16,
+  "MATRIX_EXPECTED_COUNT": 16,
+  "MATRIX_ALL_TRACKED_PRESENT": true,
+  "MATRIX_EXCLUDED_ID": "RES-97-02",
+  "MATRIX_EXCLUDED_NOT_A_ROW": true,
+  "MATRIX_DISCLOSURE": "Per-RES disposition is at the AGGREGATE final-soak execution level (frozen Core BuildMatrix marks each tracked obligation DISCHARGED with reason discharged_by_final_soak_execution). No per-RES self-acceptance is claimed; every verdict remains reviewer classification, owner acceptance pending.",
+  "CONFINEMENT_DISCLOSURE": "Every new file written by the soak path is resolved under ProfileRoot.Root, a validated --test-mode run root under %TEMP%\\ReaDM-TestRuns. The production profile is read only for before/after hashing and is never a write target.",
+  "PROFILE_UNDER_AUTHORIZED_TEST_ROOT": true,
+  "PROFILE_IS_PRODUCTION": false,
+  "SOAK_STORE_UNDER_PROFILE": true,
+  "JOURNAL_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3\\journal\\observer-journal.db",
+  "JOURNAL_UNDER_PROFILE": true,
+  "DOWNLOADS_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\13421e98886f485ba69b2c24ab494cc3\\downloads",
+  "DOWNLOADS_UNDER_PROFILE": true,
+  "PROD_SENTINEL_PRESENT": false,
+  "NEW_TIMER_FIELD_COUNT": 0,
+  "SOAK_DELEGATE_SUBSCRIBER_COUNT": 1,
+  "JOURNAL_KIND_COUNTS": {
+    "soak_started": 2,
+    "soak_completed": 0,
+    "soak_duration_reached": 2,
+    "soak_workload_completed": 0,
+    "soak_matrix_generated": 2,
+    "soak_config_changed": 2,
+    "soak_flag_changed": 0,
+    "soak_recovered": 0,
+    "soak_invalid_store": 0
+  },
+  "JOURNAL_EMISSION_COUNT": 4302,
+  "PROD_HASH_FILES": [
+    "downloads.json",
+    "downloads.json.bak",
+    "settings.json"
+  ],
+  "PROD_HASHES_BEFORE": {
+    "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+    "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+    "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+  },
+  "PROD_HASHES_AFTER": {
+    "downloads.json": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+    "downloads.json.bak": "82C3E4B404D6DADC20ACF6C36A1B784F9D21B1A291996CD72B903CFC296974AA",
+    "settings.json": "BBADC734819F54B69B62EB680EF4BF346E2470A0ADF27BA9F58CB025B454B1AE"
+  },
+  "PROD_BYTE_IDENTICAL": true,
+  "DONE": 1
+}

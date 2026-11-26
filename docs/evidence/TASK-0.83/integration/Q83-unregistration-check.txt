@@ -1,0 +1,11 @@
+Q-83-10 confirmation — flag-off unregisters contributor and removes contribution (§4, R-83-45/53)
+
+Harness: C:\Users\Akash\AppData\Local\Temp\opencode\unregcheck\ (net8.0-windows, references Core + Shell)
+Measured at runtime (2026-11-22):
+- after SetEnabled(true) + PublishContribution(424242): contribution = 424242, registered = True
+- after SetEnabled(false): contribution = null, registered = False, ContributionChanged(null) fired = 1
+- verdict = PASS
+
+This extends DP-18 (which proved Apply=0 + engine unchanged) to the unregistration half of §4:
+SetEnabled(false) calls contributor.SetRegistered(false) -> Withdraw -> _current=null + ContributionChanged(null).
+Full v1.1 SHA256: B7265848E0E3BCD6D2968E18D104D7872F35F5885F7EB9A13CD42FFC3040B171

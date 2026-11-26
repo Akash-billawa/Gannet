@@ -1,0 +1,13 @@
+{
+  "task": "0.77",
+  "dp": "DP-77-10",
+  "minutes": 30,
+  "rows": 100,
+  "cycles": 6,
+  "totalFixes": 0,
+  "journal_rate_per_s": 0.058886362644302664,
+  "changePosition_calls": 0,
+  "getPeers": 0,
+  "bitfield": 0,
+  "verdict": "PASS"
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "TASK-0.92/REAL-ENGINE-RAW/v1",
+  "captured_utc": "2026-11-22T17:35:09Z",
+  "source_label": "INJECTED_SOURCE (source label, never a tier)",
+  "note": "Verbatim bytes of the locally-served DRM-tagged manifests injected through the shipped --smoke-dash-drm / --smoke-hls-drm switches.",
+  "dash_drm_manifest": {
+    "sha256": "2185c1d185a436c3406e8ca22029e303c0fd84194c59760f4166d750df0903bb",
+    "text": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" xmlns:cenc=\"urn:mpeg:cenc:2013\" type=\"static\" mediaPresentationDuration=\"PT2.5S\" minBufferTime=\"PT1S\">\n<Period>\n<AdaptationSet contentType=\"video\" mimeType=\"video/mp4\">\n<Representation id=\"v720\" bandwidth=\"2400000\" width=\"1280\" height=\"720\" codecs=\"avc1.4d401f\">\n<SegmentTemplate timescale=\"1\" duration=\"1\" startNumber=\"1\" initialization=\"v720/init.mp4\" media=\"v720/$Number$.m4s\"/>\n</Representation>\n</AdaptationSet>\n<AdaptationSet contentType=\"audio\" mimeType=\"audio/mp4\">\n<ContentProtection schemeIdUri=\"urn:mpeg:dash:mp4protection:2011\" value=\"cenc\"><cenc:pssh>AAAAKXBzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAACEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</cenc:pssh></ContentProtection>\n<Role value=\"main\"/>\n<Representation id=\"audio-en\" bandwidth=\"128000\" codecs=\"mp4a.40.2\">\n<SegmentTemplate timescale=\"1\" duration=\"1\" startNumber=\"1\" initialization=\"audio-en/init.m4a\" media=\"audio-en/$Number$.m4a\"/>\n\n</Representation>\n</AdaptationSet>\n<AdaptationSet contentType=\"audio\" mimeType=\"audio/mp4\">\n<Representation id=\"audio-hi\" bandwidth=\"128000\" codecs=\"mp4a.40.2\">\n<SegmentTemplate timescale=\"1\" duration=\"1\" startNumber=\"1\" initialization=\"audio-hi/init.m4a\" media=\"audio-hi/$Number$.m4a\"/>\n\n</Representation>\n</AdaptationSet>\n</Period>\n</MPD>\n"
+  },
+  "hls_drm_media_playlist": {
+    "sha256": "72d8c6bb90937577bc75cb017d31f82ddb892b2cff17d62dfd7e128bfae999d0",
+    "text": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://q92-injected-key\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXT-X-MAP:URI=\"audio-en/init.m4a\"\n#EXTINF:1.0,\naudio-en/1.m4a\n#EXTINF:1.0,\naudio-en/2.m4a\n#EXTINF:1.0,\naudio-en/3.m4a\n#EXTINF:1.0,\naudio-en/4.m4a\n#EXTINF:1.0,\naudio-en/5.m4a\n#EXT-X-ENDLIST\n"
+  },
+  "drm_markers": [
+    "ContentProtection",
+    "cenc:pssh",
+    "EXT-X-KEY:METHOD=SAMPLE-AES",
+    "com.apple.streamingkeydelivery"
+  ]
+}

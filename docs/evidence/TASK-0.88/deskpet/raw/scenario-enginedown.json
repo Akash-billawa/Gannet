@@ -1,0 +1,72 @@
+{
+  "scenario": "enginedown",
+  "cli": "--test-mode --test-profile \u003Cdisposable\u003E --smoke-url http://127.0.0.1:40132/enginedown.torrent --smoke-dir \u003Cdisposable\u003E --smoke-swarm-report \u003Cdisposable\u003E --smoke-swarm-scenario enginedown --smoke-swarm-engine-down",
+  "report": {
+    "HOOK": "SwarmSmoke/AutoSmokeSwarm",
+    "SCENARIO_ARG": "enginedown",
+    "ENGINE_DOWN_ARG": "True",
+    "WAIT_TICKS": "8",
+    "STATE_INITIAL": "Running",
+    "GID_INITIAL": "565d2795d73b3e20",
+    "FILESIZE": "8388608",
+    "ISPRIVATE_ROW": "False",
+    "ENGINE_PID_BEFORE": "33952",
+    "PAYLOAD_EXISTS_BEFORE": "True",
+    "PAYLOAD_BYTES_BEFORE": "8388608",
+    "BT_TRACKER_BEFORE": "(absent)",
+    "ENGINE_EXITED_BEFORE_KILL": "False",
+    "ENGINE_PID_AFTER": "33952",
+    "TEST_CONFIG": "window=500,dwell=500,speed=1024,cooldown=600000",
+    "RECOVERY_REQUEST_COUNT": "0",
+    "APPLIED_COUNT": "0",
+    "BLOCKED_COUNT": "0",
+    "DOWN_APPLIED": "True",
+    "DOWN_GATE_REASON": "allowed",
+    "APPLIED_COUNT_AFTER_DOWN": "1",
+    "GID_FINAL": "565d2795d73b3e20",
+    "STATE_FINAL": "Error",
+    "PAYLOAD_EXISTS": "True",
+    "PAYLOAD_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\4e75ddf25da240b18b2c1b9c7283a92b\\downloads\\Torrents\\stall.bin",
+    "PAYLOAD_BYTES": "8388608",
+    "BT_TRACKER_FINAL_ON_INITIAL_GID": "(no-engine)",
+    "BT_TRACKER_FINAL": "(no-engine)",
+    "BT_MAX_PEERS_FINAL": "(no-engine)",
+    "DONE": "1"
+  },
+  "rpc_methods": [
+    "aria2.getVersion",
+    "aria2.tellActive"
+  ],
+  "active_gids": [],
+  "options_by_gid": {},
+  "rpc_after_stop": "refused",
+  "announce_requests_before": 12,
+  "announce_requests_after": 13,
+  "torrent_sha256": "22D60D65C3A1A324F2C74E37E5B8533722FF30B4DF8E67B3FDDE202E50FD3FC7",
+  "journal_swarm_kinds": [
+    "swarm.config_changed",
+    "swarm.recovery_requested",
+    "swarm.restart_pending"
+  ],
+  "swarm_stall_evidence": [],
+  "journal_all_kinds": [
+    "resolver.capability",
+    "caps.contributor_registered",
+    "torrent.added",
+    "observer.state.changed",
+    "caps.debounce_hold",
+    "health.factor_unknown",
+    "swarm.config_changed",
+    "swarm.recovery_requested",
+    "swarm.restart_pending",
+    "gate.decision",
+    "settings.global_applied"
+  ],
+  "journal_count": 24,
+  "c1_swarm_registrations": 0,
+  "audit_swarm_lines": [
+    "2026-11-22T08:01:56.9500910Z pid=44696 swarm-recovery: gid=565d2795d73b3e20 trackers=2 reason=allowed additive=true",
+    "2026-11-22T08:01:56.9513869Z pid=44696 per-torrent-restart: skipped no-engine row=stall.bin"
+  ],
+  "error": null
+}

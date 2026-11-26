@@ -1,0 +1,21 @@
+{
+  "dp80_02_seed_ratio_readback": "2.0",
+  "dp80_02_seed_time_readback": "0",
+  "dp80_02_verdict": "PASS",
+  "dp80_03_seeder": "true",
+  "dp80_03_completed_length": "884777",
+  "dp80_03_upload_length": "0",
+  "dp80_03_local_ratio": 0,
+  "dp80_03_formula_ok": true,
+  "dp80_03_verdict": "PASS",
+  "dp80_06_paused": true,
+  "dp80_06_resumed": true,
+  "dp80_06_position_restored": true,
+  "dp80_06_order_unchanged": true,
+  "dp80_04_goal_met": true,
+  "dp80_04_force_save": true,
+  "dp80_04_aria2_present": true,
+  "dp80_04_stop_allowed": true,
+  "dp80_04_payload_preserved": true,
+  "dp80_04_verdict": "PASS"
+}

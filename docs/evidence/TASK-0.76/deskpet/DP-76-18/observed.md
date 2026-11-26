@@ -1,0 +1,3 @@
+# DP-76-18 - observed
+
+Achievable: Doctor suggestions respect Locked. **CLOSED-API+UI in TASK 0.79** with a specific per-DP reason: the "Locked → Unlock first" visual state on the Doctor card is a **WPF overlay not exposed through `DoctorEvaluator`** (the evaluator accepts `DoctorContext` with torrent/linter/state fields but no override/lineage input). The underlying semantic `DoctorSuggestion.RespectsLocked=true` is proven by API (unit pins `Doctor_SuggestionRespectsLocked` / `Doctor_LockedShowsUnlockFirstChip` pass); only the chip's rendered visual state is unassertable from a deterministic harness. Detail `docs/evidence/TASK-0.79/v78/RESULTS.md`.

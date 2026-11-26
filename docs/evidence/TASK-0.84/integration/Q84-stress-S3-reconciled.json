@@ -1,0 +1,42 @@
+{
+  "name": "S3 reconciliation (E-84-04)",
+  "evaluations": 200,
+  "status_transition_definition": "one status change between consecutive evaluations: 1 initial Idle-\u003EHealthy \u002B 66 complete Unknown episodes (Healthy-\u003EDegraded-\u003EHealthy, 2 each) \u002B 1 final Healthy-\u003EDegraded with no recovery inside the 200-eval window = 134",
+  "journal_event_definition": "one genuine state change per evaluation; AD-84-02 \u00B64: a coincident level_changed and signal_unknown are BOTH emitted (no precedence/drop). signal_restored records protection regained.",
+  "status_transitions": 134,
+  "journal_events": 134,
+  "ratio": "134 status transitions = 134 journal events: 67 signal_unknown (66 entries \u002B eval 7 coincident with Brake engage) \u002B 66 signal_restored (67th outside 200-eval window) \u002B 1 level_changed (eval 7)",
+  "journal_kinds": {
+    "watchdog.signal_unknown": 67,
+    "watchdog.signal_restored": 66,
+    "watchdog.level_changed": 1
+  },
+  "first_24_journaled_evaluations": [
+    "1:watchdog.signal_unknown",
+    "2:watchdog.signal_restored",
+    "4:watchdog.signal_unknown",
+    "5:watchdog.signal_restored",
+    "7:watchdog.level_changed",
+    "7:watchdog.signal_unknown",
+    "8:watchdog.signal_restored",
+    "10:watchdog.signal_unknown",
+    "11:watchdog.signal_restored",
+    "13:watchdog.signal_unknown",
+    "14:watchdog.signal_restored",
+    "16:watchdog.signal_unknown",
+    "17:watchdog.signal_restored",
+    "19:watchdog.signal_unknown",
+    "20:watchdog.signal_restored",
+    "22:watchdog.signal_unknown",
+    "23:watchdog.signal_restored",
+    "25:watchdog.signal_unknown",
+    "26:watchdog.signal_restored",
+    "28:watchdog.signal_unknown",
+    "29:watchdog.signal_restored",
+    "31:watchdog.signal_unknown",
+    "32:watchdog.signal_restored",
+    "34:watchdog.signal_unknown"
+  ],
+  "dedup_key": "WatchdogJournal.Create uses idempotencyKey = kind:level:reason \u2014 distinct kinds and distinct reasons produce distinct keys, so same-state repeats dedupe while distinct new states are all emitted (AD-84-02 \u00B64)",
+  "verdict": "PASS"
+}

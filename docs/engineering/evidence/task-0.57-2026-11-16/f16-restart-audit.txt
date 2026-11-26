@@ -1,0 +1,16 @@
+2026-11-15T22:59:54.9397028Z pid=7100 engine-test-hook: role=http on-start hook fired env-var=ReaDM_TEST_HTTP_ENGINE_ON_START
+2026-11-15T22:59:55.4566952Z pid=7100 engine-spawn: role=http pid=12284 session=http-engine.session
+2026-11-15T23:01:16.4699072Z pid=7100 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False
+2026-11-15T23:02:36.9658328Z pid=7100 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False
+2026-11-15T23:04:15.6947508Z pid=34380 engine-test-hook: role=http on-start hook fired env-var=ReaDM_TEST_HTTP_ENGINE_ON_START
+2026-11-15T23:04:15.6983303Z pid=34380 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False
+2026-11-15T23:04:15.7017255Z pid=34380 engine-spawn: role=http pid=19408 session=http-engine.session
+2026-11-15T23:04:20.8333751Z pid=34380 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False
+2026-11-15T23:04:21.3636370Z pid=34380 engine-restart: role=torrent reason=test-hook oldPid=37292 newPid=13512 httpPid=19408 httpUntouched=true
+2026-11-15T23:04:21.3640549Z pid=34380 engine-test-hook: role=torrent restart-on-start hook fired
+2026-11-15T23:09:47.4738922Z pid=25492 engine-test-hook: role=http on-start hook fired env-var=ReaDM_TEST_HTTP_ENGINE_ON_START
+2026-11-15T23:09:47.4773401Z pid=25492 engine-spawn: role=torrent pid-args disk-cache=16M seed-detach=True disable-ipv6=False
+2026-11-15T23:09:47.9962806Z pid=25492 engine-spawn: role=http pid=27424 session=http-engine.session
+2026-11-15T23:09:53.1203858Z pid=25492 engine-spawn: role=http pid=24676 session=http-engine.session
+2026-11-15T23:09:53.1220443Z pid=25492 engine-restart: role=http reason=test-hook oldPid=27424 newPid=24676 torrentPid=2324 torrentUntouched=true
+2026-11-15T23:09:53.1224995Z pid=25492 engine-test-hook: role=http restart-on-start hook fired

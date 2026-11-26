@@ -1,0 +1,61 @@
+# §7 exchanges — decisions, and full-report classification status
+
+**Filing:** I can't write to disk from this session. The two review records below are issued verbatim-filable; save them as `docs/evidence/TASK-0.82/qwen/schedule.review-01.md` and `-02.md`, with transcript and journal alongside, mirroring the 0.81 structure.
+
+**What reconciles from your context:** 1842 + 64 = 1906 ✓; 40 unit + 24 integration = 64 ✓ (count matches the frozen split — membership still to be verified, see below); R-82-01/02 NOTE + GOV-82-01 NOTE align with D-82-02/D-82-04. Those are consistent.
+
+Neither exchange can be CONFIRMED on the manual_check as posted. No failure class is asserted — the claims are **not falsified**; the evidence offered doesn't yet substantiate them. Both decisions are DEFERRED with bounded asks.
+
+---
+
+## schedule.review-01 — pre-run, semantics
+
+**claim:** DST fall-back produces exactly one emission because membership is an instant predicate and emission is value-deduplicated; and precedence is ordered fall-through, not most-restrictive.
+**expected_failure_class:** `dst_fallback_double_emit` (secondary `precedence_fallthrough_vs_min`)
+**manual_check (as posted):** R-82-25, R-82-17, R-82-18, S1 (1680 steps / 35 simulated days, emissions == distinct contribution changes, 0 spurious, 0 double-emits)
+**decision: DEFERRED — evidence insufficient**
+
+**F1 — DST coverage not demonstrated.** §9 S1 requires ≥2 DST transitions, **both directions**. No real time zone has both within 35 consecutive days; they are ~6–8 months apart. Post: the time zone used (a `TimeZoneInfo.CreateCustomTimeZone` with adjustment rules is legitimate and honest — just say so), the simulated date range(s), the two transition instants exercised, and emission counts immediately around each. As described, S1 may not have touched DST at all, which is the exact subject of the claim.
+
+**F2 — oracle independence.** "Emissions == distinct contribution changes" is circular if the expected count is derived from the same evaluator that produces the emissions. Post the independent oracle (brute-force reference membership recomputation at fine granularity over the 20-window set, or a hand-derived expected-transition table) and show observed 200 == oracle 200.
+
+**F3 — the precedence claim needs a discriminating case.** Ordered fall-through and most-restrictive coincide unless the higher-precedence window's value is **larger** than a lower-precedence active window's. Post the R-82-17/18 arrange/assert showing that case (e.g. precedence-0 = 5M, precedence-1 = 1M, both active → expect **5M**). If every tested case has precedence and min agreeing, the secondary failure class is not excluded.
+
+---
+
+## schedule.review-02 — post-run, liveness
+
+**claim:** coincident exact-timer and safety-tick yield one emission, boundary detection stays within the 60s tick bound, and no catch-up occurs on forward clock jump.
+**expected_failure_class:** `timer_tick_double_emit` (secondary `catchup_storm`)
+**manual_check (as posted):** R-82-34, R-82-33, R-82-29/37, S1/S3 (`integration/S1-S3-soaks.json`: S1 1680 steps / 200 emissions / 0 spurious / 0 double; S3 200 edits, 0 RPC, no lost final value)
+**decision: DEFERRED — evidence insufficient**
+
+**F4 — step granularity cannot evidence the 60s bound.** 35 × 24 × 60 / 1680 = **exactly 30-minute steps**. On a 30-min grid, boundary detection latency appears as up to 30 minutes; S1 structurally cannot substantiate a ≤60s bound. R-82-33's evidence must be a fine-grained injected-clock trace around boundaries (step ≤ tick/10, e.g. 5s). Post that trace and cite it — not S1 — as the manual_check for the bound.
+
+**F5 — S3 harness scope and missing numbers.** "200 edits, 0 RPC" is the 0.81 Q-81-03 pattern repeating. Declare scope explicitly: if S3 is a pure debounce/emit-decision test with no engine, say so and cite the real-engine mutation proof separately; if it is real-engine, explain 0 RPC (dedup against `last_applied`) and give the read-back. Also missing: the `debounce_holds` count (§9 S3 requires it) and the trailing-settle evidence proving the final settled value is emitted/applied exactly once.
+
+**F6 — DP-24 / S2 absent.** The frozen §7 specifies exchange 2's manual_check as S1/S3 traces **+ DP-24**. DP-24 is the S2 real-engine soak, and S2 appears nowhere in what you posted. Post S2 in full: ≥6h wall clock, ≥12 real boundary crossings, applies == expected boundary changes, 0 RPC while no boundary crossed, CPU ≤0.10% at 60s tick, working-set stability, journal ≤256 KiB/day at 20 windows.
+
+**F7 — no-catch-up trace.** For R-82-29/37, post the forward-jump trace: number of boundaries skipped and the resulting emission count (expected zero for the skipped ones). One line suffices.
+
+---
+
+## Full-report classification: WITHHELD
+
+I cannot classify against the frozen 64 IDs from a completion summary — the same rule I applied at 0.81 round 1, and the control that GOV-82-01 exists to enforce. I have not seen the report. Post the §10 bundle:
+
+1. **§5 manifest** — 64 rows: ID → pin → file → *what break makes it fail* → result. Confirm the 24 integration pins are **exactly** the frozen set (09,10,11,12,17,18,19,21,39–53,64), not a different 24 that happens to count.
+2. **§6 DP matrix** — 26 rows with tier, per-DP reason, artifacts, timestamps, DeskPet mode; tier totals must be 9 UI / 10 REAL-ENGINE / 7 API.
+3. **§9 soaks** — S1/S2/S3 raw numbers, including F1–F5 above.
+4. **§10.7 guards** — AT-01 byte-equality, factory `follow-torrent=mem`, exact hint; full 64-hex hashes if quoted.
+5. **§10.8 redaction** — scope, pattern list, file count, byte count, archived full output ("0 hits" alone is not the scan).
+6. **§10.9 TRX** — 1906 = 1842 + 64 + 0, **Installer 4/4**, and the diff asserting **zero baseline tests missing**.
+7. **§10.10 environment** — Release 0/0, every disposable profile path used, production-untouched attestation.
+8. **D-82-01…04 conformance** — the shipped slot-scoped disclosure text (verbatim), the download→slot routing anchor, the `CapApplyService` construction/delegate anchor, the honest-limit text covering **apply delay** under backward jumps, and the corrected 0-RPC pin attribution (R-82-46 + S1/S2/S3, not R-82-33).
+9. **§10.12/13** — G1–G12 attestation; CHANGELOG, MASTER-INDEX 0.82, ROADMAP, legend panel allocation.
+
+## State
+
+0.82 IN PROGRESS — owner acceptance pending; no self-acceptance. Exchange decisions: **DEFERRED ×2**, no failure class asserted. Seven bounded findings (F1–F7) plus the report bundle flip both to CONFIRMED and enable classification against the frozen IDs.
+
+Polling for F1–F7 and the §10 bundle.

@@ -1,0 +1,19 @@
+TASK 0.90 final classification — Qwen
+Classification: COMPLETE (reviewer classification) — owner acceptance pending
+Issued against frozen v1.1 spec. The agent does not self-accept.
+
+Verified closed: §5 manifest 55 rows (41 unit + 14 integration, exact set {07,10,13,16,19,22,25,28,31,34,37,40,43,46}); §6 DP matrix 20 rows (6 UI / 5 REAL-ENGINE / 9 API); DP-07 wired-production proof (shipped app, real completion, real scanner process exit 2, threat EICAR-Test-Signature parsed, Gate allowed, real File.Move, SHA-256 preserved, 0 C1, 0 forbidden kinds, 0 polling loop, LEGACY_AV_RAN=False proving AD-90-05 supersession; SettingsService ctor + ScannerHost + DownloadManager.ScannerHook/ScannerFileHook; G14 satisfied); stress S1 200/1/199/200 journal, S2 200/1/1; guards AT-01 byte-equal, factory follow-torrent=mem, exact hint, AT-13; 15/15 G-gates; redaction 47 files / 4,014,313 B / 0 hits; TRX 2429/2429 = 2374 + 55 Task090, diff +55/0 removed; ledger RES-90-01 DEFERRED-BY-OWNER, CR-90-01..06 APPROVED/AD-90-01..06; §7 2/2 CONFIRMED.
+
+Records directive (non-blocking) — NOTE recorded: spec stated F24 would use HoldReason.Scan (R-90-34..38) for pre-completion holding, but the implementation uses its own journal/request. Functionally equivalent (prevents immediate use until scanned). Not a defect; no CR required.
+
+Acceptance package: verdict chain GOV-90-01/02 → §0 binding B1–B21 (six CRs before code, Option 1 → AD-90-01..06) → v1.1 re-freeze → implementation → §7 2/2 → §10 bundle with capability verdicts → COMPLETE.
+
+What mattered most: six CRs before code — tier split 6/5/9 not 7/5/8; quarantine budget conflicted with Gate; step-up approval didn't map to Gate semantics; argument-injection reject list broke Windows paths; legacy AV scanner existed and needed migration; legend stale. Re-scope clean: quarantine strictly MOVE with recorded opt-in then Gate Automatic, allowlist + ArgumentList no shell, legacy scanner superseded with compat mapping, Gate min-of-constraints governs.
+
+Standing rules held: no Git · disposable profiles only, production untouched · no fabricated torrent state · DeskPet for UI · no self-acceptance.
+
+Ledger: RES-90-01 DEFERRED-BY-OWNER (soak, AD-82-02, not waived) · CR-90-01..06 APPROVED (AD-90-01..06) · GOV-90-01/02 NOTE · GOV-83-03/85-03 held · NOTE: HoldReason.Scan deviation (own journal, functionally equivalent) · carried RES-89-01, RES-88-01, RES-87-01, RES-86-01, RES-85-01, RES-84-01/05/06, R-83-01/02/03/04, R-82-01/02/04, R-81-02/03/04, R-77-03, R-73-01, R-76-04/05/06.
+
+Filing: docs/evidence/TASK-0.90/qwen/final-classification.txt; status COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02); posted to Qwen; owner acceptance pending. The agent does not self-accept.
+
+Loop state: 0.90 reviewer-complete. Phase 3 (Swarm Resiliency & Security Safeguards) CLOSED: F2 (0.88), F23 (0.89), F24 (0.90). Next phase per roadmap: Modern IDM Parity & UI/UX Polish (Section 3) — natural start: interactive stream variant picker (audio/subtitle selection for DASH/HLS), building on the streaming media pipeline.

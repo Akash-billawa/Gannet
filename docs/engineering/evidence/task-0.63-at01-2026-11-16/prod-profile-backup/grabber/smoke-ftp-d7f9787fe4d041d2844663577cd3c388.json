@@ -1,0 +1,57 @@
+{
+  "StartUrl": "ftp://127.0.0.1:8871/",
+  "Pages": [
+    {
+      "Url": "ftp://127.0.0.1:8871/",
+      "ParentUrl": "",
+      "Depth": 0,
+      "IsExternal": false,
+      "Title": "index.html",
+      "LinkCount": 0,
+      "LocalPath": "index.html"
+    },
+    {
+      "Url": "ftp://127.0.0.1:8871/docs",
+      "ParentUrl": "ftp://127.0.0.1:8871/",
+      "Depth": 1,
+      "IsExternal": false,
+      "Title": "docs",
+      "LinkCount": 0,
+      "LocalPath": "docs"
+    }
+  ],
+  "Files": [
+    {
+      "Url": "ftp://127.0.0.1:8871/data.bin",
+      "FileName": "data.bin",
+      "Referrer": "ftp://127.0.0.1:8871/",
+      "Description": "data.bin",
+      "Size": 1026,
+      "ContentType": "",
+      "LastModified": "Wed, 28 Oct 2026 12:00:00 GMT",
+      "ETag": "",
+      "IsPage": false,
+      "IsDuplicate": false,
+      "IsChecked": true,
+      "LocalPath": "data.bin"
+    },
+    {
+      "Url": "ftp://127.0.0.1:8871/notes.txt",
+      "FileName": "notes.txt",
+      "Referrer": "ftp://127.0.0.1:8871/",
+      "Description": "notes.txt",
+      "Size": 19,
+      "ContentType": "text/plain",
+      "LastModified": "Wed, 28 Oct 2026 12:00:00 GMT",
+      "ETag": "",
+      "IsPage": false,
+      "IsDuplicate": false,
+      "IsChecked": false,
+      "LocalPath": "notes.txt"
+    }
+  ],
+  "Issues": [],
+  "Truncated": false,
+  "CrawledAt": "2026-11-06T19:02:46.0536863Z",
+  "ListingMode": "LIST"
+}

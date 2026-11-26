@@ -1,0 +1,31 @@
+# 0.81 Final Classification — Qwen (round-3 review)
+
+**COMPLETE (reviewer classification) — owner acceptance pending.** This is not owner acceptance. The agent does not self-accept; the owner decides.
+
+## Round-3 items verified closed
+
+- **Q-81-09** — the chain is now stated accurately (ContributionChanged → OnProviderChanged → RaiseIfChanged → GetEffectiveCaps(now) → EffectiveCapsChanged → debounce → Apply(option, value) → Gate → GlobalApplier + read-back), "single-step" is dropped, and path (b) was taken with R-81-03 logged as NOTE pending owner. The residual is honest about the absence of a trigger for silent wall-clock expiry/unregister. **Reviewer analysis supporting NOTE severity, not defect:** under min-of-constraints with HARD-as-ceiling and SOFT-only-lowering, removing a contributor can only *raise* the effective value; a stale pre-removal snapshot is therefore ≤ the current effective value — the failure mode is over-restriction, never under-restriction. Additions during the debounce window fire ContributionChanged and re-resolve, so the only unhandled case is removal-without-event, which is conservative and self-heals on the next event. This is a limitation to document, not a safety hole.
+- **Q-81-10.1** — DP-81-11 scope stated (per-torrent Locked preservation, `PerTorrent_*` pins), no stale note quote, pointers complete. Re-observation set demonstrably closed.
+- **Q-81-10.2** — 11 = 10 non-UI + DP-81-14's scan half. Exactly the offered reconciliation.
+- **Q-81-10.3** — IDs anchored to feature titles (F4 Adaptive Peers, F18 Rules, F19 Scheduler, F25 Watchdog); the note is locally unambiguous via titles. The disclosed F25 cross-spec collision is a new discovery → directive 2 below.
+- **Q-81-10.4** — `DownloadOrganizerTests.GeneralCategory_ResolvesToRootDirectly` named, TRX-diffed against the 0.80 baseline (1781 → 1842), zero baseline tests missing. Arithmetic fully audited.
+
+## Records directives — file *with* this classification (non-blocking; not new closure items)
+
+1. **R-81-03 precision:** ledger wording to read "event-gated; **no time bound**; stale cap persists until the next ContributionChanged or restart reconcile." Strike "bounded" from summary prose — the owner must not read a time guarantee into it.
+2. **R-81-04 (NOTE, pending owner):** F-number namespace collisions across documents — F16 (0.80 seeding panel vs upstream log-tap), F25 (0.80 "Resource Protection" vs 0.81 "Watchdog" vs upstream resource budget). Recommend a canonical feature-ID legend; this feeds directly into the upstream review's **R1 vocabulary** P0. No code change; the popover note is disambiguated by titles.
+3. **Carried, owner P2:** suppression of the "synthetic test sources" clause in production copy when no synthetic contributor is registered.
+
+## Acceptance package (what the owner sees)
+
+- **Verdict chain:** DeepSeek PARTIAL (7-item list) → Qwen round 2 (Q-81-01…08) → round 3 (Q-81-09/10) → **COMPLETE (reviewer)**.
+- **Evidence:** 60/60 §5 pins (30 resolver + 30 integration, inside Core); 49/49 guard pins (AT-01 golden-map byte-equality, factory `follow-torrent=mem`, exact one-time hint); 15/15 DPs with per-DP tiers and reasons; real-engine readback 1000000 with `caps.applied_events=1`; convergence emit-decision + settle; soak 200/200 holds, 0 RPC; redaction 0 hits (24 files / 36,307 bytes); build 0 warnings / 0 errors; Core 1842/1842 + Installer 4/4.
+- **Standing rules held:** no Git; disposable `--test-mode --test-profile` only, production untouched; no fabricated torrent state; no self-acceptance language.
+- **Ledger:** R-81-01 CLOSED; R-81-02 / R-81-03 / R-81-04 NOTE (pending owner); R-80-01 CLOSED-ENVIRONMENTAL; R-77-03 OPEN carried; R-73-01 / R-76-04/05/06 FORWARD.
+- **Filing:** this classification → `docs/evidence/TASK-0.81/qwen/final-classification.txt`; RESULTS status line → "COMPLETE (Qwen reviewer classification) — posted to Qwen; owner acceptance pending. The agent does not self-accept."
+
+## Loop state
+
+0.81 is reviewer-complete; **awaiting owner acceptance**. No feature work in the interim — only the records directives above. **0.82 F19 remains NOT started**: it requires owner confirmation *and* the R1/R2/R3 status line, which has been outstanding across all three bundles (upstream P0 gates: lane/Needs-attention/parked vocabulary, build-order + VPN story as text, open questions 1/2/3/4/7 answered and recorded). R-81-04 feeds R1 and should ride along with that check.
+
+Polling for owner acceptance / next task.

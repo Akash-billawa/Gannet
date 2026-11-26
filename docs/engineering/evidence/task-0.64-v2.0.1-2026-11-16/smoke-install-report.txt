@@ -1,0 +1,24 @@
+embedded payload extracted to C:\Users\Akash\AppData\Local\Temp\readm-payload-6e9873e4
+stopping running app for file refresh
+1 deploy files
+Skipped locked identical file: app/aria2c.exe (SHA-256 match)
+2 native messaging host manifest
+extension ids: from C:\Users\Akash\AppData\Local\ReaDM\extension-ids.json
+3 browser registration
+4 shortcuts + autostart
+5 apps list entry + recovery guide
+install layout C:\Users\Akash\AppData\Local\Temp\readm-payload-6e9873e4\app + C:\Users\Akash\AppData\Local\Temp\readm-payload-6e9873e4\host
+PASS app exe deployed
+PASS host exe deployed
+PASS NM manifest exists
+PASS manifest name
+PASS manifest host path
+PASS manifest allowed_origins
+PASS Chrome NM key registered (detected)
+PASS Edge NM key registered (detected)
+PASS start menu app shortcut
+PASS start menu uninstall shortcut
+PASS autostart run value
+PASS uninstall entry present
+PASS recovery guide shipped
+INSTALL-OK

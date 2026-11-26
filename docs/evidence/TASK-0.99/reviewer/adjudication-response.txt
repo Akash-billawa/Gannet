@@ -1,0 +1,30 @@
+Reviewer adjudication for TASK 0.99 (F29 Native Windows Toast Notifications)
+Source: Gemini (gemini.google.com), acting as substitute reviewer because the assigned Qwen channel was unavailable. Filed after issuance; no verdict anticipated or self-attributed. 2026-11-23.
+
+Query: Phase 0/1 complete; issue AD decisions for CR-F29-01/02/03, confirm spec readiness, state authorization.
+
+=== VERBATIM RESPONSE (decision portions) ===
+
+1. AD-F29-01: APPROVED — Option A (WindowsAppSDKSelfContained=true)
+
+Decision: Approve TFM bump to net8.0-windows10.0.19041.0+, addition of Microsoft.WindowsAppSDK to ReaDM.Shell, <WindowsPackageType>None</WindowsPackageType>, and Option A (WindowsAppSDKSelfContained=true).
+
+Rationale: Option B (bundling the Windows App SDK Runtime installer) introduces an external machine-wide prerequisite, potential UAC/admin friction during install, and version drift across user environments and disposable --test-mode runs. Option A trades a modest installer size increase for deterministic, self-contained execution with zero external runtime failures.
+
+2. AD-F29-02: APPROVED — Alongside (Native + Existing In-App Toast)
+
+Decision: Approve EnableNativeWindowsToasts (default false), zero Register()/HKCU writes when false, strict activation argument validation, silent degradation on elevation/failure, and Alongside delivery when enabled.
+
+Rationale: Windows Focus Assist, Do Not Disturb, Quiet Hours, and Enterprise GPO can silently suppress native toast banners even when AppNotificationManager.Show() succeeds. Replacing the in-app ShowToast path would create a silent-miss regression for users actively watching ReaDM. Running native toasts alongside the existing in-app ShowToast path preserves 100% of existing in-app UX and keeps the F27 in-app behavior intact.
+
+3. AD-F29-03: APPROVED — Option 1 (Amend F27 Disclosure Scoped to In-App Path)
+
+Decision: Approve Option 1. Amend the F27 (0.97) disclosure so those four assertions ("no new notification framework", "not in the Windows Action Center", "never delivered after ReaDM closes", "no new rendering path") are explicitly scoped to the in-app toast path (and default EnableNativeWindowsToasts=false state), with a cross-reference to F29 for the opt-in native OS path.
+
+Blocking Status: YES — this blocks application code until the F27 amendment is written. Leaving F27 contradicting F29 in the spec corpus is unacceptable under freeze/bind discipline. Option 2 is dishonest; Option 3 contradicts the owner's explicit authorization of RES-97-02.
+
+4. Spec Readiness: structure adequate (50 pins, 20 DPs 6/6/8, 2 exchanges) but draft SHA 35593D1C... cannot be frozen as-is until: lock in AD-F29-01 Option A (remove A/B branching); lock in AD-F29-02 Alongside (explicit: native emitted in addition to in-app ShowToast); reference AD-F29-03 and amended F27 disclosure; recompute spec-freeze SHA.
+
+5. Authorization Status: NOT YET — CONDITIONAL GATE. Two housekeeping steps: (a) apply F27 disclosure amendment per AD-F29-03 Option 1; (b) update spec with three AD bindings and refresh spec-freeze SHA. Once those are on disk, no further adjudication round is required — automatically cleared for Phase 2 and Phase 3.
+
+No acceptance issued — adjudication only. Owner acceptance pending.

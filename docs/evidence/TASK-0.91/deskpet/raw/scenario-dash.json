@@ -1,0 +1,46 @@
+{
+  "schema": "TASK-0.91/REAL-ENGINE-RAW/v1",
+  "scenario": "dash",
+  "captured_utc": "2026-11-22T13:08:01Z",
+  "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q91-shipped-rerun4\\ReaDM.Shell.exe",
+  "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df --smoke-url http://127.0.0.1:32086/dash/manifest.mpd --smoke-dir C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\\downloads --smoke-info --smoke-picker-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\\picker-report.txt --smoke-picker-kind dash --smoke-picker-dash-url http://127.0.0.1:32086/dash/manifest.mpd --smoke-picker-hls-url http://127.0.0.1:32086/hls/master.m3u8 --smoke-picker-audio-id audio-en --smoke-picker-text-id text-en --smoke-picker-dash-audio-id audio-en",
+  "app_pid": 33444,
+  "disposable_profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df",
+  "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\\picker-report.txt",
+  "hook_report_verbatim": "HOOK=VariantPickerSmoke/AutoSmokePicker\nSCENARIO_ARG=dash\nPROFILE_ROOT=C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\nTEST_MODE_ENABLED=True\nHOST_WIRED=True\nDASH_MANIFEST_URI=http://127.0.0.1:32086/dash/manifest.mpd\nDASH_MANIFEST_SHA256=CF8D0F74AE4388716CDCB1B904B154FDC17B9E0C69BBC6477DE36ED7E92698EC\nDASH_PARSE_SUCCEEDED=True\nDASH_AUDIO_COUNT=2\nDASH_TEXT_COUNT=1\nDASH_AUDIO_TRACKS=audio-en|audio|||125 kbps|True;audio-hi|audio|||62 kbps|False\nDASH_TEXT_TRACKS=text-en|subtitle|en|English|0 kbps|False\nDASH_REASON=dash-manifest\nHLS_PLAYLIST_URI=http://127.0.0.1:32086/hls/master.m3u8\nHLS_PLAYLIST_SHA256=5CC01271121901BAED88777CD4D947F0B6F26598A1E1C541FAF2BC482072E0EE\nHLS_PARSE_SUCCEEDED=True\nHLS_AUDIO_COUNT=2\nHLS_AUDIO_TRACKS=aud-en|audio||||True;aud-hi|audio||||False\nHLS_SUBTITLE_IN_PLAN=0\nHLS_MEDIA_LINES=#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud-en\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,URI=\"audio-en.m3u8\" ; #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud-hi\",NAME=\"Hindi\",LANGUAGE=\"hi\",DEFAULT=NO,AUTOSELECT=YES,URI=\"audio-hi.m3u8\"\nHLS_REASON=hls-master (subtitles: on-demand sidecar)\nFILEINFO_PUBLISHER_SOURCE_ANCHOR=MainWindow.xaml.cs:3878-3894 RunFileInfoResult -> VariantSelectionRequested.Invoke(result.Url,request) BEFORE AddDownloadAsync; :3618-3636 EagerStartHook returns null for .mpd/.m3u8 when picker enabled; :3882-3906 pickerPending -> Deferred=!startNow||pickerPending; DownloadManager.cs:121-123/146 VariantHoldReleaseHook, :4028-4039 ReleaseVariantHoldRow clears IsHeld/IsDeferred + Resume; VariantPickerHost.cs:45/62 release on default/selection\nWAIT_TICKS=1\nROW_COUNT=1\nFILEINFO_PUBLISHED_REQUEST_COUNT=1\nFILEINFO_PUBLISHED_REQUEST_DETAILS=published_id=http://127.0.0.1:32086/dash/manifest.mpd;download_id=http://127.0.0.1:32086/dash/manifest.mpd;kind=Dash;eager_blocked=True;reason=file-info-pre-download\nEAGER_ROW_COUNT_AT_PUBLISH=0\nEAGER_ROW_STATES_AT_PUBLISH=\nEAGER_ROW_SUPPRESSED_AT_PUBLISH=True\nROW_ID=manifest.mpd\nROW_URL=http://127.0.0.1:32086/dash/manifest.mpd\nROW_STREAM_TYPE=\nROW_STATE_BEFORE_PICKER=Paused\nROW_IS_HELD_BEFORE=True\nROW_IS_DEFERRED_BEFORE=False\nCONFIRMED_ROW_HELD_BEFORE_SELECTION=True\nPICKER_REQUESTED=True\nREQUEST_COUNT_DELTA=1\nEAGER_START_BLOCKED_FLAG=True\nROW_STATE_AFTER_SHOW=Paused\nEAGER_START_SUPPRESSED=True\nSELECTION_BEFORE_RECORD=none\nSELECTION_SOURCE=picker\nSELECTION_AUDIO_ID=audio-en\nSELECTION_TEXT_ID=text-en\nSELECTION_COUNT=1\nJOURNAL_EMISSION_DELTA=2\nRELEASE_WAIT_TICKS=0\nROW_STATE_AFTER_RELEASE=Probing\nROW_IS_HELD_AFTER_RELEASE=False\nROW_IS_DEFERRED_AFTER_RELEASE=False\nHOLD_RELEASED=True\nROW_STARTED_AFTER_RELEASE=True\nROW_DASH_AUDIO_ID_READBACK=audio-en\nROW_DASH_TEXT_ID_READBACK=text-en\nDOWNLOADS_JSON=C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ab26f27b657d4a0b86dee23dcf8001df\\downloads.json\nDOWNLOADS_JSON_EXISTS=True\nPERSISTED_AUDIO_ID_FIELD_PRESENT=True\nPERSISTED_TEXT_ID_FIELD_PRESENT=True\nPERSISTED_HELD_FIELD_PRESENT=True\nPERSISTED_DEFERRED_FIELD_PRESENT=True\nPICKER_AUDIT_LINES=2026-11-22T13:07:57.7347412Z pid=33444 picker: selection gid= audio=audio-en text=text-en source=picker ; 2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing\nHOLD_RELEASE_AUDIT_LINES=2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing\nAUDIO_ONLY_PLAN_INPUT_ID=audio-en\nAUDIO_ONLY_PLAN_IS_AUDIO_ONLY=True\nAUDIO_ONLY_PLAN_AUDIO_ID=audio-en\nAUDIO_ONLY_PLAN_ID_MATCHES=True\nAUDIO_ONLY_PLAN_TOTAL_BYTES=65\nAUDIO_ONLY_PLAN_QUALITY=125 kbps\nAUDIO_EXTRACTION_TOGGLE_WIRED=False\nDONE=1\n",
+  "downloads_json_sha256": "a422f25b2a5bda6a88e0bde7f41218bce7aae6e6b89a2eee10ff4634e39aa2b1",
+  "downloads_json_dash_ids": [
+    {
+      "DashAudioId": "audio-en",
+      "DashTextId": "text-en",
+      "Url": "http://127.0.0.1:32086/dash/manifest.mpd",
+      "Held": false,
+      "IsDeferred": false,
+      "State": 5
+    }
+  ],
+  "picker_audit_lines": [
+    "2026-11-22T13:07:57.7347412Z pid=33444 picker: selection gid= audio=audio-en text=text-en source=picker",
+    "2026-11-22T13:07:57.8039999Z pid=33444 picker: hold released id=manifest.mpd state=Probing"
+  ],
+  "variant_picker_config_exists": false,
+  "journal_picker": {
+    "picker.shown": [
+      {
+        "ts": "2026-11-22T13:07:57.7142021+00:00",
+        "torrent_id": "manifest.mpd",
+        "evidence": "{\"kind\":\"Dash\",\"audio_count\":2,\"subtitle_count\":1,\"parse_succeeded\":true,\"eager_start_blocked\":true}"
+      }
+    ],
+    "picker.variant_selected": [
+      {
+        "ts": "2026-11-22T13:07:57.7180952+00:00",
+        "torrent_id": "manifest.mpd",
+        "evidence": "{\"audio_id\":\"audio-en\",\"text_id\":\"text-en\",\"selection_source\":\"picker\"}"
+      }
+    ],
+    "picker.audio_extracted": [],
+    "picker.config_changed": [],
+    "picker.flag_changed": []
+  }
+}
