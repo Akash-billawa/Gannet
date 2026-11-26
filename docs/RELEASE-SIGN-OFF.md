@@ -79,9 +79,18 @@ pwsh -File scripts/run-phase7-overnight-soak.ps1 -Hours 12
 
 Defaults: `-ChaosKills 100`, `-FuzzIterations 10000`, `-ReportDir docs/artifacts`. The launcher builds `ReaDM.sln -c Release -warnaserror`, sets `READM_RUN_FINAL_SOAK=1`, `READM_SOAK_HOURS=12`, and runs the identical `Category=FinalSoak` codepath with `console;verbosity=normal`, propagating the exact exit code. Status: **READY TO LAUNCH — PENDING UNATTENDED 12H WALL-CLOCK BURN-IN**.
 
-## 5. Working tree summary (uncommitted)
+## 5. Commit / working tree summary
 
-`git status --short`: **537 entries** — 138 modified, 399 untracked, 0 staged. No private key was edited or tracked. All work remains uncommitted for Architect review and a single clean commit.
+The former 537 uncommitted entries (138 modified, 399 untracked) were committed locally in four logical commits (user-authorized):
+
+| Commit | Scope |
+|---|---|
+| `6bd115c` | Core hardening, engine, persistence and test harness (Phases 0–6, WP-7) |
+| `2e322fe` | Shell UX wiring, Host hardening and browser extensions (WP-M1, M3a/b, M4) |
+| `7b84098` | Transactional installer engine, rollback hardening and installer tests (WP-M5) |
+| `44857cf` | CI gate, release documentation, soak evidence and repo tooling (WP-M6/M7) |
+
+Secret hygiene: `0` tracked private keys; `packaging/readm-private.pem` remains ignored and was never staged. Post-commit `git status --short`: clean. No git remote is configured, so no push / CI trigger was possible; the commits are local only. The unattended overnight burn-in will add its JSON artifact and a small sign-off update after completion.
 
 ## 6. Sign-Off Block
 
