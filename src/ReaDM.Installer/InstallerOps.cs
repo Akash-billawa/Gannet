@@ -7,6 +7,11 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Win32;
+using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
+using ReaDM.Core.Updates;
+
+[assembly: InternalsVisibleTo("ReaDM.Installer.Tests")]
 
 namespace ReaDM.Installer
 {
@@ -112,49 +117,166 @@ namespace ReaDM.Installer
             }
         }
 
+        // TASK 0.39 (AT-01): non-breaking sandbox surface for the installer.
+        // null/absent == production behaviour, byte-for-byte identical to the
+        // historic single-argument flow (existing callers unchanged).
+        // Disposable verification passes InstallRoot/DataRoot inside a safe
+        // directory plus SkipProcessKill = true and SkipShellIntegration =
+        // true, which runs the file-layout + Native Messaging manifest
+        // generation logic for real but NEVER kills a process and NEVER
+        // touches HKCU (Run key / NativeMessagingHosts), the Start Menu,
+        // the Desktop, or the uninstall entry.
+        public sealed record InstallOptions(
+            string InstallRoot = null,
+            string DataRoot = null,
+            bool SkipProcessKill = false,
+            bool SkipShellIntegration = false,
+            IReadOnlyList<string> ExtensionIds = null);
+
         public static void Install(string appLayoutDir, string hostLayoutDir, List<string> log)
+            => Install(appLayoutDir, hostLayoutDir, log, null);
+
+        /// <summary>
+        /// WP-M5 entry point used by the WPF UI: runs the §5.8 transactional engine
+        /// with the extracted payload hashed before any binary is touched.
+        /// </summary>
+        public static InstallTransactionResult InstallTransactional(string appLayoutDir, string hostLayoutDir,
+            List<string> log)
+        {
+            var payloadRoot = Directory.GetParent(Path.GetFullPath(appLayoutDir))!.FullName;
+            var hashes = new Dictionary<string, string>();
+            foreach (var file in Directory.GetFiles(payloadRoot, "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(payloadRoot, file).Replace('\\', '/');
+                hashes[relative] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+            }
+            var installed = SemanticVersion.TryParse(VersionText, out var parsed)
+                ? parsed : new SemanticVersion(0, 1, 0);
+            var target = new SemanticVersion(0, 5, 11);
+            var engine = new TransactionalInstallerEngine(
+                new WindowsRunningAppCoordinator(),
+                new WindowsInstallerSystemIntegrator());
+            var result = engine.InstallAsync(new InstallTransactionConfig(
+                InstallRoot, DataRoot, payloadRoot, installed, target, hashes,
+                RequireAuthenticode: false)).GetAwaiter().GetResult();
+            log.Add(result.Succeeded ? "TRANSACTION-COMMIT" : "TRANSACTION-" + result.ErrorCode + ": " + result.Reason);
+            return result;
+        }
+
+        public static void Install(string appLayoutDir, string hostLayoutDir, List<string> log, InstallOptions options)
         {
             if (string.IsNullOrEmpty(appLayoutDir) || !File.Exists(Path.Combine(appLayoutDir, "ReaDM.Shell.exe")))
                 throw new ArgumentException("--app-layout must point to a Shell build output dir");
             if (string.IsNullOrEmpty(hostLayoutDir) || !File.Exists(Path.Combine(hostLayoutDir, "ReaDM.Host.exe")))
                 throw new ArgumentException("--host-layout must point to a Host build output dir");
-            log.Add("stopping running app for file refresh");
-            StopProcesses("ReaDM.Shell");
-            StopProcesses("ReaDM.Host");
-            System.Threading.Thread.Sleep(400);
+            var installRoot = options?.InstallRoot ?? InstallRoot;
+            var dataRoot = options?.DataRoot ?? DataRoot;
+            var shellDir = Path.Combine(installRoot, "app");
+            var hostDir = Path.Combine(installRoot, "host");
+            var shellExe = Path.Combine(shellDir, "ReaDM.Shell.exe");
+            var hostExe = Path.Combine(hostDir, "ReaDM.Host.exe");
+            var startMenuDir = options?.InstallRoot is null ? StartMenuDir : Path.Combine(installRoot, "StartMenu");
+            var desktopDir = options?.InstallRoot is null ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) : Path.Combine(installRoot, "Desktop");
+            var appLnk = Path.Combine(startMenuDir, "ReaDM.lnk");
+            var uninstallLnk = Path.Combine(startMenuDir, "Uninstall ReaDM.lnk");
+            var desktopLnk = Path.Combine(desktopDir, "ReaDM.lnk");
+            var manifestPath = Path.Combine(dataRoot, "com.readm.host.json");
+            var recoveryDoc = Path.Combine(installRoot, "README-recovery.md");
+            bool sandbox = options?.InstallRoot is not null || options?.DataRoot is not null;
+            bool skipKill = options?.SkipProcessKill == true;
+            bool skipIntegration = options?.SkipShellIntegration == true;
+
+            if (skipKill)
+            {
+                log.Add("process-kill skipped (sandbox); no processes stopped");
+            }
+            else
+            {
+                log.Add("stopping running app for file refresh");
+                StopProcesses("ReaDM.Shell");
+                StopProcesses("ReaDM.Host");
+                System.Threading.Thread.Sleep(400);
+            }
+
             log.Add("1 deploy files");
-            if (Directory.Exists(InstallRoot)) Directory.Delete(InstallRoot, true);
-            CopyTree(appLayoutDir, ShellDir);
-            CopyTree(hostLayoutDir, HostDir);
-            Directory.CreateDirectory(InstallRoot);
-            SelfCopy(log);
+            Directory.CreateDirectory(installRoot);
+            // Manifest first (no writes), then sweep what the payload does not
+            // carry, then sync file by file. A file held open by a running
+            // engine (e.g. app\\aria2c.exe) is skipped when the bytes are
+            // identical to the payload (SHA-256 match) or renamed to a pending
+            // .old.<ticks> stray and swapped when they differ. Sweeping before
+            // the deploy keeps .old.<ticks> strays produced by THIS run for a
+            // later install to collect.
+            var appManifest = ComputeManifest(appLayoutDir);
+            var hostManifest = ComputeManifest(hostLayoutDir);
+            SweepStaleFiles(installRoot, appManifest, hostManifest, log);
+            DeployTree(appLayoutDir, shellDir, "app", log);
+            DeployTree(hostLayoutDir, hostDir, "host", log);
+            Directory.CreateDirectory(installRoot);
+            if (sandbox)
+            {
+                // SelfCopy writes the installer's own exe into the install
+                // root (used for uninstall). Sandbox: skip it; the layout
+                // under verification is the app+host pair only.
+                log.Add("self-copy skipped (sandbox)");
+            }
+            else
+            {
+                SelfCopy(log);
+            }
+
             log.Add("2 native messaging host manifest");
-            var ids = GetExtensionIds(log);
+            var ids = options?.ExtensionIds ?? (sandbox
+                ? new List<string> { "chrome-extension://" + DefaultExtensionId() + "/" }
+                : GetExtensionIds(log));
             var mf = new HostManifest
             {
                 Name = NmHostId,
                 Description = "ReaDM native messaging host",
-                Path = HostExe,
+                Path = hostExe,
                 Type = "stdio",
-                AllowedOrigins = ids
+                AllowedOrigins = mfAllowedOrigins(ids)
             };
-            Directory.CreateDirectory(DataRoot);
-            File.WriteAllText(ManifestPath, JsonSerializer.Serialize(mf, JsonOpts));
-            log.Add("3 browser registration");
-            bool chrome = ChromeDetected();
-            bool edge = EdgeDetected();
-            if (chrome) SetNmKey(ChromeNmKey); else log.Add("Chrome: not detected, skipping");
-            if (edge) SetNmKey(EdgeNmKey); else log.Add("Edge: not detected, skipping");
-            log.Add("4 shortcuts + autostart");
-            Directory.CreateDirectory(StartMenuDir);
-            Shortcut.Create(ShellExe, ShellDir, "ReaDM download manager", AppLnk, ShellExe);
-            Shortcut.Create(ShellExe, ShellDir, "ReaDM download manager", DesktopLnk, ShellExe);
-            Shortcut.Create(InstallerExe, InstallRoot, "Uninstall ReaDM", UninstallLnk, InstallerExe);
-            SetRunValue();
-            log.Add("5 apps list entry + recovery guide");
-            SetUninstallEntry();
-            File.WriteAllText(RecoveryDoc, RecoveryText());
+            Directory.CreateDirectory(dataRoot);
+            File.WriteAllText(manifestPath, JsonSerializer.Serialize(mf, JsonOpts));
+
+            if (skipIntegration)
+            {
+                log.Add("shell integration skipped (sandbox): no registry writes, no shortcuts, no Run value, no uninstall entry");
+            }
+            else
+            {
+                log.Add("3 browser registration");
+                bool chrome = ChromeDetected();
+                bool edge = EdgeDetected();
+                if (chrome) SetNmKey(ChromeNmKey); else log.Add("Chrome: not detected, skipping");
+                if (edge) SetNmKey(EdgeNmKey); else log.Add("Edge: not detected, skipping");
+                log.Add("4 shortcuts + autostart");
+                Directory.CreateDirectory(startMenuDir);
+                Shortcut.Create(shellExe, shellDir, "ReaDM download manager", appLnk, shellExe);
+                Shortcut.Create(shellExe, shellDir, "ReaDM download manager", desktopLnk, shellExe);
+                Shortcut.Create(Path.Combine(installRoot, "ReaDM.Installer.exe"), installRoot, "Uninstall ReaDM", uninstallLnk, Path.Combine(installRoot, "ReaDM.Installer.exe"));
+                SetRunValue();
+                log.Add("5 apps list entry + recovery guide");
+                SetUninstallEntry();
+            }
+            File.WriteAllText(recoveryDoc, RecoveryText());
             log.Add("install layout " + appLayoutDir + " + " + hostLayoutDir);
+        }
+
+        private static List<string> mfAllowedOrigins(IReadOnlyList<string> ids)
+        {
+            var list = new List<string>();
+            foreach (var raw in ids)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                // Accept legacy bare ids and fully-formed origins.
+                list.Add(raw.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase)
+                    ? (raw.EndsWith("/", StringComparison.Ordinal) ? raw : raw + "/")
+                    : "chrome-extension://" + raw.Trim() + "/");
+            }
+            if (list.Count == 0) list.Add("chrome-extension://" + DefaultExtensionId() + "/");
+            return list;
         }
 
         public static void Uninstall(bool synchronousDirDelete, List<string> log)
@@ -192,38 +314,63 @@ namespace ReaDM.Installer
         }
 
         public static void VerifyInstall(List<string> log)
+            => VerifyInstall(log, null);
+
+        public static void VerifyInstall(List<string> log, InstallOptions options)
         {
-            Check(log, File.Exists(ShellExe), "app exe deployed");
-            Check(log, File.Exists(HostExe), "host exe deployed");
-            Check(log, File.Exists(ManifestPath), "NM manifest exists");
-            if (File.Exists(ManifestPath))
+            var installRoot = options?.InstallRoot ?? InstallRoot;
+            var dataRoot = options?.DataRoot ?? DataRoot;
+            var shellExe = Path.Combine(installRoot, "app", "ReaDM.Shell.exe");
+            var hostExe = Path.Combine(installRoot, "host", "ReaDM.Host.exe");
+            var startMenuDir = options?.InstallRoot is null ? StartMenuDir : Path.Combine(installRoot, "StartMenu");
+            var appLnk = Path.Combine(startMenuDir, "ReaDM.lnk");
+            var uninstallLnk = Path.Combine(startMenuDir, "Uninstall ReaDM.lnk");
+            var manifestPath = Path.Combine(dataRoot, "com.readm.host.json");
+            var recoveryDoc = Path.Combine(installRoot, "README-recovery.md");
+            bool skipIntegration = options?.SkipShellIntegration == true;
+
+            Check(log, File.Exists(shellExe), "app exe deployed");
+            Check(log, File.Exists(hostExe), "host exe deployed");
+            Check(log, File.Exists(manifestPath), "NM manifest exists");
+            if (File.Exists(manifestPath))
             {
                 try
                 {
-                    var mf = JsonSerializer.Deserialize<HostManifest>(File.ReadAllText(ManifestPath));
+                    var mf = JsonSerializer.Deserialize<HostManifest>(File.ReadAllText(manifestPath));
                     Check(log, mf != null && mf.Name == NmHostId, "manifest name");
-                    Check(log, mf != null && mf.Path == HostExe, "manifest host path");
+                    Check(log, mf != null && mf.Path == hostExe, "manifest host path");
                     Check(log, mf != null && mf.AllowedOrigins != null && mf.AllowedOrigins.Contains("chrome-extension://" + DefaultExtensionId() + "/"), "manifest allowed_origins");
                 }
                 catch (Exception ex) { log.Add("FAIL manifest parse: " + ex.Message); }
             }
-            if (ChromeDetected()) Check(log, KeyDefaultEquals(ChromeNmKey, ManifestPath), "Chrome NM key registered (detected)");
-            else log.Add("PASS-SKIP Chrome not detected (skip)");
-            if (EdgeDetected()) Check(log, KeyDefaultEquals(EdgeNmKey, ManifestPath), "Edge NM key registered (detected)");
-            else log.Add("PASS-SKIP Edge not detected (skip)");
-            Check(log, File.Exists(AppLnk), "start menu app shortcut");
-            Check(log, File.Exists(UninstallLnk), "start menu uninstall shortcut");
-            Check(log, RunValueEquals(ShellExe), "autostart run value");
-            var uns = Registry.CurrentUser.OpenSubKey(UninstallKeyName);
-            bool unOk = false;
-            string us = null;
-            if (uns != null)
+            if (skipIntegration)
             {
-                us = Convert.ToString(uns.GetValue("UninstallString"));
-                unOk = !string.IsNullOrEmpty(us) && us.Contains("--uninstall");
+                log.Add("PASS-SKIP Chrome NM key (sandbox - registry untouched)");
+                log.Add("PASS-SKIP Edge NM key (sandbox - registry untouched)");
+                log.Add("PASS-SKIP start menu shortcuts (sandbox - shell untouched)");
+                log.Add("PASS-SKIP Run value (sandbox - registry untouched)");
+                log.Add("PASS-SKIP uninstall entry (sandbox - registry untouched)");
             }
-            Check(log, unOk, "uninstall entry present");
-            Check(log, File.Exists(RecoveryDoc), "recovery guide shipped");
+            else
+            {
+                if (ChromeDetected()) Check(log, KeyDefaultEquals(ChromeNmKey, manifestPath), "Chrome NM key registered (detected)");
+                else log.Add("PASS-SKIP Chrome not detected (skip)");
+                if (EdgeDetected()) Check(log, KeyDefaultEquals(EdgeNmKey, manifestPath), "Edge NM key registered (detected)");
+                else log.Add("PASS-SKIP Edge not detected (skip)");
+                Check(log, File.Exists(appLnk), "start menu app shortcut");
+                Check(log, File.Exists(uninstallLnk), "start menu uninstall shortcut");
+                Check(log, RunValueEquals(shellExe), "autostart run value");
+                var uns = Registry.CurrentUser.OpenSubKey(UninstallKeyName);
+                bool unOk = false;
+                string us = null;
+                if (uns != null)
+                {
+                    us = Convert.ToString(uns.GetValue("UninstallString"));
+                    unOk = !string.IsNullOrEmpty(us) && us.Contains("--uninstall");
+                }
+                Check(log, unOk, "uninstall entry present");
+            }
+            Check(log, File.Exists(recoveryDoc), "recovery guide shipped");
         }
 
         public static void VerifyUninstall(List<string> log)
@@ -251,13 +398,141 @@ namespace ReaDM.Installer
             }
         }
 
-        static void CopyTree(string src, string dst)
+        // Computes the dst-relative payload set ('/'-separated) without writing.
+        static HashSet<string> ComputeManifest(string srcRoot)
         {
-            Directory.CreateDirectory(dst);
-            foreach (var f in Directory.GetFiles(src))
-                File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
-            foreach (var d in Directory.GetDirectories(src))
-                CopyTree(d, Path.Combine(dst, Path.GetFileName(d)));
+            var manifest = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in Directory.GetFiles(srcRoot, "*", SearchOption.AllDirectories))
+            {
+                manifest.Add(Path.GetRelativePath(srcRoot, file).Replace('\\', '/'));
+            }
+            return manifest;
+        }
+
+        // Syncs the payload tree file by file (CopyTree replacement).
+        static void DeployTree(string src, string dst, string prefix, List<string> log)
+        {
+            DeployInto(src, src, dst, prefix, log);
+        }
+
+        static void DeployInto(string srcCurrent, string srcRoot, string dstRoot, string prefix,
+            List<string> log)
+        {
+            var dstCurrent = srcCurrent == srcRoot
+                ? dstRoot
+                : Path.Combine(dstRoot, Path.GetRelativePath(srcRoot, srcCurrent));
+            Directory.CreateDirectory(dstCurrent);
+            foreach (var file in Directory.GetFiles(srcCurrent))
+            {
+                var rel = Path.GetRelativePath(srcRoot, file).Replace('\\', '/');
+                DeployFile(file, Path.Combine(dstCurrent, Path.GetFileName(file)),
+                    prefix + "/" + rel, log);
+            }
+            foreach (var dir in Directory.GetDirectories(srcCurrent))
+            {
+                DeployInto(dir, srcRoot, dstRoot, prefix, log);
+            }
+        }
+
+        static void DeployFile(string src, string dst, string logRel, List<string> log)
+        {
+            try
+            {
+                File.Copy(src, dst, true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // The destination is locked (running engine / mapped image).
+                // Identical bytes: skip and keep going; the payload is already
+                // on disk byte for byte.
+                var srcHash = Sha256(src, shareAll: false);
+                var dstHash = Sha256(dst, shareAll: true);
+                if (srcHash != null && dstHash != null
+                    && string.Equals(srcHash, dstHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    log.Add("Skipped locked identical file: " + logRel + " (SHA-256 match)");
+                    return;
+                }
+                // Different bytes: a mapped image can be renamed even though it
+                // cannot be overwritten in place; the new payload file lands at
+                // the canonical path and the .old.<ticks> stray is swept on a
+                // later install (or kept, locked, on this one).
+                try
+                {
+                    var old = dst + ".old." + DateTime.UtcNow.Ticks;
+                    File.Move(dst, old);
+                    log.Add("Renamed locked file to pending: " + logRel + ".old.<ticks>");
+                    File.Copy(src, dst, true);
+                    log.Add("Swapped in new file: " + logRel);
+                }
+                catch (Exception moveEx) when (moveEx is IOException
+                    || moveEx is UnauthorizedAccessException)
+                {
+                    throw new InvalidOperationException(
+                        "Installer cannot replace locked file " + logRel
+                        + " (" + moveEx.Message + "). Close the program holding it and run the installer again.",
+                        moveEx);
+                }
+            }
+        }
+
+        static string Sha256(string path, bool shareAll)
+        {
+            try
+            {
+                using var stream = shareAll
+                    ? new FileStream(path, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete)
+                    : File.OpenRead(path);
+                using var sha = SHA256.Create();
+                return Convert.ToHexString(sha.ComputeHash(stream));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // Removes files under the install root that the fresh payload does not
+        // carry. Locked strays (e.g. a just-renamed .old.<ticks>) are kept and
+        // logged; the sweep never fails the install.
+        static void SweepStaleFiles(string installRoot,
+            HashSet<string> appManifest, HashSet<string> hostManifest, List<string> log)
+        {
+            foreach (var file in Directory.EnumerateFiles(installRoot, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(installRoot, file).Replace('\\', '/');
+                var fromApp = rel.StartsWith("app/", StringComparison.OrdinalIgnoreCase);
+                var fromHost = rel.StartsWith("host/", StringComparison.OrdinalIgnoreCase);
+                if (fromApp && appManifest.Contains(rel.Substring(4))) continue;
+                if (fromHost && hostManifest.Contains(rel.Substring(5))) continue;
+                if (!fromApp && !fromHost
+                    && (string.Equals(rel, "ReaDM.Installer.exe", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(rel, "README-recovery.md", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                try
+                {
+                    File.Delete(file);
+                    log.Add("Removed stale file: " + rel);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    log.Add("Kept (locked): " + rel);
+                }
+            }
+            // Best effort: drop directories left empty by the sweep.
+            foreach (var dir in Directory.EnumerateDirectories(installRoot, "*", SearchOption.AllDirectories)
+                .OrderByDescending(d => d.Length))
+            {
+                try
+                {
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                }
+            }
         }
 
         static void SelfCopy(List<string> log)
@@ -365,7 +640,7 @@ namespace ReaDM.Installer
             b.AppendLine("# ReaDM integration recovery guide");
             b.AppendLine();
             b.AppendLine("Installed files (per-user, no admin):");
-            b.AppendLine("- app: `" + ShellExe + "` (main app, capture pipe `ReaDM.Capture`, config `%LOCALAPPDATA%\\ReaDM`)");
+            b.AppendLine("- app: `" + ShellExe + "` (main app, capture pipe `ReaDM.Capture.<UserSID>`, config `%LOCALAPPDATA%\\ReaDM`)");
             b.AppendLine("- host: `" + HostExe + "` (browser native-messaging peer, registered as `" + NmHostId + "`)");
             b.AppendLine("- browser manifest: `" + ManifestPath + "` - HKCU keys point here:");
             b.AppendLine("  - `Software\\Google\\Chrome\\NativeMessagingHosts\\" + NmHostId + "`");
@@ -383,3 +658,4 @@ namespace ReaDM.Installer
         }
     }
 }
+

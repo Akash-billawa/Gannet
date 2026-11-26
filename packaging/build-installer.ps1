@@ -67,10 +67,14 @@ Compress-Archive -Path (Join-Path $payloadRoot '*') -DestinationPath $zipPath
 $zipSize = (Get-Item $zipPath).Length / 1MB
 Write-Host ("payload.zip = {0:N0} MB" -f $zipSize)
 
+# Clean stage folders immediately to reclaim ~1 GB of disk space before single-file bundling
+Remove-Item (Join-Path $root 'packaging\stage-app'), (Join-Path $root 'packaging\stage-host'), (Join-Path $root 'packaging\stage-payload') -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '= 4 =', 'publish installer (single-file, payload embedded)'
 $pub = Join-Path $env:TEMP 'readm-installer-publish'
 if (Test-Path $pub) { Remove-Item $pub -Recurse -Force }
-dotnet publish (Join-Path $root 'src\ReaDM.Installer\ReaDM.Installer.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $pub | Select-String -Pattern 'error|Error' | Select-Object -First 10
+dotnet publish (Join-Path $root 'src\ReaDM.Installer\ReaDM.Installer.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $pub
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish installer failed with exit code $LASTEXITCODE" }
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null

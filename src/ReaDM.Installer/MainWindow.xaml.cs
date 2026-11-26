@@ -8,6 +8,8 @@ namespace ReaDM.Installer
     {
         public MainWindow() { InitializeComponent(); }
 
+        void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
         void OnInstallClick(object sender, RoutedEventArgs e)
         {
             InstallButton.IsEnabled = false;
@@ -22,9 +24,16 @@ namespace ReaDM.Installer
                 }
                 else
                 {
-                    InstallerOps.Install(App.LayoutApp, App.LayoutHost, log);
-                    InstallerOps.VerifyInstall(log);
-                    log.Add("INSTALL-OK");
+                    var transaction = InstallerOps.InstallTransactional(App.LayoutApp, App.LayoutHost, log);
+                    if (!transaction.Succeeded)
+                    {
+                        log.Add("INSTALL-FAIL: " + transaction.Reason);
+                    }
+                    else
+                    {
+                        InstallerOps.VerifyInstall(log);
+                        log.Add("INSTALL-OK");
+                    }
                 }
             }
             catch (Exception ex) { log.Add("INSTALL-FAIL: " + ex.Message); }

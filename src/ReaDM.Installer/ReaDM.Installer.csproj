@@ -9,8 +9,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>0.1.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WP-M5: reuse the hardened Phase 1/6 Core security and transaction code. -->
+    <ProjectReference Include="..\ReaDM.Core\ReaDM.Core.csproj" />
   </ItemGroup>
 </Project>
