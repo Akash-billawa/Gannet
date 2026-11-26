@@ -465,8 +465,12 @@ public static class FtpListingClient
 {
     private const long MaxListingBytes = 8 * 1024 * 1024;
 
+    public static Task<FtpListingResult> ListAsync(Uri directory,
+        FtpCredentials? credentials = null, CancellationToken ct = default) =>
+        ListAsync(directory, credentials, null, ct);
+
     public static async Task<FtpListingResult> ListAsync(Uri directory,
-        FtpCredentials? credentials = null, CancellationToken ct = default)
+        FtpCredentials? credentials, FtpProxySettings? proxy, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(directory);
         if (!FtpProtocol.IsFtp(directory))
@@ -476,7 +480,7 @@ public static class FtpListingClient
 
         var path = FtpProtocol.CommandPath(directory);
         var creds = credentials ?? FtpCredentials.Resolve(directory);
-        await using var control = await FtpControlConnection.ConnectAsync(directory, creds, ct);
+        await using var control = await FtpControlConnection.ConnectAsync(directory, creds, proxy, ct);
 
         FtpDataChannel? channel = null;
         TcpClient? data = null;

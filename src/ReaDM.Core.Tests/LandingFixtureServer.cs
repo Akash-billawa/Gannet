@@ -17,6 +17,8 @@ public sealed class LandingFixtureServer : IDisposable
     private readonly string? _overrideIsoHref;
     private readonly byte[] _fixtureTorrent = BuildSingleFileTorrent(
         "ubuntu-26.04.1-desktop-amd64.iso", 6_482_409_472L);
+    private readonly byte[] _multiFileTorrent = BuildMultiFileTorrent("Sintel",
+        ("readme.txt", 120L), ("movie.mp4", 5_000_000L));
 
     public HttpListener Listener { get; }
     public Uri BaseUrl { get; }
@@ -31,6 +33,13 @@ public sealed class LandingFixtureServer : IDisposable
     public Uri JsOnlyUrl { get; }
     public Uri LoginUrl { get; }
     public Uri TorrentUrl { get; }
+    public Uri MultiFileTorrentUrl { get; }
+    // TASK 0.79: an explicit direct-file URL whose server answers with a
+    // Cloudflare anti-bot challenge page (text/html), plus one that answers
+    // 403 with the cf-mitigated:challenge header, and a non-file landing URL.
+    public Uri ChallengeZipUrl { get; }
+    public Uri Challenge403ZipUrl { get; }
+    public Uri ChallengeLandingUrl { get; }
 
     // The ISO payload never travels the wire: metadata tests probe headers,
     // and a full download is exercised only against a tiny file.
@@ -46,24 +55,40 @@ public sealed class LandingFixtureServer : IDisposable
         _contentDisposition = contentDisposition;
         _overrideIsoHref = overrideIsoHref;
 
-        var port = FindFreePort();
-        BaseUrl = new Uri($"http://127.0.0.1:{port}/");
-        var prefix = BaseUrl.ToString();
-        LandingUrl = new Uri(prefix + "thank-you?architecture=amd64&lts=true&version=26.04.1");
-        RedirectUrl = new Uri(prefix + "redirect-to-landing");
-        LoopAUrl = new Uri(prefix + "loop/a");
-        LoopBUrl = new Uri(prefix + "loop/b");
-        IsoUrl = new Uri(prefix + "releases/ubuntu-26.04.1-desktop-amd64.iso");
-        MetaLandingUrl = new Uri(prefix + "meta-landing");
-        MultiLandingUrl = new Uri(prefix + "multi-landing");
-        BrokenLandingUrl = new Uri(prefix + "broken-landing");
-        JsOnlyUrl = new Uri(prefix + "js-only");
-        LoginUrl = new Uri(prefix + "login");
-        TorrentUrl = new Uri(prefix + "fixture.torrent");
+        for (var attempt = 0; ; attempt++)
+        {
+            var port = FindFreePort();
+            BaseUrl = new Uri($"http://127.0.0.1:{port}/");
+            var prefix = BaseUrl.ToString();
+            LandingUrl = new Uri(prefix + "thank-you?architecture=amd64&lts=true&version=26.04.1");
+            RedirectUrl = new Uri(prefix + "redirect-to-landing");
+            LoopAUrl = new Uri(prefix + "loop/a");
+            LoopBUrl = new Uri(prefix + "loop/b");
+            IsoUrl = new Uri(prefix + "releases/ubuntu-26.04.1-desktop-amd64.iso");
+            MetaLandingUrl = new Uri(prefix + "meta-landing");
+            MultiLandingUrl = new Uri(prefix + "multi-landing");
+            BrokenLandingUrl = new Uri(prefix + "broken-landing");
+            JsOnlyUrl = new Uri(prefix + "js-only");
+            LoginUrl = new Uri(prefix + "login");
+            TorrentUrl = new Uri(prefix + "fixture.torrent");
+            MultiFileTorrentUrl = new Uri(prefix + "multi-file.torrent");
+            ChallengeZipUrl = new Uri(prefix + "downloads/Metasploitable2-Linux.zip");
+            Challenge403ZipUrl = new Uri(prefix + "gated/Metasploitable2-Linux.zip");
+            ChallengeLandingUrl = new Uri(prefix + "challenge-landing");
 
-        Listener = new HttpListener();
-        Listener.Prefixes.Add(prefix);
-        Listener.Start();
+            Listener = new HttpListener();
+            Listener.Prefixes.Add(prefix);
+            try
+            {
+                Listener.Start();
+                break;
+            }
+            catch (HttpListenerException) when (attempt < 10)
+            {
+                try { Listener.Close(); } catch { }
+                Thread.Sleep(20);
+            }
+        }
         _loop = ListenerLoopAsync();
     }
 
@@ -77,6 +102,20 @@ public sealed class LandingFixtureServer : IDisposable
         var torrent =
             $"d8:announce{announce.Length}:{announce}4:info{info}e";
         return System.Text.Encoding.ASCII.GetBytes(torrent);
+    }
+
+    private static byte[] BuildMultiFileTorrent(string name,
+        params (string Path, long Length)[] files)
+    {
+        var announce = "http://127.0.0.1:1/announce";
+        var list = new StringBuilder("l");
+        foreach (var (path, length) in files)
+            list.Append($"d6:lengthi{length}e4:pathl{path.Length}:{path}ee");
+        list.Append('e');
+        // One 20-byte piece is enough for the metadata parse; this fixture is
+        // never seeded, it only exercises resolver payload selection.
+        var info = $"d5:files{list}4:name{name.Length}:{name}12:piece lengthi16384e6:pieces20:{new string('a', 20)}e";
+        return System.Text.Encoding.ASCII.GetBytes($"d8:announce{announce.Length}:{announce}4:info{info}e");
     }
 
     private static int FindFreePort()
@@ -123,14 +162,15 @@ public sealed class LandingFixtureServer : IDisposable
             if (path == "/loop/a") { ctx.Response.Redirect(LoopBUrl.ToString()); ctx.Response.Close(); return; }
             if (path == "/loop/b") { ctx.Response.Redirect(LoopAUrl.ToString()); ctx.Response.Close(); return; }
 
-            if (path == "/fixture.torrent")
+            if (path is "/fixture.torrent" or "/multi-file.torrent")
             {
+                var bytes = path == "/fixture.torrent" ? _fixtureTorrent : _multiFileTorrent;
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "application/x-bittorrent";
-                ctx.Response.ContentLength64 = _fixtureTorrent.Length;
+                ctx.Response.ContentLength64 = bytes.Length;
                 ctx.Response.Headers[HttpResponseHeader.AcceptRanges] = "bytes";
                 if (isHead) { ctx.Response.Close(); return; }
-                ctx.Response.OutputStream.Write(_fixtureTorrent, 0, _fixtureTorrent.Length);
+                ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
                 ctx.Response.OutputStream.Close();
                 return;
             }
@@ -139,6 +179,19 @@ public sealed class LandingFixtureServer : IDisposable
                 or "/releases/ubuntu-26.04.1-desktop-arm64.iso")
             {
                 WriteIso(ctx, isHead);
+                return;
+            }
+
+            // TASK 0.79: a Cloudflare anti-bot challenge served as text/html.
+            // The 403 variant also sets cf-mitigated:challenge + a JS-cookie
+            // challenge marker, matching the real SourceForge probe shape.
+            if (path is "/downloads/Metasploitable2-Linux.zip"
+                or "/gated/Metasploitable2-Linux.zip"
+                or "/challenge-landing")
+            {
+                var gated = path == "/gated/Metasploitable2-Linux.zip";
+                if (gated) ctx.Response.Headers["cf-mitigated"] = "challenge";
+                WriteHtml(ctx, CloudflareChallengePage(), isHead, gated ? 403 : 200);
                 return;
             }
 
@@ -205,16 +258,28 @@ public sealed class LandingFixtureServer : IDisposable
         return (start, end - start + 1);
     }
 
-    private void WriteHtml(HttpListenerContext ctx, string html, bool isHead)
+    private void WriteHtml(HttpListenerContext ctx, string html, bool isHead, int status = 200)
     {
         var bytes = Encoding.UTF8.GetBytes(html);
-        ctx.Response.StatusCode = 200;
+        ctx.Response.StatusCode = status;
         ctx.Response.ContentLength64 = bytes.Length;
         ctx.Response.Headers[HttpResponseHeader.ContentType] = "text/html; charset=utf-8";
         if (isHead) { ctx.Response.Close(); return; }
         ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
         ctx.Response.OutputStream.Close();
     }
+
+    // Minimal shape of a Cloudflare managed-challenge ("Just a moment...")
+    // interstitial. No download-shaped anchor, so candidate discovery finds
+    // nothing — exactly the shape that broke the SourceForge URL.
+    private static string CloudflareChallengePage() =>
+        "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title>" +
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"... challenges.cloudflare.com ...\">" +
+        "</head><body><div class=\"main-wrapper\"><h1>Just a moment...</h1>" +
+        "<p>Checking your browser before accessing the site.</p>" +
+        "<p>Enable JavaScript and cookies to continue.</p>" +
+        "<div id=\"cf-challenge-running\"></div></div>" +
+        "<script>window._cf_chl_opt = {};</script></body></html>";
 
     // ~87 KB thank-you page: a large inline script blob plus padding comment
     // pushes the body to the observed landing-page size class, with a

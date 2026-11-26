@@ -18,8 +18,64 @@ public static class BitTorrentDownloader
     // How long to wait for aria2c's startup line before declaring failure.
     public const string StreamType = "torrent";
 
+    public static bool IsMagnetUrl(string? uri)
+        => uri is not null && uri.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase);
+
     public readonly record struct Result(
         bool Completed, string? Error, long WrittenBytes, int ExitCode = -1);
+
+    // Verifies a selected payload against its declared sizes and the target
+    // root. A single-file selection is expected at <dir>/<fileName>; a
+    // multi-file selection is expected to keep aria2's default
+    // <dir>/<info name>/<relative path> layout.
+    public static Result VerifyPayloadSelection(string targetPath, long expectedPayloadSize,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles)
+    {
+        if (selectedFiles is { Count: > 1 } selection)
+        {
+            var rootFull = Path.GetFullPath(targetPath);
+            var rootPrefix = rootFull.EndsWith(Path.DirectorySeparatorChar)
+                ? rootFull
+                : rootFull + Path.DirectorySeparatorChar;
+            long writtenTotal = 0;
+            foreach (var file in selection)
+            {
+                var relative = file.Path.Replace('/', Path.DirectorySeparatorChar);
+                var full = Path.GetFullPath(Path.Combine(rootFull, relative));
+                if (!full.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                    return new Result(false,
+                        $"Selected torrent path escapes the download folder: {file.Path}", 0);
+                if (!File.Exists(full))
+                    return new Result(false,
+                        $"aria2 reported success but the selected file is missing at {full}", 0);
+                var actual = new FileInfo(full).Length;
+                if (actual != file.Length)
+                    return new Result(false,
+                        $"Selected file {file.Path} has {actual:N0} bytes, expected {file.Length:N0} bytes", writtenTotal + actual);
+                if (LooksLikeTorrentDescriptor(full))
+                    return new Result(false,
+                        $"The selected file at {full} looks like a torrent descriptor, not the payload.", writtenTotal + actual);
+                writtenTotal = checked(writtenTotal + actual);
+            }
+            return new Result(true, null, writtenTotal);
+        }
+
+        if (!File.Exists(targetPath))
+            return new Result(false, $"aria2 reported success but the payload file is missing at {targetPath}", 0);
+
+        long written;
+        try { written = new FileInfo(targetPath).Length; }
+        catch (Exception ex) { return new Result(false, $"Could not read the payload file at {targetPath}: {ex.Message}", 0); }
+
+        var expected = selectedFiles is { Count: 1 } single ? single[0].Length : expectedPayloadSize;
+        if (expected >= 0 && written != expected)
+            return new Result(false, $"Payload size mismatch: expected {expected:N0} bytes but found {written:N0} bytes", written);
+
+        if (LooksLikeTorrentDescriptor(targetPath))
+            return new Result(false, $"The file at {targetPath} looks like a torrent descriptor, not the payload.", written);
+
+        return new Result(true, null, written);
+    }
 
     // Parses one aria2c summary line such as
     //   [#104e4a 173MiB/712MiB(24%) CN:28 SD:7 DL:36MiB ETA:14s]
@@ -148,15 +204,51 @@ public static class BitTorrentDownloader
     // exit 13 while trying to rewrite that descriptor - before the
     // payload even starts. In-memory parsing removes the side file
     // entirely; resume via the .aria2 control file is unaffected.
+    // Magnets carry no .torrent file at all; aria2 fetches metadata from
+    // peers, then downloads payload. --follow-torrent=mem would make aria2
+    // think the metadata itself is the payload (downloads ~127 B and stops),
+    // so it is skipped for magnet URLs.
     public static string BuildArguments(string? targetDir, string fileName,
-        int payloadIndex, bool allowOverwrite, string descriptorUrl)
+        int payloadIndex, bool allowOverwrite, string descriptorUrl,
+        IEnumerable<int>? selectIndices = null,
+        TorrentSettings? settings = null, bool isPrivateTorrent = false,
+        bool? reverifyOverride = null)
     {
-        var safeIndex = Math.Max(payloadIndex, 1);
+        if (settings is not null)
+        {
+            return BuildArgumentsForSettings(targetDir, fileName, payloadIndex, allowOverwrite,
+                descriptorUrl, selectIndices, settings, isPrivateTorrent, reverifyOverride);
+        }
+
         var args = new StringBuilder();
+        var isMagnet = IsMagnetUrl(descriptorUrl);
         args.Append("--dir=").Append(QuoteArg(targetDir ?? ""));
-        args.Append(" --select-file=").Append(safeIndex);
-        args.Append(" --index-out=").Append(safeIndex).Append('=').Append(QuoteArg(fileName));
-        args.Append(" --follow-torrent=mem");
+        if (selectIndices is not null)
+        {
+            var list = selectIndices.Where(i => i > 0).Distinct().OrderBy(i => i).ToList();
+            if (list.Count > 0)
+            {
+                args.Append(" --select-file=").Append(string.Join(",", list));
+                // --index-out renames a file. Only pass it when exactly one
+                // file is selected — with several, writing every payload to
+                // the same fileName would clobber them. Multi-file selections
+                // keep aria2's default per-file layout instead.
+                if (list.Count == 1)
+                {
+                    args.Append(" --index-out=").Append(list[0]).Append('=').Append(QuoteArg(fileName));
+                }
+            }
+        }
+        else if (payloadIndex > 0)
+        {
+            var safeIndex = Math.Max(payloadIndex, 1);
+            args.Append(" --select-file=").Append(safeIndex);
+            args.Append(" --index-out=").Append(safeIndex).Append('=').Append(QuoteArg(fileName));
+        }
+        if (!isMagnet)
+        {
+            args.Append(" --follow-torrent=mem");
+        }
         args.Append(" --file-allocation=none");
         args.Append(" --auto-file-renaming=false");
         args.Append(" --allow-overwrite=").Append(allowOverwrite ? "true" : "false");
@@ -165,6 +257,77 @@ public static class BitTorrentDownloader
         args.Append(" --max-tries=5");
         args.Append(" --summary-interval=1");
         args.Append(" --console-log-level=warn");
+        args.Append(" ").Append(QuoteArg(descriptorUrl));
+        return args.ToString();
+    }
+
+    private static string BuildArgumentsForSettings(string? targetDir, string fileName,
+        int payloadIndex, bool allowOverwrite, string descriptorUrl,
+        IEnumerable<int>? selectIndices, TorrentSettings settings, bool isPrivateTorrent,
+        bool? reverifyOverride)
+    {
+        var built = TorrentOptionBuilder.Build(settings, isPrivateTorrent);
+        if (built.ValidationErrors.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join("; ", built.ValidationErrors));
+        }
+
+        var options = new Dictionary<string, string>(built.Options, StringComparer.Ordinal);
+        var isMagnet = IsMagnetUrl(descriptorUrl);
+        if (isMagnet)
+        {
+            // No descriptor URI exists at add time; the payload job never carries a
+            // follow-torrent setting, matching the current magnet behavior.
+            options.Remove("follow-torrent");
+        }
+        else if (!options.ContainsKey("follow-torrent"))
+        {
+            options["follow-torrent"] = settings.TorrentLinksAsPayload ? "mem" : "false";
+        }
+
+        IReadOnlyList<int>? list = null;
+        if (selectIndices is not null)
+        {
+            list = selectIndices.Where(i => i > 0).Distinct().OrderBy(i => i).ToList();
+            if (list.Count > 0) options["select-file"] = string.Join(",", list);
+        }
+        else if (payloadIndex > 0)
+        {
+            var safeIndex = Math.Max(payloadIndex, 1);
+            list = new[] { safeIndex };
+            options["select-file"] = safeIndex.ToString();
+        }
+
+        if (list is { Count: 1 })
+        {
+            options["index-out"] = $"{list[0]}={fileName}";
+        }
+        else if (list is { Count: > 1 })
+        {
+            options.Remove("index-out");
+        }
+
+        options["allow-overwrite"] = allowOverwrite ? "true" : "false";
+        if (reverifyOverride.HasValue)
+        {
+            options["check-integrity"] = reverifyOverride.Value ? "true" : "false";
+        }
+        else if (!options.ContainsKey("check-integrity"))
+        {
+            options["check-integrity"] = "true";
+        }
+        if (!options.ContainsKey("auto-file-renaming")) options["auto-file-renaming"] = "false";
+        if (!options.ContainsKey("summary-interval")) options["summary-interval"] = "1";
+        if (!options.ContainsKey("console-log-level")) options["console-log-level"] = "warn";
+        if (!options.ContainsKey("max-tries")) options["max-tries"] = "5";
+
+        var args = new StringBuilder();
+        args.Append("--dir=").Append(QuoteArg(targetDir ?? ""));
+        foreach (var pair in options)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Value)) continue;
+            args.Append(" --").Append(pair.Key).Append('=').Append(QuoteArg(pair.Value));
+        }
         args.Append(" ").Append(QuoteArg(descriptorUrl));
         return args.ToString();
     }
@@ -178,12 +341,17 @@ public static class BitTorrentDownloader
         CancellationToken ct,
         int payloadIndex = 1,
         long expectedPayloadSize = -1,
-        bool allowOverwrite = false)
+        bool allowOverwrite = false,
+        IEnumerable<int>? selectIndices = null,
+        IReadOnlyList<TorrentFileInfo>? expectedSelectedFiles = null,
+        TorrentSettings? settings = null, bool isPrivateTorrent = false,
+        bool? reverifyOverride = null)
     {
         Directory.CreateDirectory(targetDir);
         var targetPath = Path.Combine(targetDir, fileName);
 
-        var argsText = BuildArguments(targetDir, fileName, payloadIndex, allowOverwrite, descriptorUrl);
+        var argsText = BuildArguments(targetDir, fileName, payloadIndex, allowOverwrite,
+            descriptorUrl, selectIndices, settings, isPrivateTorrent, reverifyOverride);
 
         var process = new Process
         {
@@ -232,9 +400,53 @@ public static class BitTorrentDownloader
             if (process.ExitCode == 0)
             {
                 // A zero exit from aria2 is necessary but NOT sufficient for
-                // Complete. Gate on the artifact itself: the selected payload
-                // must exist, have the torrent-declared length and must not
-                // be the cached descriptor in disguise.
+                // Complete. Gate on the artifact(s) itself: the selected
+                // payload must exist, have the torrent-declared length and
+                // must not be the cached descriptor in disguise.
+                if (expectedSelectedFiles is { Count: > 1 } selectionFiles)
+                {
+                    var rootFull = Path.GetFullPath(targetPath);
+                    var rootPrefix = rootFull.EndsWith(Path.DirectorySeparatorChar)
+                        ? rootFull
+                        : rootFull + Path.DirectorySeparatorChar;
+                    long writtenTotal = 0;
+                    foreach (var file in selectionFiles)
+                    {
+                        if (file.Length < 0)
+                            return new Result(false,
+                                $"Torrent metadata declares a negative length for file {file.Index} ({file.Path}). The download is NOT complete.",
+                                0, process.ExitCode);
+                        var relative = file.Path.Replace('/', Path.DirectorySeparatorChar);
+                        var fileFull = Path.GetFullPath(Path.Combine(rootFull, relative));
+                        if (!fileFull.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                            return new Result(false,
+                                $"Torrent file path escapes the download folder: {file.Path}. The download is NOT complete.",
+                                0, process.ExitCode);
+                        if (!File.Exists(fileFull))
+                            return new Result(false,
+                                $"aria2c reported success but the selected file is missing at {fileFull}. The download is NOT complete.",
+                                0, process.ExitCode);
+                        long fileWritten;
+                        try { fileWritten = new FileInfo(fileFull).Length; }
+                        catch (Exception ex)
+                        {
+                            return new Result(false,
+                                $"Could not read the selected file at {fileFull}: {ex.Message}",
+                                0, process.ExitCode);
+                        }
+                        if (fileWritten != file.Length)
+                            return new Result(false,
+                                $"Payload size mismatch: the torrent metadata declares {file.Length:N0} bytes for {file.Path} but the file at {fileFull} is {fileWritten:N0} bytes. The download is NOT complete; do not trust this file.",
+                                writtenTotal + fileWritten, process.ExitCode);
+                        if (LooksLikeTorrentDescriptor(fileFull))
+                            return new Result(false,
+                                $"The selected file at {fileFull} looks like a torrent descriptor (bencode), not the payload. The download is NOT complete.",
+                                writtenTotal + fileWritten, process.ExitCode);
+                        writtenTotal = checked(writtenTotal + fileWritten);
+                    }
+                    return new Result(true, null, writtenTotal, process.ExitCode);
+                }
+
                 if (!File.Exists(targetPath))
                     return new Result(false,
                         $"aria2c reported success but the payload file is missing at {targetPath}.",
@@ -244,9 +456,12 @@ public static class BitTorrentDownloader
                 try { written = new FileInfo(targetPath).Length; }
                 catch (Exception ex) { return new Result(false, $"Could not read the payload file at {targetPath}: {ex.Message}", 0, process.ExitCode); }
 
-                if (expectedPayloadSize >= 0 && written != expectedPayloadSize)
+                var expectedSingle = expectedPayloadSize >= 0
+                    ? expectedPayloadSize
+                    : expectedSelectedFiles is { Count: 1 } singleExpected ? singleExpected[0].Length : -1;
+                if (expectedSingle >= 0 && written != expectedSingle)
                     return new Result(false,
-                        $"Payload size mismatch: the torrent metadata declares {expectedPayloadSize:N0} bytes but the file at {targetPath} is {written:N0} bytes. The download is NOT complete; do not trust this file.",
+                        $"Payload size mismatch: the torrent metadata declares {expectedSingle:N0} bytes but the file at {targetPath} is {written:N0} bytes. The download is NOT complete; do not trust this file.",
                         written, process.ExitCode);
 
                 if (LooksLikeTorrentDescriptor(targetPath))

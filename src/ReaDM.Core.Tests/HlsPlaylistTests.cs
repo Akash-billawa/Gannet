@@ -358,6 +358,81 @@ public class HlsPlaylistTests
         }
     }
 
+    [Fact]
+    public async Task HlsDownloader_AudioOnly_Parses_Master_And_Downloads_Audio_Track()
+    {
+        var master = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES,URI="audio.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=1280000,RESOLUTION=1280x720,AUDIO="audio"
+            video.m3u8
+            """;
+        var audioPlaylist = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:2
+            #EXTINF:2,
+            a0.aac
+            #EXTINF:2,
+            a1.aac
+            #EXT-X-ENDLIST
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/master.m3u8"] = Encoding.UTF8.GetBytes(master),
+            ["/audio.m3u8"] = Encoding.UTF8.GetBytes(audioPlaylist),
+            ["/a0.aac"] = new byte[50],
+            ["/a1.aac"] = new byte[50],
+            ["/video.m3u8"] = Encoding.UTF8.GetBytes("#EXTM3U\n#EXT-X-ENDLIST\n")
+        });
+        using var client = new HttpClient();
+        var plan = await HlsDownloader.PrepareAsync(client, server.Uri("/master.m3u8"), audioOnly: true);
+        Assert.True(plan.IsAudioOnly);
+        Assert.Equal("Audio", plan.Variant);
+        Assert.Equal(100, plan.TotalBytes);
+
+        var tempTarget = Path.Combine(Path.GetTempPath(), $"readm-hls-audio-{Guid.NewGuid():N}.aac");
+        try
+        {
+            var downloader = new HlsDownloader(client, connections: 2);
+            var written = await downloader.RunAsync(plan, tempTarget, null);
+            Assert.Equal(100, written);
+            Assert.True(File.Exists(tempTarget));
+            Assert.Equal(100, new FileInfo(tempTarget).Length);
+            Assert.Equal(0, server.Hits("/video.m3u8"));
+        }
+        finally
+        {
+            try { File.Delete(tempTarget); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DashMuxer_CanExtractAudio_Is_Available()
+    {
+        Assert.True(DashMuxer.CanExtractAudio(), "FFmpeg should be detected and available for audio extraction");
+    }
+
+    [Fact]
+    public void DashMuxer_ExtractAudio_Extracts_Mp3_From_Ts_Sample()
+    {
+        Assert.True(DashMuxer.CanExtractAudio(), "FFmpeg should be detected");
+        Assert.True(File.Exists(MediaFixturePath), "Media fixture must exist");
+        var outMp3 = Path.Combine(Path.GetTempPath(), $"test_extract_{Guid.NewGuid():N}.mp3");
+        try
+        {
+            var ok = DashMuxer.ExtractAudio(MediaFixturePath, outMp3);
+            Assert.True(ok);
+            Assert.True(File.Exists(outMp3));
+            Assert.True(new FileInfo(outMp3).Length > 0);
+        }
+        finally
+        {
+            try { File.Delete(outMp3); } catch { }
+        }
+    }
+
     private static string MediaFixturePath =>
         Path.Combine(AppContext.BaseDirectory, "Assets", "Media", "hls-sample.ts");
 
@@ -384,7 +459,7 @@ public class HlsPlaylistTests
 
     private sealed class RouteServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly Dictionary<string, byte[]> _routes;
         private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, TimeSpan> _delays = new(StringComparer.OrdinalIgnoreCase);
@@ -395,13 +470,7 @@ public class HlsPlaylistTests
         public RouteServer(Dictionary<string, byte[]> routes)
         {
             _routes = routes;
-            using var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            _prefix = $"http://127.0.0.1:{port}/";
-            _listener.Prefixes.Add(_prefix);
-            _listener.Start();
+            _listener = LoopbackListenerBinder.Bind("/", out _prefix);
             _loop = Task.Run(LoopAsync);
         }
 

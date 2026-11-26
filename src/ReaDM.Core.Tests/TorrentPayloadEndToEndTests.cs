@@ -121,11 +121,7 @@ public sealed class TorrentPayloadEndToEndTests
         var descriptor = BuildDescriptor();
 
         // One-shot loopback server: GET /fixture.torrent -> descriptor bytes.
-        var listener = new System.Net.HttpListener();
-        var port = FreeTcpPort();
-        var prefix = $"http://127.0.0.1:{port}/";
-        listener.Prefixes.Add(prefix);
-        listener.Start();
+        var listener = LoopbackListenerBinder.Bind("/", out var prefix);
         _ = Task.Run(async () =>
         {
             try

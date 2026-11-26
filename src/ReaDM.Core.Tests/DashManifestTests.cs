@@ -69,6 +69,34 @@ public class DashManifestTests
     }
 
     [Fact]
+    public void Relative_Segments_Strip_Single_Resource_CloudFront_Signatures_From_Manifest_Query()
+    {
+        var text = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="video/avc1/8" bandwidth="1000000" codecs="avc1.42c01e">
+                    <SegmentTemplate timescale="1" duration="2"
+                      initialization="$RepresentationID$/init.mp4"
+                      media="$RepresentationID$/seg-$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var manifestUrl = "https://cdn.test/media/show/master.mpd?ttl=86400&hdnea=exp=123~acl=/media/show&Expires=123&Signature=abc&Key-Pair-Id=K123";
+        var manifest = DashManifestParser.Parse(text, new Uri(manifestUrl));
+        var video = Assert.Single(manifest.Videos);
+        Assert.Equal(
+            "https://cdn.test/media/show/video/avc1/8/init.mp4?ttl=86400&hdnea=exp=123~acl=/media/show",
+            video.InitializationUri!.AbsoluteUri);
+        Assert.Equal(
+            "https://cdn.test/media/show/video/avc1/8/seg-1.m4s?ttl=86400&hdnea=exp=123~acl=/media/show",
+            video.Segments[0].Uri.AbsoluteUri);
+    }
+
+    [Fact]
     public void Relative_Segment_Query_Overrides_Manifest_Query()
     {
         var text = """
@@ -703,7 +731,7 @@ public class DashManifestTests
         });
         using var client = new HttpClient();
         var plan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"), "v720", "a128");
-        Assert.Equal("v720", plan.Video.Id);
+        Assert.Equal("v720", plan.Video!.Id);
         Assert.Equal("720p", plan.Quality);
         Assert.Equal("a128", plan.Audio!.Id);
         Assert.Equal(225, plan.TotalBytes);
@@ -885,6 +913,49 @@ public class DashManifestTests
         """;
 
     [Fact]
+    public async Task DashDownloader_Falls_Back_To_Clean_Url_On_503_With_Query()
+    {
+        var assetDirectory = Path.Combine(AppContext.BaseDirectory, "Assets", "Dash");
+        var routes = new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(FragmentedMpd()),
+            ["/video-init.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-init.m4v")),
+            ["/video-1.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-1.m4v")),
+            ["/video-2.m4v"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "video-2.m4v")),
+            ["/audio-init.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-init.m4a")),
+            ["/audio-1.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-1.m4a")),
+            ["/audio-2.m4a"] = await File.ReadAllBytesAsync(Path.Combine(assetDirectory, "audio-2.m4a"))
+        };
+        using var server = new RouteServer(routes);
+        // Fail segment requests with 503 if they have query parameters, but succeed if clean
+        server.StatusOverride = req =>
+        {
+            if (!string.IsNullOrEmpty(req.Url?.Query) && req.Url.AbsolutePath.EndsWith(".m4v"))
+            {
+                return 503;
+            }
+            return null;
+        };
+
+        using var client = new HttpClient();
+        var manifestUriWithQuery = new Uri(server.Uri("/manifest.mpd").AbsoluteUri + "?hdnea=token123");
+        var plan = await DashDownloader.PrepareAsync(client, manifestUriWithQuery);
+
+        var target = Path.Combine(Path.GetTempPath(), $"readm-dash-503-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            var downloader = new DashDownloader(client, connections: 2);
+            var written = await downloader.RunAsync(plan, target, null);
+            Assert.True(File.Exists(target));
+            Assert.True(written > 200000);
+        }
+        finally
+        {
+            try { File.Delete(target); } catch { }
+        }
+    }
+
+    [Fact]
     public void DashMuxer_Muxes_Fragmented_Audio_And_Video()
     {
         var temp = Path.Combine(Path.GetTempPath(), $"readm-mux-{Guid.NewGuid():N}");
@@ -916,26 +987,141 @@ public class DashManifestTests
         }
     }
 
+    [Fact]
+    public async Task DashDownloader_AudioOnly_Plan_Selects_Audio_And_Sets_IsAudioOnly()
+    {
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v720" bandwidth="2400000" width="1280" height="720" codecs="avc1.4d401f">
+                    <SegmentTemplate timescale="1" duration="2" startNumber="1"
+                      initialization="v720/init.mp4" media="v720/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4">
+                  <Representation id="a128" bandwidth="128000" codecs="mp4a.40.2">
+                    <SegmentTemplate timescale="1" duration="2" startNumber="1"
+                      initialization="a128/init.m4a" media="a128/$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
+            ["/v720/init.mp4"] = new byte[100],
+            ["/v720/1.m4s"] = new byte[10],
+            ["/a128/init.m4a"] = new byte[50],
+            ["/a128/1.m4a"] = new byte[5],
+            ["/a128/2.m4a"] = new byte[5],
+            ["/a128/3.m4a"] = new byte[5]
+        });
+        using var client = new HttpClient();
+        var plan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"), audioOnly: true);
+        Assert.True(plan.IsAudioOnly);
+        Assert.Null(plan.Video);
+        Assert.NotNull(plan.Audio);
+        Assert.Equal("a128", plan.Audio.Id);
+        Assert.Equal(65, plan.TotalBytes);
+    }
+
+    [Fact]
+    public async Task DashDownloader_AudioOnly_Downloads_Audio_Parts_Directly_Without_Video()
+    {
+        var mpd = """
+            <?xml version="1.0"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <AdaptationSet contentType="video" mimeType="video/mp4">
+                  <Representation id="v720" bandwidth="2400000" width="1280" height="720" codecs="avc1.4d401f">
+                    <SegmentTemplate timescale="1" duration="2" startNumber="1"
+                      initialization="v720/init.mp4" media="v720/$Number$.m4s"/>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet contentType="audio" mimeType="audio/mp4">
+                  <Representation id="a128" bandwidth="128000" codecs="mp4a.40.2">
+                    <SegmentTemplate timescale="1" duration="2" startNumber="1"
+                      initialization="a128/init.m4a" media="a128/$Number$.m4a"/>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        using var server = new RouteServer(new Dictionary<string, byte[]>
+        {
+            ["/manifest.mpd"] = Encoding.UTF8.GetBytes(mpd),
+            ["/v720/init.mp4"] = new byte[100],
+            ["/v720/1.m4s"] = new byte[10],
+            ["/a128/init.m4a"] = new byte[50],
+            ["/a128/1.m4a"] = new byte[5],
+            ["/a128/2.m4a"] = new byte[5],
+            ["/a128/3.m4a"] = new byte[5]
+        });
+        using var client = new HttpClient();
+        var plan = await DashDownloader.PrepareAsync(client, server.Uri("/manifest.mpd"), audioOnly: true);
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "dash-audio-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var targetFile = Path.Combine(tempDir, "podcast.m4a");
+        try
+        {
+            var downloader = new DashDownloader(client, connections: 2);
+            var written = await downloader.RunAsync(plan, targetFile, null);
+            Assert.True(File.Exists(targetFile));
+            Assert.Equal(65, written);
+            Assert.Equal(65, new FileInfo(targetFile).Length);
+            Assert.Equal(0, server.Hits("/v720/init.mp4"));
+            Assert.Equal(0, server.Hits("/v720/1.m4s"));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
     private sealed class RouteServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private HttpListener _listener;
         private readonly Dictionary<string, byte[]> _routes;
         private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, TimeSpan> _delays = new(StringComparer.OrdinalIgnoreCase);
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
-        private readonly string _prefix;
+        private string _prefix = "";
+        public Func<HttpListenerRequest, int?>? StatusOverride { get; set; }
 
         public RouteServer(Dictionary<string, byte[]> routes)
         {
             _routes = routes;
-            using var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            _prefix = $"http://127.0.0.1:{port}/";
-            _listener.Prefixes.Add(_prefix);
-            _listener.Start();
+            HttpListener? listener = null;
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                int port;
+                using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
+                {
+                    probe.Start();
+                    port = ((IPEndPoint)probe.LocalEndpoint).Port;
+                    probe.Stop();
+                }
+                _prefix = $"http://127.0.0.1:{port}/";
+                var candidate = new HttpListener();
+                candidate.Prefixes.Add(_prefix);
+                try
+                {
+                    candidate.Start();
+                    listener = candidate;
+                    break;
+                }
+                catch (Exception) when (attempt < 9)
+                {
+                    try { candidate.Close(); } catch { }
+                    Thread.Sleep(20);
+                }
+            }
+            _listener = listener ?? throw new InvalidOperationException("Could not start HttpListener on any available port.");
             _loop = Task.Run(LoopAsync);
         }
 
@@ -969,6 +1155,12 @@ public class DashManifestTests
                     {
                         await Task.Delay(delay);
                     }
+                }
+                if (StatusOverride?.Invoke(ctx.Request) is { } overrideCode && overrideCode != 200)
+                {
+                    ctx.Response.StatusCode = overrideCode;
+                    ctx.Response.Close();
+                    return;
                 }
                 if (!_routes.TryGetValue(path, out var body))
                 {

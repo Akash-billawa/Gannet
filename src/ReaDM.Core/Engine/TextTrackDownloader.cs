@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using ReaDM.Core.Security;
 
 namespace ReaDM.Core.Engine;
 
@@ -33,11 +34,13 @@ public sealed class TextTrackDownloader
     private const int MaxTextBytes = 32 * 1024 * 1024;
     private readonly HttpClient _http;
     private readonly RateLimiter? _limiter;
+    private readonly IntegrityVerifier _verifier;
 
-    public TextTrackDownloader(HttpClient http, RateLimiter? limiter = null)
+    public TextTrackDownloader(HttpClient http, RateLimiter? limiter = null, IntegrityVerifier? verifier = null)
     {
         _http = http;
         _limiter = limiter;
+        _verifier = verifier ?? new IntegrityVerifier(new SafeFileGuard(), new MotwWriter());
     }
 
     public static async Task<TextTrackPlan> PrepareDashAsync(HttpClient http, Uri manifestUri,
@@ -116,10 +119,22 @@ public sealed class TextTrackDownloader
             throw new InvalidOperationException("Subtitle track is empty");
         var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(output);
         var temp = targetPath + ".part";
-        await File.WriteAllBytesAsync(temp, bytes, ct);
-        File.Move(temp, targetPath, overwrite: true);
-        progress?.Invoke(downloaded + bytes.Length, downloaded + bytes.Length);
-        return bytes.Length;
+        try
+        {
+            await File.WriteAllBytesAsync(temp, bytes, ct);
+            var finalization = await _verifier.FinalizeCompletedFileAsync(
+                Path.GetDirectoryName(Path.GetFullPath(targetPath))!, temp, targetPath, bytes.Length,
+                sourceUrl: plan.ManifestUri, collisionPolicy: DestinationCollisionPolicy.Overwrite, ct: ct);
+            if (!finalization.Succeeded)
+                throw new IOException(finalization.Reason ?? finalization.ErrorCode ?? "Subtitle finalization failed.");
+            progress?.Invoke(downloaded + bytes.Length, downloaded + bytes.Length);
+            return bytes.Length;
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch { }
+            throw;
+        }
     }
 
     private async Task<byte[]> DownloadAsync(TextTrackPart part, Dictionary<string, byte[]> keys,

@@ -37,8 +37,9 @@ public sealed class FtpProtocolException : IOException
 
 /// <summary>
 /// Minimal FTP/1.1 client: passive data connections with an active (PORT)
-/// fallback, SIZE/MDTM metadata, and REST-based ranged reads. Explicit FTPS is
-/// not part of this increment.
+/// fallback, SIZE/MDTM metadata, and REST-based ranged reads. Control and
+/// passive data connections can be tunnelled through an HTTP CONNECT or SOCKS
+/// proxy. Explicit FTPS is not part of this increment.
 /// </summary>
 public static class FtpProtocol
 {
@@ -48,13 +49,18 @@ public static class FtpProtocol
     public static FtpCredentials CredentialsFor(Uri uri, string? user, string? password) =>
         FtpCredentials.Resolve(uri, user, password);
 
-    public static async Task<DownloadJournalData> ProbeAsync(Uri uri, FtpCredentials? credentials, CancellationToken ct = default)
+    public static Task<DownloadJournalData> ProbeAsync(Uri uri, FtpCredentials? credentials,
+        CancellationToken ct = default) =>
+        ProbeAsync(uri, credentials, null, ct);
+
+    public static async Task<DownloadJournalData> ProbeAsync(Uri uri, FtpCredentials? credentials,
+        FtpProxySettings? proxy, CancellationToken ct = default)
     {
         if (!IsFtp(uri)) throw new ArgumentException("Not an FTP URL.", nameof(uri));
         var path = CommandPath(uri);
         var creds = credentials ?? FtpCredentials.Resolve(uri);
 
-        await using var control = await FtpControlConnection.ConnectAsync(uri, creds, ct);
+        await using var control = await FtpControlConnection.ConnectAsync(uri, creds, proxy, ct);
         var sizeReply = await control.SendAsync($"SIZE {path}", ct);
         if (sizeReply.Code != 213
             || !long.TryParse(sizeReply.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size)
@@ -74,8 +80,9 @@ public static class FtpProtocol
             ParseMdtm(modifiedReply));
     }
 
-    public static IFileRangeSource CreateRangeSource(Uri uri, FtpCredentials? credentials) =>
-        new FtpFileRangeSource(uri, credentials ?? FtpCredentials.Resolve(uri));
+    public static IFileRangeSource CreateRangeSource(Uri uri, FtpCredentials? credentials,
+        FtpProxySettings? proxy = null) =>
+        new FtpFileRangeSource(uri, credentials ?? FtpCredentials.Resolve(uri), proxy);
 
     /// <summary>FTP command path: percent-decoded, no URL ";type=" suffix.</summary>
     internal static string CommandPath(Uri uri)
@@ -106,15 +113,17 @@ public static class FtpProtocol
     {
         private readonly Uri _uri;
         private readonly FtpCredentials _credentials;
+        private readonly FtpProxySettings? _proxy;
 
-        public FtpFileRangeSource(Uri uri, FtpCredentials credentials)
+        public FtpFileRangeSource(Uri uri, FtpCredentials credentials, FtpProxySettings? proxy)
         {
             _uri = uri;
             _credentials = credentials;
+            _proxy = proxy;
         }
 
         public Task<Stream> OpenAsync(long from, long to, CancellationToken ct) =>
-            FtpControlConnection.OpenReadAsync(_uri, _credentials, from, ct);
+            FtpControlConnection.OpenReadAsync(_uri, _credentials, from, ct, _proxy);
     }
 }
 
@@ -125,25 +134,30 @@ internal sealed class FtpControlConnection : IAsyncDisposable
 {
     private readonly TcpClient _client;
     private readonly NetworkStream _stream;
+    private readonly string _host;
+    private readonly FtpProxySettings? _proxy;
     private bool _closed;
 
-    private FtpControlConnection(TcpClient client)
+    private FtpControlConnection(TcpClient client, string host, FtpProxySettings? proxy)
     {
         _client = client;
         _stream = client.GetStream();
+        _host = host;
+        _proxy = proxy;
     }
 
     public static async Task<FtpControlConnection> ConnectAsync(
-        Uri uri, FtpCredentials credentials, CancellationToken ct)
+        Uri uri, FtpCredentials credentials, FtpProxySettings? proxy, CancellationToken ct)
     {
-        var client = new TcpClient { NoDelay = true };
+        var host = uri.DnsSafeHost;
+        var port = uri.IsDefaultPort ? 21 : uri.Port;
         FtpControlConnection? connection = null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            await client.ConnectAsync(uri.Host, uri.IsDefaultPort ? 21 : uri.Port, timeout.Token);
-            connection = new FtpControlConnection(client);
+            var client = await FtpProxyConnector.ConnectAsync(host, port, proxy, timeout.Token);
+            connection = new FtpControlConnection(client, host, proxy);
             var greeting = await connection.ReadReplyAsync(timeout.Token);
             if (greeting.Code == 120) greeting = await connection.ReadReplyAsync(timeout.Token);
             if (greeting.Code != 220)
@@ -170,7 +184,6 @@ internal sealed class FtpControlConnection : IAsyncDisposable
         catch
         {
             if (connection is not null) await connection.DisposeAsync();
-            else client.Dispose();
             throw;
         }
     }
@@ -209,9 +222,10 @@ internal sealed class FtpControlConnection : IAsyncDisposable
     }
 
     public static async Task<Stream> OpenReadAsync(
-        Uri uri, FtpCredentials credentials, long from, CancellationToken ct)
+        Uri uri, FtpCredentials credentials, long from, CancellationToken ct,
+        FtpProxySettings? proxy = null)
     {
-        var control = await ConnectAsync(uri, credentials, ct);
+        var control = await ConnectAsync(uri, credentials, proxy, ct);
         FtpDataChannel? channel = null;
         try
         {
@@ -266,40 +280,57 @@ internal sealed class FtpControlConnection : IAsyncDisposable
         if (passive.Code == 229 && TryParseEpsv(passive.Text, out var epsvPort))
         {
             // Some servers (and FTP proxies) answer PASV with an EPSV reply.
-            var remote = ((IPEndPoint)_client.Client.RemoteEndPoint!).Address;
-            var data = new TcpClient { NoDelay = true };
+            // Through a proxy the data connection targets the FTP host again;
+            // the proxy's address is never the server's data address.
+            var dataHost = _proxy is null
+                ? ((IPEndPoint)_client.Client.RemoteEndPoint!).Address.ToString()
+                : _host;
             try
             {
-                await data.ConnectAsync(remote, epsvPort, ct);
+                var data = await FtpProxyConnector.ConnectAsync(dataHost, epsvPort, _proxy, ct);
                 return FtpDataChannel.Passive(data);
             }
-            catch
+            catch (Exception) when (!ct.IsCancellationRequested)
             {
-                data.Dispose();
+                // Fall through to PASV; some servers use EPSV only for IPv6.
             }
         }
 
         if (passive.Code == 227 && TryParsePasv(passive.Text, out var endpoint))
         {
-            var data = new TcpClient { NoDelay = true };
-            try
+            string dataHost;
+            if (_proxy is not null)
+            {
+                // Never ask a proxy to connect to an arbitrary PASV address;
+                // the control connection's host is the server the user chose.
+                dataHost = _host;
+            }
+            else
             {
                 // Some servers advertise 0.0.0.0; use the address that actually
                 // delivered the control connection in that case.
                 var dataAddress = endpoint.Address;
                 if (dataAddress.Equals(IPAddress.Any) || dataAddress.Equals(IPAddress.IPv6Any))
-                {
                     dataAddress = ((IPEndPoint)_client.Client.RemoteEndPoint!).Address;
-                }
-                await data.ConnectAsync(dataAddress, endpoint.Port, ct);
+                dataHost = dataAddress.ToString();
+            }
+
+            try
+            {
+                var data = await FtpProxyConnector.ConnectAsync(dataHost, endpoint.Port, _proxy, ct);
                 return FtpDataChannel.Passive(data);
             }
-            catch
+            catch (Exception) when (_proxy is null && !ct.IsCancellationRequested)
             {
-                data.Dispose();
                 // Fall through to active mode; some servers advertise an
                 // address that is not reachable from the client.
             }
+        }
+
+        if (_proxy is not null)
+        {
+            throw new FtpProtocolException(
+                "FTP proxy requires passive mode (PASV/EPSV), but the server did not provide a usable passive endpoint.");
         }
 
         var local = ((IPEndPoint)_client.Client.LocalEndPoint!).Address;

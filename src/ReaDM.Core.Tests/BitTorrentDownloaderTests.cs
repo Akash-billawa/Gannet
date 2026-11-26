@@ -61,6 +61,39 @@ public sealed class BitTorrentDownloaderTests
     }
 
     [Fact]
+    public void Arguments_ForMagnet_DoNotCarryFollowTorrentMem()
+    {
+        var args = BitTorrentDownloader.BuildArguments(@"C:\dl", "movie.mkv", 2, false,
+            "magnet:?xt=urn:btih:abc&dn=movie");
+
+        Assert.DoesNotContain("--follow-torrent=mem", args);
+        Assert.Contains("--select-file=2", args);
+        Assert.Contains("--index-out=2=", args);
+    }
+
+    [Fact]
+    public void Arguments_WithSeveralSelectedFiles_DoNotForceTheSameOutName()
+    {
+        var args = BitTorrentDownloader.BuildArguments(@"C:\dl", "bundle", 1, false,
+            "magnet:?xt=urn:btih:abc&dn=bundle",
+            new[] { 1, 2 });
+
+        Assert.Contains("--select-file=1,2", args);
+        Assert.DoesNotContain("--index-out=", args);
+    }
+
+    [Fact]
+    public void Arguments_WithOneExplicitlySelectedFile_UsesThatFileIndex()
+    {
+        var args = BitTorrentDownloader.BuildArguments(@"C:\dl", "movie.mkv", 1, false,
+            "magnet:?xt=urn:btih:abc&dn=bundle",
+            new[] { 2 });
+
+        Assert.Contains("--select-file=2", args);
+        Assert.Contains("--index-out=2=", args);
+    }
+
+    [Fact]
     public void Arguments_ForExplicitOverwriteRun_OnlyThenAllowsOverwrite()
     {
         var args = BitTorrentDownloader.BuildArguments(@"C:\dl", "p.iso", 1, true, "https://x/y.torrent");

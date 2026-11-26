@@ -363,6 +363,10 @@ public static class DashManifestParser
     // segment and initialization URLs too. Uri resolution drops the base query
     // whenever the relative URL has a path, so carry it over explicitly. Do not
     // leak a token to a different origin, and let an explicit query win.
+    // However, single-resource CDN signature parameters (such as AWS CloudFront
+    // Signature/Key-Pair-Id/Policy/Expires, AWS S3 X-Amz-*, Google Cloud X-Goog-*,
+    // or Azure sig) are bound cryptographically to the manifest's specific path;
+    // appending them to segment paths produces invalid signatures and causes 403 Forbidden.
     private static Uri InheritQuery(Uri baseUri, Uri resolved)
     {
         if (string.IsNullOrEmpty(baseUri.Query) || !string.IsNullOrEmpty(resolved.Query)) return resolved;
@@ -372,8 +376,50 @@ public static class DashManifestParser
         {
             return resolved;
         }
-        var builder = new UriBuilder(resolved) { Query = baseUri.Query };
+
+        var filteredQuery = FilterInheritedQuery(baseUri.Query);
+        if (string.IsNullOrEmpty(filteredQuery)) return resolved;
+
+        var builder = new UriBuilder(resolved) { Query = filteredQuery };
         return builder.Uri;
+    }
+
+    private static string FilterInheritedQuery(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return "";
+        var trimmed = query.TrimStart('?');
+        if (trimmed.Length == 0) return "";
+
+        var parts = trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries);
+        var hasCloudFrontSignature = parts.Any(p =>
+        {
+            var key = p.Split('=', 2)[0].Trim();
+            return string.Equals(key, "Signature", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "Key-Pair-Id", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "Policy", StringComparison.OrdinalIgnoreCase);
+        });
+
+        var kept = new List<string>(parts.Length);
+        foreach (var part in parts)
+        {
+            var key = part.Split('=', 2)[0].Trim();
+            if (string.IsNullOrEmpty(key)) continue;
+
+            if (string.Equals(key, "Signature", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "Key-Pair-Id", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "Policy", StringComparison.OrdinalIgnoreCase)
+                || (hasCloudFrontSignature && string.Equals(key, "Expires", StringComparison.OrdinalIgnoreCase))
+                || key.StartsWith("X-Amz-", StringComparison.OrdinalIgnoreCase)
+                || key.StartsWith("X-Goog-", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, "sig", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            kept.Add(part);
+        }
+
+        return string.Join("&", kept);
     }
 
     private static void ParseRange(string? text, out long? start, out long? length)

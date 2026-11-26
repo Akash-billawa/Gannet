@@ -18,6 +18,7 @@ public sealed class LoopbackHttpServer : IDisposable
     public HttpListener Listener { get; }
     public Uri Url { get; }
     public string ETag { get; }
+    public System.Collections.Concurrent.ConcurrentQueue<System.Collections.Specialized.NameValueCollection> ReceivedHeaders { get; } = new();
 
     public LoopbackHttpServer(long contentLength, int seed, bool supportRange = true, double chunkDelayMs = 0,
         string? contentDisposition = null)
@@ -29,11 +30,7 @@ public sealed class LoopbackHttpServer : IDisposable
         _contentDisposition = contentDisposition;
         ETag = $"\"seed{seed}-{contentLength}\"";
 
-        var port = FindFreePort();
-        var prefix = $"http://127.0.0.1:{port}/download/";
-        Listener = new HttpListener();
-        Listener.Prefixes.Add(prefix);
-        Listener.Start();
+        Listener = LoopbackListenerBinder.Bind("download/", out var prefix);
         Url = new Uri($"{prefix}file.bin");
         _loop = ListenerLoopAsync();
     }
@@ -77,6 +74,7 @@ public sealed class LoopbackHttpServer : IDisposable
     {
         try
         {
+            ReceivedHeaders.Enqueue(ctx.Request.Headers);
             if (ctx.Request.HttpMethod != "HEAD" && ctx.Request.HttpMethod != "GET")
             {
                 ctx.Response.StatusCode = 405;

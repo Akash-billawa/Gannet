@@ -182,7 +182,17 @@ internal static class SegmentSizeProbe
         if (size is > 0) return size;
         // Some token-protected CDNs reject HEAD but answer a tiny range GET with
         // Content-Range: bytes 0-0/<total>, which carries the full segment size.
-        return await SendAsync(http, HttpMethod.Get, probe, ct);
+        size = await SendAsync(http, HttpMethod.Get, probe, ct);
+        if (size is > 0) return size;
+
+        if (!string.IsNullOrEmpty(probe.Uri.Query))
+        {
+            var cleanProbe = new Probe(new Uri(probe.Uri.GetLeftPart(UriPartial.Path)), probe.Start, probe.Length);
+            size = await SendAsync(http, HttpMethod.Head, cleanProbe, ct);
+            if (size is > 0) return size;
+            return await SendAsync(http, HttpMethod.Get, cleanProbe, ct);
+        }
+        return null;
     }
 
     private static async Task<long?> SendAsync(HttpClient http, HttpMethod method, Probe probe, CancellationToken ct)

@@ -34,6 +34,11 @@ public sealed class HttpFileRangeSource : IFileRangeSource
             response.Dispose();
             throw new HttpRequestException($"HTTP {status} for bytes {from}-{to}");
         }
+        if (!DownloadResponseValidator.ValidateHttpResponse(response, _url, out var rangeError))
+        {
+            response.Dispose();
+            throw new HttpRequestException(rangeError ?? $"Invalid response for bytes {from}-{to}");
+        }
         if (status == 200 && from != 0)
         {
             response.Dispose();

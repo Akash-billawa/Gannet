@@ -10,8 +10,7 @@ public static class DownloadStorage
 {
     /// <summary>The built-in location, %LOCALAPPDATA%\ReaDM.</summary>
     public static string DefaultRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ReaDM");
+        ReaDM.Core.Engine.ProfileRoot.Root);
 
     /// <summary>
     /// Creates the configured absolute path when it is usable, otherwise falls

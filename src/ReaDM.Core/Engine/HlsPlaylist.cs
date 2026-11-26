@@ -30,6 +30,28 @@ public static class HlsPlaylist
     public static bool IsMaster(string text)
         => text.Contains("#EXT-X-STREAM-INF", StringComparison.Ordinal);
 
+    public static IReadOnlyList<Uri> ParseAudioPlaylists(string text, Uri baseUri)
+    {
+        var audioUris = new List<Uri>();
+        var lines = Normalize(text);
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("#EXT-X-MEDIA:", StringComparison.Ordinal))
+            {
+                var attrs = ParseAttributes(line["#EXT-X-MEDIA:".Length..]);
+                if (string.Equals(attrs.GetValueOrDefault("TYPE"), "AUDIO", StringComparison.OrdinalIgnoreCase))
+                {
+                    var uriText = attrs.GetValueOrDefault("URI", "");
+                    if (!string.IsNullOrEmpty(uriText) && Uri.TryCreate(baseUri, uriText, out var audioUri))
+                    {
+                        audioUris.Add(audioUri);
+                    }
+                }
+            }
+        }
+        return audioUris;
+    }
+
     public static IReadOnlyList<HlsVariant> ParseMaster(string text, Uri baseUri)
     {
         var variants = new List<HlsVariant>();

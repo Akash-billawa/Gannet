@@ -66,7 +66,14 @@ public sealed record DownloadResolution(
     long PayloadSize = -1,           // parsed payload total size
     int PayloadFileCount = 0,       // parsed payload file count
     // 1-based index of the chosen payload inside the descriptor; default 1
-    int PayloadIndex = 1);
+    int PayloadIndex = 1,
+    bool IsMagnet = false,          // magnet: payload bytes come from the swarm, not a descriptor URL
+    bool IsPrivateTorrent = false,  // .torrent or magnet info dict private=i1e
+    bool IsIpfs = false,            // IPFS content-addressed transfer
+    string? IpfsCid = null,         // Content Identifier (CID) for hash integrity verification
+    bool IsMetalink = false,        // Metalink multi-mirror swarm transfer (RFC 5854)
+    IReadOnlyList<string>? MetalinkMirrors = null, // Verified mirror endpoints
+    string? MetalinkHashSha256 = null); // Expected cryptographic checksum
 
 public sealed class DownloadResolver
 {
@@ -108,6 +115,44 @@ public sealed class DownloadResolver
         if (input is null) throw new ArgumentNullException(nameof(input));
         if (!input.IsAbsoluteUri)
             return Failed(input.ToString(), Array.Empty<string>(), "The URL is not absolute.");
+        if (MagnetLink.IsMagnet(input))
+        {
+            // TASK 0.45 (Feature F4 / A4): a v2-only (btmh-only) magnet has no
+            // v1 infohash aria2 can resolve AND no v1 piece layer to download.
+            // Refuse IMMEDIATELY with the exact spec message - never start a
+            // metadata probe, never queue a job. Hybrid magnets (btmh + btih
+            // in either order) fall through to the btih path below.
+            if (BitTorrentV2Detector.IsV2OnlyMagnet(input.ToString()))
+            {
+                return Failed(input.ToString(), new[] { input.ToString() },
+                    BitTorrentV2Detector.NotSupportedMessage);
+            }
+            // A .torrent-like magnet is never an HTTP probe: metadata comes
+            // from the swarm after aria2 starts. Validate strictly, then hand
+            // back a pass-through resolution - the shell routes the transfer
+            // through the torrent engine exactly like a .torrent URL.
+            if (!MagnetLink.TryParse(input.ToString(), out var magnetInfo, out var magnetError))
+            {
+                return Failed(input.ToString(), new[] { input.ToString() },
+                    magnetError ?? "The magnet link is missing or has a malformed infohash.");
+            }
+            var magnetName = MagnetLink.PayloadNameFor(magnetInfo);
+            return new DownloadResolution(
+                input.ToString(), input.ToString(), new[] { input.ToString() },
+                DownloadResolutionKind.Direct,
+                null,
+                magnetName,
+                magnetInfo.ExactLength ?? -1,
+                false,
+                Array.Empty<DownloadCandidate>(),
+                "Magnet link — metadata is retrieved from the swarm on connect.",
+                IsTorrent: true,
+                PayloadName: magnetName,
+                PayloadSize: magnetInfo.ExactLength ?? -1,
+                PayloadFileCount: 0,
+                PayloadIndex: 1,
+                IsMagnet: true);
+        }
         if (string.Equals(input.Scheme, "ftp", StringComparison.OrdinalIgnoreCase)
             || string.Equals(input.Scheme, "sftp", StringComparison.OrdinalIgnoreCase))
         {
@@ -119,12 +164,42 @@ public sealed class DownloadResolver
                 Array.Empty<DownloadCandidate>(),
                 "FTP URL — probed by the FTP protocol client.");
         }
+        if (string.Equals(input.Scheme, "ipfs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(input.Scheme, "ipns", StringComparison.OrdinalIgnoreCase))
+        {
+            // IPFS content-addressed distributed resolution
+            return await IpfsGatewayResolver.ResolveAsync(client, input, ct).ConfigureAwait(false);
+        }
+        if (MetalinkResolver.IsMetalink(input))
+        {
+            // Metalink multi-source swarm resolution (RFC 5854)
+            return await MetalinkResolver.ResolveAsync(client, input, ct).ConfigureAwait(false);
+        }
         if (!IsHttp(input))
             return Failed(input.ToString(), Array.Empty<string>(),
-                $"Unsupported scheme '{input.Scheme}'. Only http, https and ftp are supported.");
+                $"Unsupported scheme '{input.Scheme}'. Only http, https, ftp, magnet, ipfs, and metalink are supported.");
 
         ct.ThrowIfCancellationRequested();
+
+        // TASK: Cloud storage link resolution (Google Drive, Dropbox, MediaFire, OneDrive)
+        // Resolves file-hosting and cloud sharing links into verified direct download streams.
+        if (CloudStorageResolver.IsSupported(input, out var cloudProvider))
+        {
+            var cloudRes = await CloudStorageResolver.TryResolveAsync(client, input, cloudProvider, ct).ConfigureAwait(false);
+            if (cloudRes is not null)
+            {
+                return cloudRes;
+            }
+        }
+
         var head = await ProbeAsync(client, input, ct).ConfigureAwait(false);
+        // TASK 0.79: a 403 whose headers carry cf-mitigated:challenge is an
+        // anti-bot gate, not a credentials prompt. For an explicit file URL,
+        // keep the original URL as a Direct download (browser cookies/UA can
+        // pass the challenge) instead of showing "Sign-in required".
+        if (head.Outcome == ProbeOutcome.AuthenticationRequired && head.IsBotChallenge
+            && IsDownloadShaped(input))
+            return DirectFromChallenge(input, head);
         if (head.Outcome == ProbeOutcome.AuthenticationRequired)
             return new DownloadResolution(input.ToString(), head.FinalUrl.ToString(), head.Chain,
                 DownloadResolutionKind.AuthenticationRequired, null, null, -1, false,
@@ -135,6 +210,10 @@ public sealed class DownloadResolver
                 head.Diagnostic ?? "The server did not answer the probe.");
 
         var landingContentType = head.ContentType;
+        if (MetalinkResolver.IsMetalink(head.FinalUrl, landingContentType))
+        {
+            return await MetalinkResolver.ResolveAsync(client, head.FinalUrl, ct).ConfigureAwait(false);
+        }
         if (!IsLandingPageContentType(landingContentType))
         {
             // A non-HTML response. If we could not learn even basic
@@ -147,14 +226,20 @@ public sealed class DownloadResolver
 
             var name = head.FileName ?? FileNameFromUrl(head.FinalUrl);
             var directLength = head.ContentLength >= 0 ? head.ContentLength : -1;
-            var (isTorrent, payloadName, payloadSize, payloadCount, payloadIndex) =
+            var (isTorrent, payloadName, payloadSize, payloadCount, payloadIndex, isPrivateTorrent, refusal) =
                 await WithTorrentMetadataAsync(client, head.FinalUrl, name, directLength, ct).ConfigureAwait(false);
+            // TASK 0.45 (Feature F4 / A4): a pure v2 .torrent is refused with
+            // the exact spec message; never present it as a valid download.
+            if (refusal is not null)
+            {
+                return Failed(head.FinalUrl.ToString(), head.Chain, refusal);
+            }
             return new DownloadResolution(input.ToString(), head.FinalUrl.ToString(), head.Chain,
                 DownloadResolutionKind.Direct,
                 landingContentType, name,
                 directLength, head.AcceptRanges,
                 Array.Empty<DownloadCandidate>(), "Direct resource.",
-                isTorrent, payloadName, payloadSize, payloadCount, payloadIndex);
+                isTorrent, payloadName, payloadSize, payloadCount, payloadIndex, IsMagnet: false, IsPrivateTorrent: isPrivateTorrent);
         }
 
         return await ResolveLandingAsync(client, input, head, ct).ConfigureAwait(false);
@@ -167,6 +252,15 @@ public sealed class DownloadResolver
         if (html is null)
             return Failed(input.ToString(), head.Chain,
                 "The landing page is HTML but could not be inspected (redirect target rejected, timed out, or oversized).");
+
+        // TASK 0.79: a Cloudflare anti-bot interstitial is NOT a landing page
+        // with a download link — it is a gate in front of the exact file the
+        // user pasted. Resolving it as a landing page produced "Found 0
+        // candidate link(s)" and blocked a legitimate direct file URL. Keep
+        // the original file URL as a Direct download; the browser capture's
+        // cookies/UA are what pass the challenge during the actual transfer.
+        if (IsDownloadShaped(input) && LooksLikeAntiBotChallengeHtml(html))
+            return DirectFromChallenge(input, head);
 
         var candidates = FindCandidates(html, head.FinalUrl, input);
         if (candidates.Count == 0)
@@ -212,8 +306,14 @@ public sealed class DownloadResolver
         var fileName = winProbe.FileName is { Length: > 0 } cd ? cd : FileNameFromUrl(finalUrl);
         var length = winProbe.ContentLength;
         var resolvedLength = length >= 0 ? length : -1;
-        var (isTorrent, payloadName, payloadSize, payloadCount, payloadIndex) =
+        var (isTorrent, payloadName, payloadSize, payloadCount, payloadIndex, isPrivateTorrent, refusal) =
             await WithTorrentMetadataAsync(client, finalUrl, fileName, resolvedLength, ct).ConfigureAwait(false);
+        // TASK 0.45 (Feature F4 / A4): pure v2 .torrent from a landing page is
+        // refused with the exact spec message.
+        if (refusal is not null)
+        {
+            return Failed(finalUrl.ToString(), head.Chain, refusal);
+        }
         return new DownloadResolution(input.ToString(), finalUrl.ToString(), head.Chain,
             DownloadResolutionKind.LandingResolved,
             winProbe.ContentType,
@@ -222,7 +322,7 @@ public sealed class DownloadResolver
             winProbe.AcceptRanges,
             verified.Select(v => v.candidate).ToList(),
             $"Landing page resolved to {fileName ?? finalUrl.ToString()}.",
-            isTorrent, payloadName, payloadSize, payloadCount, payloadIndex);
+            isTorrent, payloadName, payloadSize, payloadCount, payloadIndex, IsMagnet: false, IsPrivateTorrent: isPrivateTorrent);
     }
 
     // -- probe helpers ------------------------------------------------------
@@ -230,26 +330,67 @@ public sealed class DownloadResolver
     // A .torrent file is a small descriptor, not the deliverable payload.
     // Fetch it (bounded GET, same cap the Preview button uses) and surface
     // the payload name/size/file count alongside the descriptor download.
-    private static async Task<(bool IsTorrent, string? PayloadName, long PayloadSize, int PayloadFileCount, int PayloadIndex)>
+    private static async Task<(bool IsTorrent, string? PayloadName, long PayloadSize, int PayloadFileCount, int PayloadIndex, bool IsPrivateTorrent, string? Refusal)>
         WithTorrentMetadataAsync(HttpClient client, Uri finalUrl, string? fileName,
             long contentLength, CancellationToken ct)
     {
         var isDescriptor = (fileName?.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase) ?? false)
             || finalUrl.AbsolutePath.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
-        if (!isDescriptor) return (false, null, -1, 0, 1);
+        if (!isDescriptor) return (false, null, -1, 0, 1, false, null);
         var probeLength = contentLength > 0 ? contentLength : (long)TorrentPreview.MaxTorrentBytes;
         try
         {
             var preview = await TorrentPreview.FetchAsync(client, finalUrl.ToString(), probeLength, ct)
                 .ConfigureAwait(false);
-            if (!preview.Available) return (true, null, -1, 0, 1); // descriptor seen, payload unknown
-            var index = preview.Files.Count > 0 ? preview.Files[0].Index : 1;
-            return (true, preview.Name, preview.TotalSize, preview.Files.Count, index);
+            if (!preview.Available)
+            {
+                // TASK 0.45 (Feature F4 / A4): a pure v2 .torrent refusal is
+                // surfaced as the resolution failure with the exact spec
+                // message - never as a silently-unknown descriptor.
+                if (ReaDM.Core.Engine.BitTorrentV2Detector.IsNotSupportedMessage(preview.Error))
+                {
+                    return (true, null, -1, 0, 1, false, preview.Error);
+                }
+                return (true, null, -1, 0, 1, false, null); // descriptor seen, payload unknown
+            }
+            // Multi-file torrents default to their largest member, mirroring
+            // the magnet picker ("The largest file is checked by default").
+            // Taking the first entry instead picked arbitrary companions such
+            // as a 1.6 KB subtitle and downloaded that while the real payload
+            // (the video) went untouched.
+            var selected = preview.Files.Count > 0
+                ? preview.Files.OrderByDescending(f => f.Length).ThenBy(f => f.Index).First()
+                : null;
+            var index = selected?.Index ?? 1;
+            // The extracted payload is the member the app actually selects
+            // (index 1 by default) - name it like one. Returning the info
+            // dictionary's root name here collided with the torrent root
+            // directory aria2 must create: \<dir>\<info name> already
+            // existed as the rename target, so aria2 aborted every
+            // multi-file .torrent job with errorCode 18.
+            var payloadName = selected is not null
+                ? MemberBaseName(selected.Path) ?? preview.Name
+                : preview.Name;
+            var payloadSize = selected?.Length ?? preview.TotalSize;
+            return (true, payloadName, payloadSize, preview.Files.Count, index, preview.Private, null);
         }
         catch (Exception)
         {
-            return (true, null, -1, 0, 1); // descriptor seen, payload unknown
+            return (true, null, -1, 0, 1, false, null); // descriptor seen, payload unknown
         }
+    }
+
+    // Base name of a swarm member path, filesystem-safe. Falls back to the
+    // preview's root name when the base is empty (defensive; parse already
+    // refuses traversal and reserved components at preflight time).
+    private static string? MemberBaseName(string? memberPath)
+    {
+        if (string.IsNullOrWhiteSpace(memberPath)) return null;
+        var norm = memberPath.Replace('/', '\\');
+        var cut = norm.LastIndexOf('\\');
+        var name = cut >= 0 ? norm[(cut + 1)..] : norm;
+        name = name.Trim().Trim('.', ' ');
+        return name.Length == 0 ? null : name;
     }
 
     private enum ProbeOutcome { Ok, AuthenticationRequired, Failed }
@@ -262,7 +403,76 @@ public sealed class DownloadResolver
         string? FileName,
         long ContentLength,
         bool AcceptRanges,
-        string? Diagnostic);
+        string? Diagnostic,
+        // TASK 0.79: true when a HEAD/GET was answered by an anti-bot
+        // interstitial (Cloudflare challenge) rather than the requested file.
+        bool IsBotChallenge = false);
+
+    // TASK 0.79: an explicit file URL (…/name.zip) whose server answers with
+    // an anti-bot challenge. Such a URL is NOT a landing page: the browser
+    // that captured it can still fetch the file with its cookies/UA. Keep the
+    // file URL as a Direct download instead of failing with "no candidates".
+    private const string BotChallengeDiagnostic =
+        "The site returned an anti-bot challenge page instead of the file. The explicit file URL was kept as a direct download; browser cookies, User-Agent and Referer are required for the transfer to pass the challenge.";
+
+    // Response-level signals of a Cloudflare-style bot challenge.
+    private static bool IsChallengeResponse(HttpResponseMessage response)
+    {
+        foreach (var h in response.Headers)
+            if (h.Key.Equals("cf-mitigated", StringComparison.OrdinalIgnoreCase)
+                && h.Value.Any(v => v.Contains("challenge", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        return false;
+    }
+
+    // HTML-body signals of a bot challenge / interstitial. Public so the unit
+    // suite can assert detection without network I/O.
+    public static bool LooksLikeAntiBotChallengeHtml(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return false;
+        var sample = html.Length > 65536 ? html[..65536] : html;
+        string[] markers =
+        {
+            "just a moment", "cf-challenge", "challenges.cloudflare.com",
+            "checking your browser", "enable javascript and cookies",
+            "_cf_chl_opt", "cf-browser-verification", "cf-mitigated",
+            "attention required", "verify you are human", "captcha"
+        };
+        foreach (var m in markers)
+            if (sample.Contains(m, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // True when the URL's last path segment ends in a known direct-download
+    // extension — the user pasted a file, not a landing page.
+    private static bool IsDownloadShaped(Uri uri)
+    {
+        try
+        {
+            var segment = uri.Segments.LastOrDefault();
+            if (string.IsNullOrWhiteSpace(segment)) return false;
+            var path = Uri.UnescapeDataString(segment.TrimEnd('/')).ToLowerInvariant();
+            if (path.EndsWith(".torrent", StringComparison.Ordinal)) return true;
+            foreach (var (ext, _) in DirectDownloadExtensions)
+                if (path.EndsWith(ext, StringComparison.Ordinal)) return true;
+            return false;
+        }
+        catch { return false; }
+    }
+
+    // Direct resolution for a file URL that was challenged: keep the exact
+    // user-supplied URL (query included), derive the filename from the path,
+    // and report unknown size/type — never claim the HTML page is the file.
+    private static DownloadResolution DirectFromChallenge(Uri input, HeadResult head)
+    {
+        var name = FileNameFromUrl(input) ?? head.FileName;
+        return new DownloadResolution(
+            input.ToString(), input.ToString(), head.Chain,
+            DownloadResolutionKind.Direct,
+            null, name, -1, false,
+            Array.Empty<DownloadCandidate>(),
+            BotChallengeDiagnostic);
+    }
 
     private static Task<HeadResult> ProbeAsync(HttpClient client, Uri uri, CancellationToken ct) =>
         ProbeCoreAsync(client, uri, redirectsLeft: 20, chain: new List<string>(), ct);
@@ -292,7 +502,9 @@ public sealed class DownloadResolver
                 return await ProbeCoreAsync(client, target, redirectsLeft - 1, chain, ct).ConfigureAwait(false);
             }
             if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return new HeadResult(ProbeOutcome.AuthenticationRequired, uri, chain.ToArray(), null, null, -1, false, null);
+                return new HeadResult(ProbeOutcome.AuthenticationRequired, uri, chain.ToArray(),
+                    headResponse.Content.Headers.ContentType?.ToString(), null, -1, false, null,
+                    IsChallengeResponse(headResponse));
             if (headResponse.IsSuccessStatusCode)
                 return ResultFrom(headResponse, chain, uri);
         }
@@ -322,7 +534,9 @@ public sealed class DownloadResolver
                 return await ProbeCoreAsync(client, target, redirectsLeft - 1, chain, ct).ConfigureAwait(false);
             }
             if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return new HeadResult(ProbeOutcome.AuthenticationRequired, uri, chain.ToArray(), null, null, -1, false, null);
+                return new HeadResult(ProbeOutcome.AuthenticationRequired, uri, chain.ToArray(),
+                    rangeResponse.Content.Headers.ContentType?.ToString(), null, -1, false, null,
+                    IsChallengeResponse(rangeResponse));
             if (!rangeResponse.IsSuccessStatusCode)
                 return new HeadResult(ProbeOutcome.Failed, uri, chain.ToArray(), null, null, -1, false,
                     $"HTTP {(int)status}");
@@ -369,7 +583,7 @@ public sealed class DownloadResolver
             DispositionFileName(response), length, acceptRanges, null);
     }
 
-    private static string? DispositionFileName(HttpResponseMessage message)
+    internal static string? DispositionFileName(HttpResponseMessage message)
     {
         var disposition = message.Content.Headers.ContentDisposition;
         if (disposition is null) return null;
@@ -378,7 +592,7 @@ public sealed class DownloadResolver
         return SanitizeFileName(name.Trim().Trim('"'));
     }
 
-    private static string? SanitizeFileName(string name)
+    internal static string? SanitizeFileName(string name)
     {
         var baseName = Path.GetFileName(name.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(baseName) || baseName == "." || baseName == "..") return null;
@@ -387,7 +601,7 @@ public sealed class DownloadResolver
         return baseName;
     }
 
-    private static string? FileNameFromUrl(Uri uri)
+    internal static string? FileNameFromUrl(Uri uri)
     {
         try
         {
@@ -617,3 +831,5 @@ public sealed class DownloadResolver
         new(input, input, chain, DownloadResolutionKind.Failed,
             null, null, -1, false, Array.Empty<DownloadCandidate>(), diagnostic);
 }
+
+

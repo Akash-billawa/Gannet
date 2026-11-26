@@ -3,33 +3,58 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using ReaDM.Core.Security;
 
 namespace ReaDM.Core.Engine;
 
-public sealed record HlsPlan(Uri ManifestUri, Uri MediaUri, HlsMedia Media, HlsMedia? Audio, long TotalBytes, string Variant);
+public sealed record HlsPlan(
+    Uri ManifestUri,
+    Uri MediaUri,
+    HlsMedia Media,
+    HlsMedia? Audio,
+    long TotalBytes,
+    string Variant,
+    bool IsAudioOnly = false);
 
 public sealed class HlsDownloader
 {
     private readonly HttpClient _http;
     private readonly int _connections;
     private readonly RateLimiter? _limiter;
+    private readonly IntegrityVerifier _verifier;
     private readonly ConcurrentDictionary<string, Task<byte[]>> _keys = new(StringComparer.OrdinalIgnoreCase);
 
-    public HlsDownloader(HttpClient http, int connections = 8, RateLimiter? limiter = null)
+    public HlsDownloader(HttpClient http, int connections = 8, RateLimiter? limiter = null,
+        IntegrityVerifier? verifier = null)
     {
         _http = http;
         _connections = Math.Clamp(connections, 1, 16);
         _limiter = limiter;
+        _verifier = verifier ?? new IntegrityVerifier(new SafeFileGuard(), new MotwWriter());
     }
 
-    public static async Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, string? audioUriText = null, CancellationToken ct = default, TimeSpan? probeBudget = null)
+    public static async Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, string? audioUriText = null, CancellationToken ct = default, TimeSpan? probeBudget = null, bool audioOnly = false)
     {
         if (manifestUri.Scheme is not ("http" or "https"))
             throw new InvalidOperationException("HLS URL must be http(s)");
 
+        var isAudioOnly = audioOnly || string.Equals(audioUriText, "audio", StringComparison.OrdinalIgnoreCase);
         var text = await FetchTextAsync(http, manifestUri, ct);
         if (HlsPlaylist.IsMaster(text))
         {
+            if (isAudioOnly)
+            {
+                var audioUris = HlsPlaylist.ParseAudioPlaylists(text, manifestUri);
+                if (audioUris.Count > 0)
+                {
+                    var audioUri = audioUris[0];
+                    var audioText = await FetchTextAsync(http, audioUri, ct);
+                    var audioMedia = HlsPlaylist.ParseMedia(audioText, audioUri);
+                    var audioTotal = await ProbeAsync(http, audioMedia, ct, probeBudget);
+                    return new HlsPlan(manifestUri, audioUri, audioMedia, null, audioTotal, "Audio", IsAudioOnly: true);
+                }
+            }
+
             var variants = HlsPlaylist.ParseMaster(text, manifestUri);
             if (variants.Count == 0) throw new InvalidOperationException("HLS master playlist has no variants");
             Exception? last = null;
@@ -90,7 +115,7 @@ public sealed class HlsDownloader
                 // Continue with single video if audio fetch fails
             }
         }
-        return new HlsPlan(manifestUri, manifestUri, single, singleAudio, singleTotal, "");
+        return new HlsPlan(manifestUri, manifestUri, single, singleAudio, singleTotal, "", IsAudioOnly: isAudioOnly);
     }
 
     public static Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, CancellationToken ct)
@@ -144,9 +169,34 @@ public sealed class HlsDownloader
         var succeeded = false;
         try
         {
-            using var gate = new SemaphoreSlim(_connections);
+            using var gate = new SemaphoreSlim(Math.Clamp(_connections, 1, 4));
 
-            if (plan.Audio is null)
+            if (plan.IsAudioOnly)
+            {
+                var isMp3Target = targetPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+                var intermediate = isMp3Target
+                    ? Path.Combine(work, "audio_raw" + (plan.Media.IsFmp4 ? ".m4a" : ".aac"))
+                    : tempTarget;
+                await DownloadMediaTrackAsync(plan.Media, "a", work, intermediate, gate,
+                    p => Interlocked.Add(ref downloaded, p), Report, ct);
+                ct.ThrowIfCancellationRequested();
+                if (isMp3Target && DashMuxer.CanExtractAudio())
+                {
+                    // TASK 0.92 / AD-92-05: tempTarget is "<target>.part",
+                    // whose extension is not ".mp3", so DashMuxer.ExtractAudio
+                    // could not select an output format (ffmpeg exit -22).
+                    // Convert into a real ".mp3" temp, then hand the standard
+                    // .part temp back to the existing final-move path (:228).
+                    var mp3Temp = Path.Combine(work, "audio_converted.mp3");
+                    DashMuxer.ExtractAudio(intermediate, mp3Temp);
+                    File.Move(mp3Temp, tempTarget, overwrite: true);
+                }
+                else if (isMp3Target)
+                {
+                    File.Copy(intermediate, tempTarget, overwrite: true);
+                }
+            }
+            else if (plan.Audio is null)
             {
                 if (tsToMp4)
                 {
@@ -186,7 +236,12 @@ public sealed class HlsDownloader
             }
 
             var written = new FileInfo(tempTarget).Length;
-            File.Move(tempTarget, targetPath, overwrite: true);
+            var targetRoot = Path.GetDirectoryName(Path.GetFullPath(targetPath))!;
+            var finalization = await _verifier.FinalizeCompletedFileAsync(
+                targetRoot, tempTarget, targetPath, written, sourceUrl: plan.ManifestUri,
+                collisionPolicy: DestinationCollisionPolicy.Overwrite, ct: ct);
+            if (!finalization.Succeeded)
+                throw new IOException(finalization.Reason ?? finalization.ErrorCode ?? "HLS finalization failed.");
             progress?.Invoke(written, written);
             succeeded = true;
             return written;
@@ -231,6 +286,7 @@ public sealed class HlsDownloader
                 {
                     await DownloadPartWithRetryAsync(segment, partPath,
                         p => { onBytes(p); onReport(); }, ct);
+                    await Task.Delay(25, ct);
                 }
                 finally
                 {
@@ -255,8 +311,10 @@ public sealed class HlsDownloader
         }
     }
 
-    public static string ContainerExtension(HlsMedia media, bool hasAudio = false, bool preferMp4 = false) =>
-        (media.IsFmp4 || hasAudio || preferMp4) ? ".mp4" : ".ts";
+    public static string ContainerExtension(HlsMedia media, bool hasAudio = false, bool preferMp4 = false, bool isAudioOnly = false) =>
+        isAudioOnly
+            ? (media.IsFmp4 ? ".m4a" : ".aac")
+            : ((media.IsFmp4 || hasAudio || preferMp4) ? ".mp4" : ".ts");
 
     private static bool WantsTsToMp4(HlsPlan plan, string targetPath) =>
         plan.Audio is null
@@ -315,7 +373,7 @@ public sealed class HlsDownloader
     private async Task DownloadPartWithRetryAsync(HlsSegment segment, string path, Action<long> add, CancellationToken ct)
     {
         Exception? last = null;
-        for (var attempt = 0; attempt < 3; attempt++)
+        for (var attempt = 0; attempt < 6; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             try
@@ -331,7 +389,12 @@ public sealed class HlsDownloader
                 last = ex;
                 StreamWorkStore.DeleteFile(path);
                 StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
-                await Task.Delay(250 * (attempt + 1), ct);
+                var isTransientRateLimit = ex is HttpRequestException hre &&
+                    (hre.Message.Contains("503") || hre.Message.Contains("429") || hre.Message.Contains("500") || hre.Message.Contains("502") || hre.Message.Contains("504"));
+                var delayMs = isTransientRateLimit
+                    ? (int)Math.Min(16000, 1000 * Math.Pow(2, attempt) + Random.Shared.Next(100, 500))
+                    : 250 * (attempt + 1);
+                await Task.Delay(delayMs, ct);
             }
         }
         throw last ?? new IOException("HLS segment download failed");
@@ -340,9 +403,48 @@ public sealed class HlsDownloader
     private async Task DownloadPartAsync(Uri uri, string path, long? rangeStart, long? rangeLength, HlsKey? key,
         long sequence, Action<long> add, CancellationToken ct)
     {
-        using var response = await SendAsync(uri, rangeStart, rangeLength, ct);
-        response.EnsureSuccessStatusCode();
-        byte[] payload;
+        var hasQuery = !string.IsNullOrEmpty(uri.Query);
+        var cleanUri = hasQuery ? new Uri(uri.GetLeftPart(UriPartial.Path)) : uri;
+        var secondaryUri = hasQuery ? cleanUri : null;
+
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await SendAsync(uri, rangeStart, rangeLength, ct);
+        }
+        catch (HttpRequestException hre) when (secondaryUri is not null)
+        {
+            try
+            {
+                response = await SendAsync(secondaryUri, rangeStart, rangeLength, ct);
+            }
+            catch
+            {
+                throw hre;
+            }
+        }
+
+        if (response is not null && !response.IsSuccessStatusCode && secondaryUri is not null)
+        {
+            response.Dispose();
+            try
+            {
+                response = await SendAsync(secondaryUri, rangeStart, rangeLength, ct);
+            }
+            catch
+            {
+                // Fall back
+            }
+        }
+
+        using (response)
+        {
+            if (response is null || !response.IsSuccessStatusCode)
+            {
+                var code = response is not null ? ((int)response.StatusCode).ToString() : "unknown";
+                throw new HttpRequestException($"HLS request failed with {code} for {uri.GetLeftPart(UriPartial.Path)}");
+            }
+            byte[] payload;
         await using (var source = await response.Content.ReadAsStreamAsync(ct))
         await using (var buffer = new MemoryStream())
         {
@@ -371,6 +473,7 @@ public sealed class HlsDownloader
         {
             add(-counted);
             throw;
+        }
         }
     }
 

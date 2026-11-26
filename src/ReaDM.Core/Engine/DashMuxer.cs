@@ -124,7 +124,120 @@ public static class DashMuxer
         var rootPublish = @"C:\REA\ReaDM\publish_out\ffmpeg.exe";
         if (File.Exists(rootPublish)) return rootPublish;
 
+        try
+        {
+            var pTest1 = Path.GetFullPath(Path.Combine(appDir, "..", "..", "..", "..", "publish_out", "ffmpeg.exe"));
+            if (File.Exists(pTest1)) return pTest1;
+            var pTest2 = Path.GetFullPath(Path.Combine(appDir, "..", "..", "..", "ReaDM.Shell", "bin", "Debug", "net8.0-windows", "ffmpeg.exe"));
+            if (File.Exists(pTest2)) return pTest2;
+        }
+        catch { }
+
         return null;
+    }
+
+    public static bool CanExtractAudio() => FindFfmpegPath() is not null;
+
+    public static bool ExtractAudio(string inputPath, string outputPath)
+    {
+        if (string.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
+        {
+            throw new FileNotFoundException("Input media file does not exist", inputPath);
+        }
+
+        var dir = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        var ffmpeg = FindFfmpegPath();
+        if (string.IsNullOrEmpty(ffmpeg) || !File.Exists(ffmpeg))
+        {
+            if (string.Equals(Path.GetExtension(inputPath), Path.GetExtension(outputPath), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(inputPath, outputPath, overwrite: true);
+                return true;
+            }
+            throw new InvalidOperationException(FfmpegRequiredMessage);
+        }
+
+        var isMp3 = outputPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            UseShellExecute = false,
+            RedirectStandardOutput = false,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-hide_banner");
+        psi.ArgumentList.Add("-loglevel");
+        psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-y");
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(inputPath);
+        psi.ArgumentList.Add("-vn");
+        if (isMp3)
+        {
+            psi.ArgumentList.Add("-c:a");
+            psi.ArgumentList.Add("libmp3lame");
+            psi.ArgumentList.Add("-q:a");
+            psi.ArgumentList.Add("2");
+        }
+        else
+        {
+            psi.ArgumentList.Add("-c:a");
+            psi.ArgumentList.Add("copy");
+        }
+        psi.ArgumentList.Add(outputPath);
+
+        using var process = System.Diagnostics.Process.Start(psi)
+            ?? throw new InvalidOperationException("FFmpeg could not be started for audio extraction.");
+
+        var errors = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(180_000))
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            throw new InvalidOperationException("FFmpeg timed out while extracting audio.");
+        }
+
+        if (process.ExitCode == 0 && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0)
+        {
+            return true;
+        }
+
+        // If stream copy failed for m4a/aac/wav, retry with standard aac encoder
+        if (!isMp3)
+        {
+            try { if (File.Exists(outputPath)) File.Delete(outputPath); } catch { }
+            var retryPsi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = ffmpeg,
+                UseShellExecute = false,
+                RedirectStandardOutput = false,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            retryPsi.ArgumentList.Add("-hide_banner");
+            retryPsi.ArgumentList.Add("-loglevel");
+            retryPsi.ArgumentList.Add("error");
+            retryPsi.ArgumentList.Add("-y");
+            retryPsi.ArgumentList.Add("-i");
+            retryPsi.ArgumentList.Add(inputPath);
+            retryPsi.ArgumentList.Add("-vn");
+            retryPsi.ArgumentList.Add("-c:a");
+            retryPsi.ArgumentList.Add("aac");
+            retryPsi.ArgumentList.Add("-b:a");
+            retryPsi.ArgumentList.Add("192k");
+            retryPsi.ArgumentList.Add(outputPath);
+
+            using var retryProcess = System.Diagnostics.Process.Start(retryPsi);
+            if (retryProcess != null && retryProcess.WaitForExit(180_000) && retryProcess.ExitCode == 0 && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0)
+            {
+                return true;
+            }
+        }
+
+        var message = errors.GetAwaiter().GetResult().Trim();
+        throw new InvalidOperationException($"FFmpeg audio extraction failed (exit {process.ExitCode}): {message}");
     }
 
     // HLS transport streams cannot be losslessly rewrapped by Media Foundation:

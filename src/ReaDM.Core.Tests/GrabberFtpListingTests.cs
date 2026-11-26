@@ -41,6 +41,26 @@ public class GrabberFtpListingTests
     }
 
     [Fact]
+    public async Task CrawlAsync_FtpDirectoryUsesConfiguredProxy()
+    {
+        await using var server = new FtpTestServer(NoContent, entries:
+        [
+            new FtpTestServer.FtpTestEntry("file.bin", IsDirectory: false, Size: 42)
+        ]);
+        await using var proxy = new FtpProxyTestServer(FtpProxyKind.HttpConnect);
+        var project = Project($"ftp://127.0.0.1:{server.Port}/pub/");
+        var settings = new FtpProxySettings(FtpProxyKind.HttpConnect, "127.0.0.1", proxy.Port);
+
+        var result = await new GrabberCrawler(ftpProxy: settings).CrawlAsync(project);
+
+        Assert.Empty(result.Issues);
+        Assert.Equal("MLSD", result.ListingMode);
+        Assert.Single(result.Files);
+        Assert.Equal("file.bin", result.Files[0].FileName);
+        Assert.True(proxy.Connections >= 2, "the listing and its data connection must use the proxy");
+    }
+
+    [Fact]
     public async Task CrawlAsync_FtpDirectoryListsOnceAndNeverRecurses()
     {
         await using var server = new FtpTestServer(NoContent, entries:
@@ -205,10 +225,21 @@ public class GrabberFtpListingTests
             new FtpTestServer.FtpTestEntry("file.bin", IsDirectory: false, Size: 1)
         ]);
         var project = Project($"ftp://127.0.0.1:{server.Port}/pub/");
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+        // Deterministic cancellation: cancel only after the server has
+        // registered the MLSD command, instead of the previous fixed 250 ms
+        // timer which could pre-empt the FTP handshake under load and race
+        // the MlsdCommands assertion (observed flaky once in a full suite run).
+        using var cts = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new GrabberCrawler().CrawlAsync(project, null, cts.Token));
+        var crawlTask = new GrabberCrawler().CrawlAsync(project, null, cts.Token);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (server.MlsdCommands == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => crawlTask);
 
         Assert.Equal(1, server.MlsdCommands);
         Assert.Equal(0, server.ListCommands);

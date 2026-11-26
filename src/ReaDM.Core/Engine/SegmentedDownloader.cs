@@ -123,10 +123,11 @@ public sealed class SegmentedDownloader
         ProbeAsync(http, url, null, ct);
 
     public static async Task<DownloadJournalData> ProbeAsync(HttpClient http, Uri url,
-        FtpCredentials? ftpCredentials, CancellationToken ct = default)
+        FtpCredentials? ftpCredentials, CancellationToken ct = default,
+        FtpProxySettings? ftpProxy = null)
     {
         if (FtpProtocol.IsFtp(url))
-            return await FtpProtocol.ProbeAsync(url, ftpCredentials, ct);
+            return await FtpProtocol.ProbeAsync(url, ftpCredentials, ftpProxy, ct);
 
         long? urlClen = null;
         var urlStr = url.ToString();
@@ -171,6 +172,11 @@ public sealed class SegmentedDownloader
                 }
                 var code = rangeResponse is not null ? (int)rangeResponse.StatusCode : 0;
                 throw new HttpRequestException($"Probe failed: HTTP {code}");
+            }
+
+            if (!DownloadResponseValidator.ValidateHttpResponse(rangeResponse, url.ToString(), out var probeError))
+            {
+                throw new HttpRequestException(probeError ?? "Probe returned invalid response headers.");
             }
 
             var total = rangeResponse.Content.Headers.ContentRange is { HasLength: true, Length: long crTotal } && crTotal > 1 ? (long?)crTotal : null;

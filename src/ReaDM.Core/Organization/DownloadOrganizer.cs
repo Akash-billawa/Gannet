@@ -33,6 +33,7 @@ public static class DownloadOrganizer
     public static readonly IReadOnlyDictionary<string, string> DefaultFolderNames =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["General"] = "",
             [Documents] = "Documents",
             [Images] = "Images",
             [Videos] = "Videos",
@@ -109,7 +110,7 @@ public static class DownloadOrganizer
             ["epub"] = Ebooks, ["mobi"] = Ebooks, ["azw"] = Ebooks, ["azw3"] = Ebooks, ["azw4"] = Ebooks,
             ["fb2"] = Ebooks, ["lit"] = Ebooks, ["cbz"] = Ebooks, ["cbr"] = Ebooks, ["prc"] = Ebooks,
             // Code & data
-            ["py"] = CodeData, ["js"] = CodeData, ["mjs"] = CodeData, ["ts"] = CodeData, ["tsx"] = CodeData,
+            ["py"] = CodeData, ["js"] = CodeData, ["mjs"] = CodeData, ["tsx"] = CodeData,
             ["jsx"] = CodeData, ["html"] = CodeData, ["htm"] = CodeData, ["css"] = CodeData, ["scss"] = CodeData,
             ["json"] = CodeData, ["jsonl"] = CodeData, ["ndjson"] = CodeData, ["xml"] = CodeData,
             ["yaml"] = CodeData, ["yml"] = CodeData, ["toml"] = CodeData, ["ini"] = CodeData, ["env"] = CodeData,
@@ -215,6 +216,8 @@ public static class DownloadOrganizer
 
     public static string DefaultRoot()
     {
+        if (ReaDM.Core.Engine.ProfileRoot.TestModeEnabled && ReaDM.Core.Engine.ProfileRoot.Root is { Length: > 0 } root)
+            return Path.Combine(root, "downloads");
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrEmpty(profile))
             return Path.Combine(profile, "Downloads");
@@ -234,7 +237,11 @@ public static class DownloadOrganizer
     }
 
     public static string DefaultFolderNameFor(string category)
-        => DefaultFolderNames.TryGetValue(category, out var name) ? name : DefaultFolderNames[Other];
+    {
+        if (string.Equals(category, "General", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(category))
+            return "";
+        return DefaultFolderNames.TryGetValue(category, out var name) ? name : DefaultFolderNames[Other];
+    }
 
     // Folder name sanitization for a single segment: no separators, no drive,
     // no traversal, no reserved names, bounded length.

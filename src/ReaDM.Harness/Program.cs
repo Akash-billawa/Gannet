@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using ReaDM.Core.Engine;
+using ReaDM.Core.Networking;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -11,7 +12,25 @@ using System.Text.RegularExpressions;
 // parent kills the process mid-flight (or it completes). Journal checkpoint flush
 // is issued at 5% progress and every 15 s afterwards (the M0-design flush cadence).
 // --nm-send <url> stands in for the browser extension's native messaging host:
-// writes one {"url": ...} line to the shell's ReaDM.Capture pipe and exits.
+// writes one v1 capture envelope to the shell's SID-scoped IPC pipe and exits.
+if (GetArg(args, "--magnet-probe") is { } magnetProbe)
+{
+    var aria = GetArg(args, "--aria2c") ?? "aria2c.exe";
+    var timeoutSeconds = int.TryParse(GetArg(args, "--timeout"), out var mt) ? mt : 60;
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+    var probe = await MagnetMetadataProbe.ScanAsync(aria, magnetProbe, cts.Token);
+    Console.WriteLine($"AVAILABLE={probe.Available} ERROR={probe.Error}");
+    if (probe.Preview is { } preview)
+    {
+        Console.WriteLine($"NAME={preview.Name} SIZE={preview.TotalSize} MULTI={preview.MultiFile} FILES={preview.Files.Count}");
+        foreach (var file in preview.Files)
+        {
+            Console.WriteLine($"FILE {file.Index} {file.Length} {file.Path}");
+        }
+    }
+    return;
+}
+
 if (GetArg(args, "--mux-test") is { } muxOut)
 {
     var v = GetArg(args, "--video")!;
@@ -23,11 +42,27 @@ if (GetArg(args, "--mux-test") is { } muxOut)
 
 if (GetArg(args, "--nm-send") is { } captureUrl)
 {
-    using var pipe = new NamedPipeClientStream(".", "ReaDM.Capture", PipeDirection.Out);
-    await pipe.ConnectAsync(5000);
-    await using var writer = new StreamWriter(pipe) { AutoFlush = true };
-    await writer.WriteLineAsync(JsonSerializer.Serialize(new CaptureMessage { Url = captureUrl }));
-    Console.WriteLine("NM_SENT");
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.WriteLine("NM_FAILED");
+        return;
+    }
+    try
+    {
+        using var pipe = CaptureIpcProtocol.CreateClient(PipeDirection.InOut);
+        await pipe.ConnectAsync(5000);
+        CaptureIpcProtocol.ValidateConnectedOwner(pipe);
+        var envelope = CaptureIpcProtocol.CreateEnvelope("CaptureDownloadRequest", "harness", new { url = captureUrl });
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+        await CaptureIpcProtocol.WriteFrameAsync(pipe, CaptureIpcProtocol.Serialize(envelope), cts.Token);
+        var frame = await CaptureIpcProtocol.ReadFrameAsync(pipe, cts.Token);
+        var response = frame is null ? null : CaptureIpcProtocol.ParseResponse(frame);
+        Console.WriteLine(response is { InReplyTo: var id, Status: "Accepted" } && id == envelope.MessageId ? "NM_SENT" : "NM_REJECTED");
+    }
+    catch
+    {
+        Console.WriteLine("NM_FAILED");
+    }
     return;
 }
 

@@ -45,6 +45,9 @@ public sealed class DownloadOrganizerTests : IDisposable
     public void Mp4_ClassifiesAsVideos() => Assert.Equal(DownloadOrganizer.Videos, DownloadOrganizer.Categorize("clip.mp4"));
 
     [Fact]
+    public void Ts_ClassifiesAsVideos() => Assert.Equal(DownloadOrganizer.Videos, DownloadOrganizer.Categorize("episode.ts"));
+
+    [Fact]
     public void Mp3_ClassifiesAsAudio() => Assert.Equal(DownloadOrganizer.Audio, DownloadOrganizer.Categorize("song.mp3"));
 
     [Fact]
@@ -143,6 +146,16 @@ public sealed class DownloadOrganizerTests : IDisposable
         Assert.Null(error);
         Assert.Equal(Path.Combine(root, "Paperwork"), dir);
         Assert.True(Directory.Exists(dir));
+    }
+
+    [Fact]
+    public void GeneralCategory_ResolvesToRootDirectly()
+    {
+        var root = NewRoot();
+        var dir = DownloadOrganizer.ResolveCategoryDirectory(root, "General", null, out var error, createDirectory: false);
+        Assert.Null(error);
+        Assert.Equal(Path.GetFullPath(root), Path.GetFullPath(dir));
+        Assert.Equal("", DownloadOrganizer.DefaultFolderNameFor("General"));
     }
 
     [Fact]

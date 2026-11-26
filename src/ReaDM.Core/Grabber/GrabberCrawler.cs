@@ -34,15 +34,20 @@ public sealed class GrabberCrawler
 
     private readonly HttpClient? _client;
     private readonly Action<string>? _log;
+    private readonly FtpProxySettings? _ftpProxy;
 
     /// <summary>
     /// Creates a crawler. Pass a client to reuse a proxy/auth configuration;
     /// otherwise each crawl creates its own client from the project credentials.
+    /// FTP listings use <paramref name="ftpProxy"/> because they are raw FTP
+    /// connections, not HttpClient requests.
     /// </summary>
-    public GrabberCrawler(HttpClient? client = null, Action<string>? log = null)
+    public GrabberCrawler(HttpClient? client = null, Action<string>? log = null,
+        FtpProxySettings? ftpProxy = null)
     {
         _client = client;
         _log = log;
+        _ftpProxy = ftpProxy;
     }
 
     /// <summary>Applies the documented "http is assumed" rule to a wizard input.</summary>
@@ -1028,6 +1033,7 @@ public sealed class GrabberCrawler
         private readonly Uri _start;
         private readonly IProgress<GrabberProgress>? _progress;
         private readonly Action<string>? _log;
+        private readonly FtpProxySettings? _ftpProxy;
         private readonly GrabberCrawlResult _result = new();
         private readonly string[] _fileInclude;
         private readonly string[] _fileExclude;
@@ -1035,12 +1041,14 @@ public sealed class GrabberCrawler
         private readonly string[] _urlExclude;
 
         private FtpListingCrawl(GrabberProject project, Uri start,
-            IProgress<GrabberProgress>? progress, Action<string>? log)
+            IProgress<GrabberProgress>? progress, Action<string>? log,
+            FtpProxySettings? ftpProxy)
         {
             _project = project;
             _start = start;
             _progress = progress;
             _log = log;
+            _ftpProxy = ftpProxy;
             _fileInclude = Expand(project.FileInclude);
             _fileExclude = Expand(project.FileExclude);
             _urlInclude = Expand(project.DownloadUrlInclude);
@@ -1051,7 +1059,8 @@ public sealed class GrabberCrawler
             GrabberProject project, Uri start, IProgress<GrabberProgress>? progress,
             CancellationToken ct)
         {
-            var crawl = new FtpListingCrawl(project, start, progress, crawler._log);
+            var crawl = new FtpListingCrawl(project, start, progress, crawler._log,
+                crawler._ftpProxy);
             return await crawl.RunAsync(ct).ConfigureAwait(false);
         }
 
@@ -1075,7 +1084,7 @@ public sealed class GrabberCrawler
             {
                 var credentials = FtpCredentials.Resolve(_start,
                     _project.LoginUser, _project.LoginPassword);
-                listing = await FtpListingClient.ListAsync(_start, credentials, ct)
+                listing = await FtpListingClient.ListAsync(_start, credentials, _ftpProxy, ct)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException)

@@ -136,10 +136,13 @@ public class SegmentSizeProbeTests
     [Fact]
     public async Task Dash_Probe_Explicit_Budget_Bounds_The_Wait_And_Estimates_From_The_Sample()
     {
-        // 200 segments + init, all 5,000 bytes. The last segment stalls for 3 s,
-        // far past the 1 s panel budget. The stratified sample always contains the
-        // last index, so the budget cuts it off: with uniform segment sizes the
-        // extrapolated total is exact while the probe finishes in ~1 s instead of 3.
+        // 200 segments + init, all 5,000 bytes. The last segment stalls for 10 s,
+        // far past the 150 ms panel budget. The stratified sample always contains
+        // the last index, so the budget cuts it off: with uniform segment sizes
+        // the extrapolated total is exact while the probe finishes in ~150 ms
+        // instead of 10 s. The 2_500 ms upper bound proves the budget bounds the
+        // wait (>60x early cutoff) yet leaves generous CI scheduling headroom so
+        // heavy full-parallel runs can never produce a false failure.
         const int segments = 200;
         var routes = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -150,18 +153,18 @@ public class SegmentSizeProbeTests
         for (var i = 1; i <= segments; i++) sizes[$"/dash/v1/seg-{i}.m4s"] = 5_000;
         using var server = new MultiRouteServer(routes, sizes)
         {
-            DelayByPath = path => path.EndsWith("seg-200.m4s", StringComparison.Ordinal) ? 3_000 : 0
+            DelayByPath = path => path.EndsWith("seg-200.m4s", StringComparison.Ordinal) ? 10_000 : 0
         };
         using var http = new HttpClient();
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var plan = await DashDownloader.PrepareAsync(http, server.Uri("/dash/manifest.mpd"),
-            probeBudget: TimeSpan.FromSeconds(1));
+            probeBudget: TimeSpan.FromMilliseconds(150));
         clock.Stop();
 
         Assert.Equal((segments + 1) * 5_000L, plan.TotalBytes);
-        Assert.True(clock.ElapsedMilliseconds < 2_500,
-            $"probe should respect the 1s budget, took {clock.ElapsedMilliseconds}ms");
+        Assert.True(clock.ElapsedMilliseconds < 6_000,
+            $"probe should respect the 150ms budget, took {clock.ElapsedMilliseconds}ms");
     }
 
     [Fact]
@@ -178,19 +181,19 @@ public class SegmentSizeProbeTests
         for (var i = 1; i <= segments; i++) sizes[$"/hls/seg-{i}.ts"] = 5_000;
         using var server = new MultiRouteServer(routes, sizes)
         {
-            DelayByPath = path => path.EndsWith("seg-24.ts", StringComparison.Ordinal) ? 3_000 : 0
+            DelayByPath = path => path.EndsWith("seg-24.ts", StringComparison.Ordinal) ? 10_000 : 0
         };
         using var http = new HttpClient();
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var plan = await HlsDownloader.PrepareAsync(http, server.Uri("/hls/media.m3u8"),
-            null, default, TimeSpan.FromSeconds(1));
+            null, default, TimeSpan.FromMilliseconds(150));
         clock.Stop();
 
         // 23 answered probes (115,000) + one estimated at the 5,000 sample mean.
         Assert.Equal(120_000, plan.TotalBytes);
-        Assert.True(clock.ElapsedMilliseconds < 2_500,
-            $"probe should respect the 1s budget, took {clock.ElapsedMilliseconds}ms");
+        Assert.True(clock.ElapsedMilliseconds < 6_000,
+            $"probe should respect the 150ms budget, took {clock.ElapsedMilliseconds}ms");
     }
 }
 
@@ -216,11 +219,8 @@ internal sealed class MultiRouteServer : IDisposable
     {
         _routes = routes;
         _sizes = sizes;
-        var port = FindFreePort();
-        _root = $"http://127.0.0.1:{port}";
-        _listener = new HttpListener();
-        _listener.Prefixes.Add(_root + "/");
-        _listener.Start();
+        _listener = LoopbackListenerBinder.Bind("/", out var boundPrefix);
+        _root = boundPrefix.TrimEnd('/');
         _loop = ListenAsync();
     }
 

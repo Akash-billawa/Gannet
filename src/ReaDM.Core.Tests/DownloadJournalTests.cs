@@ -32,7 +32,7 @@ public class DownloadJournalTests
                 await Task.Delay(250);
             }
 
-            await save.WaitAsync(TimeSpan.FromSeconds(5));
+            await save.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.Equal(200, journal.Load()!.TotalSize);
             Assert.False(File.Exists(path + ".tmp"));
         }

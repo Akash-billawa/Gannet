@@ -11,7 +11,7 @@ public enum DropRejection
     PendingDialog,
     // Text payload contains no http(s) URL.
     NotADownloadLink,
-    // Text payload names a scheme the basket refuses (ftp://, magnet:, ...).
+    // Text payload names a scheme the basket refuses (ftp://, smb://, ...).
     UnsupportedScheme,
     // FileDrop is only .url shortcuts and none carries a usable http(s) link.
     ShortcutWithoutLink,
@@ -101,7 +101,7 @@ public static class DropPayloadClassifier
         // 3. Text without a usable link: say exactly why.
         if (!string.IsNullOrWhiteSpace(text))
         {
-            // Any absolute-URI scheme marker (http:, ftp://, magnet:, smb://).
+            // Any absolute-URI scheme marker (http:, ftp://, smb://).
             // Single letters are excluded so a Windows drive letter ("C:\")
             // is reported as plain text, not as a scheme.
             var scheme = Regex.Match(
@@ -113,7 +113,7 @@ public static class DropPayloadClassifier
             {
                 var name = scheme.Groups[1].Value.ToLowerInvariant();
                 return Reject(DropRejection.UnsupportedScheme,
-                    $"'{name}://' links are not accepted by the basket, which handles HTTP and HTTPS only. Add this one manually with a configured connection.");
+                    $"'{name}://' links are not accepted by the basket, which handles HTTP, HTTPS and magnet only. Add this one manually with a configured connection.");
             }
             return Reject(DropRejection.NotADownloadLink,
                 "That text is not a download link. Drop an HTTP/HTTPS link or a file from Explorer.");

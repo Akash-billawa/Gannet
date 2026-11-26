@@ -73,6 +73,22 @@ public class ClipboardUrlExtractorTests
         Assert.Equal(string.Empty, url);
     }
 
+    [Fact]
+    public void MagnetIsAccepted()
+    {
+        var magnet = "magnet:?xt=urn:btih:dee309c89c2d38fc8fb4611f32eee5f5cb1a1794&dn=Example.iso";
+        Assert.True(ClipboardUrlExtractor.TryExtractFirst(magnet, out var url));
+        Assert.Equal(magnet, url);
+    }
+
+    [Fact]
+    public void MagnetBuriedInProseIsExtracted()
+    {
+        var magnet = "grabbing this now: magnet:?xt=urn:btih:dee309c89c2d38fc8fb4611f32eee5f5cb1a1794&dn=x.iso please";
+        Assert.True(ClipboardUrlExtractor.TryExtractFirst(magnet, out var url));
+        Assert.Contains("urn:btih:dee309c89c2d38fc8fb4611f32eee5f5cb1a1794", url);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

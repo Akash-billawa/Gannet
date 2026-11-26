@@ -25,6 +25,10 @@ public sealed class TorrentPreviewResult
     public bool MultiFile { get; init; }
     public IReadOnlyList<TorrentFileInfo> Files { get; init; } = Array.Empty<TorrentFileInfo>();
     public string? Announce { get; init; }
+    // BEP 12 tier list of announce URLs, tiers preserved in order (and URLs
+    // intra-tier preserved). Empty when the descriptor carries no
+    // announce-list key. Never reordered, deduplicated or flattened by ReaDM.
+    public IReadOnlyList<IReadOnlyList<string>> AnnounceList { get; init; } = Array.Empty<IReadOnlyList<string>>();
     public string? Comment { get; init; }
     public string? CreatedBy { get; init; }
     public DateTimeOffset? CreationDate { get; init; }
@@ -34,6 +38,11 @@ public sealed class TorrentPreviewResult
     // local "is this file already the verified payload?" check is skipped.
     public long PieceLength { get; init; }
     public byte[]? Pieces { get; init; }
+    // True when the torrent info dictionary contains private=i1e.
+    public bool Private { get; init; }
+    // Canonical BitTorrent v1 infohash: lowercase 40-char hex SHA-1 of the
+    // bencoded info dictionary bytes (not the whole file).
+    public string InfoHashHex { get; init; } = "";
 }
 
 // Strict, bounds-checked bencode reader for .torrent metadata. The parser
@@ -42,7 +51,11 @@ public sealed class TorrentPreviewResult
 // nesting all fail with a readable error instead of throwing.
 public static class TorrentPreview
 {
-    public const int MaxTorrentBytes = 4 << 20;
+    // TASK 0.59 (Feature F18 / C3, spec page 3 / AT-04): the .torrent
+    // metainfo size cap is 10 MiB. Raised from 4 MiB so the watch-folder
+    // preflight, the descriptor cache and the preview all enforce the same
+    // spec'd limit; every consumer and test derives from this constant.
+    public const int MaxTorrentBytes = 10 << 20;
     public const int MaxNestingDepth = 64;
     public const int MaxFileCount = 50_000;
     private const int MaxContainerItems = 100_000;
@@ -109,7 +122,7 @@ public static class TorrentPreview
                 return Fail("trailing bytes after the torrent metadata");
             if (rootValue is not Dictionary<string, object> root)
                 return Fail("torrent root is not a dictionary");
-            return BuildResult(root);
+            return BuildResult(root, ComputeInfoHash(data));
         }
         catch (TorrentFormatException ex)
         {
@@ -121,12 +134,32 @@ public static class TorrentPreview
         }
     }
 
-    private static TorrentPreviewResult BuildResult(Dictionary<string, object> root)
+    private static TorrentPreviewResult BuildResult(Dictionary<string, object> root, string infoHash)
     {
         if (!root.TryGetValue("info", out var infoValue) ||
             infoValue is not Dictionary<string, object> info)
         {
             throw new TorrentFormatException("torrent is missing its info dictionary");
+        }
+
+        // TASK 0.45 (Feature F4 / A4, spec page 17): BitTorrent v2-only metainfo
+        // carries meta version = 2 and NO non-empty v1 pieces byte string (or a
+        // pieces value piece-length-inconsistent with the v1 layout). aria2 has
+        // no v2 piece layer, so attempting it spins forever with no diagnostic.
+        // Pure v2 -> deterministic refusal with the exact spec message. Hybrid
+        // v1+v2 (valid non-empty pieces) parses normally.
+        long? metaVersion = null;
+        if (info.TryGetValue("meta version", out var metaVersionValue) && metaVersionValue is long mvi)
+        {
+            metaVersion = mvi;
+        }
+        if (metaVersion == 2)
+        {
+            var piecesBytes = info.TryGetValue("pieces", out var piecesValue) ? piecesValue as byte[] : null;
+            if (piecesBytes is null || piecesBytes.Length == 0)
+            {
+                return Fail(BitTorrentV2Detector.NotSupportedMessage);
+            }
         }
 
         var name = RequireString(info, "name");
@@ -173,11 +206,14 @@ public static class TorrentPreview
             MultiFile = multiFile,
             Files = files,
             Announce = OptionalString(root, "announce"),
+            AnnounceList = OptionalAnnounceList(root),
             Comment = OptionalString(root, "comment"),
             CreatedBy = OptionalString(root, "created by"),
             CreationDate = OptionalCreationDate(root),
             PieceLength = OptionalPieceLength(info),
-            Pieces = OptionalPieces(info)
+            Pieces = OptionalPieces(info),
+            Private = OptionalBool(info, "private"),
+            InfoHashHex = infoHash
         };
     }
 
@@ -351,6 +387,33 @@ public static class TorrentPreview
         return string.Join('/', clean);
     }
 
+    private static string ComputeInfoHash(byte[] data)
+    {
+        try
+        {
+            if (data.Length < 3 || data[0] != 'd') return "";
+            var position = 1;
+            while (position < data.Length && data[position] != 'e')
+            {
+                var keyBytes = ParseByteString(data, ref position);
+                var key = Encoding.UTF8.GetString(keyBytes);
+                var start = position;
+                ParseValue(data, ref position, 0);
+                var end = position;
+                if (string.Equals(key, "info", StringComparison.Ordinal))
+                {
+                    using var sha1 = System.Security.Cryptography.SHA1.Create();
+                    return Convert.ToHexString(sha1.ComputeHash(data, start, end - start)).ToLowerInvariant();
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Parse() already validated the data; a missing info slice is not fatal.
+        }
+        return "";
+    }
+
     private static long OptionalPieceLength(Dictionary<string, object> info)
     {
         if (!info.TryGetValue("piece length", out var value)) return 0;
@@ -371,6 +434,32 @@ public static class TorrentPreview
         return Encoding.UTF8.GetString(bytes);
     }
 
+    // BEP 12 multi-tier announce-list. Tiers are returned in the exact
+    // order the descriptor carries them; URLs intra-tier are likewise
+    // untouched. Malformed tier payloads are dropped (a tier with no
+    // readable URLs carries no information); structure errors still throw.
+    private static IReadOnlyList<IReadOnlyList<string>> OptionalAnnounceList(Dictionary<string, object> root)
+    {
+        if (!root.TryGetValue("announce-list", out var value)) return Array.Empty<IReadOnlyList<string>>();
+        if (value is not List<object> rawTiers)
+            throw new TorrentFormatException("torrent field \"announce-list\" is not a list");
+
+        var tiers = new List<IReadOnlyList<string>>();
+        foreach (var tierValue in rawTiers)
+        {
+            if (tierValue is not List<object> rawTier) continue;
+            var urls = new List<string>();
+            foreach (var entry in rawTier)
+            {
+                if (entry is byte[] bytes && bytes.Length > 0)
+                    urls.Add(Encoding.UTF8.GetString(bytes));
+            }
+            tiers.Add(urls);
+        }
+
+        return tiers;
+    }
+
     private static DateTimeOffset? OptionalCreationDate(Dictionary<string, object> parent)
     {
         if (!parent.TryGetValue("creation date", out var value)) return null;
@@ -385,6 +474,12 @@ public static class TorrentPreview
         {
             return null;
         }
+    }
+
+    private static bool OptionalBool(Dictionary<string, object> parent, string key)
+    {
+        if (!parent.TryGetValue(key, out var value)) return false;
+        return value is long boolean && boolean == 1;
     }
 
     private static TorrentPreviewResult Fail(string error) => new() { Available = false, Error = error };

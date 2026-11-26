@@ -108,8 +108,16 @@ public class DropPayloadClassifierTests : IDisposable
         Assert.Contains("ftp://", verdict.Detail);
     }
 
+    [Fact]
+    public void MagnetTextIsAcceptedAsALink()
+    {
+        var magnet = "magnet:?xt=urn:btih:dee309c89c2d38fc8fb4611f32eee5f5cb1a1794&dn=Example.iso";
+        var verdict = DropPayloadClassifier.Classify(magnet, null, false);
+        Assert.True(verdict.Accepted);
+        Assert.Equal(magnet, verdict.Url);
+    }
+
     [Theory]
-    [InlineData("magnet:?xt=urn:btih:abc123")]
     [InlineData("smb://server/share/file.iso")]
     public void OtherSchemesAreRejectedWithReason(string text)
     {
