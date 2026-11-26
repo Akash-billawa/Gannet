@@ -18,8 +18,10 @@ public static partial class BrowserIntegration
     public const string HostId = NativeMessagingHost.HostId;
     public const string DevExtensionId = NativeMessagingHost.DefaultChromiumExtensionId;
 
-    public static string DataRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM");
+    // TASK 0.8 (D-021): one authority decides whether the production repair may
+    // run. The choke point is BrowserRegistrationService (Core); this shell is
+    // a thin façade that exposes the same surface to the UI.
+    public static string DataRoot => ReaDM.Core.Networking.BrowserRegistrationService.DataRoot;
 
     // Two manifests, one directory: the Chromium shape (allowed_origins) and
     // the Firefox shape (allowed_extensions). Both name the same host exe.
@@ -72,53 +74,36 @@ public static partial class BrowserIntegration
     }
 
     // Installed layout: the host exe sits in ..\host\ next to app\; dev runs
-    // fall back to walking up to the repo tree.
+    // fall back to walking up to the repo tree. Delegates to the Core service,
+    // which owns the resolver and its (identical) default behaviour.
     public static string ResolveHostExe()
-    {
-        var baseDir = AppContext.BaseDirectory;
-        var candidate = Path.Combine(baseDir, "ReaDM.Host.exe");
-        if (File.Exists(candidate)) return candidate;
-        var sibling = Path.GetFullPath(Path.Combine(baseDir, "..", "host", "ReaDM.Host.exe"));
-        if (File.Exists(sibling)) return sibling;
-        string? dir = Path.TrimEndingDirectorySeparator(baseDir);
-        for (var i = 0; i < 6 && dir is not null; i++)
-        {
-            dir = Path.GetDirectoryName(dir);
-            if (dir is null) break;
-            var dev = Path.Combine(dir, "ReaDM.Host", "bin", "Debug", "net8.0", "ReaDM.Host.exe");
-            if (File.Exists(dev)) return dev;
-        }
-        return string.Empty;
-    }
+        => ReaDM.Core.Networking.BrowserRegistrationService.HostExePath;
 
     // Writes both manifests (Chromium + Firefox shapes) and returns "" or an
     // error string; the caller decides how to report. Never writes registry
     // keys for browsers - that is RegisterTargets' job.
+    // Fail-closed in test mode (TASK 0.8, D-021): refused before touching any file.
     public static string WriteManifests()
     {
-        Directory.CreateDirectory(DataRoot);
-        var hostExe = ResolveHostExe();
-        if (hostExe.Length == 0) return Strings.Get("bi-host-not-found");
-        var host = NativeMessagingHost.Load(hostExe, ReadIdsFile());
-        File.WriteAllText(ChromiumManifestPath, host.ChromiumManifestJson());
-        File.WriteAllText(FirefoxManifestPath, host.FirefoxManifestJson());
+        var outcome = ReaDM.Core.Networking.BrowserRegistrationService.WriteManifests();
+        if (!outcome.Applied)
+        {
+            if (outcome.Diagnostic == ReaDM.Core.Networking.BrowserRegistrationService.TestModeSkipDiagnostic)
+                return outcome.Diagnostic;
+            return outcome.Diagnostic == "host executable not found"
+                ? Strings.Get("bi-host-not-found")
+                : outcome.Diagnostic;
+        }
         return string.Empty;
-    }
-
-    private static string? ReadIdsFile()
-    {
-        try
-        {
-            return File.Exists(IdsFile) ? File.ReadAllText(IdsFile) : null;
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     public static string RegisterAll()
     {
+        if (ReaDM.Core.Networking.BrowserRegistrationService.RegistrationSkipped)
+        {
+            ReaDM.Core.Networking.BrowserRegistrationService.LogSkip();
+            return ReaDM.Core.Networking.BrowserRegistrationService.TestModeSkipDiagnostic;
+        }
         var manifestResult = WriteManifests();
         if (manifestResult.Length > 0) return manifestResult;
         var parts = new List<string>();

@@ -30,7 +30,7 @@ internal sealed class AddressExceptionsDialog : Window
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Background = ThemeBrush("ModalCanvasBrush");
+        Background = ThemeBrush("GlassCanvasGradient");
         Foreground = ThemeBrush("TextPrimaryBrush");
         FontFamily = ThemeFont();
         FontSize = 13;
@@ -55,8 +55,8 @@ internal sealed class AddressExceptionsDialog : Window
             Background = ThemeBrush("InputBrush"),
             BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(1)
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(2)
         };
         _list.Background = Brushes.Transparent;
         _list.BorderThickness = new Thickness(0);
@@ -79,7 +79,8 @@ internal sealed class AddressExceptionsDialog : Window
         _input.Foreground = ThemeBrush("TextPrimaryBrush");
         _input.BorderBrush = ThemeBrush("ModalSecondaryBorderBrush");
         _input.BorderThickness = new Thickness(1);
-        _input.Padding = new Thickness(6, 4, 6, 4);
+        _input.MinHeight = 34;
+        _input.Padding = new Thickness(10, 6, 10, 6);
         _input.ToolTip = "Address pattern, for example https://example.com/private/*";
         editor.Children.Add(_input);
 
@@ -119,7 +120,7 @@ internal sealed class AddressExceptionsDialog : Window
         };
         var cancel = MakeButton("Cancel");
         cancel.IsCancel = true;
-        cancel.Click += (_, _) => DialogResult = false;
+        // IsCancel closes the dialog with DialogResult=false by itself; do not set it here.
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         Grid.SetRow(buttons, 3);
@@ -180,10 +181,11 @@ internal sealed class AddressExceptionsDialog : Window
         var button = new Button
         {
             Content = text,
-            MinWidth = 88,
-            Padding = new Thickness(14, 6, 14, 6),
-            Background = primary ? ThemeBrush("AccentBrush") : ThemeBrush("Surface2Brush"),
-            Foreground = primary ? Brushes.White : ThemeBrush("TextPrimaryBrush"),
+            MinWidth = 96,
+            Height = 34,
+            Padding = new Thickness(16, 0, 16, 0),
+            Background = primary ? ThemeBrush("PrimaryCtaBrush") : ThemeBrush("Surface2Brush"),
+            Foreground = primary ? ThemeBrush("PrimaryCtaTextBrush") : ThemeBrush("TextPrimaryBrush"),
             BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
             Margin = new Thickness(0, 0, 0, 0)

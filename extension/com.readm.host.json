@@ -4,6 +4,6 @@
   "path": "C:\\PATH\\TO\\ReaDM.Host.cmd",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://EXTENSION_ID_HERE/"
+    "chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/"
   ]
 }

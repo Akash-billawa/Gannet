@@ -1,33 +1,36 @@
 <Window x:Class="ReaDM.Shell.SettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{DynamicResource loc.readm-configuration}" Width="680" Height="460"
+        Title="{DynamicResource loc.readm-configuration}" Width="700" Height="480"
         WindowStartupLocation="CenterOwner"
         Style="{StaticResource DialogWindowStyle}"
         AutomationProperties.Name="ReaDM Configuration">
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="40" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="56" />
-        </Grid.RowDefinitions>
 
-        <!-- Obsidian modal chrome: single × caption, no min/max on a modal. -->
-        <Border Grid.Row="0" Background="{DynamicResource ModalHeaderBrush}"
-                BorderBrush="{DynamicResource ModalDividerBrush}"
-                BorderThickness="0,0,0,1" SnapsToDevicePixels="True">
-            <Grid>
-                <TextBlock Text="{DynamicResource loc.readm-configuration}" Style="{StaticResource DialogTitleTextStyle}"
-                           Margin="16,0,0,0" />
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="64" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.readm-configuration}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
                 <Button x:Name="CloseButton" Style="{StaticResource ModalCloseButtonStyle}"
-                        HorizontalAlignment="Right" Margin="0,0,8,0"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
                         Click="OnClose" ToolTip="{DynamicResource loc.close}" AutomationProperties.Name="Close">
                     <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                          StrokeThickness="1.1" Width="11" Height="11" Stretch="Uniform" />
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
                 </Button>
             </Grid>
-        </Border>
 
         <!-- Master-detail body: fixed 160pt rail, fixed 520pt content pane.
              Section rows never move when the selection changes. -->
@@ -66,6 +69,10 @@
                         <ListBoxItem AutomationProperties.Name="Downloads and paths">
                             <TextBlock Text="{DynamicResource loc.downloads-and-paths}" TextTrimming="CharacterEllipsis"
                                        ToolTip="{DynamicResource loc.downloads-and-paths}" />
+                        </ListBoxItem>
+                        <ListBoxItem AutomationProperties.Name="Torrents">
+                            <TextBlock Text="{DynamicResource loc.torrents}" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource loc.torrents}" />
                         </ListBoxItem>
                         <ListBoxItem AutomationProperties.Name="Network and proxy">
                             <TextBlock Text="{DynamicResource loc.network-and-proxy}" TextTrimming="CharacterEllipsis"
@@ -407,15 +414,15 @@
                                          BorderBrush="{DynamicResource ModalCardBorderBrush}"
                                          AutomationProperties.Name="Category folder" />
 
-                                <TextBlock Text="Automatic category folders" Style="{StaticResource DialogSubsectionTitleStyle}"
+                                <TextBlock Text="{DynamicResource loc.automatic-category-folders}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <CheckBox x:Name="OrganizationToggle"
-                                          Content="Automatically sort downloads into category folders"
+                                          Content="{DynamicResource loc.automatically-sort-downloads-into-category-folders}"
                                           Margin="0,0,0,0"
-                                          ToolTip="Every new download lands in its category folder (Documents, Images, Videos...) under the downloads root. Category folders are created automatically. Existing downloads are never moved."
+                                          ToolTip="{DynamicResource loc.every-new-download-lands-in-its-category-folder-documents-im}"
                                           AutomationProperties.Name="Automatic category folders" />
-                                <TextBlock Text="Downloads root" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
+                                <TextBlock Text="{DynamicResource loc.downloads-root}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -429,18 +436,18 @@
                                             AutomationProperties.Name="Browse downloads root" />
                                 </Grid>
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                           Text="Leave blank for the Windows Downloads folder. New downloads are placed in the folder of their detected category (e.g. a PDF goes into Documents). The folder is created on first use. Existing downloads keep their paths." />
-                                <CheckBox x:Name="OrganizationCustomSavesCheck" Content="Allow custom save locations"
+                                           Text="{DynamicResource loc.leave-blank-for-the-windows-downloads-folder-new-downloads-a}" />
+                                <CheckBox x:Name="OrganizationCustomSavesCheck" Content="{DynamicResource loc.allow-custom-save-locations}"
                                           Margin="0,12,0,0"
-                                          ToolTip="Let the file info dialog propose a per-download destination folder. Off = every new download always uses the category folder."
+                                          ToolTip="{DynamicResource loc.let-the-file-info-dialog-propose-a-per-download-destination}"
                                           AutomationProperties.Name="Allow custom save locations" />
-                                <TextBlock Text="Category folder names" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
+                                <TextBlock Text="{DynamicResource loc.category-folder-names}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,16,0,0" />
                                 <StackPanel x:Name="OrganizationFolderList" Margin="0,6,0,0" />
-                                <Button x:Name="OrganizationResetBtn" Content="Reset to defaults"
+                                <Button x:Name="OrganizationResetBtn" Content="{DynamicResource loc.reset-to-defaults}"
                                         Style="{StaticResource DialogSecondaryButtonStyle}"
                                         Margin="0,10,0,0" Click="OnOrganizationReset"
                                         HorizontalAlignment="Left"
-                                        ToolTip="Restores the built-in folder names and clears a custom root. Existing downloads are not moved."
+                                        ToolTip="{DynamicResource loc.restores-the-built-in-folder-names-and-clears-a-custom-root}"
                                         AutomationProperties.Name="Reset organization to defaults" />
 
                                 <CheckBox x:Name="StampCheck" Margin="0,16,0,0"
@@ -449,7 +456,7 @@
                                 <TextBlock Text="{DynamicResource loc.temporary-files}" Style="{StaticResource DialogSubsectionTitleStyle}"
                                            Margin="0,24,0,0" />
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
-                                <TextBlock Text="{DynamicResource loc.journal-and-partial-files-folder}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <TextBlock Text="Temporary files folder" Style="{StaticResource DialogFieldLabelStyle}" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -612,6 +619,966 @@
                                         <ComboBoxItem Content="{DynamicResource loc.exit-readm}" Tag="exit" />
                                     </ComboBox>
                                 </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- ================= Torrents ================= -->
+                        <ScrollViewer x:Name="TorrentsPane" Visibility="Collapsed"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource loc.torrents}" Style="{StaticResource DialogSectionTitleStyle}" />
+                                <Border Style="{StaticResource DialogDividerStyle}" />
+                                <!-- TASK 0.50 (Feature F9 / B1) Preset bar: one prominent row -
+                                     preset picker, "<Preset>, modified" status, reset-to-preset. -->
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.Preset}" Style="{StaticResource DialogFieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <ComboBox x:Name="TorrentPresetCombo" Grid.Column="1" Style="{StaticResource DialogComboBoxStyle}" Width="200" HorizontalAlignment="Left"
+                                          AutomationProperties.AutomationId="TorrentPresetCombo"
+                                          AutomationProperties.Name="Preset"
+                                          SelectionChanged="OnTorrentPresetComboChanged">
+                                        <ComboBoxItem Content="{DynamicResource loc.default}" Tag="Default" />
+                                        <ComboBoxItem Content="{DynamicResource loc.Fast}" Tag="Fast" />
+                                        <ComboBoxItem Content="{DynamicResource loc.private-trackers}" Tag="PrivateTrackers" />
+                                        <ComboBoxItem Content="{DynamicResource loc.seeder}" Tag="Seeder" />
+                                        <ComboBoxItem Content="{DynamicResource loc.background}" Tag="Background" />
+                                    </ComboBox>
+                                    <TextBlock x:Name="TorrentPresetStatusText" Grid.Column="2"
+                                               Text="{DynamicResource loc.default}"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="14,0,0,0"
+                                               AutomationProperties.AutomationId="TorrentPresetStatusText"
+                                               AutomationProperties.Name="Default" />
+                                    <Button Grid.Column="3" Click="OnTorrentPresetReset"
+                                            Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.reset-to-preset}" Margin="12,0,0,0"
+                                            ToolTip="{DynamicResource loc.re-apply-the-selected-preset-s-values-to-the-covered-setting}"
+                                            AutomationProperties.AutomationId="TorrentPresetResetButton"
+                                            AutomationProperties.Name="Reset to preset" />
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.presets-write-into-the-individual-settings-below-preset-modi}"
+                                           Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <!-- TASK 0.50 (Feature F9 / B1): the Seeder preset's separate ask for
+                                     'Seeding does not take a queue slot' — shown only when Seeder is
+                                     selected and the queue-slot switch is off. Accepting checks the
+                                     box (F1 bar lights up); it is never silently flipped. -->
+                                <Border x:Name="TorrentSeederDetachAskPanel" Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource ModalInfoBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,9" Margin="0,8,0,0" Background="{DynamicResource ModalInfoBrush}"
+                                        AutomationProperties.AutomationId="TorrentPresetCompanionPromptBar"
+                                        AutomationProperties.Name="Seeder preset companion prompt">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TorrentSeederDetachAskText"
+                                                   Text="{DynamicResource loc.the-seeder-preset-works-best-with-seeding-does-not-use-a-que}"
+                                                   Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap"
+                                                   AutomationProperties.AutomationId="TorrentPresetCompanionPromptText"
+                                                   AutomationProperties.Name="The Seeder preset works best with 'Seeding does not use a queue slot' enabled (requires an engine restart). Turn it on?" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <Button Click="OnTorrentSeederDetachAskAccept"
+                                                    Style="{StaticResource DialogSecondaryButtonStyle}" Content="{DynamicResource loc.turn-on}"
+                                                    AutomationProperties.AutomationId="TorrentPresetCompanionEnableButton"
+                                                    AutomationProperties.Name="Turn on" />
+                                            <Button Click="OnTorrentSeederDetachAskDismiss"
+                                                    Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.keep-off}" Margin="8,0,0,0"
+                                                    AutomationProperties.AutomationId="TorrentPresetCompanionDismissButton"
+                                                    AutomationProperties.Name="Keep off" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <!-- TASK 0.42 (Feature F1 / A1) engine-restart bar and
+                                     TASK 0.43 (Feature F2 / A2) Apply-to-running-torrents panel,
+                                     rendered one beneath the other on the Torrents page. -->
+                                <Border x:Name="TorrentApplyToRunningBar" Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,9" Margin="0,10,0,2" Background="{DynamicResource ModalInfoBrush}"
+                                        AutomationProperties.AutomationId="TorrentApplyToRunningBar"
+                                        AutomationProperties.Name="Apply to running torrents panel">
+                                    <StackPanel Orientation="Vertical">
+                                        <CheckBox x:Name="TorrentApplyToRunningCheck" IsChecked="False"
+                                                  Content="{DynamicResource loc.apply-to-running-torrents}"
+                                                  AutomationProperties.AutomationId="TorrentApplyToRunningCheck"
+                                                  AutomationProperties.Name="Apply to running torrents" />
+                                        <TextBlock x:Name="TorrentKeepOwnValueCountText"
+                                                   Text="{DynamicResource loc.0-torrents-keep-their-own-value}"
+                                                   Style="{StaticResource DialogHelperTextStyle}"
+                                                   Margin="22,2,0,0" TextWrapping="Wrap"
+                                                   AutomationProperties.AutomationId="TorrentKeepOwnValueCountText"
+                                                   AutomationProperties.Name="Torrents keep their own value count" />
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="TorrentEngineRestartBar" Visibility="Collapsed"
+                                         BorderBrush="{DynamicResource ModalWarnBorderBrush}" BorderThickness="1"
+                                         CornerRadius="8" Padding="12,9" Margin="0,2,0,2" Background="{DynamicResource ModalWarnBrush}"
+                                        AutomationProperties.AutomationId="TorrentEngineRestartBar"
+                                        AutomationProperties.Name="Restart engine to apply">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="TorrentEngineRestartBarText"
+                                                   Text="{DynamicResource loc.applying-this-restarts-the-torrent-engine-active-torrents-pa}"
+                                                   Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource AmberBrush}"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        <Button Grid.Column="1" Click="OnEngineRestartConfirm"
+                                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                                Content="{DynamicResource loc.restart-engine-to-apply}" Margin="8,0,0,0"
+                                                AutomationProperties.AutomationId="TorrentEngineRestartConfirmButton"
+                                                AutomationProperties.Name="Restart engine to apply" />
+                                    </Grid>
+                                </Border>
+                                <TextBlock Text="{DynamicResource loc.private-torrents-are-honoured-by-readm-the-private-flag-disa}"
+                                           Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,6,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.payload-behaviour}" Style="{StaticResource DialogSubsectionTitleStyle}" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSectionReset" Tag="payload" ToolTip="{DynamicResource loc.reset-every-setting-in-this-section}" AutomationProperties.Name="Reset Payload behaviour section" />
+                                </Grid>
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <TextBlock Text="{DynamicResource loc.when-metadata-arrives-ask-me}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="AfterMetadataCombo" Style="{StaticResource DialogComboBoxStyle}" Width="320" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="After metadata arrives">
+                                    <ComboBoxItem Content="{DynamicResource loc.ask-me-which-file-to-download}" Tag="ask" />
+                                    <ComboBoxItem Content="{DynamicResource loc.select-the-largest-file-only}" Tag="largest" />
+                                    <ComboBoxItem Content="{DynamicResource loc.select-all-files}" Tag="all" />
+                                </ComboBox>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="AfterMetadataAction" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset After metadata arrives" />
+                                </Grid>
+                                <!-- TASK 0.70: the legacy checkbox is kept (code-behind
+                                     compatibility) but hidden; the explicit 3-mode
+                                     selector below is now the authoritative control. -->
+                                <Grid Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="TorrentLinksAsPayloadCheck" Content="{DynamicResource loc.download-payload-for-torrent-links-not-the-torrent-file}"
+                                          Margin="0,12,0,0"
+                                          ToolTip="{DynamicResource loc.if-off-a-torrent-url-downloads-the-descriptor-file-with-no-p}"
+                                          AutomationProperties.Name="Download payload for .torrent links" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="TorrentLinksAsPayload" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Download payload for .torrent links" />
+                                </Grid>
+                                <!-- TASK 0.70 (Clause B): all three aria2 follow-torrent
+                                     modes for .torrent URLs. Local .torrent files are
+                                     always parsed directly by ReaDM regardless of this. -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource loc.torrent-links}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <ComboBox x:Name="TorrentLinkFollowModeCombo" Style="{StaticResource DialogComboBoxStyle}" Width="380" HorizontalAlignment="Left"
+                                                  AutomationProperties.Name="Torrent links"
+                                                  AutomationProperties.AutomationId="TorrentLinkFollowModeCombo">
+                                            <ComboBoxItem Content="{DynamicResource loc.download-payload-follow-torrent-true}" Tag="payload" />
+                                            <ComboBoxItem Content="{DynamicResource loc.download-torrent-file-only-follow-torrent-false}" Tag="file-only" />
+                                            <ComboBoxItem Content="{DynamicResource loc.download-payload-keep-torrent-in-memory-follow-torrent-mem}" Tag="mem" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="TorrentLinksAsPayload" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Torrent links" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="AutoStartAfterSelectionCheck" Content="{DynamicResource loc.start-automatically-after-selection}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Auto start after selection"
+                                          ToolTip="{DynamicResource loc.only-starts-when-the-selection-passes-preflight-and-is-below}" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="AutoStartAfterSelection" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Auto start after selection" />
+                                </Grid>
+                                <Grid Margin="18,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.limit-in-gb}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <TextBox x:Name="AutoStartSizeLimitGbBox" Width="88" Style="{StaticResource DialogMonoInputStyle}" Grid.Column="1"
+                                             AutomationProperties.Name="Auto start limit" />
+                                    <Button Grid.Column="2" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="AutoStartSizeLimitBytes" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Auto start limit" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="KeepFetchedMetadataCheck" Content="{DynamicResource loc.keep-fetched-magnet-metadata-in-the-readm-cache}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Keep magnet metadata" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="KeepFetchedMetadata" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Keep fetched magnet metadata" />
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.re-verify-existing-data}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ReverifyExistingDataCombo" Style="{StaticResource DialogComboBoxStyle}" Width="240" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="Re-verify existing data">
+                                    <ComboBoxItem Content="{DynamicResource loc.Off}" Tag="off" />
+                                    <ComboBoxItem Content="{DynamicResource loc.on-resume}" Tag="on-resume" />
+                                    <ComboBoxItem Content="{DynamicResource loc.always}" Tag="always" />
+                                </ComboBox>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="ReverifyExistingData" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Re-verify existing data" />
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.file-allocation}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="FileAllocationCombo" Style="{StaticResource DialogComboBoxStyle}" Width="240" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="File allocation">
+                                    <ComboBoxItem Content="{DynamicResource loc.auto-by-volume}" Tag="auto" />
+                                    <ComboBoxItem Content="{DynamicResource loc.none-recommended}" Tag="none" />
+                                    <ComboBoxItem Content="{DynamicResource loc.preallocate}" Tag="prealloc" />
+                                    <ComboBoxItem Content="{DynamicResource loc.ntfs-extents}" Tag="falloc" />
+                                </ComboBox>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="FileAllocation" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset File allocation" />
+                                </Grid>
+
+                                <Grid Margin="0,24,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.network-and-peers}" Style="{StaticResource DialogSubsectionTitleStyle}" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSectionReset" Tag="network" ToolTip="{DynamicResource loc.reset-every-setting-in-this-section}" AutomationProperties.Name="Reset Network and peers section" />
+                                </Grid>
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.port-mode}" VerticalAlignment="Center" Style="{StaticResource DialogFieldLabelStyle}" Margin="0" />
+                                    <ComboBox x:Name="PortModeCombo" Grid.Column="1" Margin="0,0,8,0" Style="{StaticResource DialogComboBoxStyle}" Width="140"
+                                              AutomationProperties.Name="Port mode">
+                                        <ComboBoxItem Content="{DynamicResource loc.range}" Tag="range" />
+                                        <ComboBoxItem Content="{DynamicResource loc.fixed}" Tag="fixed" />
+                                    </ComboBox>
+                                    <Button Grid.Column="2" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="PortMode" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Port mode" />
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.tcp-port}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="FixedTcpPortBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="TCP port" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="FixedTcpPort" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset TCP port" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.udp-port}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="FixedUdpPortBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="UDP port" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="FixedUdpPort" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset UDP port" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                                <!-- TASK 0.46 (Feature F5 / A5): fixed-port router-forwarding note.
+                                     Visible only in Fixed port mode; collapsed in Range. -->
+                                <Border x:Name="TorrentFixedPortForwardPanel" Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource ModalInfoBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,9" Margin="0,8,0,0" Background="{DynamicResource ModalInfoBrush}"
+                                        AutomationProperties.AutomationId="TorrentFixedPortForwardPanel">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="TorrentFixedPortForwardText"
+                                                   VerticalAlignment="Center"
+                                                   Text="{DynamicResource loc.forward-tcp-6881-and-udp-6881-on-your-router}"
+                                                   TextWrapping="Wrap"
+                                                   Style="{StaticResource DialogHelperTextStyle}"
+                                                   AutomationProperties.AutomationId="TorrentFixedPortForwardText"
+                                                   AutomationProperties.Name="Forward TCP 6881 and UDP 6881 on your router" />
+                                        <Button x:Name="TorrentFixedPortForwardCopyButton" Grid.Column="1"
+                                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                                Content="{DynamicResource loc.copy}" MinWidth="64" Margin="8,0,0,0"
+                                                Click="OnCopyPortForwardNote"
+                                                ToolTip="{DynamicResource loc.copy-router-port-forwarding-note-to-clipboard}"
+                                                AutomationProperties.AutomationId="TorrentFixedPortForwardCopyButton"
+                                                AutomationProperties.Name="Copy port forwarding note" />
+                                    </Grid>
+                                </Border>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.port-range-minimum}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="ListenPortMinBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Minimum listen port" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="ListenPortMin" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Minimum listen port" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.port-range-maximum}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="ListenPortMaxBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Maximum listen port" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="ListenPortMax" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Maximum listen port" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="EnableDhtCheck" Content="{DynamicResource loc.enable-dht-required-for-many-public-torrents}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Enable DHT" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="EnableDht" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Enable DHT" />
+                                </Grid>
+                                <!-- TASK 0.47 (Feature F6 / A6): DHT-off warning (Page 4) -->
+                                <TextBlock x:Name="TorrentDhtOffWarningText" Visibility="Collapsed"
+                                           Text="{DynamicResource loc.turning-off-dht-also-turns-off-udp-trackers-which-many-publi}"
+                                           Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource AmberBrush}"
+                                           TextWrapping="Wrap" Margin="0,2,0,0"
+                                           AutomationProperties.AutomationId="TorrentDhtOffWarningText"
+                                           AutomationProperties.Name="Turning off DHT also turns off UDP trackers, which many public torrents rely on. Magnets may stop finding peers." />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="EnableDht6Check" Content="{DynamicResource loc.enable-ipv6-dht}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Enable IPv6 DHT" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="EnableDht6" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Enable IPv6 DHT" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="EnablePeerExchangeCheck" Content="{DynamicResource loc.enable-peer-exchange}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Enable peer exchange" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="EnablePeerExchange" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Enable Peer Exchange" />
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="EnableLocalPeerDiscoveryCheck" Content="{DynamicResource loc.enable-local-peer-discovery}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Enable local peer discovery" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="EnableLocalPeerDiscovery" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Enable Local Peer Discovery" />
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.during-a-magnet-probe-dht-pex-and-lpd-follow-these-switches}"
+                                           Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="{DynamicResource loc.bind-to-network-adapter}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="TorrentNetworkAdapterCombo" Style="{StaticResource DialogComboBoxStyle}" Width="400" HorizontalAlignment="Left"
+                                          AutomationProperties.AutomationId="TorrentNetworkAdapterCombo"
+                                          AutomationProperties.Name="Bind to network adapter">
+                                        <ComboBoxItem Content="{DynamicResource loc.off-any-network-adapter}" Tag="" />
+                                    </ComboBox>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="BindInterface" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Bind to network adapter" />
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.covers-the-whole-aria2-process-http-downloads-included-if-th}" Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock x:Name="TorrentAdapterNotFoundText" Visibility="Collapsed"
+                                           Text="{DynamicResource loc.Values}"
+                                           Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource AmberBrush}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0"
+                                           AutomationProperties.AutomationId="TorrentAdapterNotFoundText"
+                                           AutomationProperties.Name="Adapter not found" />
+                                <TextBlock Text="{DynamicResource loc.bind-to-adapter-ip-advanced-blank-all-interfaces}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,8,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="BindAdapterBox" Style="{StaticResource DialogMonoInputStyle}"
+                                         AutomationProperties.Name="Adapter IP" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="BindInterface" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Adapter IP" />
+                                </Grid>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.max-peers-per-torrent}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="MaxPeersBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Max peers per torrent" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="MaxPeersPerTorrent" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Max peers per torrent" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.request-peers-below-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="RequestPeersBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Request peer speed limit" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="RequestPeerSpeedLimitKbps" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Request peer speed limit" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.fallback-trackers-one-per-line-only-public-torrents}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="FallbackTrackersBox" Style="{StaticResource DialogMonoInputStyle}" Height="54" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                         TextChanged="OnFallbackExcludedTextChanged"
+                                         AutomationProperties.Name="Fallback trackers" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.import-ellipsis}" Click="OnImportFallbackTrackers" ToolTip="{DynamicResource loc.import-a-tracker-list-file-one-url-per-line}" AutomationProperties.AutomationId="TorrentImportFallbackTrackersButton" AutomationProperties.Name="Import fallback trackers from file" />
+                                        <Button Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="FallbackTrackers" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Fallback trackers" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.excluded-trackers-one-per-line-clears-every-native-tracker}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ExcludedTrackersBox" Style="{StaticResource DialogMonoInputStyle}" Height="54" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                         TextChanged="OnFallbackExcludedTextChanged"
+                                         AutomationProperties.Name="Excluded trackers" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.import-ellipsis}" Click="OnImportExcludedTrackers" ToolTip="{DynamicResource loc.import-a-tracker-list-file-one-url-per-line-allowed}" AutomationProperties.AutomationId="TorrentImportExcludedTrackersButton" AutomationProperties.Name="Import excluded trackers from file" />
+                                        <Button Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="ExcludedTrackers" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Excluded trackers" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="SettingsEffectiveFallbackTiersPreview" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
+                                           Margin="0,6,0,0" Visibility="Collapsed"
+                                           AutomationProperties.AutomationId="SettingsEffectiveFallbackTiersPreview"
+                                           AutomationProperties.Name="Effective fallback tiers preview" />
+                                <TextBlock x:Name="TorrentTrackerErrorLine" Foreground="{DynamicResource CrimsonBrush}" FontSize="11"
+                                           TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Visibility="Collapsed"
+                                           AutomationProperties.Name="Tracker validation error"
+                                           AutomationProperties.LiveSetting="Assertive" />
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.connect-timeout-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TrackerConnectTimeoutBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Tracker connect timeout" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="TrackerConnectTimeoutSeconds" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Tracker connect timeout" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.response-timeout-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TrackerTimeoutBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Tracker response timeout" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="TrackerTimeoutSeconds" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Tracker response timeout" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.tracker-request-interval-0-tracker-decides}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TrackerIntervalBox" Style="{StaticResource DialogMonoInputStyle}"
+                                         AutomationProperties.Name="Tracker request interval" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="TrackerIntervalSeconds" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Tracker request interval" />
+                                </Grid>
+
+                                <Grid Margin="0,24,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.encryption}" Style="{StaticResource DialogSubsectionTitleStyle}" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSectionReset" Tag="encryption" ToolTip="{DynamicResource loc.reset-every-setting-in-this-section}" AutomationProperties.Name="Reset Encryption section" />
+                                </Grid>
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <TextBlock Text="{DynamicResource loc.allow-legacy-handshakes}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="EncryptionCombo" Style="{StaticResource DialogComboBoxStyle}" Width="340" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="Connection encryption">
+                                    <ComboBoxItem Content="{DynamicResource loc.allow-legacy-handshakes-default}" Tag="legacy" />
+                                    <ComboBoxItem Content="{DynamicResource loc.require-obfuscated-handshake}" Tag="obf" />
+                                    <ComboBoxItem Content="{DynamicResource loc.require-encrypted-payload-rc4}" Tag="payload" />
+                                </ComboBox>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="EncryptionMode" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Connection encryption" />
+                                </Grid>
+                                <!-- TASK 0.47 (Feature F6 / A6): Require-encrypted-payload warning (Page 4) -->
+                                <TextBlock x:Name="TorrentEncryptedPayloadWarningText" Visibility="Collapsed"
+                                           Text="{DynamicResource loc.peers-without-encryption-support-are-skipped-expect-fewer-pe}"
+                                           Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource AmberBrush}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0"
+                                           AutomationProperties.AutomationId="TorrentEncryptedPayloadWarningText"
+                                           AutomationProperties.Name="Peers without encryption support are skipped. Expect fewer peers and slower starts." />
+                                <TextBlock Text="{DynamicResource loc.encryption-is-obfuscation-not-a-privacy-tool-it-does-not-rep}" Style="{StaticResource DialogHelperTextStyle}" Margin="0,6,0,0" />
+
+                                <Grid Margin="0,24,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.speed-and-queue}" Style="{StaticResource DialogSubsectionTitleStyle}" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSectionReset" Tag="speed" ToolTip="{DynamicResource loc.reset-every-setting-in-this-section}" AutomationProperties.Name="Reset Speed and queue section" />
+                                </Grid>
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.overall-download-limit-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="OverallDownloadLimitKbBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Overall download limit" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="OverallDownloadLimitBytes" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Overall download limit" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.overall-upload-limit-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="OverallUploadLimitKbBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Overall upload limit" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="OverallUploadLimitBytes" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Overall upload limit" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.this-torrent-upload-speed-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TorrentUploadLimitKbBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Per torrent upload limit" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="PerTorrentUploadLimitBytes" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset per-torrent upload limit" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.this-torrent-download-speed-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TorrentDownloadLimitKbBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Per torrent download limit" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="PerTorrentDownloadLimitBytes" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset per-torrent download limit" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.concurrent-torrents}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="ConcurrentTorrentsBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Concurrent torrents" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="ConcurrentTorrents" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Concurrent torrents" />
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.stall-timeout-minutes-or-e-g-5s-for-seconds}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <Grid Margin="0,4,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="StallTimeoutBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.Name="Stall timeout" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="StallTimeoutSeconds" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Stall timeout" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- TASK 0.50 (Feature F9 / B1): Line speed (Mbit/s) — feeds the
+                                     preset percentage caps. 0/unset => percentage caps stay Unlimited. -->
+                                <StackPanel Margin="0,8,0,0">
+                                    <TextBlock Text="{DynamicResource loc.line-speed-mbit-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="200" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TorrentLineSpeedMbpsBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     AutomationProperties.AutomationId="TorrentLineSpeedMbpsBox"
+                                                     AutomationProperties.Name="Line speed (Mbit/s)" />
+                                            <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="LineSpeedMbps" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Line speed" />
+                                        </Grid>
+                                        <TextBlock Text="{DynamicResource loc.e-g-100-for-100-mbit-s-down-up}" Style="{StaticResource DialogHelperTextStyle}"
+                                                   VerticalAlignment="Center" Margin="12,0,0,0" />
+                                    </Grid>
+                                    <TextBlock x:Name="TorrentLineSpeedUnsetNote"
+                                               Text="{DynamicResource loc.enter-your-line-speed-in-mbit-s-to-calculate-preset-percenta}"
+                                               Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource AmberBrush}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"
+                                               AutomationProperties.AutomationId="TorrentLineSpeedUnsetNote"
+                                               AutomationProperties.Name="Enter your line speed in Mbit/s to calculate preset percentage limits (80%, 50%, 20%); until set, preset speed limits stay Unlimited." />
+                                </StackPanel>
+
+                                <!-- TASK 0.52 (Feature F11 / B3): Speed schedule - one
+                                     weekday-window pair of overall limits swapped in and out
+                                     through aria2.changeGlobalOption. Live scope only. -->
+                                <StackPanel Margin="0,12,0,0">
+                                    <CheckBox x:Name="TorrentSpeedScheduleEnableCheck"
+                                              Content="{DynamicResource loc.enable-speed-schedule}"
+                                              Margin="0,0,0,0"
+                                              AutomationProperties.AutomationId="TorrentSpeedScheduleEnableCheck"
+                                              AutomationProperties.Name="Enable speed schedule" />
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="{DynamicResource loc.alternate-overall-download-limit-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                            <TextBox x:Name="TorrentAltDownloadLimitBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     Margin="0,4,0,0"
+                                                     AutomationProperties.AutomationId="TorrentAltDownloadLimitBox"
+                                                     AutomationProperties.Name="Alternate overall download limit (KB/s)" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="{DynamicResource loc.alternate-overall-upload-limit-kb-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                            <TextBox x:Name="TorrentAltUploadLimitBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     Margin="0,4,0,0"
+                                                     AutomationProperties.AutomationId="TorrentAltUploadLimitBox"
+                                                     AutomationProperties.Name="Alternate overall upload limit (KB/s)" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="{DynamicResource loc.schedule-start-hh-mm}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                            <TextBox x:Name="TorrentSpeedScheduleStartBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     Margin="0,4,0,0"
+                                                     AutomationProperties.AutomationId="TorrentSpeedScheduleStartBox"
+                                                     AutomationProperties.Name="Speed schedule start time" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="{DynamicResource loc.schedule-end-hh-mm}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                            <TextBox x:Name="TorrentSpeedScheduleEndBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                     Margin="0,4,0,0"
+                                                     AutomationProperties.AutomationId="TorrentSpeedScheduleEndBox"
+                                                     AutomationProperties.Name="Speed schedule end time" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="{DynamicResource loc.weekdays}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,8,0,0" />
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <CheckBox x:Name="TorrentScheduleDayMonCheck" Content="{DynamicResource loc.gs-mon}" Margin="0,0,12,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDayMonCheck"
+                                                  AutomationProperties.Name="Schedule Monday" />
+                                        <CheckBox x:Name="TorrentScheduleDayTueCheck" Content="{DynamicResource loc.gs-tue}" Margin="0,0,12,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDayTueCheck"
+                                                  AutomationProperties.Name="Schedule Tuesday" />
+                                        <CheckBox x:Name="TorrentScheduleDayWedCheck" Content="{DynamicResource loc.gs-wed}" Margin="0,0,12,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDayWedCheck"
+                                                  AutomationProperties.Name="Schedule Wednesday" />
+                                        <CheckBox x:Name="TorrentScheduleDayThuCheck" Content="{DynamicResource loc.Thu}" Margin="0,0,12,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDayThuCheck"
+                                                  AutomationProperties.Name="Schedule Thursday" />
+                                        <CheckBox x:Name="TorrentScheduleDayFriCheck" Content="{DynamicResource loc.fri}" Margin="0,0,12,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDayFriCheck"
+                                                  AutomationProperties.Name="Schedule Friday" />
+                                        <CheckBox x:Name="TorrentScheduleDaySatCheck" Content="{DynamicResource loc.gs-sat}" Margin="0,0,12,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDaySatCheck"
+                                                  AutomationProperties.Name="Schedule Saturday" />
+                                        <CheckBox x:Name="TorrentScheduleDaySunCheck" Content="{DynamicResource loc.gs-sun}" Margin="0,0,0,4"
+                                                  AutomationProperties.AutomationId="TorrentScheduleDaySunCheck"
+                                                  AutomationProperties.Name="Schedule Sunday" />
+                                    </WrapPanel>
+                                    <Button HorizontalAlignment="Left" Margin="0,8,0,0"
+                                            Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}"
+                                            Click="OnSpeedScheduleReset" ToolTip="{DynamicResource loc.reset-this-setting}"
+                                            AutomationProperties.AutomationId="Reset_SpeedSchedule"
+                                            AutomationProperties.Name="Reset Speed schedule" />
+                                    <TextBlock Text="{DynamicResource loc.alternate-limits-apply-inside-the-window-outside-it-the-norm}"
+                                               Style="{StaticResource DialogHelperTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                </StackPanel>
+
+                                <Grid Margin="0,24,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource loc.seeding}" Style="{StaticResource DialogSubsectionTitleStyle}" />
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSectionReset" Tag="seeding" ToolTip="{DynamicResource loc.reset-every-setting-in-this-section}" AutomationProperties.Name="Reset Seeding section" />
+                                </Grid>
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <TextBlock Text="{DynamicResource loc.seeding-goal}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="SeedGoalCombo" Style="{StaticResource DialogComboBoxStyle}" Width="280" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="Seeding goal">
+                                    <ComboBoxItem Content="{DynamicResource loc.don-t-seed}" Tag="none" />
+                                    <ComboBoxItem Content="{DynamicResource loc.seed-until-ratio}" Tag="ratio" />
+                                    <ComboBoxItem Content="{DynamicResource loc.seed-for-a-fixed-time}" Tag="time" />
+                                    <ComboBoxItem Content="{DynamicResource loc.seed-until-ratio-or-time}" Tag="both" />
+                                    <ComboBoxItem Content="{DynamicResource loc.until-i-stop-it}" Tag="until-stop" />
+                                </ComboBox>
+                                    <Button Grid.Column="1" Style="{StaticResource DialogGhostButtonStyle}" Content="{DynamicResource loc.Reset}" Click="OnTorrentSettingReset" Tag="SeedGoal" ToolTip="{DynamicResource loc.reset-this-setting}" AutomationProperties.Name="Reset Seeding goal" />
+                                </Grid>
+                                <!-- TASK 0.47 (Feature F6 / A6): unlimited-upload-while-seeding warning (Page 4) -->
+                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0" x:Name="TorrentUnlimitedUploadSeedingHintBar"
+                                            Visibility="Collapsed"
+                                            AutomationProperties.AutomationId="Warn_UnlimitedUploadWhileSeeding">
+                                     <TextBlock x:Name="TorrentUnlimitedUploadSeedingWarningText"
+                                                Text="{DynamicResource loc.unlimited-upload-can-slow-your-downloads-consider-capping-it}"
+                                                Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource AmberBrush}"
+                                                TextWrapping="Wrap" MaxWidth="420"
+                                                AutomationProperties.AutomationId="TorrentUnlimitedUploadSeedingWarningText"
+                                                AutomationProperties.Name="Unlimited upload can slow your downloads. Consider capping it at about 70-80% of your line speed." />
+                                     <Button x:Name="DismissUnlimitedUploadSeedingHintButton" Content="{DynamicResource loc.got-it}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                             Click="OnDismissUnlimitedUploadSeedingHint"
+                                             Style="{StaticResource DialogGhostButtonStyle}"
+                                             AutomationProperties.AutomationId="Dismiss_UnlimitedUploadSeedingHint"
+                                             AutomationProperties.Name="Got it" />
+                                 </StackPanel>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.seed-ratio}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="SeedRatioBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Seed ratio" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.seed-time-minutes}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="SeedTimeMinutesBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Seed time" />
+                                    </StackPanel>
+                                </Grid>
+                                <CheckBox x:Name="SeedDetachFromQueueCheck" Content="{DynamicResource loc.seeding-does-not-take-a-queue-slot}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Seeding does not take a queue slot" />
+                                <ComboBox x:Name="SeedCompletionCombo" Style="{StaticResource DialogComboBoxStyle}" Width="280" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                          AutomationProperties.Name="When seeding reaches the goal">
+                                    <ComboBoxItem Content="{DynamicResource loc.stop-and-keep-in-the-list}" Tag="stop-keep" />
+                                    <ComboBoxItem Content="{DynamicResource loc.remove-from-the-list-and-keep-files}" Tag="remove-keep" />
+                                </ComboBox>
+
+                                <TextBlock Text="{DynamicResource loc.advanced-engine-settings}" Style="{StaticResource DialogSubsectionTitleStyle}" Margin="0,24,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.maximum-open-files}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="MaxOpenFilesBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Maximum open files" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.preview-priority}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <ComboBox x:Name="PreviewPriorityCombo" Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Preview priority">
+                                            <ComboBoxItem Content="{DynamicResource loc.Off}" Tag="off" />
+                                            <ComboBoxItem Content="{DynamicResource loc.head-only}" Tag="head" />
+                                            <ComboBoxItem Content="{DynamicResource loc.tail-only}" Tag="tail" />
+                                            <ComboBoxItem Content="{DynamicResource loc.head-and-tail}" Tag="head-tail" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                                <CheckBox x:Name="DisableIpv6Check" Content="{DynamicResource loc.disable-ipv6-networking}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Disable IPv6 networking" />
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.disk-cache-mb}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="DiskCacheBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Disk cache" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.metadata-kept-days}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="MetadataUnusedDaysBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Metadata kept" />
+                                    </StackPanel>
+                                <TextBlock Text="{DynamicResource loc.torrent-storage}" Style="{StaticResource DialogSubsectionTitleStyle}" Margin="0,24,0,0" />
+                                <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.torrent-file-folder}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="TorrentFileFolderBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Torrent file folder" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.metadata-cache-folder}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="MetadataCacheFolderBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Metadata cache folder" />
+                                    </StackPanel>
+                                </Grid>
+                                <CheckBox x:Name="TorrentWatchFolderEnableCheck" Content="{DynamicResource loc.watch-folder-for-new-torrent-files}"
+                                          Margin="0,8,0,0" AutomationProperties.Name="Watch folder for new .torrent files" />
+                                <TextBlock Text="{DynamicResource loc.watch-folder-path}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,8,0,0" />
+                                <TextBox x:Name="TorrentWatchFolderPathBox" Style="{StaticResource DialogMonoInputStyle}"
+                                         AutomationProperties.Name="Watch folder path" />
+                                <TextBlock x:Name="TorrentWatchFolderStatusText" Style="{StaticResource DialogHelperTextStyle}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="Watch folder status" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="{DynamicResource loc.scan-now}" Click="OnTorrentWatchFolderScanNow" Style="{StaticResource DialogGhostButtonStyle}"
+                                            AutomationProperties.Name="Scan watch folder now" />
+                                    <Button Content="{DynamicResource loc.copy-diagnostics}" Click="OnCopyTorrentDiagnostics" Style="{StaticResource DialogGhostButtonStyle}"
+                                            Margin="8,0,0,0" AutomationProperties.Name="Copy torrent diagnostics" />
+                                    <Button Content="{DynamicResource loc.find-orphan-control-files}" Click="OnScanOrphanControlFiles" Style="{StaticResource DialogGhostButtonStyle}"
+                                            Margin="8,0,0,0" AutomationProperties.Name="Find orphan control files" />
+                                    <Button Content="{DynamicResource loc.export-settings}" Click="OnTorrentSettingsExport" Style="{StaticResource DialogGhostButtonStyle}"
+                                            Margin="8,0,0,0" AutomationProperties.Name="Export torrent settings" />
+                                    <Button Content="{DynamicResource loc.import-settings}" Click="OnTorrentSettingsImport" Style="{StaticResource DialogGhostButtonStyle}"
+                                            Margin="8,0,0,0" AutomationProperties.Name="Import torrent settings" />
+                                </WrapPanel>
+                                <TextBlock x:Name="TorrentDiagnosticsStatusText" Style="{StaticResource DialogHelperTextStyle}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="Torrent diagnostics status" />
+                                <TextBlock x:Name="TorrentOrphanControlFilesStatusText" Style="{StaticResource DialogHelperTextStyle}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="Orphan control files status" />
+                                <TextBlock x:Name="TorrentSettingsExportImportStatusText" Style="{StaticResource DialogHelperTextStyle}"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="Settings export/import status" />
+                                </Grid>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{DynamicResource loc.free-space-reserve-gb}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="FreeSpaceReserveBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Free space reserve" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{DynamicResource loc.control-file-save-interval-s}" Style="{StaticResource DialogFieldLabelStyle}" />
+                                        <TextBox x:Name="ControlFileIntervalBox" Style="{StaticResource DialogMonoInputStyle}"
+                                                 AutomationProperties.Name="Control-file save interval" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{DynamicResource loc.dht-routing-table-file}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
+                                <TextBox x:Name="DhtRoutingTableFileBox" Style="{StaticResource DialogMonoInputStyle}"
+                                         AutomationProperties.Name="DHT routing-table file" />
+                                <TextBlock Text="{DynamicResource loc.engine-restart-settings-on-this-page-show-a-restart-bar-in-t}" Style="{StaticResource DialogHelperTextStyle}" Margin="0,12,0,0" TextWrapping="Wrap" />
+                                <Button x:Name="TorrentResetBtn" Content="{DynamicResource loc.restore-torrent-defaults}"
+                                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        Margin="0,12,0,0" Click="OnTorrentReset"
+                                        HorizontalAlignment="Left"
+                                        AutomationProperties.Name="Restore torrent defaults" />
                             </StackPanel>
                         </ScrollViewer>
 
@@ -870,18 +1837,25 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="2" Background="{DynamicResource ModalCanvasBrush}"
+        <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
                 BorderBrush="{DynamicResource ModalDividerBrush}"
-                BorderThickness="0,1,0,0" SnapsToDevicePixels="True">
+                BorderThickness="0,1,0,0" CornerRadius="0,0,18,18" SnapsToDevicePixels="True">
             <Grid Margin="16,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Style="{StaticResource DialogHelperTextStyle}" FontSize="11"
-                           Text="{DynamicResource loc.settings-apply-when-you-choose-save}" VerticalAlignment="Center"
-                           TextWrapping="NoWrap"
-                           TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ResetSectionButton" Content="{DynamicResource loc.reset-tab-defaults}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="28" Padding="10,0" Click="OnResetCurrentSection" ToolTip="{DynamicResource loc.reset-current-settings-tab-to-default-values}"
+                            AutomationProperties.Name="Reset current section to defaults" />
+                    <Button Content="{DynamicResource loc.appearance-ellipsis}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="28" Padding="10,0" Margin="8,0,0,0" Click="OnQuickAppearance" ToolTip="{DynamicResource loc.open-appearance-customization-dialog}"
+                            AutomationProperties.Name="Open Appearance customization" />
+                    <Button Content="{DynamicResource loc.toolbar}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="28" Padding="10,0" Margin="8,0,0,0" Click="OnQuickToolbar" ToolTip="{DynamicResource loc.open-toolbar-customization-dialog}"
+                            AutomationProperties.Name="Open Toolbar customization" />
+                </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
                             IsCancel="True" MinWidth="88" AutomationProperties.Name="Cancel" />
@@ -892,4 +1866,5 @@
             </Grid>
         </Border>
     </Grid>
+</Border>
 </Window>

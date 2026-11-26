@@ -16,8 +16,18 @@ public partial class DownloadProgressDialog : Window
 {
     internal sealed record StateChip(string Text, Brush Background, Brush Foreground);
 
-    private static readonly Brush RemainingBrush = Frozen(40, 230, 237, 243);
-    private static readonly Brush DownloadedBrush = Frozen(255, 31, 111, 235);
+    private static readonly Brush RemainingBrush = Frozen(32, 255, 255, 255);
+    private static readonly Brush RunningGradient = CreateFluentGradient(Color.FromRgb(56, 189, 248), Color.FromRgb(37, 99, 235));
+    private static readonly Brush PausedGradient = CreateFluentGradient(Color.FromRgb(251, 191, 36), Color.FromRgb(217, 119, 6));
+    private static readonly Brush ErrorGradient = CreateFluentGradient(Color.FromRgb(248, 113, 113), Color.FromRgb(220, 38, 38));
+    private static readonly Brush CompleteGradient = CreateFluentGradient(Color.FromRgb(52, 211, 153), Color.FromRgb(16, 185, 129));
+
+    private static LinearGradientBrush CreateFluentGradient(Color start, Color end)
+    {
+        var brush = new LinearGradientBrush(start, end, new Point(0, 0), new Point(1, 0));
+        brush.Freeze();
+        return brush;
+    }
     private static readonly Brush RunningBg = Frozen(70, 31, 111, 235);
     private static readonly Brush RunningFg = Frozen(255, 88, 166, 255);
     private static readonly Brush PendingBg = Frozen(60, 110, 118, 129);
@@ -114,6 +124,21 @@ public partial class DownloadProgressDialog : Window
             ElapsedValue.Text = _row.ElapsedText;
             ResumeValue.Text = _row.ResumeText;
 
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_row.SpeedText) && _row.SpeedText != "--") parts.Add(_row.SpeedText);
+            if (!string.IsNullOrWhiteSpace(_row.SizeText) && _row.SizeText != "--")
+            {
+                var transferred = Human(_row.Downloaded);
+                parts.Add($"{transferred} / {_row.SizeText}");
+            }
+            else if (_row.Downloaded > 0)
+            {
+                parts.Add(Human(_row.Downloaded));
+            }
+            if (!string.IsNullOrWhiteSpace(_row.TimeLeftText) && _row.TimeLeftText != "--") parts.Add($"{_row.TimeLeftText} left");
+            CompactTelemetryText.Text = string.Join("  •  ", parts);
+            CompactTelemetryText.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
             var running = _row.State == DownloadState.Running;
             var paused = _row.State == DownloadState.Paused;
             var queued = _row.State == DownloadState.Queued;
@@ -133,14 +158,26 @@ public partial class DownloadProgressDialog : Window
         }
     }
 
+    private Brush ResolveProgressBrush() => _row.State switch
+    {
+        DownloadState.Paused => PausedGradient,
+        DownloadState.Error => ErrorGradient,
+        DownloadState.Completed or DownloadState.Seeding => CompleteGradient,
+        _ => RunningGradient
+    };
+
     private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots)
     {
         var width = SegmentCanvas.ActualWidth;
         if (double.IsNaN(width) || width < 2) width = 560;
-        const double top = 5;
-        const double height = 18;
+        const double top = 0;
+        var height = SegmentCanvas.ActualHeight;
+        if (double.IsNaN(height) || height < 2) height = 8;
+        var radius = height / 2d;
         var total = Math.Max(_row.TotalSize, _row.Downloaded);
         if (total <= 0) total = 1;
+
+        var barBrush = ResolveProgressBrush();
 
         if (snapshots.Count == 0)
         {
@@ -150,13 +187,24 @@ public partial class DownloadProgressDialog : Window
             if (_aggregateFill is null || Math.Abs(_aggregateCanvasWidth - width) > 0.5)
             {
                 SegmentCanvas.Children.Clear();
-                AddBar(0, top, width, height, RemainingBrush);
-                _aggregateFill = new Rectangle { Height = height, Fill = DownloadedBrush, Width = 0 };
+                AddBar(0, top, width, height, RemainingBrush, radius);
+                _aggregateFill = new Rectangle
+                {
+                    Height = height,
+                    Fill = barBrush,
+                    Width = 0,
+                    RadiusX = radius,
+                    RadiusY = radius
+                };
                 Canvas.SetLeft(_aggregateFill, 0);
                 Canvas.SetTop(_aggregateFill, top);
                 SegmentCanvas.Children.Add(_aggregateFill);
                 _aggregateCanvasWidth = width;
                 _aggregateFillWidth = 0;
+            }
+            else
+            {
+                _aggregateFill.Fill = barBrush;
             }
             AnimateAggregateFill(Math.Clamp(width * _row.Percent / 100d, 0, width));
             return;
@@ -165,15 +213,23 @@ public partial class DownloadProgressDialog : Window
         _aggregateFill = null;
         SegmentCanvas.Children.Clear();
 
-        AddBar(0, top, width, height, RemainingBrush);
+        AddBar(0, top, width, height, RemainingBrush, radius);
+        const double gap = 2.0;
         foreach (var segment in snapshots)
         {
             var length = Math.Max(segment.End - segment.Start + 1, 1);
             var x = width * segment.Start / total;
             var w = Math.Max(1, width * length / total);
-            AddBar(x, top, w, height, RemainingBrush);
+            var segW = Math.Max(1, w - gap);
+            var chunkRadius = Math.Min(radius, segW / 2d);
+            AddBar(x + gap / 2d, top, segW, height, RemainingBrush, chunkRadius);
             var ratio = Math.Clamp(segment.Downloaded / (double)length, 0, 1);
-            AddBar(x, top, w * ratio, height, DownloadedBrush);
+            if (ratio > 0)
+            {
+                var filledW = Math.Max(1, segW * ratio);
+                var fillRadius = Math.Min(radius, filledW / 2d);
+                AddBar(x + gap / 2d, top, filledW, height, barBrush, fillRadius);
+            }
         }
     }
 
@@ -222,14 +278,16 @@ public partial class DownloadProgressDialog : Window
         }).ToList();
     }
 
-    private void AddBar(double x, double y, double width, double height, Brush brush)
+    private void AddBar(double x, double y, double width, double height, Brush brush, double radius = 0)
     {
         if (width <= 0) return;
         var rect = new Rectangle
         {
             Width = width,
             Height = height,
-            Fill = brush
+            Fill = brush,
+            RadiusX = radius,
+            RadiusY = radius
         };
         Canvas.SetLeft(rect, x);
         Canvas.SetTop(rect, y);
@@ -251,10 +309,12 @@ public partial class DownloadProgressDialog : Window
     private void OnCollapse(object sender, RoutedEventArgs e)
     {
         _collapsed = !_collapsed;
+        DetailsDrawer.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
         TabStrip.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
         TabPages.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
+        CollapseChevron.Data = Geometry.Parse(_collapsed ? "M 2 1 L 10 8.5 L 18 1" : "M 2 8 L 10 1.5 L 18 8");
+        CollapseButton.ToolTip = _collapsed ? "Expand details (show statistics & settings)" : "Collapse details (compact view)";
         CollapseButton.Tag = _collapsed ? "Up" : "Down";
-        CollapseButton.ToolTip = _collapsed ? "Expand the details panel" : "Collapse the details panel";
     }
 
     private void SyncSpeedLimitPanel()

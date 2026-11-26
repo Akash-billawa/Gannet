@@ -1,13 +1,65 @@
 using System.IO;
-using System.Reflection;
 using Microsoft.Win32;
 
 namespace ReaDM.Shell;
 
+// TASK 0.9 (D-022 / S-017): thin façade over the authoritative
+// StartupRegistrationService (Core). The Run key is written only through
+// that service and only when the user explicitly changed the preference,
+// or when the preference stays unchanged AND the current registration is
+// already correct (no write). Test mode never touches the registry.
 internal static class StartupRegistration
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "ReaDM";
+
+    // Win32 HKCU bottom-layer store for the service.
+    private sealed class Win32Store : ReaDM.Core.Engine.IStartupRegistrationStore
+    {
+        public string? ReadValue()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
+                var value = key?.GetValue(RunValueName);
+                return value as string;
+            }
+            catch { return null; }
+        }
+
+        public bool TrySetValue(string command, out string error)
+        {
+            error = "";
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
+                if (key is null) { error = "The Windows startup registry key could not be opened."; return false; }
+                key.SetValue(RunValueName, command, RegistryValueKind.String);
+                return true;
+            }
+            catch (Exception ex) { error = ex.Message; return false; }
+        }
+
+        public bool TryRemoveValue(out string error)
+        {
+            error = "";
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+                key?.DeleteValue(RunValueName, throwOnMissingValue: false);
+                return true;
+            }
+            catch (Exception ex) { error = ex.Message; return false; }
+        }
+    }
+
+    private static readonly Win32Store Store = new();
+
+    private static ReaDM.Core.Engine.StartupRegistrationService Service =>
+        new(Store,
+            () => Environment.ProcessPath,
+            ReaDM.Core.Engine.StartupRegistrationService.DefaultInstalledExePath,
+            () => ReaDM.Core.Engine.ProfileRoot.TestModeEnabled);
 
     public static bool IsEnabled(bool fallback = false)
     {
@@ -22,52 +74,30 @@ internal static class StartupRegistration
         }
     }
 
+    // Called ONLY when the user explicitly changed the autostart preference
+    // in Settings, or with the unchanged preference (service is idempotent).
+    // Returns true when no user-visible failure occurred.
     public static bool TrySetEnabled(bool enabled, out string error)
     {
         error = "";
-        try
+        var outcome = Service.Apply(enabled, out var diagnostic);
+        switch (outcome)
         {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
-            if (key is null)
-            {
-                error = "The Windows startup registry key could not be opened.";
-                return false;
-            }
-
-            if (!enabled)
-            {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+            case ReaDM.Core.Engine.StartupApplyOutcome.Unchanged:
+            case ReaDM.Core.Engine.StartupApplyOutcome.Enabled:
+            case ReaDM.Core.Engine.StartupApplyOutcome.Disabled:
+            case ReaDM.Core.Engine.StartupApplyOutcome.TestModeSkipped:
                 return true;
-            }
-
-            var command = BuildCommand();
-            if (command is null)
-            {
-                error = "The ReaDM executable path could not be determined.";
+            case ReaDM.Core.Engine.StartupApplyOutcome.RefusedDevelopmentBuild:
+            case ReaDM.Core.Engine.StartupApplyOutcome.Unavailable:
+                error = diagnostic;
                 return false;
-            }
-
-            key.SetValue(RunValueName, command, RegistryValueKind.String);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-            return false;
+            default:
+                error = diagnostic;
+                return false;
         }
     }
 
-    private static string? BuildCommand()
-    {
-        var process = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(process)) return null;
-
-        if (string.Equals(Path.GetFileName(process), "dotnet.exe", StringComparison.OrdinalIgnoreCase))
-        {
-            var entry = Assembly.GetEntryAssembly()?.Location;
-            return string.IsNullOrWhiteSpace(entry) ? null : $"\"{process}\" \"{entry}\"";
-        }
-
-        return $"\"{process}\"";
-    }
+    // Used by smoke/diagnostics to report the desired/registered state.
+    internal static ReaDM.Core.Engine.StartupRegistrationService RegistrationService => Service;
 }

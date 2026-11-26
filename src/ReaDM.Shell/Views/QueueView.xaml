@@ -1,0 +1,120 @@
+<Window x:Class="ReaDM.Shell.Views.QueueView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.intelligent-download-queue-f5}" Height="640" Width="1060"
+        WindowStartupLocation="CenterOwner" Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Intelligent Download Queue">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Path Data="M 3,4 H 21 V 6 H 3 V 4 M 3,9 H 21 V 11 H 3 V 9 M 3,14 H 21 V 16 H 3 V 14 M 3,19 H 21 V 21 H 3 V 19 Z"
+                          Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="0.6" Fill="{DynamicResource TextSecondaryBrush}"
+                          Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" />
+                    <TextBlock Text="{DynamicResource loc.intelligent-download-queue-f5}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Main Body -->
+            <Grid Grid.Row="1" Margin="16,4,16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Inverted Header Banner -->
+                <Border Grid.Row="0" Style="{StaticResource InvertedSectionStyle}" Margin="0,0,0,10">
+                    <Grid>
+                        <TextBlock Text="{DynamicResource loc.intelligent-download-queue-drag-to-pin-and-reorder-every-mut}"
+                                   Foreground="{DynamicResource InvertedTextSecondaryBrush}" FontSize="11.5" VerticalAlignment="Center" />
+                        <Border HorizontalAlignment="Right" Background="{DynamicResource InvertedCardBrush}"
+                                BorderBrush="{DynamicResource InvertedCardBorderBrush}" BorderThickness="1"
+                                CornerRadius="4" Padding="8,2">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="SlotBar" Text="{DynamicResource loc.active-downloads-0-3-active-seeds-0}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                           AutomationProperties.AutomationId="QueueSlotBar" />
+                                <Button x:Name="AdaptiveChip" Content="{DynamicResource loc.adaptive}" Margin="8,0,0,0" Padding="4,0" FontSize="10" Click="OnShowEffective" ToolTip="{DynamicResource loc.effective-j-from-the-cap-resolver-click-for-details}" AutomationProperties.AutomationId="QueueAdaptiveChip" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- Inverted DataGrid Card -->
+                <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Padding="6">
+                    <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="Transparent"
+                              RowBackground="{DynamicResource InvertedSectionBrush}"
+                              AlternatingRowBackground="{DynamicResource InvertedCardBrush}"
+                              Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                              GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="{DynamicResource InvertedSectionBorderBrush}"
+                              HeadersVisibility="Column"
+                              FontFamily="{DynamicResource MonoFontFamily}" FontSize="11.5"
+                              BorderThickness="0"
+                              AutomationProperties.AutomationId="QueueGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="{DynamicResource loc.pos}" Binding="{Binding Position}" Width="50" />
+                            <DataGridTextColumn Header="{DynamicResource loc.mode-torrent}" Binding="{Binding ReaadmId}" Width="180" />
+                            <DataGridTextColumn Header="{DynamicResource loc.state}" Binding="{Binding State}" Width="90" />
+                            <DataGridTextColumn Header="{DynamicResource loc.lane}" Binding="{Binding Lane}" Width="110" />
+                            <DataGridTextColumn Header="{DynamicResource loc.pin}" Binding="{Binding Pin}" Width="90" />
+                            <DataGridTextColumn Header="{DynamicResource loc.score}" Binding="{Binding Score}" Width="70" />
+                            <DataGridTextColumn Header="{DynamicResource loc.doctor}" Binding="{Binding DoctorBadge}" Width="70" />
+                            <DataGridTextColumn Header="{DynamicResource loc.speed}" Binding="{Binding Speed}" Width="90" />
+                            <DataGridTextColumn Header="{DynamicResource loc.eta}" Binding="{Binding Eta}" Width="70" />
+                            <DataGridTextColumn Header="{DynamicResource loc.score-components}" Binding="{Binding ScoreComponents}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </Grid>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <Grid>
+                    <TextBlock x:Name="StatusText" Text="Ready." Foreground="{DynamicResource TextMutedBrush}"
+                               FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                               VerticalAlignment="Center" HorizontalAlignment="Left" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="{DynamicResource loc.pin}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="30" Padding="14,0" Click="OnPin" AutomationProperties.AutomationId="QueuePin" />
+                        <Button Content="{DynamicResource loc.Unpin}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnUnpin" AutomationProperties.AutomationId="QueueUnpin" />
+                        <Button Content="Move Up" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnUp" />
+                        <Button Content="Move Down" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnDown" />
+                        <Button Content="{DynamicResource loc.refresh}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnRefresh" />
+                        <Button Content="{DynamicResource loc.close}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnClose" IsCancel="True" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

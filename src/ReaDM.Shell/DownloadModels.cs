@@ -19,7 +19,17 @@ public enum DownloadState
     Completed,
     Cancelled,
     Error,
-    Queued
+    Queued,
+    // Torrent payload is complete and verified while the engine keeps seeding.
+    // Reaches Completed only on aria2.onDownloadComplete (or when the engine
+    // confirms seeding is not active, which includes the Don't-seed goal).
+    Seeding,
+    // TASK 0.53 (Feature F12 / B6, spec pages 9, 16, 19, 24, 26): a torrent
+    // job that aria2 aborted for bt-stop-timeout (zero download speed for
+    // StallTimeoutSeconds while the payload is incomplete) is NOT an error.
+    // Appended last so the existing integer values 0..7 in persisted
+    // downloads.json stay 100% backward-compatible.
+    Stalled
 }
 
 public enum ProxyType
@@ -36,6 +46,18 @@ public enum DuplicateLinkAction
     Overwrite,
     Rename,
     Skip
+}
+
+// Intent of a torrent row across application restarts. The engine's last
+// observed paused/active state is a separate fact from what the user intended.
+public enum TorrentRecoveryIntent
+{
+    Active,
+    Waiting,
+    UserPaused,
+    Stopped,
+    Failed,
+    RecoveryRequired
 }
 
 // One named proxy profile ("profile set"): all fields live until edited via the
@@ -77,9 +99,11 @@ public sealed class AppSettings
     public int DefaultConnections { get; set; } = 8;
     public int MaxConcurrentDownloads { get; set; } = 3;
     public string DefaultDirectory { get; set; } =
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) is { } profile && !string.IsNullOrEmpty(profile)
-            ? Path.Combine(profile, "Downloads")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM");
+        ReaDM.Core.Engine.ProfileRoot.TestModeEnabled && ReaDM.Core.Engine.ProfileRoot.Root is { Length: > 0 } root
+            ? Path.Combine(root, "downloads")
+            : (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) is { } profile && !string.IsNullOrEmpty(profile)
+                ? Path.Combine(profile, "Downloads")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM"));
 
     // Browser link takeover modifiers (Options > General > Keys). Defaults
     // match the connector's built-in behavior; Control == Ctrl/Cmd on Windows.
@@ -95,6 +119,7 @@ public sealed class AppSettings
     public int NextTipIndex { get; set; }
     public bool AutoStartWithWindows { get; set; }
     public bool ClipboardMonitoring { get; set; } = true;
+    public bool CompactRowDensity { get; set; }
 
     public List<ProxyProfile> ProxyProfiles { get; set; } = new();
     // Name of the profile stamped onto new downloads; "" = direct connection.
@@ -124,6 +149,10 @@ public sealed class AppSettings
     // Folder-tree categories: user-defined category entries layered over the
     // fixed built-ins. A rooted SaveDir overrides <DefaultDirectory>\Dir.
     public List<UserCategory> CategoryTree { get; set; } = new();
+
+    // Extra Library entries are opt-in; the default rail stays focused on the
+    // five common categories while custom and less-used categories remain available.
+    public List<string> LibraryAdditionalCategories { get; set; } = new();
 
     // Automatic category-based organization under a Windows root. On by
     // default: every downloads lands in its category folder (Documents,
@@ -158,6 +187,9 @@ public sealed class AppSettings
     // Tray behavior: closing the main window parks it in the notification
     // area instead of exiting; the floating drop basket visibility persists.
     public bool CloseToTray { get; set; }
+    public bool MinimizeToTray { get; set; } = false;
+    public bool HasSeenCloseToTrayNotification { get; set; } = false;
+    public bool ConfirmExitWhenDownloading { get; set; } = true;
     public bool DropTargetVisible { get; set; }
 
     // Painted ScheduleGrid state. Additive and normalized on every access;
@@ -185,6 +217,9 @@ public sealed class AppSettings
 
     // Add-dialog URL history: most-recent-first, deduplicated, capped by the
     // commit path in MainWindow (CommitUrlHistory).
+    // D-027: stored entries carry encrypted tracker credentials; the in-memory
+    // list keeps the runtime (clear) value so the engine can still authenticate.
+    [System.Text.Json.Serialization.JsonConverter(typeof(ReaDM.Core.Models.TrackerSecretListConverter))]
     public List<string> UrlHistory { get; set; } = new();
 
     // Per-completion action (none | open-file | open-folder) applied when a
@@ -222,7 +257,7 @@ public sealed class AppSettings
     // stream output. With TS off, direct .ts candidates are hidden and HLS
     // transport streams are delivered as MP4.
     public int MediaPanelMinSizeMb { get; set; } = 1;
-    public bool MediaPanelAllowTs { get; set; } = true;
+    public bool MediaPanelAllowTs { get; set; } = false;
 
     // Resume integrity: a Last-Modified-only change normally restarts the
     // partial download. This option deliberately ignores that one validator
@@ -270,12 +305,15 @@ public sealed class AppSettings
 
     // Download progress/complete dialog presentation: "show", "minimized" or
     // "never"; the complete dialog can be suppressed independently.
-    public string ProgressStartView { get; set; } = "show";
-    public bool ShowDownloadCompleteDialog { get; set; } = true;
-    // "Download payload (ISO)" = start aria2c for the descriptor's payload
-    // file; "Download .torrent" = fetch the descriptor as a plain HTTP file.
+    public string ProgressStartView { get; set; } = "minimized";
+    public bool ShowDownloadCompleteDialog { get; set; } = false;
+    // “Download payload (ISO)” = start aria2c for the descriptor's payload
+    // file; “Download .torrent” = fetch the descriptor as a plain HTTP file.
     // Persisted so the user's choice survives across links.
     public bool TorrentPayloadAsDefault { get; set; } = true;
+    // Options > Torrents: typed settings, migration and defaults for the
+    // v1 torrent page. Absent settings use the built-in defaults.
+    public ReaDM.Core.Engine.TorrentSettings Torrents { get; set; } = new();
     // "Shutdown System When All Downloads Complete" arm (AB DM semantics,
     // On Completion tab, queue-level). Fires only after every row reaching a
     // non-terminal state in this session ends in Completed (never on
@@ -291,6 +329,10 @@ public sealed class AppSettings
     public string AppearanceFontFamily { get; set; } = "Segoe UI";
     public double AppearanceFontSize { get; set; }
     public string AppearanceTheme { get; set; } = "dark";
+    // Main-window mode: "all" (default), "normal" or "torrent". Organises
+    // the toolbar/menu/status chrome; transfer rows are never filtered. An
+    // older settings file has no value and opens the full "all" UI unchanged.
+    public string UiMode { get; set; } = ReaDM.Core.Ui.UiModePolicy.NormalValue;
     // Toolbar: IDM-style 4 styles and the visible command set.
     public int ToolbarStyle { get; set; } = 1; // 0 icons only, 1 small buttons+text, 2 large buttons+text, 3 large buttons
     public List<string> ToolbarItems { get; set; } =
@@ -352,7 +394,7 @@ public sealed class AppSettings
     public List<GrabberProject> GrabberProjects { get; set; } = new();
 
     private static string SettingsPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "settings.json");
+        ReaDM.Core.Engine.ProfileRoot.Root, "settings.json");
 
     // The localisation smoke snapshots and restores this exact file so proving
     // the persisted language never changes the user's real settings.
@@ -367,6 +409,21 @@ public sealed class AppSettings
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsPath)) ?? new AppSettings();
                 loaded.ScheduledPainters ??= new List<ScheduledPainter>();
                 loaded.OrganizationFolderNames ??= new Dictionary<string, string>();
+                // D-027 migration: a legacy settings file may still hold a
+                // plaintext tracker credential in the URL history. Rewrite the
+                // file right away so nothing is left in the clear; the rewrite
+                // is idempotent and the credential keeps working.
+                if (loaded.UrlHistory.Any(ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret))
+                {
+                    try { loaded.Save(); }
+                    catch
+                    {
+                        // Never silent: the legacy plaintext stays in the file
+                        // (credential preserved), and the failure is logged
+                        // without the credential itself.
+                        try { DownloadStore.Audit("migrate-settings-secrets-failed"); } catch { }
+                    }
+                }
                 return loaded;
             }
         }
@@ -380,8 +437,31 @@ public sealed class AppSettings
     {
         ScheduledPainters ??= new List<ScheduledPainter>();
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+        // Atomic replace: a crash mid-write can never leave a half-written
+        // settings file (D-027 migration safety).
+        var tempPath = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, SettingsPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
+        }
     }
+}
+
+// One selected file inside a multi-file torrent. Persisted alongside the row so
+// a resumed/restarted download can verify every picked file by path and size —
+// not just the ones aria2 happened to report at completion time.
+public sealed class PersistedTorrentFile
+{
+    public int Index { get; set; }
+    public string Path { get; set; } = "";
+    public long Length { get; set; }
 }
 
 // One row per download. Engine events arrive on worker threads and only update
@@ -480,13 +560,90 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
     }
     public string JournalPath { get; init; } = string.Empty;
+    // Stable identity of one download cycle for a row. Bumped on deliberate
+    // redownload; kept otherwise. Used as part of the durable outbox
+    // idempotency keys so a redownload is allowed new completion actions.
+    public string CycleId { get; internal set; } = Guid.NewGuid().ToString("N");
     public int Connections { get; internal set; }
+    // TASK 0.86 (F12): read-only Health Score badge text ("—" when Unknown/None).
+    public string HealthBadgeText { get; internal set; } = "";
+    // TASK 0.87 (F6): Gate-budgeted piece-priority mode badge text (read-only
+    // display of the last Gate-approved mode; never drives an engine write).
+    public string PieceModeBadgeText { get; internal set; } = "";
+    // TASK 0.84 (F25): the OBSERVED aria2 `connections` value from TellStatusAsync,
+    // distinct from the nominal/configured `Connections` above. Feeds the watchdog's
+    // aggregate pressure signal so it uses measured connections, never nominal ones.
+    public long? ObservedConnections { get; private set; }
     // "hls" for segmented stream captures; "" for a plain HTTP file.
     public string StreamType { get; init; } = "";
     // 1-based file index of the selected payload inside the .torrent
     // descriptor (matches aria2's --select-file / --index-out index). Null
     // for non-torrent rows; 1 for single-file torrents.
     public int? TorrentPayloadIndex { get; init; }
+    // Magnet rows: which files in the magnet we intend to keep. Persisted as
+    // comma-separated 1-based indices so a resumed download re-applies the
+    // same subset. Null = all files.
+    // Explicit recovery intent, persisted with the row.
+    public TorrentRecoveryIntent RecoveryIntent { get; internal set; } = TorrentRecoveryIntent.RecoveryRequired;
+    // TASK 0.10 (D-006): per-torrent opt-in for bt-remove-unselected-file.
+    // Never a global default, never a preset value, only ever set from the
+    // explicit per-torrent destructive-confirm dialog.
+    public bool TorrentRemoveUnselectedFiles { get; internal set; }
+    // Multi-mirror swarm transfer (RFC 5854 Metalink): list of verified mirror URLs.
+    public IReadOnlyList<string>? MetalinkMirrors { get; set; }
+    // Cryptographic hash (SHA-256) expected from the Metalink specification for automatic file validation.
+    public string? ExpectedSha256 { get; set; }
+    // TASK 0.60 (Feature F19 / C4): seed-existing-files adoption row.
+    // Created only by the explicit "Seed existing files" flow: the payload
+    // already exists on disk; the job hash-verifies in place
+    // (check-integrity=true) instead of downloading it again. Persisted.
+    public bool SeedExistingFiles { get; internal set; } = false;
+    // aria2 lays a multi-file torrent's contents under the info-dict name.
+    // Persisted (sanitized) root folder so restore/re-validation can find the
+    // same effective root aria2 will use. Empty on legacy/single-file rows ->
+    // the destructive option refuses to run (fail-closed).
+    public string TorrentRootFolder { get; internal set; } = "";
+    // Full file list (selected and unselected) of the torrent as shown at
+    // add time. Required for re-validating the destructive option at every
+    // important boundary. Null on legacy rows -> the destructive option
+    // refuses to run (fail-closed).
+    public List<PersistedTorrentFile>? TorrentAllFiles { get; internal set; }
+    // Separate lifecycle facts. Engine status alone is ambiguous during seeding.
+    public DateTimeOffset? PayloadCompleteAtUtc { get; internal set; }
+    public bool SeedingActive { get; internal set; }
+    public bool SeedingStopped { get; internal set; }
+    // TASK 0.69: uploaded bytes from EARLIER sessions. aria2 starts each new
+    // engine with uploadedLength back at 0; the displayed share ratio must
+    // divide (prior + current) by completed size (ShareRatioSeedCriteria.cc).
+    public long PriorSessionUploadedBytes { get; internal set; }
+    // Duplicate-notification guard. Not a logical identity check alone.
+    public DateTimeOffset? PayloadCompletionNotifiedAtUtc { get; internal set; }
+    public int[]? TorrentFileSelection { get; init; }
+    public bool TorrentIsPrivate { get; init; }
+    // Canonical BitTorrent v1 infohash (40-char lowercase hex) when known.
+    public string TorrentInfoHash { get; internal set; } = "";
+    // GID assigned by the shared aria2 engine while this row is active.
+    // It is authoritative only for this process lifetime.
+    public string Aria2Gid { get; internal set; } = "";
+    // Full selection (index, torrent-relative path and byte length) used to
+    // verify multi-file torrent payloads after resume or restart.
+    public List<PersistedTorrentFile>? TorrentSelectedFiles { get; init; }
+    // Per-torrent tracker announce URLs added by the operator via the
+    // "Add trackers" action. Merged into the engine job's bt-tracker
+    // option at submission time (live changeOption for active jobs; new-
+    // job merge for restored rows). Persisted, so a restart restores
+    // operator intent. Null on legacy rows.
+    public List<string>? TorrentTrackers { get; internal set; }
+    // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): serialized
+    // TorrentJobOptionsSnapshot (ReaDM.Core.Engine) stamped at every torrent
+    // job (re)submission. Keeps the option map the job started with until the
+    // user opts into "Apply to running torrents". Null = no capture yet
+    // (legacy rows / fresh rows before first submit).
+    // TASK 0.51 (Feature F10 / B2): per-torrent overrides (typed).
+    // null = no overrides on this row. Serialized into the infohash-keyed
+    // profile store on every persist so AT-15 restarts restore them 1:1.
+    public ReaDM.Core.Engine.TorrentPerTorrentOverrides? TorrentOverrides { get; internal set; }
+    public string? TorrentJobOptionsSnapshotJson { get; internal set; }
     // Per-download thread-count policy: false = use the row's own Connections
     // value (default); true = follow the global per-URL resolution at run
     // time. AB DM's "Use Global Settings" toggle.
@@ -648,6 +805,18 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // One-shot redownload intent: an explicit redownload rewrites THIS target
     // path (junk replace), while a plain fresh add still collides safely.
     internal bool ForceOverwrite { get; set; }
+    internal bool OverwriteOnPublish { get; set; }
+    // TASK 0.42 (Feature F1 / A1): in-place engine restart reattach. Set by the
+    // engine-restart orchestrator on torrent rows whose engine jobs died with the
+    // old child. The torrent submission path skips the startup-recovery gate and
+    // the TryReuse adoption for these rows (their GIDs are stale by construction),
+    // because the orchestrator re-creates the jobs itself.
+    internal bool EngineRestartReattach { get; set; }
+    // TASK 0.42 (Feature F1 / A1): previously-paused rows (RecoveryIntent
+    // UserPaused, engine job orphaned by the swap) are re-created as jobs but
+    // must NOT run: the submission path pauses the new job immediately and
+    // settles the row back to Paused without entering the poll loop's run path.
+    internal bool EngineRestartReattachPaused { get; set; }
     // Set when a stream row is removed while its run is still winding down:
     // the run deletes its resumable work directory when it settles.
     internal bool DiscardStreamWorkOnFinish { get; set; }
@@ -666,7 +835,14 @@ public sealed class DownloadRow : INotifyPropertyChanged
         {
             if (_total <= 0 && _downloaded <= 0) return 0;
             var current = Math.Min(100.0, 100.0 * _downloaded / Math.Max(Math.Max(_total, _downloaded), 1));
-            return Math.Max(current, _percentFloor);
+            var floor = State == DownloadState.Running ? Math.Min(_percentFloor, 99.9) : _percentFloor;
+            var val = Math.Max(current, floor);
+            if (State == DownloadState.Running && val >= 100.0)
+            {
+                // While still actively downloading or merging streams, never falsely advertise 100.0%
+                return 99.9;
+            }
+            return val;
         }
     }
     public string ConnectionsText => State is DownloadState.Running ? $"{Connections} conns" : "-";
@@ -784,27 +960,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
         _ => "[Video + Audio]"
     };
 
-    public System.Windows.Media.Brush MediaTypeBadgeBackground => MediaTypeTag switch
-    {
-        "sub" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(50, 6, 182, 212)),
-        "doc" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(50, 59, 130, 246)),
-        "archive" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(50, 100, 116, 139)),
-        "file" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(50, 71, 85, 105)),
-        "audio" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(50, 139, 92, 246)),
-        "video" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(60, 245, 158, 11)),
-        _ => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(50, 16, 185, 129))
-    };
+    public System.Windows.Media.Brush MediaTypeBadgeBackground => ThemeManager.GetBrush("AccentMutedBrush");
 
-    public System.Windows.Media.Brush MediaTypeBadgeForeground => MediaTypeTag switch
-    {
-        "sub" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 211, 238)),
-        "doc" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253)),
-        "archive" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225)),
-        "file" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
-        "audio" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253)),
-        "video" => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(252, 211, 77)),
-        _ => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 231, 183))
-    };
+    public System.Windows.Media.Brush MediaTypeBadgeForeground => ThemeManager.GetBrush("TextSecondaryBrush");
 
     public System.Windows.Visibility MediaTypeBadgeVisibility => System.Windows.Visibility.Visible;
 
@@ -829,6 +987,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
                 DownloadState.Paused when IsHeld => "held (waiting for confirmation)",
                 DownloadState.Paused => "paused (resumable)",
                 DownloadState.Completed => "Complete",
+                DownloadState.Seeding => "Seeding",
                 DownloadState.Cancelled => "cancelled",
                 DownloadState.Error => "error: " + (_errorMessage ?? "?"),
                 DownloadState.Queued => "queued",
@@ -839,30 +998,20 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public string CategoryIconGeometry => CategoryGlyphs.For(Category);
     public string CategoryColorBrush => CategoryGlyphs.AccentFor(Category);
 
+    internal void RefreshAppearance()
+    {
+        OnPropertyChanged(nameof(StateBrush));
+        OnPropertyChanged(nameof(StateTintBrush));
+        OnPropertyChanged(nameof(ProgressBrush));
+        OnPropertyChanged(nameof(MediaTypeBadgeBackground));
+        OnPropertyChanged(nameof(MediaTypeBadgeForeground));
+        OnPropertyChanged(nameof(CategoryColorBrush));
+        OnPropertyChanged(nameof(CategoryTileBrush));
+    }
+
     // ---- Obsidian row surface ------------------------------------------------
     // All of these are presentation-only projections of the existing model so
     // the composite row can bind without a value converter chain per cell.
-    private static readonly Brush RunningStateBrush = FrozenBrush(0x3B, 0x82, 0xF6);
-    private static readonly Brush RunningTintBrush = FrozenBrush(0x3B, 0x82, 0xF6, 0x24);
-    private static readonly Brush ProbingStateBrush = FrozenBrush(0x06, 0xB6, 0xD4);
-    private static readonly Brush ProbingTintBrush = FrozenBrush(0x06, 0xB6, 0xD4, 0x20);
-    private static readonly Brush PausedStateBrush = FrozenBrush(0xFB, 0xBF, 0x24);
-    private static readonly Brush PausedTintBrush = FrozenBrush(0xF5, 0x9E, 0x0B, 0x1A);
-    private static readonly Brush CompleteStateBrush = FrozenBrush(0x34, 0xD3, 0x99);
-    private static readonly Brush CompleteTintBrush = FrozenBrush(0x10, 0xB9, 0x81, 0x14);
-    private static readonly Brush ErrorStateBrush = FrozenBrush(0xF8, 0x71, 0x71);
-    private static readonly Brush ErrorTintBrush = FrozenBrush(0xEF, 0x44, 0x44, 0x1F);
-    private static readonly Brush ErrorProgressBrush = FrozenBrush(0xEF, 0x44, 0x44);
-    private static readonly Brush MutedStateBrush = FrozenBrush(0x9C, 0xA3, 0xAF);
-    private static readonly Brush MutedTintBrush = FrozenBrush(0x9C, 0xA3, 0xAF, 0x18);
-
-    private static Brush FrozenBrush(byte r, byte g, byte b, byte a = 0xFF)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
     public string HostText
     {
         get
@@ -881,7 +1030,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         get
         {
             var color = (Color)ColorConverter.ConvertFromString(CategoryColorBrush);
-            var brush = new SolidColorBrush(Color.FromArgb(0x24, color.R, color.G, color.B));
+            var brush = new SolidColorBrush(Color.FromArgb(0x1F, color.R, color.G, color.B));
             brush.Freeze();
             return brush;
         }
@@ -890,11 +1039,13 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public bool IsRunning => State == DownloadState.Running;
     public bool IsPaused => State == DownloadState.Paused;
     public bool IsCompleted => State == DownloadState.Completed;
+    public bool IsSeeding => State == DownloadState.Seeding;
     public bool IsError => State == DownloadState.Error;
-    public bool ShowPauseAction => State == DownloadState.Running;
+    public bool IsStalled => State == DownloadState.Stalled;
+    public bool ShowPauseAction => State is DownloadState.Running or DownloadState.Seeding;
     public bool ShowResumeAction => State is DownloadState.Paused or DownloadState.Cancelled
-        or DownloadState.Queued || (State == DownloadState.Error && CanResume);
-    public bool ShowRetryAction => State == DownloadState.Error && !CanResume;
+        or DownloadState.Queued || (State is DownloadState.Error or DownloadState.Stalled && CanResume);
+    public bool ShowRetryAction => State is DownloadState.Error or DownloadState.Stalled && !CanResume;
     public bool ShowDeleteAction => State == DownloadState.Completed;
     public bool ShowTelemetryDetail => !IsError;
     public bool ShowPercentDisplay => State != DownloadState.Error || (Downloaded > 0 && TotalSize > 0);
@@ -911,8 +1062,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
         DownloadState.Completed => string.IsNullOrEmpty(CompletedAgoText)
             ? Strings.Get("timeline-completed")
             : Strings.Format("timeline-completed-ago", CompletedAgoText),
+        DownloadState.Seeding => Strings.Get("timeline-seeding"),
         DownloadState.Queued => Strings.Format("timeline-in-queue", QueueDisplayShort),
         DownloadState.Error => ErrorLogText,
+        DownloadState.Stalled => ErrorLogText,
         DownloadState.Cancelled => Strings.Get("timeline-cancelled"),
         DownloadState.Probing => Strings.Get("timeline-contacting"),
         _ => ""
@@ -920,7 +1073,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // The payload track shows the total on top and the live percentage beneath
     // it only while a transfer has meaningful progress to report.
     public bool ShowInlinePercent => (State is DownloadState.Running or DownloadState.Paused
-        or DownloadState.Probing) && Percent > 0;
+        or DownloadState.Probing or DownloadState.Seeding) && Percent > 0;
     public string ErrorLogText => string.IsNullOrWhiteSpace(_errorMessage)
         ? Strings.Get("download-failed") : _errorMessage!;
     public bool HasReferrer => !string.IsNullOrWhiteSpace(Referrer);
@@ -933,47 +1086,53 @@ public sealed class DownloadRow : INotifyPropertyChanged
             ? Strings.Get("state-downloading") : Strings.Get("state-retrying"),
         DownloadState.Paused => IsHeld ? Strings.Get("state-held") : Strings.Get("state-paused"),
         DownloadState.Completed => Strings.Get("state-complete"),
+        DownloadState.Seeding => Strings.Get("state-seeding"),
         DownloadState.Cancelled => Strings.Get("state-cancelled"),
         DownloadState.Error => Strings.Get("state-error"),
+        DownloadState.Stalled => Strings.Get("state-stalled"),
         DownloadState.Queued => Strings.Get("state-queued"),
         _ => Strings.Get("state-unknown")
     };
 
     public Brush StateBrush => State switch
     {
-        DownloadState.Running => RunningStateBrush,
-        DownloadState.Probing => ProbingStateBrush,
-        DownloadState.Paused => PausedStateBrush,
-        DownloadState.Completed => CompleteStateBrush,
-        DownloadState.Error => ErrorStateBrush,
-        _ => MutedStateBrush
+        DownloadState.Running => ThemeManager.GetBrush("RunningStateBrush"),
+        DownloadState.Probing => ThemeManager.GetBrush("ProbingStateBrush"),
+        DownloadState.Paused => ThemeManager.GetBrush("PausedStateBrush"),
+        DownloadState.Completed or DownloadState.Seeding => ThemeManager.GetBrush("CompleteStateBrush"),
+        DownloadState.Error => ThemeManager.GetBrush("ErrorStateBrush"),
+        DownloadState.Stalled => ThemeManager.GetBrush("StalledStateBrush"),
+        _ => ThemeManager.GetBrush("MutedStateBrush")
     };
 
     public Brush StateTintBrush => State switch
     {
-        DownloadState.Running => RunningTintBrush,
-        DownloadState.Probing => ProbingTintBrush,
-        DownloadState.Paused => PausedTintBrush,
-        DownloadState.Completed => CompleteTintBrush,
-        DownloadState.Error => ErrorTintBrush,
-        _ => MutedTintBrush
+        DownloadState.Running => ThemeManager.GetBrush("RunningTintBrush"),
+        DownloadState.Probing => ThemeManager.GetBrush("ProbingTintBrush"),
+        DownloadState.Paused => ThemeManager.GetBrush("PausedTintBrush"),
+        DownloadState.Completed or DownloadState.Seeding => ThemeManager.GetBrush("CompleteTintBrush"),
+        DownloadState.Error => ThemeManager.GetBrush("ErrorTintBrush"),
+        DownloadState.Stalled => ThemeManager.GetBrush("StalledTintBrush"),
+        _ => ThemeManager.GetBrush("MutedTintBrush")
     };
 
     public Brush ProgressBrush => State switch
     {
-        DownloadState.Running => RunningStateBrush,
-        DownloadState.Probing => ProbingStateBrush,
-        DownloadState.Paused => PausedStateBrush,
-        DownloadState.Completed => CompleteStateBrush,
-        DownloadState.Error => ErrorProgressBrush,
-        DownloadState.Queued or DownloadState.Cancelled => MutedStateBrush,
-        _ => RunningStateBrush
+        DownloadState.Running => ThemeManager.GetBrush("RunningStateBrush"),
+        DownloadState.Probing => ThemeManager.GetBrush("ProbingStateBrush"),
+        DownloadState.Paused => ThemeManager.GetBrush("PausedStateBrush"),
+        DownloadState.Completed or DownloadState.Seeding => ThemeManager.GetBrush("CompleteStateBrush"),
+        DownloadState.Error => ThemeManager.GetBrush("ErrorStateBrush"),
+        DownloadState.Stalled => ThemeManager.GetBrush("StalledStateBrush"),
+        DownloadState.Queued or DownloadState.Cancelled => ThemeManager.GetBrush("MutedStateBrush"),
+        _ => ThemeManager.GetBrush("RunningStateBrush")
     };
 
-    public double ProgressValue => State == DownloadState.Completed ? 1d
+    public double ProgressValue => State is DownloadState.Completed or DownloadState.Seeding ? 1d
         : Math.Clamp(Percent / 100d, 0d, 1d);
 
-    public string PercentDisplayText => State == DownloadState.Completed ? "100%" : PercentText;
+    public string PercentDisplayText => State is DownloadState.Completed or DownloadState.Seeding ? "100%"
+        : PercentText;
 
     public string CompletedAgoText
     {
@@ -993,8 +1152,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
         DownloadState.Running => SpeedText is "--" or "" ? "Starting" : SpeedText,
         DownloadState.Paused => $"{PercentText} of {SizeText}",
         DownloadState.Completed => SizeText,
+        DownloadState.Seeding => SizeText,
         DownloadState.Queued => "Queued",
         DownloadState.Error => "Failed",
+        DownloadState.Stalled => "Stalled",
         DownloadState.Probing => "Probing",
         DownloadState.Cancelled => SizeText,
         _ => SizeText
@@ -1010,6 +1171,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         DownloadState.Completed => string.IsNullOrEmpty(CompletedAgoText)
             ? "Completed"
             : $"Completed {CompletedAgoText}",
+        DownloadState.Seeding => "Seeding",
         DownloadState.Queued => $"In {QueueDisplayShort}",
         DownloadState.Error => string.IsNullOrWhiteSpace(_errorMessage) ? "Download failed" : _errorMessage!,
         DownloadState.Cancelled => "Cancelled",
@@ -1122,7 +1284,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         {
             var seconds = ActiveSeconds;
             var bytes = Downloaded;
-            if (State == DownloadState.Completed) bytes = Math.Max(TotalSize, bytes);
+            if (State is DownloadState.Completed or DownloadState.Seeding) bytes = Math.Max(TotalSize, bytes);
             if (seconds < 0.5 || bytes <= 0) return "--";
             return HumanRate(bytes / seconds);
         }
@@ -1151,6 +1313,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     internal SegmentedDownloader? ActiveDownloader { get; set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    // TASK 0.84 (F25): intake of the REAL per-row `connections` from aria2
+    // TellStatusAsync. Null = not yet observed (watchdog treats it as Unknown).
+    public void NoteObservedConnections(long? observed) => ObservedConnections = observed;
 
     public void NoteProgress(long downloaded, long total)
     {
@@ -1184,7 +1350,11 @@ public sealed class DownloadRow : INotifyPropertyChanged
             if (_total > 0 && _downloaded > 0)
             {
                 var pct = Math.Min(100.0, 100.0 * _downloaded / _total);
-                if (pct > _percentFloor) _percentFloor = pct;
+                // When denominator grows (e.g. secondary audio stream discovered), re-anchor floor
+                if (pct < _percentFloor) _percentFloor = pct;
+                var maxFloor = State == DownloadState.Running ? 99.9 : 100.0;
+                var cappedPct = Math.Min(pct, maxFloor);
+                if (cappedPct > _percentFloor) _percentFloor = cappedPct;
             }
             _ticks.Add((Stopwatch.GetTimestamp(), downloaded));
             if (_ticks.Count > 256) _ticks.RemoveAt(0);
@@ -1208,7 +1378,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public string ComputeSpeed()
     {
         UpdateRate();
-        return _rateBytesPerSec <= 0 ? "--" : $"{_rateBytesPerSec / (1024d * 1024d):F1} MB/s";
+        return _rateBytesPerSec <= 0 ? "--" : HumanRate(_rateBytesPerSec);
     }
 
     private void UpdateRate()
@@ -1304,9 +1474,13 @@ public sealed class DownloadRow : INotifyPropertyChanged
         {
             var wasRunning = _state == DownloadState.Running;
             _state = state;
-            _errorMessage = error;
+            // D-027: an engine/parse error can quote the URL it was given
+            // (a magnet with a tracker passkey). The row keeps only a redacted
+            // message, so it is safe in the UI, in the store and in reports.
+            _errorMessage = error is null ? null : ReaDM.Core.Models.TrackerSecret.RedactUrl(error);
             _ticks.Clear();
-            if (state is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled)
+            if (state is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled
+                or DownloadState.Seeding or DownloadState.Stalled)
             {
                 _phaseText = null;
             }
@@ -1324,6 +1498,51 @@ public sealed class DownloadRow : INotifyPropertyChanged
                 }
             }
             if (state == DownloadState.Completed) CompletedUtc ??= DateTime.UtcNow;
+            if (string.Equals(StreamType, "torrent", StringComparison.OrdinalIgnoreCase))
+            {
+                RecoveryIntent = state switch
+                {
+                    DownloadState.Running or DownloadState.Probing => TorrentRecoveryIntent.Active,
+                    DownloadState.Queued => TorrentRecoveryIntent.Waiting,
+                    DownloadState.Paused => ManualPause ? TorrentRecoveryIntent.UserPaused : TorrentRecoveryIntent.Stopped,
+                    DownloadState.Seeding => TorrentRecoveryIntent.Active,
+                    DownloadState.Completed => TorrentRecoveryIntent.Stopped,
+                    DownloadState.Cancelled => TorrentRecoveryIntent.Stopped,
+                    DownloadState.Error => TorrentRecoveryIntent.Failed,
+                    DownloadState.Stalled => TorrentRecoveryIntent.Failed,
+                    _ => TorrentRecoveryIntent.RecoveryRequired
+                };
+            }
+        }
+        OnPropertyChanged(nameof(State));
+        OnPropertyChanged(nameof(AverageSpeedText));
+        OnPropertyChanged(nameof(ElapsedText));
+        OnPropertyChanged(nameof(PhaseText));
+        RefreshUi();
+    }
+
+    // Torrent payload is complete and verified while the engine keeps seeding.
+    // The row stays in the list in the Seeding state until aria2.onDownloadComplete
+    // (Event B) transitions it to Completed; HTTP rows never enter this state.
+    internal void SetTorrentSeeding()
+    {
+        lock (_lock)
+        {
+            if (_state == DownloadState.Seeding) return; // idempotent across duplicate notifications
+            var wasRunning = _state == DownloadState.Running;
+            _state = DownloadState.Seeding;
+            _errorMessage = null;
+            _ticks.Clear();
+            _phaseText = null;
+            if (wasRunning && _activeStartedTicks != 0)
+            {
+                _activeElapsedTicks += Stopwatch.GetTimestamp() - _activeStartedTicks;
+                _activeStartedTicks = 0;
+            }
+            if (string.Equals(StreamType, "torrent", StringComparison.OrdinalIgnoreCase))
+            {
+                RecoveryIntent = TorrentRecoveryIntent.Active;
+            }
         }
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(AverageSpeedText));
@@ -1398,6 +1617,8 @@ public sealed class PersistedDownload
     public string Url { get; set; } = string.Empty;
     public string TargetPath { get; set; } = string.Empty;
     public string JournalPath { get; set; } = string.Empty;
+    // Stable identity of one download cycle for a row; see DownloadRow.CycleId.
+    public string CycleId { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
     public long TotalSize { get; set; }
     public int Connections { get; set; }
@@ -1430,6 +1651,27 @@ public sealed class PersistedDownload
     // Older stores omit this field (null), which the restore path treats
     // as 1 (single-file torrent semantics).
     public int? TorrentPayloadIndex { get; set; }
+    public int[]? TorrentFileSelection { get; set; }
+    public string? TorrentRecoveryIntent { get; set; }
+    public DateTimeOffset? PayloadCompleteAtUtc { get; set; }
+    public List<string>? TorrentTrackers { get; set; } // operator-added announce URLs; merged into bt-tracker on submit/restore
+    public bool SeedingActive { get; set; }
+    public bool SeedingStopped { get; set; }
+    public long PriorSessionUploadedBytes { get; set; }
+    public DateTimeOffset? PayloadCompletionNotifiedAtUtc { get; set; }
+    public bool IsPrivateTorrent { get; set; }
+    public string TorrentInfoHash { get; set; } = "";
+    public bool TorrentRemoveUnselectedFiles { get; set; }
+    public bool SeedExistingFiles { get; set; }
+    public List<PersistedTorrentFile>? TorrentAllFiles { get; set; }
+    public string TorrentRootFolder { get; set; } = "";
+    public string? Aria2Gid { get; set; }
+    // TASK 0.51 (Feature F10 / B2): per-torrent overrides for this row.
+    // Keyed by normalized infohash in the profile store
+    // (torrent-overrides.json) so re-adds of the same torrent restore them.
+    // Older stores omit it; readers treat null as "no overrides".
+    public TorrentPerTorrentOverrides? TorrentOverrides { get; set; }
+    public List<PersistedTorrentFile>? TorrentSelectedFiles { get; set; }
     public string DashVideoId { get; set; } = "";
     public string DashAudioId { get; set; } = "";
     public string DashTextId { get; set; } = "";
@@ -1454,6 +1696,10 @@ public sealed class PersistedDownload
     // Tri-state per-download override of the global ShowDownloadCompleteDialog
     // setting; null = follow the global setting.
     public bool? ShowCompletionDialog { get; set; }
+    // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): serialized
+    // TorrentJobOptionsSnapshot captured at job submission. Older stores omit
+    // this field (null); readers treat a missing snapshot as "no capture".
+    public string? TorrentJobOptionsSnapshot { get; set; }
 }
 
 // Persisted task-table layout: column order, hidden columns and widths,
@@ -1476,7 +1722,7 @@ public sealed class TableLayoutState
 public static class DownloadStore
 {
     private static string StorePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM", "downloads.json");
+        ReaDM.Core.Engine.ProfileRoot.Root, "downloads.json");
     private static string BackupPath => StorePath + ".bak";
     private static string AuditPath => Path.Combine(Path.GetDirectoryName(StorePath)!, "store-audit.log");
 
@@ -1493,9 +1739,13 @@ public static class DownloadStore
             }
             list.Add(new PersistedDownload
             {
-                Url = row.Url,
+                // D-027: tracker credentials (passkey/authkey/...) are encrypted
+                // before they reach the store; the runtime row keeps the clear
+                // value so the engine can still authenticate.
+                Url = ReaDM.Core.Models.TrackerSecret.ProtectUrl(row.Url),
                 TargetPath = row.TargetPath,
                 JournalPath = row.JournalPath,
+                CycleId = row.CycleId,
                 FileName = row.FileNameText,
                 TotalSize = rowSize,
                 Connections = row.Connections,
@@ -1507,9 +1757,9 @@ public static class DownloadStore
                 ProxyProfile = row.ProxyProfileName,
                 AuthUser = row.AuthUser,
                 AuthPass = row.AuthPass,
-                Referrer = row.Referrer,
-                ParentUrl = row.ParentUrl,
-                SourceUrl = row.SourceUrl ?? "",
+                Referrer = ReaDM.Core.Models.TrackerSecret.ProtectUrl(row.Referrer),
+                ParentUrl = ReaDM.Core.Models.TrackerSecret.ProtectUrl(row.ParentUrl),
+                SourceUrl = row.SourceUrl is null ? "" : ReaDM.Core.Models.TrackerSecret.ProtectUrl(row.SourceUrl),
                 BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
                 UserAgent = row.UserAgent,
                 LastAttemptUtc = row.LastAttemptUtc,
@@ -1517,9 +1767,37 @@ public static class DownloadStore
                 CompletedUtc = row.CompletedUtc,
                 ActiveMilliseconds = row.ActiveMilliseconds,
                 State = row.State,
-                Error = row.State == DownloadState.Error ? row.ErrorMessage : null,
+                // TASK 0.53 (Feature F12 / B6): the Stalled diagnostic is a
+                // persisting user-facing message, not a transient error.
+                Error = row.State is DownloadState.Error or DownloadState.Stalled ? row.ErrorMessage : null,
                 StreamType = row.StreamType,
                 TorrentPayloadIndex = row.TorrentPayloadIndex,
+                TorrentFileSelection = row.TorrentFileSelection,
+                TorrentRecoveryIntent = row.RecoveryIntent.ToString(),
+                PayloadCompleteAtUtc = row.PayloadCompleteAtUtc,
+                SeedingActive = row.SeedingActive,
+                SeedingStopped = row.SeedingStopped,
+                PriorSessionUploadedBytes = row.PriorSessionUploadedBytes,
+                PayloadCompletionNotifiedAtUtc = row.PayloadCompletionNotifiedAtUtc,
+                TorrentInfoHash = row.TorrentInfoHash,
+                TorrentTrackers = row.TorrentTrackers?.Count > 0 ? new List<string>(row.TorrentTrackers) : null,
+                IsPrivateTorrent = row.TorrentIsPrivate,
+                TorrentRemoveUnselectedFiles = row.TorrentRemoveUnselectedFiles,
+                TorrentAllFiles = row.TorrentAllFiles?.Select(f => new PersistedTorrentFile
+                {
+                    Index = f.Index,
+                    Path = f.Path,
+                    Length = f.Length
+                }).ToList(),
+                TorrentRootFolder = row.TorrentRootFolder,
+                SeedExistingFiles = row.SeedExistingFiles,
+                Aria2Gid = row.Aria2Gid,
+                TorrentSelectedFiles = row.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
+                {
+                    Index = f.Index,
+                    Path = f.Path,
+                    Length = f.Length
+                }).ToList(),
                 DashVideoId = row.DashVideoId,
                 DashAudioId = row.DashAudioId,
                 DashTextId = row.DashTextId,
@@ -1529,7 +1807,14 @@ public static class DownloadStore
                 ConnectionsUseGlobal = row.ConnectionsUseGlobal,
                 SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
                 ShutdownOnComplete = row.ShutdownOnComplete,
-                ShowCompletionDialog = row.ShowCompletionDialog
+                ShowCompletionDialog = row.ShowCompletionDialog,
+                // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope):
+                // per-row job option snapshot (see TorrentJobOptionsSnapshot).
+                // Written at job submission; used to re-create the job with
+                // exactly the option map it started with until the user opts in.
+                TorrentJobOptionsSnapshot = row.TorrentJobOptionsSnapshotJson,
+                // TASK 0.51 (Feature F10 / B2): per-torrent overrides.
+                TorrentOverrides = row.TorrentOverrides
             });
         }
         return SaveRows(list, allowEmpty);
@@ -1568,6 +1853,25 @@ public static class DownloadStore
                         File.Move(tempPath, StorePath);
                     }
                     if (list.Count == 0) Audit("save-empty-allowed");
+                    try
+                    {
+                        // TASK 0.51 (Feature F10 / B2): keep the infohash-keyed
+                        // override map in step with the persisted rows so a
+                        // re-add of the same torrent later offers its saved
+                        // Inherit/Set/Locked overrides again.
+                        var map = ReaDM.Core.Engine.TorrentOverridesStore.Load();
+                        foreach (var row in list)
+                        {
+                            var key = ReaDM.Core.Engine.TorrentInfoHash.Normalize(row.TorrentInfoHash);
+                            if (key is null) continue;
+                            if (row.TorrentOverrides is null || !row.TorrentOverrides.HasAnySetSlot())
+                                map.Remove(key);
+                            else
+                                map[key] = row.TorrentOverrides;
+                        }
+                        ReaDM.Core.Engine.TorrentOverridesStore.Save(map);
+                    }
+                    catch { /* best-effort store sync */ }
                     return true;
                 }
                 catch (IOException) when (attempt < 8)
@@ -1608,9 +1912,184 @@ public static class DownloadStore
 
     public static List<PersistedDownload> Load()
     {
-        if (TryLoad(StorePath, out var rows)) return rows;
-        if (TryLoad(BackupPath, out var backupRows)) return backupRows;
+        // D-027 migration: legacy stores may hold plaintext tracker credentials.
+        // Detect + protect them before anything else reads the file, and make
+        // the backup carry the protected form too.
+        MigratePlaintextSecrets();
+        // D-029 migration: plaintext descriptors (and a plaintext session
+        // file) are re-protected here as well. Idempotent and atomic; never
+        // strands the only copy (failures keep the artifact and audit it).
+        try
+        {
+            ReaDM.Core.Engine.TorrentDescriptorStore.MigratePlaintext(
+                new[]
+                {
+                    ReaDM.Core.Engine.ProfileRoot.JournalRoot,
+                    ReaDM.Core.Engine.ProfileRoot.MetadataCacheDirectory
+                },
+                Audit);
+        }
+        catch (Exception ex)
+        {
+            Audit("migrate-descriptor-failed:" + ex.GetType().Name);
+        }
+        try
+        {
+            ReaDM.Core.Engine.SessionSanitizer.Sanitize(
+                Path.Combine(ReaDM.Core.Engine.ProfileRoot.SessionsDirectory, "aria2-session.txt"),
+                Audit);
+        }
+        catch (Exception ex)
+        {
+            Audit("session-sanitize-failed:" + ex.GetType().Name);
+        }
+        if (TryLoad(StorePath, out var rows)) return UnprotectRows(rows);
+        if (TryLoad(BackupPath, out var backupRows)) return UnprotectRows(backupRows);
         return [];
+    }
+
+    /// <summary>
+    /// Restores the runtime (decrypted) URL values of restored rows.
+    /// </summary>
+    private static List<PersistedDownload> UnprotectRows(List<PersistedDownload> rows)
+    {
+        foreach (var row in rows)
+        {
+            row.Url = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(row.Url);
+            row.Referrer = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(row.Referrer);
+            row.ParentUrl = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(row.ParentUrl);
+            row.SourceUrl = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(row.SourceUrl);
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// D-027 migration: rewrites the store (and its backup) so no plaintext
+    /// tracker credential survives. Idempotent, atomic, and never discards a
+    /// credential silently: a value that cannot be protected keeps the row but
+    /// is reported through the audit log (without the credential itself).
+    /// </summary>
+    private static void MigratePlaintextSecrets()
+    {
+        foreach (var path in new[] { StorePath, BackupPath })
+        {
+            try
+            {
+                if (!File.Exists(path)) continue;
+                var raw = File.ReadAllText(path);
+                if (raw.Length == 0) continue;
+                var parsed = JsonSerializer.Deserialize<List<PersistedDownload>>(raw);
+                if (parsed is null || parsed.Count == 0) continue;
+
+                var changed = false;
+                var protectFailed = false;
+                foreach (var row in parsed)
+                {
+                    var newUrl = ProtectField(row.Url, ref protectFailed);
+                    if (newUrl is not null) { row.Url = newUrl; changed = true; }
+                    var newReferrer = ProtectField(row.Referrer, ref protectFailed);
+                    if (newReferrer is not null) { row.Referrer = newReferrer; changed = true; }
+                    var newParent = ProtectField(row.ParentUrl, ref protectFailed);
+                    if (newParent is not null) { row.ParentUrl = newParent; changed = true; }
+                    var newSource = ProtectField(row.SourceUrl, ref protectFailed);
+                    if (newSource is not null) { row.SourceUrl = newSource; changed = true; }
+                }
+                if (!changed)
+                {
+                    if (protectFailed)
+                    {
+                        // Credential kept as-is, nothing rewritten, but the
+                        // failure must leave an actionable (credential-free)
+                        // diagnostic in the audit log.
+                        Audit("migrate-tracker-secrets-partial");
+                    }
+                    continue;
+                }
+
+                var json = JsonSerializer.Serialize(parsed, new JsonSerializerOptions { WriteIndented = true });
+                var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, path, overwrite: true);
+                Audit(protectFailed ? "migrated-tracker-secrets-partial" : "migrated-tracker-secrets");
+            }
+            catch (Exception ex)
+            {
+                // Never let the migration abort the load, and never echo the
+                // credential: report only the failure shape.
+                Audit("migrate-tracker-secrets-failed:" + ex.GetType().Name);
+            }
+        }
+
+        // The backup must not keep a plaintext copy of a credential that the
+        // store no longer holds in the clear.
+        try
+        {
+            if (!File.Exists(StorePath) || !File.Exists(BackupPath)) return;
+            var storeRaw = File.ReadAllText(StorePath);
+            var backupRaw = File.ReadAllText(BackupPath);
+            if (!ContainsPlaintextSecret(backupRaw)) return;
+            if (ContainsPlaintextSecret(storeRaw))
+            {
+                // Store still holds plaintext (protection failed): keep the
+                // backup as-is rather than losing the only copy.
+                Audit("migrate-tracker-secrets-backup-kept");
+                return;
+            }
+            var tempPath = BackupPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(tempPath, storeRaw);
+            File.Move(tempPath, BackupPath, overwrite: true);
+            Audit("migrated-tracker-secrets-backup");
+        }
+        catch (Exception ex)
+        {
+            Audit("migrate-tracker-secrets-backup-failed:" + ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Returns the protected form of a URL, or null when nothing had to
+    /// change. When protection cannot take effect the value is left untouched
+    /// and the caller is told via <paramref name="protectFailed"/>; the
+    /// credential is never silently discarded.
+    /// </summary>
+    private static string? ProtectField(string value, ref bool protectFailed)
+    {
+        if (!ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret(value)) return null;
+        var protectedValue = ReaDM.Core.Models.TrackerSecret.ProtectUrl(value);
+        if (ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret(protectedValue))
+        {
+            // Protection did not take effect (no DPAPI on this host): keep the
+            // value as it is, report it, and never write it out as
+            // protected-but-plain.
+            protectFailed = true;
+            return null;
+        }
+        return protectedValue;
+    }
+
+    private static bool ContainsPlaintextSecret(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return false;
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<List<PersistedDownload>>(raw);
+            if (parsed is null) return false;
+            foreach (var row in parsed)
+            {
+                if (ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret(row.Url)
+                    || ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret(row.Referrer)
+                    || ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret(row.ParentUrl)
+                    || ReaDM.Core.Models.TrackerSecret.ContainsPlaintextSecret(row.SourceUrl))
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+        return false;
     }
 
     private static bool TryLoad(string path, out List<PersistedDownload> rows)
@@ -1649,16 +2128,9 @@ public static class DownloadStore
         return false;
     }
 
-    private static void Audit(string message)
+    internal static void Audit(string message)
     {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(AuditPath)!);
-            File.AppendAllText(AuditPath,
-                $"{DateTime.UtcNow:O} pid={Environment.ProcessId} {message}{Environment.NewLine}");
-        }
-        catch
-        {
-        }
+        ShellDiagnosticLog.Default.Append(AuditPath,
+            $"{DateTime.UtcNow:O} pid={Environment.ProcessId} {message}{Environment.NewLine}");
     }
 }

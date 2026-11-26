@@ -167,7 +167,8 @@ public partial class GrabberDialog : Window
                     Shorten(value.CurrentUrl);
             });
 
-            var crawler = new GrabberCrawler();
+            var crawler = new GrabberCrawler(
+                ftpProxy: DownloadManager.ResolveFtpProxyForCrawl(_settings, _project.StartUrl));
             var result = await crawler.CrawlAsync(_project, progress, cts.Token);
             var listingNote = result.ListingMode.Length > 0
                 ? $" (FTP {result.ListingMode})"

@@ -44,8 +44,8 @@ public partial class ServerExceptionEditDialog : Window
         var pattern = ServerBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(pattern))
         {
-            MessageBox.Show(this, "Please enter a server host pattern or domain name.",
-                "Connection Exception", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, Strings.Get("server-pattern-required"),
+                Strings.Get("connection-exception"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

@@ -161,7 +161,7 @@ public partial class ProxyProfilesDialog : Window
         }
         if (problems.Count > 0)
         {
-            MessageBox.Show(this, string.Join("\n", problems.Take(6)), "Proxy profiles",
+            MessageBox.Show(this, string.Join("\n", problems.Take(6)), Strings.Get("proxy-profiles"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

@@ -30,14 +30,14 @@ public partial class SiteLoginEditDialog : Window
         var user = UserBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(host))
         {
-            MessageBox.Show(this, "Site/path or host pattern is required.", "Site Login",
+            MessageBox.Show(this, Strings.Get("site-login-host-required"), Strings.Get("site-login"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             HostBox.Focus();
             return;
         }
         if (string.IsNullOrWhiteSpace(user))
         {
-            MessageBox.Show(this, "Username is required.", "Site Login",
+            MessageBox.Show(this, Strings.Get("site-login-username-required"), Strings.Get("site-login"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             UserBox.Focus();
             return;

@@ -29,9 +29,4 @@ public partial class QueueNameDialog : Window
     {
         DialogResult = true;
     }
-
-    private void OnCancel(object sender, RoutedEventArgs e)
-    {
-        DialogResult = false;
-    }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -6,6 +7,11 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using ReaDM.Core.CommandLine;
+using ReaDM.Core.Engine;
+using ReaDM.Core.Networking;
+using ReaDM.Core.Persistence;
+using ReaDM.Core.Security;
+using ReaDM.Shell.Services;
 
 namespace ReaDM.Shell;
 
@@ -13,7 +19,18 @@ public partial class App : Application
 {
     private static Mutex? _instanceMutex;
     private CaptureService? _capture;
+    private BrowserStreamServer? _browserStreamServer;
     private ClipboardMonitor? _clipboard;
+    private AtomicJsonStore? _atomicStore;
+    private CheckpointJournal? _checkpointJournal;
+    private RecoveryCoordinator? _recoveryCoordinator;
+    private readonly object _shutdownPersistenceGate = new();
+    private bool _shutdownPersistenceStarted;
+    private bool _wpfStatePersisted;
+    private bool _persistenceReady;
+    internal RecoveryReport? StartupRecoveryReport { get; private set; }
+    internal static ShellCoreServices? Core { get; private set; }
+    internal static string? StartupRecoveryNotice { get; private set; }
 
     // Scripted runs suppress interactive dialogs by default so existing smoke
     // flows keep their original window surface. The dialog harness opts in.
@@ -22,6 +39,11 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (!ProcessHardening.ApplySafeDllSearchOrder())
+        {
+            Environment.Exit(2);
+            return;
+        }
         // An invalid slash-flag command line is a caller error: record one
         // diagnostic line and exit with code 2. This runs before base.OnStartup
         // (StartupUri window creation), before the single-instance mutex, and
@@ -30,22 +52,84 @@ public partial class App : Application
         var cliArgs = IdmCliArgs.Parse(e.Args);
         if (cliArgs.HasCli && !cliArgs.IsValid)
         {
-            LogCliError(e.Args, cliArgs.Errors);
-            Shutdown(2);
+            var invokesTestMode = false;
+            foreach (var a in e.Args)
+            {
+                if (string.Equals(a, ReaDM.Core.Engine.ProfileRoot.TestModeSwitch, StringComparison.Ordinal)) { invokesTestMode = true; break; }
+            }
+            LogCliError(e.Args, cliArgs.Errors, invokesTestMode);
+            try { Console.Error.WriteLine("ReaDM refused to start: " + string.Join("; ", cliArgs.Errors)); } catch { }
+            // D-028: terminate the process synchronously. Shutdown(2) would
+            // return to WPF, which still creates the StartupUri MainWindow and
+            // immediately closes it - and MainWindow.OnClosing persists the
+            // store and the window placement, writing to the production
+            // profile on a refused launch.
+            Environment.Exit(2);
             return;
         }
 
-        base.OnStartup(e);
-        // Resolve the saved appearance before the main window is constructed so
-        // the first frame already has the right palette and type scale.
-        var startupSettings = AppSettings.Load();
-        // Resolve the UI language before the first window is built, so the
-        // opening frame already renders in the saved locale.
-        Strings.Initialize(startupSettings.UiLanguage);
-        ThemeManager.Apply(startupSettings.AppearanceTheme);
-        ThemeManager.SetTypography(
-            startupSettings.AppearanceFontFamily,
-            startupSettings.AppearanceFontSize > 0 ? startupSettings.AppearanceFontSize : 13d);
+        // TASK 0.6 (D-017): fail-closed test isolation gate. If the operator
+        // requested --test-mode, the isolated profile is validated here, before
+        // base.OnStartup, before the single-instance mutex, before ANY store,
+        // before ANY engine. Failure means REFUSE TO LAUNCH: no fallback to the
+        // production profile, no engine, no window.
+        bool testModeRequested = false;
+        foreach (var a in e.Args)
+        {
+            if (string.Equals(a, ReaDM.Core.Engine.ProfileRoot.TestModeSwitch, StringComparison.Ordinal)) { testModeRequested = true; break; }
+        }
+        if (testModeRequested)
+        {
+            // D-028: a refused test-mode launch must be side-effect-free.
+            // No diagnostic file may be created or appended - not in the
+            // production profile, not anywhere. The refusal is reported on
+            // stderr only (non-persistent) and exits with code 2.
+            if (!ReaDM.Core.Engine.ProfileRoot.TryEnableFromCommandLine(e.Args, out var isolated, out var isoError))
+            {
+                var refusal = "ReaDM refused to start the test run: " + (isoError ?? "test isolation validation failed");
+                try { Console.Error.WriteLine(refusal); } catch { }
+                // D-028: terminate synchronously; no window, no writes.
+                Environment.Exit(2);
+                return;
+            }
+            // A test harness may have seeded a settings.json pointing elsewhere; a
+            // misconfigured test run must never touch a user directory. Validate
+            // the seeded default directory against the isolated root.
+            try
+            {
+                var seededDir = System.IO.Path.GetFullPath(AppSettings.Load().DefaultDirectory);
+                if (!ReaDM.Core.Engine.DestinationGuard.ValidateDestination(seededDir, out var seedError))
+                {
+                    var refusal = "ReaDM refused to start the test run: " + (seedError ?? "seeded DefaultDirectory escapes the isolated profile");
+                    try { Console.Error.WriteLine(refusal); } catch { }
+                    // D-028: terminate synchronously; no window, no writes.
+                    Environment.Exit(2);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                var refusal = "ReaDM refused to start the test run: could not validate seeded settings: " + ex.Message;
+                try { Console.Error.WriteLine(refusal); } catch { }
+                // D-028: terminate synchronously; no window, no writes.
+                Environment.Exit(2);
+                return;
+            }
+        }
+
+        var startupLogPath = ReaDM.Core.Engine.ProfileRoot.UnderRoot("startup.log");
+        ShellDiagnosticLog.Default.Append(startupLogPath,
+            $"[{DateTime.Now}] OnStartup started. Args: {string.Join(" ", e.Args)}{Environment.NewLine}");
+        AppDomain.CurrentDomain.UnhandledException += (s, ev) =>
+        {
+            ShellDiagnosticLog.Default.Append(startupLogPath, $"Unhandled: {ev.ExceptionObject}{Environment.NewLine}");
+        };
+        DispatcherUnhandledException += (s, ev) =>
+        {
+            ShellDiagnosticLog.Default.Append(startupLogPath, $"DispatcherUnhandled: {ev.Exception}{Environment.NewLine}");
+        };
+
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         // Every window born after this point (main shell, child dialogs,
         // popout harnesses) inherits the same DWM frame treatment, so no
         // dialog ever shows the OS mustard title bar again.
@@ -70,11 +154,62 @@ public partial class App : Application
             }), true);
         SmokeMode = HasSmokeArgs(e.Args);
         DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
-        if (!AcquireSingleInstance(useMessageBox: !HasSmokeArgs(e.Args) && !cliArgs.HasCli, cliArgs))
+        ShellDiagnosticLog.Default.Append(startupLogPath, $"Before AcquireSingleInstance{Environment.NewLine}");
+        var single = AcquireSingleInstance(useMessageBox: !HasSmokeArgs(e.Args) && !cliArgs.HasCli, cliArgs);
+        ShellDiagnosticLog.Default.Append(startupLogPath, $"After AcquireSingleInstance: {single}{Environment.NewLine}");
+        if (!single)
         {
+            ShellDiagnosticLog.Default.Append(startupLogPath, $"Calling Shutdown(){Environment.NewLine}");
             Shutdown();
             return;
         }
+
+        try
+        {
+            Task.Run(InitializePersistenceAsync).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            LogPersistenceFailure("startup", ex);
+            try
+            {
+                System.Windows.MessageBox.Show(
+                    "ReaDM could not initialize its protected local stores. The application will now close.",
+                    "ReaDM", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+            }
+            catch
+            {
+            }
+            Shutdown(1);
+            return;
+        }
+
+        // WP-M3a: wire the hardened Core service composition root after the
+        // existing persistence/recovery initialization.
+        try
+        {
+            Task.Run(async () =>
+            {
+                Core = new ShellCoreServices();
+                await Core.InitializeAsync(ProfileRoot.Root).ConfigureAwait(false);
+            }).GetAwaiter().GetResult();
+            StartupRecoveryReport = Core!.RecoveryReport;
+            StartupRecoveryNotice = ShellRecoveryBanner.Describe(StartupRecoveryReport);
+        }
+        catch (Exception ex)
+        {
+            LogPersistenceFailure("core-services-init", ex);
+        }
+
+        // Resolve appearance and language only after startup recovery has
+        // validated or restored the stores used by the main window.
+        var startupSettings = AppSettings.Load();
+        Strings.Initialize(startupSettings.UiLanguage);
+        ThemeManager.Apply(startupSettings.AppearanceTheme);
+        ThemeManager.SetTypography(
+            startupSettings.AppearanceFontFamily,
+            startupSettings.AppearanceFontSize > 0 ? startupSettings.AppearanceFontSize : 13d);
+
         string? url = null, target = null, sequence = null, removeMode = null, dropUrl = null, dropFile = null;
         string? queueUrls = null, queueReport = null;
         int queueMax = 1;
@@ -89,7 +224,7 @@ public partial class App : Application
         var batchPad = 0;
         string? tableReport = null, tableSort = null, tableToggleCol = null, tableOrder = null,
             tableRedownload = null, tablePropDesc = null, tableSetWidth = null, tableAutoFit = null, tableResize = null;
-        string? trayReport = null, dropTargetReport = null, dropTargetUrl = null;
+        string? trayReport = null, uiModeReport = null, dropTargetReport = null, dropTargetUrl = null;
         bool trayCloseWindow = false;
         string? queuesReport = null, queuesName = null;
         string? searchReport = null, searchText = null;
@@ -108,6 +243,71 @@ public partial class App : Application
         string? smokeQuotaWindow = null, smokeConnectionProfile = null;
         bool? smokeUseSystemProxy = null, smokeCategoryDirMemory = null;
         string? smokeForceCaptureKey = null, smokePreventCaptureKey = null, smokeTempDir = null;
+        // TASK 0.87 (F6) TEST-MODE-ONLY real-engine evidence trigger. Inert unless
+        // --test-mode (isolated disposable profile) AND --smoke-piece-report are both present.
+        string? smokePieceReport = null, smokePieceMode = null;
+        bool smokePiecePrivate = false, smokePieceSecond = false, smokePieceEngineDown = false;
+        // TASK 0.88 (F2) TEST-MODE-ONLY swarm-recovery real-engine trigger. Inert
+        // unless --test-mode (isolated disposable profile) AND --smoke-swarm-report
+        // are both present.
+        string? smokeSwarmReport = null, smokeSwarmScenario = null;
+        bool smokeSwarmEngineDown = false;
+        // TASK 0.89 (F23) TEST-MODE-ONLY VPN-guard real-engine trigger. Inert
+        // unless --test-mode (isolated disposable profile) AND --smoke-vpn-report
+        // are both present.
+        string? smokeVpnReport = null, smokeVpnScenario = null;
+        // TASK 0.90 (F24) TEST-MODE-ONLY scanner real-engine trigger. Inert
+        // unless --test-mode (isolated disposable profile) AND --smoke-scanner-report
+        // are both present.
+        string? smokeScannerReport = null, smokeScannerScenario = null,
+            smokeScannerExe = null, smokeScannerQuarantine = null;
+        // TASK 0.91 (F13) TEST-MODE-ONLY variant-picker real-engine trigger. Inert
+        // unless --test-mode (isolated disposable profile, fail-closed validated)
+        // AND --smoke-picker-report are both present.
+        string? smokePickerReport = null, smokePickerKind = null,
+            smokePickerDashUrl = null, smokePickerHlsUrl = null,
+            smokePickerAudioId = null, smokePickerTextId = null, smokePickerDashAudioId = null;
+        // TASK 0.92 (F14) TEST-MODE-ONLY direct-audio real-engine trigger. Inert
+        // unless --test-mode (isolated disposable profile, fail-closed validated)
+        // AND --smoke-audio-report are both present.
+        string? smokeAudioReport = null, smokeAudioUrl = null,
+            smokeAudioFormat = null, smokeAudioKind = null;
+        // TASK 0.93 (F15) TEST-MODE-ONLY one-shot HLS snapshot DVR trigger. Inert
+        // unless --test-mode (isolated disposable profile, fail-closed validated)
+        // AND --smoke-dvr-report are both present.
+        string? smokeDvrReport = null, smokeDvrUrl = null,
+            smokeDvrVariant = null, smokeDvrStop = null, smokeDvrStopReason = null;
+        // TASK 0.94 (F22) TEST-MODE-ONLY Site Grabber UI real-engine trigger.
+        // --smoke-grabber-report is shared with the legacy grabber smoke; the
+        // new F22 path is selected by the presence of --smoke-grabber-url and is
+        // inert unless --test-mode AND ProfileRoot.TestModeEnabled both hold.
+        string? smokeGrabberUiUrl = null;
+        int smokeGrabberUiDepth = 3, smokeGrabberUiBreadth = 100;
+        bool smokeGrabberUiUserStop = false; // TEST-MODE-ONLY DP-11 user-stop scenario
+        bool smokeGrabberUiViaEdge = false;  // TEST-MODE-ONLY DP-07 static-edge dispatch scenario
+        // TASK 0.95 (F17) TEST-MODE-ONLY responsive-toolbar trigger. Inert unless
+        // --test-mode AND --smoke-toolbar-report are both present and
+        // ProfileRoot.TestModeEnabled holds. Normal launches never reach it.
+        string? smokeToolbarReport = null, smokeToolbarDensity = null;
+        double smokeToolbarWidth = 0;
+        // TASK 0.96 (F26) TEST-MODE-ONLY speed-graph trigger. Inert unless
+        // --test-mode AND --smoke-speedgraph-report are both present and
+        // ProfileRoot.TestModeEnabled holds. Normal launches never reach it.
+        string? smokeSpeedGraphReport = null, smokeSpeedGraphDisplay = null;
+        double? smokeSpeedGraphSample = null;
+        // TASK 0.97 (F27) TEST-MODE-ONLY in-app toast preference trigger. Inert
+        // unless --test-mode AND --smoke-toast-report are both present and
+        // ProfileRoot.TestModeEnabled holds. Normal launches never reach it.
+        string? smokeToastReport = null, smokeToastEvent = null, smokeToastToggle = null;
+        // TASK 0.98 (F28) TEST-MODE-ONLY final-soak trigger. Inert unless
+        // --test-mode (isolated disposable profile, fail-closed validated above)
+        // AND --smoke-soak-report are both present AND ProfileRoot.TestModeEnabled
+        // holds. Normal launches never reach this branch; no polling is added.
+        string? smokeSoakReport = null;
+        string? smokeNativeToastReport = null;
+        bool smokeNativeToastPanel = false;
+        int smokeSoakWorkload = 200;
+        double smokeSoakDurationMin = 0.05;
         string? captureReport = null, captureUrl = null, captureDir = null;
         string? filterReport = null, filterUrls = null;
         string? dupReport = null, dupPolicy = null;
@@ -268,6 +468,7 @@ public partial class App : Application
                 case "--smoke-conn-report" when i + 1 < e.Args.Length: connReport = e.Args[++i]; break;
                 case "--smoke-conn-url" when i + 1 < e.Args.Length: connUrl = e.Args[++i]; break;
                 case "--smoke-dialogs-report" when i + 1 < e.Args.Length: dialogsReport = e.Args[++i]; break;
+                case "--smoke-ui-mode-report" when i + 1 < e.Args.Length: uiModeReport = e.Args[++i]; break;
                 case "--smoke-dialogs-url" when i + 1 < e.Args.Length: dialogsUrl = e.Args[++i]; break;
                 case "--smoke-dialogs-dir" when i + 1 < e.Args.Length: dialogsDir = e.Args[++i]; break;
                 case "--smoke-zip-report" when i + 1 < e.Args.Length: zipReport = e.Args[++i]; break;
@@ -310,6 +511,45 @@ public partial class App : Application
                 case "--smoke-dash-restore-report" when i + 1 < e.Args.Length: dashRestoreReport = e.Args[++i]; break;
                 case "--smoke-register": registerProbe = true; break;
                 case "--smoke-info": useInfoDialog = true; break;
+                // TASK 0.87 (F6) TEST-MODE-ONLY piece-priority real-engine trigger.
+                case "--smoke-piece-report" when i + 1 < e.Args.Length: smokePieceReport = e.Args[++i]; break;
+                case "--smoke-piece-mode" when i + 1 < e.Args.Length: smokePieceMode = e.Args[++i]; break;
+                case "--smoke-piece-private": smokePiecePrivate = true; break;
+                case "--smoke-piece-second": smokePieceSecond = true; break;
+                case "--smoke-piece-engine-down": smokePieceEngineDown = true; break;
+                // TASK 0.88 (F2) TEST-MODE-ONLY swarm-recovery real-engine trigger.
+                case "--smoke-swarm-report" when i + 1 < e.Args.Length: smokeSwarmReport = e.Args[++i]; break;
+                case "--smoke-swarm-scenario" when i + 1 < e.Args.Length: smokeSwarmScenario = e.Args[++i]; break;
+                case "--smoke-swarm-engine-down": smokeSwarmEngineDown = true; break;
+                // TASK 0.89 (F23) TEST-MODE-ONLY VPN-guard real-engine trigger.
+                case "--smoke-vpn-report" when i + 1 < e.Args.Length: smokeVpnReport = e.Args[++i]; break;
+                case "--smoke-vpn-scenario" when i + 1 < e.Args.Length: smokeVpnScenario = e.Args[++i]; break;
+                // TASK 0.90 (F24) TEST-MODE-ONLY scanner real-engine trigger.
+                case "--smoke-scanner-report" when i + 1 < e.Args.Length: smokeScannerReport = e.Args[++i]; break;
+                case "--smoke-scanner-scenario" when i + 1 < e.Args.Length: smokeScannerScenario = e.Args[++i]; break;
+                case "--smoke-scanner-exe" when i + 1 < e.Args.Length: smokeScannerExe = e.Args[++i]; break;
+                case "--smoke-scanner-quarantine" when i + 1 < e.Args.Length: smokeScannerQuarantine = e.Args[++i]; break;
+                case "--smoke-picker-report" when i + 1 < e.Args.Length: smokePickerReport = e.Args[++i]; break;
+                case "--smoke-picker-kind" when i + 1 < e.Args.Length: smokePickerKind = e.Args[++i]; break;
+                case "--smoke-picker-dash-url" when i + 1 < e.Args.Length: smokePickerDashUrl = e.Args[++i]; break;
+                case "--smoke-picker-hls-url" when i + 1 < e.Args.Length: smokePickerHlsUrl = e.Args[++i]; break;
+                case "--smoke-picker-audio-id" when i + 1 < e.Args.Length: smokePickerAudioId = e.Args[++i]; break;
+                case "--smoke-picker-text-id" when i + 1 < e.Args.Length: smokePickerTextId = e.Args[++i]; break;
+                case "--smoke-picker-dash-audio-id" when i + 1 < e.Args.Length: smokePickerDashAudioId = e.Args[++i]; break;
+                // TASK 0.92 (F14) TEST-MODE-ONLY direct-audio real-engine trigger.
+                case "--smoke-audio-report" when i + 1 < e.Args.Length: smokeAudioReport = e.Args[++i]; break;
+                case "--smoke-audio-url" when i + 1 < e.Args.Length: smokeAudioUrl = e.Args[++i]; break;
+                case "--smoke-audio-format" when i + 1 < e.Args.Length: smokeAudioFormat = e.Args[++i]; break;
+                case "--smoke-audio-kind" when i + 1 < e.Args.Length: smokeAudioKind = e.Args[++i]; break;
+                // TASK 0.93 (F15) TEST-MODE-ONLY one-shot DVR snapshot trigger.
+                case "--smoke-dvr-report" when i + 1 < e.Args.Length: smokeDvrReport = e.Args[++i]; break;
+                case "--smoke-dvr-url" when i + 1 < e.Args.Length: smokeDvrUrl = e.Args[++i]; break;
+                case "--smoke-dvr-variant" when i + 1 < e.Args.Length: smokeDvrVariant = e.Args[++i]; break;
+                case "--smoke-dvr-stop" when i + 1 < e.Args.Length: smokeDvrStop = e.Args[++i]; break;
+                // TEST-MODE-ONLY (TASK 0.93 REAL-ENGINE): select the change-only
+                // stop reason exercised by the smoke hook: user_stop (default,
+                // unchanged) or snapshot_exhausted (finite-list exhaustion).
+                case "--smoke-dvr-stop-reason" when i + 1 < e.Args.Length: smokeDvrStopReason = e.Args[++i]; break;
                 case "--smoke-resume": resumeAll = true; break;
                 case "--smoke-auth" when i + 1 < e.Args.Length:
                     smokeAuthUser = e.Args[++i];
@@ -319,6 +559,40 @@ public partial class App : Application
                 case "--smoke-cat-report" when i + 1 < e.Args.Length: catReport = e.Args[++i]; break;
                 case "--smoke-grabber-report" when i + 1 < e.Args.Length: grabberReport = e.Args[++i]; break;
                 case "--smoke-grabber-dir" when i + 1 < e.Args.Length: grabberDir = e.Args[++i]; break;
+                // TASK 0.94 (F22) TEST-MODE-ONLY trigger parameters.
+                case "--smoke-grabber-url" when i + 1 < e.Args.Length: smokeGrabberUiUrl = e.Args[++i]; break;
+                case "--smoke-grabber-depth" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var sgd):
+                    smokeGrabberUiDepth = sgd; i++; break;
+                case "--smoke-grabber-breadth" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var sgb):
+                    smokeGrabberUiBreadth = sgb; i++; break;
+                case "--smoke-grabber-user-stop": smokeGrabberUiUserStop = true; break; // TEST-MODE-ONLY
+                case "--smoke-grabber-via-edge": smokeGrabberUiViaEdge = true; break; // TEST-MODE-ONLY
+                // TASK 0.95 (F17) TEST-MODE-ONLY responsive-toolbar trigger.
+                case "--smoke-toolbar-report" when i + 1 < e.Args.Length: smokeToolbarReport = e.Args[++i]; break;
+                case "--smoke-toolbar-width" when i + 1 < e.Args.Length
+                    && double.TryParse(e.Args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var stw):
+                    smokeToolbarWidth = stw; i++; break;
+                case "--smoke-toolbar-density" when i + 1 < e.Args.Length: smokeToolbarDensity = e.Args[++i]; break;
+                // TASK 0.96 (F26) TEST-MODE-ONLY speed-graph trigger parameters.
+                case "--smoke-speedgraph-report" when i + 1 < e.Args.Length: smokeSpeedGraphReport = e.Args[++i]; break;
+                case "--smoke-speedgraph-sample" when i + 1 < e.Args.Length
+                    && double.TryParse(e.Args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var ssg):
+                    smokeSpeedGraphSample = ssg; i++; break;
+                case "--smoke-speedgraph-display" when i + 1 < e.Args.Length: smokeSpeedGraphDisplay = e.Args[++i]; break;
+                // TASK 0.97 (F27) TEST-MODE-ONLY in-app toast preference switches.
+                case "--smoke-toast-report" when i + 1 < e.Args.Length: smokeToastReport = e.Args[++i]; break;
+                case "--smoke-toast-event" when i + 1 < e.Args.Length: smokeToastEvent = e.Args[++i]; break;
+                case "--smoke-toast-toggle" when i + 1 < e.Args.Length: smokeToastToggle = e.Args[++i]; break;
+                // TASK 0.98 (F28) TEST-MODE-ONLY final-soak trigger parameters.
+                case "--smoke-soak-report" when i + 1 < e.Args.Length: smokeSoakReport = e.Args[++i]; break;
+                // TASK 0.99 (F29) TEST-MODE-ONLY native-toast trigger.
+                case "--smoke-native-toast-report" when i + 1 < e.Args.Length: smokeNativeToastReport = e.Args[++i]; break;
+                case "--smoke-native-toast-panel": smokeNativeToastPanel = true; break;
+                case "--smoke-soak-workload" when i + 1 < e.Args.Length && int.TryParse(e.Args[i + 1], out var ssw):
+                    smokeSoakWorkload = ssw; i++; break;
+                case "--smoke-soak-duration-min" when i + 1 < e.Args.Length
+                    && double.TryParse(e.Args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var ssd):
+                    smokeSoakDurationMin = ssd; i++; break;
                 case "--smoke-quota-roll-report" when i + 1 < e.Args.Length: quotaRollReport = e.Args[++i]; break;
                 case "--smoke-quota-roll-queue" when i + 1 < e.Args.Length: quotaRollQueue = e.Args[++i]; break;
                 case "--smoke-grabber-ftp-report" when i + 1 < e.Args.Length: grabberFtpReport = e.Args[++i]; break;
@@ -352,7 +626,7 @@ public partial class App : Application
             return;
         }
         // Browser-capture intake: native messaging host writes capture requests
-        // to the ReaDM.Capture pipe; a single link opens the Add dialog, a media
+        // to the SID-scoped ReaDM.Capture pipe; a single link opens the Add dialog, a media
         // panel batch adds its confirmed items directly.
         _capture = new CaptureService(Dispatcher, request =>
         {
@@ -371,8 +645,22 @@ public partial class App : Application
         }, dropped =>
         {
             if (MainWindow is MainWindow window) window.ShowCaptureReplayNotice(dropped);
-        });
+        }, Core?.HeaderSanitizer);
         _capture.Start();
+        try
+        {
+            _browserStreamServer = new BrowserStreamServer(item =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (MainWindow is MainWindow window)
+                    {
+                        window.CaptureUrl(item);
+                    }
+                });
+            });
+        }
+        catch { }
         // Clipboard intake, off during smoke runs so scripted tests never
         // fight whatever lives in the operator clipboard at that moment.
         if (!HasSmokeArgs(e.Args) && AppSettings.Load().ClipboardMonitoring)
@@ -380,7 +668,97 @@ public partial class App : Application
             _clipboard = CreateClipboardMonitor();
             _clipboard.Start();
         }
-        if (url is not null)
+        // TASK 0.93 (F15) TEST-MODE-ONLY one-shot DVR snapshot real-engine
+        // trigger. Gated on BOTH --test-mode (testModeRequested, isolated
+        // disposable profile already fail-closed validated above) AND
+        // ProfileRoot.TestModeEnabled; normal runs never reach this branch.
+        if (smokeDvrReport is not null && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeDvr(smokeDvrReport!, smokeDvrUrl ?? "",
+                        smokeDvrVariant ?? "", smokeDvrStop ?? "", smokeDvrStopReason ?? "");
+            }));
+        }
+        // TASK 0.95 (F17) TEST-MODE-ONLY responsive-toolbar smoke trigger.
+        // Gated on BOTH --test-mode (isolated disposable profile already
+        // fail-closed validated above) AND ProfileRoot.TestModeEnabled; normal
+        // launches never reach this branch. No polling, no startup action.
+        if (smokeToolbarReport is not null && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeToolbarReport(smokeToolbarReport!, smokeToolbarWidth,
+                        smokeToolbarDensity ?? "normal");
+            }));
+        }
+        // TASK 0.96 (F26) TEST-MODE-ONLY speed-graph smoke trigger. Gated on BOTH
+        // --test-mode (isolated disposable profile already fail-closed validated
+        // above) AND ProfileRoot.TestModeEnabled; normal launches never reach this
+        // branch. No timer, no polling, no startup sampling, no store write.
+        if (smokeSpeedGraphReport is not null && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeSpeedGraphReport(smokeSpeedGraphReport!, smokeSpeedGraphSample,
+                        smokeSpeedGraphDisplay ?? "on");
+            }));
+        }
+        // TASK 0.97 (F27) TEST-MODE-ONLY in-app toast preference smoke trigger.
+        // Gated on BOTH --test-mode (isolated disposable profile already
+        // fail-closed validated above) AND ProfileRoot.TestModeEnabled; normal
+        // launches never reach this branch. No native OS toast, no new loop, no
+        // startup action outside this test-only dispatch.
+        if (smokeToastReport is not null && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeToastReport(smokeToastReport!, smokeToastEvent, smokeToastToggle);
+            }));
+        }
+        // TASK 0.98 (F28) TEST-MODE-ONLY final-soak trigger. Gated on BOTH
+        // --test-mode (isolated disposable profile already fail-closed validated)
+        // AND ProfileRoot.TestModeEnabled; normal launches never reach this
+        // branch. No timer, no polling, no startup work outside this dispatch.
+        if (smokeSoakReport is not null && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeSoakReport(smokeSoakReport!, smokeSoakWorkload, smokeSoakDurationMin);
+            }));
+        }
+        // TASK 0.99 (F29) TEST-MODE-ONLY native-toast trigger. Gated on BOTH
+        // --test-mode AND ProfileRoot.TestModeEnabled; normal launches inert.
+        if (smokeNativeToastReport is not null && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeNativeToastReport(smokeNativeToastReport!);
+            }));
+        }
+        // TASK 0.99 UI Tier: directly open the native-toast panel for background
+        // UIA observation (avoids transient WPF popup/menu in headless capture).
+        if (smokeNativeToastPanel && testModeRequested
+            && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoOpenNativeToastPanel();
+            }));
+        }
+        if (url is not null && smokeDvrReport is null)
         {
             // StartupUri creates MainWindow after OnStartup returns; defer until
             // the shell is up and the refresh timer is started.
@@ -388,6 +766,70 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                 {
+                    // TASK 0.92 (F14) TEST-MODE-ONLY direct-audio real-engine
+                    // trigger. Only a --test-mode launch (isolated disposable
+                    // profile, already fail-closed validated above) can carry
+                    // --smoke-audio-report; normal runs never reach this branch.
+                    if (smokeAudioReport is not null && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokeAudio(smokeAudioReport, smokeAudioUrl ?? url,
+                            smokeAudioFormat ?? "m4a", smokeAudioKind ?? "dash");
+                        return;
+                    }
+                    // TASK 0.91 (F13) TEST-MODE-ONLY variant-picker real-engine
+                    // trigger. Only a --test-mode launch (isolated disposable
+                    // profile, already fail-closed validated above) can carry
+                    // --smoke-picker-report; normal runs never reach this branch.
+                    if (smokePickerReport is not null && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokePicker(smokePickerReport, url, target,
+                            smokePickerKind ?? "dash",
+                            smokePickerDashUrl ?? "", smokePickerHlsUrl ?? "",
+                            smokePickerAudioId ?? "", smokePickerTextId ?? "",
+                            smokePickerDashAudioId ?? "");
+                        return;
+                    }
+                    // TASK 0.90 (F24) TEST-MODE-ONLY scanner real-engine
+                    // trigger. Only a --test-mode launch (isolated disposable
+                    // profile, already fail-closed validated above) can carry
+                    // --smoke-scanner-report; normal runs never reach this branch.
+                    if (smokeScannerReport is not null && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokeScanner(smokeScannerReport, url, target,
+                            smokeScannerScenario ?? "threat",
+                            smokeScannerExe ?? "", smokeScannerQuarantine ?? "");
+                        return;
+                    }
+                    // TASK 0.89 (F23) TEST-MODE-ONLY VPN-guard real-engine
+                    // trigger. Only a --test-mode launch (isolated disposable
+                    // profile, already fail-closed validated above) can carry
+                    // --smoke-vpn-report; normal runs never reach this branch.
+                    if (smokeVpnReport is not null && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokeVpn(smokeVpnReport, url, target, smokeVpnScenario ?? "restart");
+                        return;
+                    }
+                    // TASK 0.88 (F2) TEST-MODE-ONLY swarm-recovery real-engine
+                    // trigger. Only a --test-mode launch (isolated disposable
+                    // profile, already fail-closed validated above) can carry
+                    // --smoke-swarm-report; normal runs never reach this branch.
+                    if (smokeSwarmReport is not null && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokeSwarm(smokeSwarmReport, url, target,
+                            smokeSwarmScenario ?? "recover", smokeSwarmEngineDown);
+                        return;
+                    }
+                    // TASK 0.87 (F6) TEST-MODE-ONLY real-engine trigger. Only a
+                    // --test-mode launch (isolated disposable profile, already
+                    // fail-closed validated above) can carry --smoke-piece-report;
+                    // normal runs never reach this branch.
+                    if (smokePieceReport is not null && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokePiece(smokePieceReport, url, target,
+                            smokePieceMode ?? "HeadTail", smokePiecePrivate,
+                            smokePieceSecond, smokePieceEngineDown);
+                        return;
+                    }
                     if (useInfoDialog)
                     {
                         window.AutoSmokeInfoDialog(url, target, conns, smokeAuthUser, smokeAuthPass, smokeSaveLogin);
@@ -466,6 +908,15 @@ public partial class App : Application
                     if (dropFile is not null) window.AutoSmokeDropFile(dropFile, useInfoDialog);
                     else window.AutoSmokeDropText(dropUrl!, useInfoDialog);
                 }
+            }));
+        }
+        if (uiModeReport is not null)
+        {
+            // TEST-MODE-ONLY: the walk persists the selected mode, so it must
+            // never touch a real profile. MainWindow writes SKIPPED otherwise.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window) window.AutoSmokeUiMode(uiModeReport!);
             }));
         }
         if (trayReport is not null)
@@ -698,8 +1149,20 @@ public partial class App : Application
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
-                if (MainWindow is MainWindow window)
-                    window.AutoSmokeGrabber(grabberReport!, grabberDir);
+                if (MainWindow is not MainWindow window) return;
+                // TASK 0.94 (F22): the new F22 smoke is selected by --smoke-grabber-url
+                // and gated on BOTH --test-mode (isolated disposable profile,
+                // already fail-closed validated above) AND TestModeEnabled.
+                // Normal launches never reach this branch.
+                if (smokeGrabberUiUrl is not null && testModeRequested
+                    && ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+                {
+                    _ = window.AutoSmokeGrabberUiAsync(grabberReport!, smokeGrabberUiUrl!,
+                        smokeGrabberUiDepth, smokeGrabberUiBreadth, smokeGrabberUiUserStop,
+                        smokeGrabberUiViaEdge);
+                    return;
+                }
+                window.AutoSmokeGrabber(grabberReport!, grabberDir);
             }));
         }
         if (grabberFtpReport is not null && grabberFtpUrl is not null)
@@ -837,6 +1300,7 @@ public partial class App : Application
         // Opt-in once-a-day update check (FF-0012); no-ops unless the user
         // enabled it and a feed URL is configured.
         StartDailyUpdateCheck();
+        ShellDiagnosticLog.Default.Append(startupLogPath, $"OnStartup completed successfully{Environment.NewLine}");
     }
 
     internal bool ClipboardMonitoringActive => _clipboard?.IsRunning == true;
@@ -886,19 +1350,19 @@ public partial class App : Application
     // as settings.json/downloads.json. A locked or unwritable log must never
     // turn a rejected command line into a launch, so failures are swallowed and
     // the caller still exits with code 2.
-    private static void LogCliError(string[] args, IReadOnlyList<string> errors)
+    //
+    // D-028: when the invocation involves --test-mode, NO file may be created
+    // or appended anywhere - the refusal path must be side-effect-free, and in
+    // particular must never fall back to the production profile for logging.
+    // The refusal is reported on stderr by the caller instead.
+    private static void LogCliError(string[] args, IReadOnlyList<string> errors, bool isTestMode)
     {
-        try
+        if (isTestMode)
         {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReaDM");
-            Directory.CreateDirectory(dir);
-            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | {string.Join(' ', args)} | {string.Join("; ", errors)}{Environment.NewLine}";
-            File.AppendAllText(Path.Combine(dir, "cli-errors.log"), line);
+            return;
         }
-        catch
-        {
-        }
+        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | {string.Join(' ', args)} | {string.Join("; ", errors)}{Environment.NewLine}";
+        ShellDiagnosticLog.Default.Append(ReaDM.Core.Engine.ProfileRoot.CliErrorsLog, line);
     }
 
     // One ReaDM per session: a second launch activates the existing running
@@ -906,7 +1370,15 @@ public partial class App : Application
     // An abandoned mutex (previous crash) counts as acquirable.
     private static bool AcquireSingleInstance(bool useMessageBox, IdmCliArgs? cliArgs = null)
     {
-        var mutex = new Mutex(true, @"Local\ReaDM.SingleInstance", out var firstInstance);
+        // Test runs get a distinct mutex name keyed to the isolated profile so
+        // they never take over, signal or terminate a production instance and so
+        // two concurrent launches of the SAME test profile refuse each other.
+        var mutexName = ReaDM.Core.Engine.ProfileRoot.TestModeEnabled
+            ? @"Local\ReaDM.Test." + Convert.ToHexString(
+                  System.Security.Cryptography.SHA256.HashData(
+                      System.Text.Encoding.UTF8.GetBytes(ReaDM.Core.Engine.ProfileRoot.Root ?? string.Empty)))[..16]
+            : @"Local\ReaDM.SingleInstance";
+        var mutex = new Mutex(true, mutexName, out var firstInstance);
         if (firstInstance)
         {
             _instanceMutex = mutex;
@@ -928,6 +1400,13 @@ public partial class App : Application
         }
         mutex.Dispose();
 
+        // TASK 0.6: a second test launch against the SAME isolated profile must
+        // refuse - it must never take over, signal or kill the running instance.
+        if (ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            try { Console.Error.WriteLine("Another ReaDM test run already holds this isolated profile: " + ReaDM.Core.Engine.ProfileRoot.Root); } catch { }
+            return false;
+        }
         var currentId = Environment.ProcessId;
         var otherProcs = System.Diagnostics.Process.GetProcessesByName("ReaDM.Shell")
             .Where(p => p.Id != currentId).ToList();
@@ -956,12 +1435,11 @@ public partial class App : Application
         var signaled = false;
         try
         {
-            using var client = new System.IO.Pipes.NamedPipeClientStream(".", CaptureService.PipeName, System.IO.Pipes.PipeDirection.Out);
+            using var client = CaptureIpcProtocol.CreateClient(System.IO.Pipes.PipeDirection.InOut);
             client.Connect(500);
-            using var writer = new StreamWriter(client) { AutoFlush = true };
-            if (cliArgs is { HasCli: true })
-            {
-                var payload = new
+            CaptureIpcProtocol.ValidateConnectedOwner(client);
+            object payload = cliArgs is { HasCli: true }
+                ? new
                 {
                     action = "cli",
                     url = cliArgs.DownloadUrl,
@@ -971,14 +1449,19 @@ public partial class App : Application
                     addToQueue = cliArgs.AddToQueue,
                     startQueue = cliArgs.StartQueue,
                     exitOnComplete = cliArgs.ExitOnSuccess
-                };
-                writer.WriteLine(System.Text.Json.JsonSerializer.Serialize(payload));
-            }
-            else
+                }
+                : new { action = "show" };
+            var envelope = CaptureIpcProtocol.CreateEnvelope(
+                cliArgs is { HasCli: true } ? "CaptureDownloadRequest" : "Ping", "shell", payload);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+            CaptureIpcProtocol.WriteFrameAsync(client, CaptureIpcProtocol.Serialize(envelope), timeout.Token)
+                .GetAwaiter().GetResult();
+            var frame = CaptureIpcProtocol.ReadFrameAsync(client, timeout.Token).GetAwaiter().GetResult();
+            if (frame is not null)
             {
-                writer.WriteLine("{\"action\":\"show\"}");
+                var response = CaptureIpcProtocol.ParseResponse(frame);
+                signaled = response.InReplyTo == envelope.MessageId && response.Status == "Accepted";
             }
-            signaled = true;
         }
         catch
         {
@@ -1017,6 +1500,111 @@ public partial class App : Application
         {
         }
     }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        PersistWpfState();
+        Task.Run(PersistGracefulShutdownAsync).GetAwaiter().GetResult();
+        base.OnSessionEnding(e);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        PersistWpfState();
+        Task.Run(PersistGracefulShutdownAsync).GetAwaiter().GetResult();
+        base.OnExit(e);
+    }
+
+    private void PersistWpfState()
+    {
+        if (_wpfStatePersisted) return;
+        try
+        {
+            if (MainWindow is MainWindow window) window.PersistForShutdown();
+            _wpfStatePersisted = true;
+        }
+        catch (Exception ex)
+        {
+            LogPersistenceFailure("wpf-shutdown", ex);
+        }
+    }
+
+    private async Task InitializePersistenceAsync()
+    {
+        var options = new PersistenceOptions { DataRootPath = ReaDM.Core.Engine.ProfileRoot.Root };
+        var store = new AtomicJsonStore(options);
+        var journal = new CheckpointJournal(options);
+        var migrator = new SchemaMigrator(options, store);
+        var coordinator = new RecoveryCoordinator(options, store, migrator, journal);
+        _atomicStore = store;
+        _checkpointJournal = journal;
+        _recoveryCoordinator = coordinator;
+        StartupRecoveryReport = await coordinator.RunStartupRecoveryAsync();
+        _persistenceReady = true;
+    }
+
+    private async Task PersistGracefulShutdownAsync()
+    {
+        lock (_shutdownPersistenceGate)
+        {
+            if (_shutdownPersistenceStarted) return;
+            _shutdownPersistenceStarted = true;
+        }
+
+        try
+        {
+            // WP-M3a: purge RAM-only browser headers and flush the Core log first.
+            if (Core is not null) await Core.ShutdownAsync().ConfigureAwait(false);
+            if (_persistenceReady && _checkpointJournal is not null && _recoveryCoordinator is not null)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var ct = timeout.Token;
+                // FlushPendingAsync is the journal's force-flush operation; it
+                // drains records regardless of the normal byte/time cadence.
+                await _checkpointJournal.FlushPendingAsync(ct);
+                await _checkpointJournal.CompactAsync(snapshot => SaveCheckpointSnapshotAsync(snapshot, ct), ct);
+                if (!_wpfStatePersisted)
+                    throw new InvalidOperationException("WPF state was not persisted during shutdown.");
+                await _recoveryCoordinator.MarkCleanShutdownAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Leave schema_meta CleanShutdown=false so the next launch performs
+            // deterministic recovery instead of trusting a partial shutdown.
+            LogPersistenceFailure("shutdown", ex);
+        }
+        finally
+        {
+            try { _browserStreamServer?.Dispose(); } catch { }
+            _capture?.Dispose();
+            if (_checkpointJournal is not null)
+            {
+                try { await _checkpointJournal.DisposeAsync(); } catch { }
+            }
+        }
+    }
+
+    private async Task SaveCheckpointSnapshotAsync(
+        IReadOnlyDictionary<(Guid DownloadId, int SegmentIndex), CheckpointEntry> snapshot,
+        CancellationToken ct)
+    {
+        if (_atomicStore is null) return;
+        var payload = snapshot.Select(entry => new CheckpointSnapshotEntry(
+            entry.Key.DownloadId,
+            entry.Key.SegmentIndex,
+            entry.Value.Offset)).ToList();
+        await _atomicStore.SaveAsync("checkpoint-snapshot.json", "checkpoint_snapshot", 1, payload, ct);
+    }
+
+    private void LogPersistenceFailure(string phase, Exception ex)
+    {
+        ShellDiagnosticLog.Default.Append(
+            ReaDM.Core.Engine.ProfileRoot.UnderRoot("persistence.log"),
+            $"{DateTimeOffset.UtcNow:O} pid={Environment.ProcessId} phase={phase} error={ex.GetType().Name}: {ex.Message}{Environment.NewLine}");
+    }
+
+    private sealed record CheckpointSnapshotEntry(Guid DownloadId, int SegmentIndex, long Offset);
 
     private static (string action, int delayMs)[]? ParseSequence(string? text)
     {

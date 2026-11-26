@@ -133,7 +133,7 @@ public partial class SiteLoginsDialog : Window
         }
         if (problems.Count > 0)
         {
-            MessageBox.Show(this, string.Join("\n", problems.Take(6)), "Site logins",
+            MessageBox.Show(this, string.Join("\n", problems.Take(6)), Strings.Get("site-logins"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

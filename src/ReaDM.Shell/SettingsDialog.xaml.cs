@@ -88,6 +88,17 @@ public partial class SettingsDialog : Window
     // re-applies the currently checked browsers against it.
     private readonly AppSettings _settingsTemplate = new();
 
+    // TASK 0.9 (D-022): unchanged autostart preference must never touch the
+    // registry; captured when the dialog loads.
+    private bool _initialAutoStart;
+    private ReaDM.Core.Engine.TorrentSettings _torrentsWorking = new();
+
+    // TASK 0.70 (Safety Invariant 8): process-local, one-time "unlimited upload
+    // while seeding" hint. Not a settings field, so settings.json and the
+    // golden export/import shape stay byte-identical. Re-armed by seeding
+    // reset / Restore defaults.
+    private readonly UnlimitedUploadSeedingHintState _unlimitedUploadHintState = new();
+
     // The two modifiers for browser link clicks. The persisted values pass
     // through SpecialKeyPolicy once here so the dialog and the connector agree.
     private string _forceCaptureKey = SpecialKeyPolicy.DefaultForce;
@@ -419,10 +430,33 @@ public partial class SettingsDialog : Window
 
     internal int LanguageOptionCount => LanguageCombo.Items.Count;
 
-    public SettingsDialog(AppSettings settings)
+    private readonly Func<Task<string>>? _engineRestart;
+    private readonly Func<int>? _countRunningTorrentsKeepingValue;
+    private readonly Func<IReadOnlyList<DownloadRow>>? _rowsProvider;
+    private readonly Func<string>? _watchFolderStatusProvider;
+    private readonly Action<string?>? _watchFolderScanNow;
+    private ReaDM.Core.Engine.TorrentSettings _torrentsBaseline = new();
+
+    public SettingsDialog(AppSettings settings, Func<Task<string>>? engineRestart = null, Func<int>? countRunningTorrentsKeepingValue = null, Func<IReadOnlyList<DownloadRow>>? rowsProvider = null, Func<string>? watchFolderStatusProvider = null, Action<string?>? watchFolderScanNow = null)
     {
         InitializeComponent();
         _settingsTemplate = settings;
+        _engineRestart = engineRestart;
+        _countRunningTorrentsKeepingValue = countRunningTorrentsKeepingValue;
+        _rowsProvider = rowsProvider;
+        _watchFolderStatusProvider = watchFolderStatusProvider;
+        _watchFolderScanNow = watchFolderScanNow;
+
+        // TASK 0.34 (D-010 / AT-10): any edit to the tracker boxes clears the
+        // inline validation error. A stale banner must never outlive the
+        // mistake it reports (matches the per-Torrent dialog's reject flow).
+        FallbackTrackersBox.TextChanged += (_, _) => TorrentTrackerErrorLine.Visibility = Visibility.Collapsed;
+        ExcludedTrackersBox.TextChanged += (_, _) => TorrentTrackerErrorLine.Visibility = Visibility.Collapsed;
+        // TASK 0.59 (Feature F18 / C3): the status text tracks the checkbox
+        // and the path box live while the dialog is open.
+        TorrentWatchFolderEnableCheck.Checked += (_, _) => UpdateTorrentWatchFolderStatus();
+        TorrentWatchFolderEnableCheck.Unchecked += (_, _) => UpdateTorrentWatchFolderStatus();
+        TorrentWatchFolderPathBox.TextChanged += (_, _) => UpdateTorrentWatchFolderStatus();
 
         var connectionValues = new List<int> { 1, 2, 4, 8, 16, 24, 32 };
         if (settings.DefaultConnections is >= 1 and <= 32 && !connectionValues.Contains(settings.DefaultConnections))
@@ -437,6 +471,7 @@ public partial class SettingsDialog : Window
         MaxBox.Text = settings.MaxConcurrentDownloads.ToString();
         DirBox.Text = settings.DefaultDirectory;
         AutoStartCheck.IsChecked = StartupRegistration.IsEnabled(settings.AutoStartWithWindows);
+        _initialAutoStart = AutoStartWithWindows;
         ClipboardCheck.IsChecked = settings.ClipboardMonitoring;
 
         // Language picker: endonyms only, tagged with the shipped locale code.
@@ -585,6 +620,104 @@ public partial class SettingsDialog : Window
         OrganizationRootBox.Text = settings.OrganizationRoot ?? "";
         OrganizationCustomSavesCheck.IsChecked = settings.AllowCustomSaveLocations;
         BuildOrganizationFolderRows(settings.OrganizationFolderNames);
+        // TASK 0.42 (Feature F1 / A1) + TASK 0.43 (Feature F2 / A2): live
+        // evaluation of the staged bars while the user edits any Engine-
+        // restart-scoped or New-torrents-scoped control on the Torrents page.
+        foreach (var tb in new TextBox[]
+        {
+            ListenPortMinBox, ListenPortMaxBox, FixedTcpPortBox, FixedUdpPortBox,
+            DiskCacheBox, ControlFileIntervalBox, DhtRoutingTableFileBox, BindAdapterBox,
+            TrackerConnectTimeoutBox, TrackerTimeoutBox, TrackerIntervalBox, StallTimeoutBox,
+            SeedRatioBox, SeedTimeMinutesBox, MetadataUnusedDaysBox,
+            AutoStartSizeLimitGbBox, FreeSpaceReserveBox, FallbackTrackersBox, ExcludedTrackersBox
+        })
+        {
+            tb.TextChanged += (_, _) => { UpdateEngineRestartBarVisibility(); UpdateApplyToRunningBarVisibility(); };
+        }
+        if (TorrentEngineRestartBarText is not null)
+        {
+            // TASK 0.47 (Feature F6 / A6): zero drift between the Page-4 copy,
+            // the Core helper constant, and what the bar displays.
+            TorrentEngineRestartBarText.Text = ReaDM.Core.Engine.TorrentWarningCopyHelper.EngineRestartWarning;
+        }
+        PortModeCombo.SelectionChanged += (_, _) => { UpdateEngineRestartBarVisibility(); UpdateApplyToRunningBarVisibility(); RefreshFixedPortForwardHelper(); };
+        FixedTcpPortBox.TextChanged += (_, _) => RefreshFixedPortForwardHelper();
+        FixedUdpPortBox.TextChanged += (_, _) => RefreshFixedPortForwardHelper();
+        // TASK 0.47 (Feature F6 / A6): Page-4 warning banners re-evaluate live.
+        OverallUploadLimitKbBox.TextChanged += (_, _) => RefreshTorrentWarningBanners();
+        TorrentUploadLimitKbBox.TextChanged += (_, _) => RefreshTorrentWarningBanners();
+        SeedGoalCombo.SelectionChanged += (_, _) => RefreshTorrentWarningBanners();
+        EncryptionCombo.SelectionChanged += (_, _) => RefreshTorrentWarningBanners();
+        EnableDhtCheck.Checked += (_, _) => RefreshTorrentWarningBanners();
+        EnableDhtCheck.Unchecked += (_, _) => RefreshTorrentWarningBanners();
+        SeedDetachFromQueueCheck.Checked += (_, _) => RefreshTorrentPresetBanners();
+        SeedDetachFromQueueCheck.Unchecked += (_, _) => RefreshTorrentPresetBanners();
+        // TASK 0.50 (Feature F9 / B1): live re-evaluation of the preset's covered
+        // field chrome (status text + Seeder ask + line-speed note).
+        foreach (var tb in new TextBox[]
+        {
+            MaxPeersBox, RequestPeersBox, OverallUploadLimitKbBox, OverallDownloadLimitKbBox,
+            ConcurrentTorrentsBox, StallTimeoutBox, SeedRatioBox, SeedTimeMinutesBox, TorrentLineSpeedMbpsBox
+        })
+        {
+            tb.TextChanged += (_, _) => RefreshTorrentPresetBanners();
+        }
+        SeedGoalCombo.SelectionChanged += (_, _) => RefreshTorrentPresetBanners();
+        foreach (var cb in new ComboBox[]
+        {
+            AfterMetadataCombo, ReverifyExistingDataCombo, FileAllocationCombo,
+            EncryptionCombo, SeedGoalCombo, SeedCompletionCombo, PreviewPriorityCombo
+        })
+        {
+            cb.SelectionChanged += (_, _) => { UpdateEngineRestartBarVisibility(); UpdateApplyToRunningBarVisibility(); };
+        }
+        foreach (var cb in new CheckBox[]
+        {
+            EnableDhtCheck, EnableDht6Check, DisableIpv6Check, SeedDetachFromQueueCheck,
+            TorrentLinksAsPayloadCheck, AutoStartAfterSelectionCheck, KeepFetchedMetadataCheck,
+            EnablePeerExchangeCheck, EnableLocalPeerDiscoveryCheck
+        })
+        {
+            cb.Checked += (_, _) => { UpdateEngineRestartBarVisibility(); UpdateApplyToRunningBarVisibility(); };
+            cb.Unchecked += (_, _) => { UpdateEngineRestartBarVisibility(); UpdateApplyToRunningBarVisibility(); };
+        }
+
+        TorrentNetworkAdapterCombo.SelectionChanged += (_, _) =>
+        {
+            if (TorrentNetworkAdapterCombo.SelectedItem is not ComboBoxItem item) return;
+            var rawTag = item.Tag as string ?? string.Empty;
+            var parts = rawTag.Split('|');
+            _torrentsWorking.BoundNetworkAdapterId = parts.ElementAtOrDefault(0) ?? string.Empty;
+            _torrentsWorking.BoundNetworkAdapterName = parts.ElementAtOrDefault(1) ?? string.Empty;
+            _torrentsWorking.BindInterface = parts.ElementAtOrDefault(2) ?? string.Empty;
+            BindAdapterBox.Text = _torrentsWorking.BindInterface;
+            UpdateEngineRestartBarVisibility();
+            UpdateApplyToRunningBarVisibility();
+            RefreshAdapterNotFoundBanner();
+        };
+        _torrentsWorking = settings.Torrents?.Clone() ?? new ReaDM.Core.Engine.TorrentSettings();
+        // TASK 0.48 (Feature F7 / B5, spec page 6, 0Q-03): the capability probe
+        // hides every File-allocation choice the bundled aria2c.exe cannot
+        // perform. "auto" and "none" always remain (the factory default).
+        try
+        {
+            if (Aria2EngineCapabilityCache.Current is { } capabilities)
+            {
+                foreach (ComboBoxItem item in FileAllocationCombo.Items)
+                {
+                    if (item.Tag is not string tag) continue;
+                    if (tag is "auto" or "none") continue;
+                    if (!capabilities.SupportsFileAllocation(tag)) item.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+        catch { }
+        // TASK 0.43 (Feature F2 / A2): the saved baseline for the New-torrents
+        // diff detector - captured at dialog construction, i.e. identical to
+        // what is persisted right now.
+        _torrentsBaseline = settings.Torrents?.Clone() ?? new ReaDM.Core.Engine.TorrentSettings();
+        PopulateNetworkAdapterCombo();
+        LoadTorrentWorking();
 
         SectionsList.SelectedIndex = 0;
     }
@@ -607,10 +740,111 @@ public partial class SettingsDialog : Window
 
     private void OnSectionChanged(object sender, SelectionChangedEventArgs e) => ShowSection(SectionsList.SelectedIndex);
 
+    private void OnTorrentReset(object sender, RoutedEventArgs e)
+    {
+        _torrentsWorking = new ReaDM.Core.Engine.TorrentSettings();
+        // TASK 0.70: Restore defaults re-arms the one-time seeding hint.
+        _unlimitedUploadHintState.ReArm();
+        LoadTorrentWorking();
+    }
+
+    // Individual and section reset affordances on the Torrents page
+    // (AT-01 spec rule 10). Reset only touches the in-memory working
+    // copy; Save persists, Cancel discards. Restore defaults on the
+    // same page resets every property of the model.
+    //
+    // ReadTorrentWorking() is captured from the controls first, so an
+    // individual/section Reset preserves every other unsaved edit on
+    // the page (the working copy alone does not reflect control state
+    // until something reads it).
+    private void OnTorrentSettingReset(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string key }) return;
+        // TASK 0.50 (Feature F9 / B1): the Line speed row's Reset button restores
+        // the factory "unset" state (0 Mbit/s) directly — the shared reset
+        // catalog carries no LineSpeedMbps entry by design (presets are not a
+        // section).
+        if (string.Equals(key, "LineSpeedMbps", StringComparison.OrdinalIgnoreCase))
+        {
+            var lineWorking = ReadTorrentWorking();
+            lineWorking.LineSpeedMbps = 0;
+            _torrentsWorking = lineWorking;
+            LoadTorrentWorking();
+            return;
+        }
+        var working = ReadTorrentWorking();
+        ReaDM.Core.Engine.TorrentSettingsResets.TryResetSetting(working, key);
+        // TASK 0.70: resetting the seeding goal re-arms the one-time hint.
+        if (string.Equals(key, "SeedGoal", StringComparison.OrdinalIgnoreCase))
+            _unlimitedUploadHintState.ReArm();
+        // TASK 0.49 (Feature F8 / B4): resetting the bind clears ALL THREE bound
+        // fields together (raw IP + adapter id + friendly name), matching the
+        // individual Reset affordances of the combined option.
+        if (string.Equals(key, "BindInterface", StringComparison.OrdinalIgnoreCase))
+        {
+            working.BoundNetworkAdapterId = string.Empty;
+            working.BoundNetworkAdapterName = string.Empty;
+        }
+        _torrentsWorking = working;
+        LoadTorrentWorking();
+    }
+
+    private void OnTorrentSectionReset(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string sectionId }) return;
+        var working = ReadTorrentWorking();
+        ReaDM.Core.Engine.TorrentSettingsResets.TryResetSection(working, sectionId);
+        _torrentsWorking = working;
+        LoadTorrentWorking();
+    }
+
+    // TASK 0.59 (Feature F18 / C3): status line for the watch folder row.
+    // Prefers the live controller status (which carries the last-scan
+    // counters); falls back to a working-copy description when the dialog
+    // is built without the MainWindow controller (e.g. smoke harness).
+    private void UpdateTorrentWatchFolderStatus()
+    {
+        if (TorrentWatchFolderStatusText is null) return;
+        var enabled = TorrentWatchFolderEnableCheck?.IsChecked == true;
+        var path = (TorrentWatchFolderPathBox?.Text ?? "").Trim();
+        var fallback = enabled
+            ? (path.Length == 0 ? "Watch folder for .torrent files is on, but no folder is configured" : $"Watching {path}")
+            : "Watch folder is off";
+        var text = _watchFolderStatusProvider?.Invoke();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            text = fallback;
+        }
+
+        TorrentWatchFolderStatusText.Text = text;
+        System.Windows.Automation.AutomationProperties.SetName(TorrentWatchFolderStatusText, text);
+    }
+
+    // TASK 0.59 (Feature F18 / C3): individual reset restores both the
+    // enabled flag and the configured folder (factory: off / "").
+    private void OnTorrentWatchFolderReset(object sender, RoutedEventArgs e)
+    {
+        var working = ReadTorrentWorking();
+        ReaDM.Core.Engine.TorrentSettingsResets.TryResetSetting(working, nameof(ReaDM.Core.Engine.TorrentSettings.WatchFolderEnabled));
+        ReaDM.Core.Engine.TorrentSettingsResets.TryResetSetting(working, nameof(ReaDM.Core.Engine.TorrentSettings.WatchFolderPath));
+        _torrentsWorking = working;
+        LoadTorrentWorking();
+    }
+
+    private void OnTorrentWatchFolderScanNow(object sender, RoutedEventArgs e)
+    {
+        // Scans the folder currently typed into the path box (with the same
+        // test-mode containment and validation as the live watcher); never
+        // persists settings and never throws into the UI.
+        try { _watchFolderScanNow?.Invoke(TorrentWatchFolderPathBox?.Text); }
+        catch { /* the status line reports the failure; never throw into the UI */ }
+        UpdateTorrentWatchFolderStatus();
+    }
+
     private void ShowSection(int index)
     {
         if (GeneralPane is null) return;
-        var panes = new[] { GeneralPane, BrowserPane, FileTypesPane, DownloadsPane, NetworkPane };
+        var panes = new[] { GeneralPane, BrowserPane, FileTypesPane, DownloadsPane, TorrentsPane, NetworkPane };
         for (var i = 0; i < panes.Length; i++)
         {
             panes[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
@@ -620,6 +854,1196 @@ public partial class SettingsDialog : Window
             panes[index].ScrollToTop();
         }
     }
+
+    // TASK 0.43 (Feature F2 / A2): the staged "Apply to running torrents" panel
+    // appears while ANY New-torrents-scoped setting differs from the saved
+    // baseline. The checkbox is deliberately unchecked by default and resets
+    // to unchecked whenever the bar hides (the user must opt in per edit, and
+    // a clean reset of every modified New-torrents setting hides the panel).
+    private void UpdateApplyToRunningBarVisibility()
+    {
+        if (TorrentApplyToRunningBar is null) return;
+        var baseline = _torrentsBaseline;
+        var candidate = ReadTorrentWorking();
+        var detect = ReaDM.Core.Engine.TorrentNewTorrentsScopeDetector.Detect(baseline, candidate);
+        if (!detect.HasNewTorrentsChanges)
+        {
+            TorrentApplyToRunningBar.Visibility = Visibility.Collapsed;
+            if (TorrentApplyToRunningCheck is not null) TorrentApplyToRunningCheck.IsChecked = false;
+            return;
+        }
+        TorrentApplyToRunningBar.Visibility = Visibility.Visible;
+        if (TorrentKeepOwnValueCountText is not null)
+        {
+            var count = _countRunningTorrentsKeepingValue?.Invoke() ?? 0;
+            TorrentKeepOwnValueCountText.Text = FormatKeepOwnValueCount(count);
+        }
+    }
+
+    private static string FormatKeepOwnValueCount(int count) =>
+        count == 1 ? "1 torrent keeps its own value" : $"{count} torrents keep their own value";
+
+    // TASK 0.43 (Feature F2 / A2): exposed to the host (MainWindow ApplySettings)
+    // so it can honor the checkbox on Save: when true, the currently-running
+    // torrents are re-attached through brief per-row reconnects adopting the
+    // NEW New-torrents option map; when false, they keep their own captured
+    // TorrentJobOptionsSnapshot (and their current gid) untouched.
+    public bool ApplyToRunningTorrents => TorrentApplyToRunningCheck?.IsChecked == true;
+
+    // TASK 0.42 (Feature F1 / A1): the staged "Restart engine to apply" bar is
+    // visible if and only if the working settings differ from the snapshot of
+    // the settings the running engine was started with, across the
+    // Engine-restart scope (see TorrentEngineRestartDetector). The running
+    // engine's baseline is published by SharedAria2Engine at spawn time.
+    private void UpdateEngineRestartBarVisibility()
+    {
+        if (TorrentEngineRestartBar is null) return;
+        var baseline = SharedAria2Engine.ActiveEngineSettingsSnapshot;
+        var candidate = ReadTorrentWorking();
+        var detect = ReaDM.Core.Engine.TorrentEngineRestartDetector.Detect(baseline, candidate);
+        TorrentEngineRestartBar.Visibility = detect.RequiresEngineRestart
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    // TASK 0.42 (Feature F1 / A1): the confirm action saves any pending working
+    // changes FIRST (staged restart), then executes the engine-restart
+    // orchestrator, then hides the bar once the new engine has been started
+    // with the saved settings. Wired by the host (MainWindow) which owns the
+    // DownloadManager.
+    private async void OnEngineRestartConfirm(object sender, RoutedEventArgs e)
+    {
+        var button = sender as Button;
+        if (_engineRestart is null)
+        {
+            // No restart surface wired: keep the staged settings persisted but
+            // announce nothing; bar re-evaluates on the next load.
+            UpdateEngineRestartBarVisibility();
+            return;
+        }
+        if (button is not null) button.IsEnabled = false;
+        try
+        {
+            var working = ReadTorrentWorking();
+            _settingsTemplate.Torrents = working;
+            _torrentsWorking = working;
+            _settingsTemplate.Save();
+            // RestartTorrentEngineAsync pauses Running rows, stops our child
+            // engine only, spawns a fresh engine with the new settings
+            // (re-applying live globals), and re-attaches the previously
+            // active rows.
+            await _engineRestart().ConfigureAwait(true);
+            // The new engine was started with these settings; baseline now matches.
+            UpdateEngineRestartBarVisibility();
+        }
+        catch
+        {
+            // Keep the bar visible so the user can retry; never hide silently.
+        }
+        finally
+        {
+            if (button is not null) button.IsEnabled = true;
+        }
+    }
+
+    private static string? SelectedTag(ComboBox? combo) =>
+        combo?.SelectedItem is ComboBoxItem item ? item.Tag?.ToString() : null;
+
+    private void SelectEnums<T>(ComboBox? combo, T value) where T : struct, Enum
+    {
+        if (combo is null) return;
+        var tag = value switch
+        {
+            TorrentAfterMetadataAction.Ask => "ask",
+            TorrentAfterMetadataAction.LargestOnly => "largest",
+            TorrentAfterMetadataAction.AllFiles => "all",
+            TorrentVerificationMode.Off => "off",
+            TorrentVerificationMode.OnResume => "on-resume",
+            TorrentVerificationMode.Always => "always",
+            TorrentFileAllocationMode.None => "none",
+            TorrentFileAllocationMode.Prealloc => "prealloc",
+            TorrentFileAllocationMode.Falloc => "falloc",
+            TorrentFileAllocationMode.AutoByVolume => "auto",
+            TorrentPortMode.Range => "range",
+            TorrentPortMode.Fixed => "fixed",
+            TorrentEncryptionMode.LegacyAllowed => "legacy",
+            TorrentEncryptionMode.RequireObfuscation => "obf",
+            TorrentEncryptionMode.RequireEncryptedPayload => "payload",
+            TorrentSeedGoalMode.NoSeed => "none",
+            TorrentSeedGoalMode.UntilRatio => "ratio",
+            TorrentSeedGoalMode.ForMinutes => "time",
+            TorrentSeedGoalMode.RatioOrMinutes => "both",
+            TorrentSeedGoalMode.UntilStopped => "until-stop",
+            TorrentCompletionAction.StopAndKeep => "stop-keep",
+            TorrentCompletionAction.RemoveAndKeepFiles => "remove-keep",
+            TorrentPreviewPriority.Off => "off",
+            TorrentPreviewPriority.Head => "head",
+            TorrentPreviewPriority.Tail => "tail",
+            TorrentPreviewPriority.HeadAndTail => "head-tail",
+            _ => value.ToString()
+        };
+        foreach (ComboBoxItem item in combo.Items)
+        {
+            if (string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
+        }
+    }
+
+    private void LoadTorrentWorking()
+    {
+        var s = _torrentsWorking;
+        TorrentLinksAsPayloadCheck.IsChecked = s.TorrentLinksAsPayload;
+        // TASK 0.70: mirror the effective follow-torrent mode into the explicit
+        // 3-mode selector. Factory defaults resolve to PayloadInMemory ("mem").
+        SelectTag(TorrentLinkFollowModeCombo, s.LinkFollowMode switch
+        {
+            ReaDM.Core.Engine.TorrentLinkFollowMode.Payload => "payload",
+            ReaDM.Core.Engine.TorrentLinkFollowMode.TorrentFileOnly => "file-only",
+            _ => "mem"
+        });
+        SelectEnums(AfterMetadataCombo, s.AfterMetadataAction);
+        AutoStartAfterSelectionCheck.IsChecked = s.AutoStartAfterSelection;
+        AutoStartSizeLimitGbBox.Text = (s.AutoStartSizeLimitBytes / (1024d * 1024d * 1024d)).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        KeepFetchedMetadataCheck.IsChecked = s.KeepFetchedMetadata;
+        SelectEnums(ReverifyExistingDataCombo, s.ReverifyExistingData);
+        if (s.AutoFileAllocationByVolume) SelectTag(FileAllocationCombo, "auto");
+        else SelectEnums(FileAllocationCombo, s.FileAllocation);
+        SelectEnums(PortModeCombo, s.PortMode);
+        ListenPortMinBox.Text = s.ListenPortMin.ToString();
+        ListenPortMaxBox.Text = s.ListenPortMax.ToString();
+        FixedTcpPortBox.Text = s.FixedTcpPort.ToString();
+        FixedUdpPortBox.Text = s.FixedUdpPort.ToString();
+        EnableDhtCheck.IsChecked = s.EnableDht;
+        EnableDht6Check.IsChecked = s.EnableDht6;
+        EnablePeerExchangeCheck.IsChecked = s.EnablePeerExchange;
+        EnableLocalPeerDiscoveryCheck.IsChecked = s.EnableLocalPeerDiscovery;
+        BindAdapterBox.Text = s.BindInterface;
+        MaxPeersBox.Text = s.MaxPeersPerTorrent.ToString();
+        RequestPeersBox.Text = s.RequestPeerSpeedLimitKbps.ToString();
+        FallbackTrackersBox.Text = string.Join(Environment.NewLine, s.FallbackTrackers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        ExcludedTrackersBox.Text = string.Join(Environment.NewLine, s.ExcludedTrackers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        UpdateEffectiveFallbackTiersPreview();
+        TrackerConnectTimeoutBox.Text = s.TrackerConnectTimeoutSeconds.ToString();
+        TrackerTimeoutBox.Text = s.TrackerTimeoutSeconds.ToString();
+        TrackerIntervalBox.Text = s.TrackerIntervalSeconds.ToString();
+        SelectEnums(EncryptionCombo, s.EncryptionMode);
+        OverallDownloadLimitKbBox.Text = (s.OverallDownloadLimitBytes / 1024).ToString();
+        OverallUploadLimitKbBox.Text = (s.OverallUploadLimitBytes / 1024).ToString();
+        TorrentUploadLimitKbBox.Text = (s.PerTorrentUploadLimitBytes / 1024).ToString();
+        TorrentDownloadLimitKbBox.Text = (s.PerTorrentDownloadLimitBytes / 1024).ToString();
+        ConcurrentTorrentsBox.Text = s.ConcurrentTorrents.ToString();
+        StallTimeoutBox.Text = FormatStallTimeout(s.StallTimeoutSeconds);
+        SelectEnums(SeedGoalCombo, s.SeedGoal);
+        SeedRatioBox.Text = s.SeedRatio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        SeedTimeMinutesBox.Text = s.SeedTimeMinutes.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        SeedDetachFromQueueCheck.IsChecked = s.SeedDetachFromQueue;
+        SelectEnums(SeedCompletionCombo, s.SeedCompletionAction);
+        MaxOpenFilesBox.Text = s.MaxOpenFiles.ToString();
+        SelectEnums(PreviewPriorityCombo, s.PreviewPriority);
+        DisableIpv6Check.IsChecked = s.DisableIpv6;
+        DiskCacheBox.Text = s.DiskCacheMegabytes.ToString();
+        MetadataUnusedDaysBox.Text = s.MetadataUnusedDays.ToString();
+        FreeSpaceReserveBox.Text = (s.FreeSpaceReserveBytes / (1024d * 1024d * 1024d)).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        ControlFileIntervalBox.Text = s.ControlFileSaveIntervalSeconds.ToString();
+        DhtRoutingTableFileBox.Text = s.DhtRoutingTableFile;
+        TorrentFileFolderBox.Text = s.TorrentFileFolder;
+        MetadataCacheFolderBox.Text = s.MetadataCacheFolder;
+        // TASK 0.59 (Feature F18 / C3): watch folder working-copy sync.
+        TorrentWatchFolderEnableCheck.IsChecked = s.WatchFolderEnabled;
+        TorrentWatchFolderPathBox.Text = s.WatchFolderPath;
+        UpdateTorrentWatchFolderStatus();
+        UpdateEngineRestartBarVisibility();
+        UpdateApplyToRunningBarVisibility();
+        RefreshFixedPortForwardHelper();
+        // TASK 0.47 (Feature F6 / A6): seed the Page-4 warning banners from the
+        // loaded working copy.
+        if (TorrentLineSpeedMbpsBox is not null) TorrentLineSpeedMbpsBox.Text = s.LineSpeedMbps.ToString();
+        // TASK 0.52 (Feature F11 / B3): Speed schedule re-sync from the
+        // working copy.
+        if (TorrentSpeedScheduleEnableCheck is not null)
+        {
+            TorrentSpeedScheduleEnableCheck.IsChecked = s.SpeedScheduleEnabled;
+            TorrentAltDownloadLimitBox.Text = (s.AlternateOverallDownloadLimitBytes / 1024).ToString();
+            TorrentAltUploadLimitBox.Text = (s.AlternateOverallUploadLimitBytes / 1024).ToString();
+            TorrentSpeedScheduleStartBox.Text = FormatClock(s.SpeedScheduleStartMinutes);
+            TorrentSpeedScheduleEndBox.Text = FormatClock(s.SpeedScheduleEndMinutes);
+            TorrentScheduleDayMonCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Monday) != 0;
+            TorrentScheduleDayTueCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Tuesday) != 0;
+            TorrentScheduleDayWedCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Wednesday) != 0;
+            TorrentScheduleDayThuCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Thursday) != 0;
+            TorrentScheduleDayFriCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Friday) != 0;
+            TorrentScheduleDaySatCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Saturday) != 0;
+            TorrentScheduleDaySunCheck.IsChecked = (s.SpeedScheduleDays & ReaDM.Core.Engine.TorrentWeekdayMask.Sunday) != 0;
+        }
+        SelectPresetComboForWorking();
+        RefreshTorrentWarningBanners();
+        // TASK 0.50 (Feature F9 / B1): re-sync the preset bar from the working copy.
+        RefreshTorrentPresetBanners();
+        // TASK 0.49 (Feature F8 / B4): re-sync the adapter combo + banner from
+        // the working copy (reached on every Reset flow as well).
+        SelectAdapterComboForWorking();
+        RefreshAdapterNotFoundBanner();
+    }
+
+    // TASK 0.49 (Feature F8 / B4): enumerate adapters once at dialog construction.
+    // Includes a synthetic "Adapter not found" entry for a bound adapter that
+    // has since vanished (the exact text the UI banner carries).
+    private void PopulateNetworkAdapterCombo()
+    {
+        if (TorrentNetworkAdapterCombo is null) return;
+        try
+        {
+            // Preserve the default "Off" entry as the first option.
+            for (var i = TorrentNetworkAdapterCombo.Items.Count - 1; i >= 1; i--)
+            {
+                TorrentNetworkAdapterCombo.Items.RemoveAt(i);
+            }
+            IReadOnlyList<ReaDM.Core.Engine.NetworkAdapterInfo> adapters;
+            try { adapters = new ReaDM.Core.Engine.SystemNetworkAdapterInspector().GetAdapters(); }
+            catch { adapters = Array.Empty<ReaDM.Core.Engine.NetworkAdapterInfo>(); }
+            foreach (var a in adapters)
+            {
+                var firstIp = a.UnicastAddresses.FirstOrDefault() ?? string.Empty;
+                var label = string.IsNullOrWhiteSpace(firstIp) ? a.Name : $"{a.Name} ({firstIp})";
+                var safeId = (a.Id ?? string.Empty).Replace("|", "/");
+                var safeName = (a.Name ?? string.Empty).Replace("|", "/");
+                TorrentNetworkAdapterCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = label,
+                    Tag = $"{safeId}|{safeName}|{firstIp}",
+                    ToolTip = a.Description
+                });
+            }
+            // Preserve the currently-bound adapter as a visible choice even when it vanished.
+            if (_torrentsWorking is { } w
+                && (!string.IsNullOrWhiteSpace(w.BoundNetworkAdapterId) || !string.IsNullOrWhiteSpace(w.BindInterface)))
+            {
+                var boundIp = (w.BindInterface ?? string.Empty).Trim();
+                var alreadyListed = false;
+                foreach (var item in TorrentNetworkAdapterCombo.Items)
+                {
+                    if (item is ComboBoxItem cb
+                        && cb.Tag is string tag
+                        && string.Equals((tag.Split('|').Length > 0 ? tag.Split('|')[0] : string.Empty), w.BoundNetworkAdapterId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        alreadyListed = true;
+                        break;
+                    }
+                }
+                if (!alreadyListed)
+                {
+                    var boundName = string.IsNullOrWhiteSpace(w.BoundNetworkAdapterName) ? "Bind (missing adapter)" : w.BoundNetworkAdapterName;
+                    var safeId = (w.BoundNetworkAdapterId ?? string.Empty).Replace("|", "/");
+                    var safeName = boundName.Replace("|", "/");
+                    TorrentNetworkAdapterCombo.Items.Add(new ComboBoxItem
+                    {
+                        Content = $"{boundName} ({boundIp}) - Adapter not found",
+                        Tag = $"{safeId}|{safeName}|{boundIp}",
+                        Foreground = (Brush)FindResource("ErrorTextBrush")
+                    });
+                }
+            }
+        }
+        catch { /* combo stays with just the "Off" entry; raw IP box remains the fallback */ }
+    }
+
+    private void SelectAdapterComboForWorking()
+    {
+        if (TorrentNetworkAdapterCombo is null) return;
+        var wantId = (_torrentsWorking?.BoundNetworkAdapterId ?? string.Empty).Trim();
+        var wantIp = (_torrentsWorking?.BindInterface ?? string.Empty).Trim();
+        foreach (var item in TorrentNetworkAdapterCombo.Items)
+        {
+            if (item is not ComboBoxItem cb || cb.Tag is not string tag) continue;
+            var parts = tag.Split('|');
+            var id = parts.ElementAtOrDefault(0) ?? string.Empty;
+            var ip = parts.ElementAtOrDefault(2) ?? string.Empty;
+            if (wantId.Length == 0 && wantIp.Length == 0 && id.Length == 0 && ip.Length == 0)
+            {
+                TorrentNetworkAdapterCombo.SelectedItem = cb;
+                return;
+            }
+            if (string.Equals(id, wantId, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ip, wantIp, StringComparison.OrdinalIgnoreCase))
+            {
+                TorrentNetworkAdapterCombo.SelectedItem = cb;
+                return;
+            }
+        }
+        TorrentNetworkAdapterCombo.SelectedItem = TorrentNetworkAdapterCombo.Items.OfType<ComboBoxItem>().FirstOrDefault();
+    }
+
+    private void RefreshAdapterNotFoundBanner()
+    {
+        if (TorrentAdapterNotFoundText is null) return;
+        try
+        {
+            var resolution = ReaDM.Core.Engine.TorrentNetworkAdapterGuard.Resolve(
+                _torrentsWorking?.BoundNetworkAdapterId,
+                _torrentsWorking?.BoundNetworkAdapterName,
+                _torrentsWorking?.BindInterface);
+            var show = !resolution.AllowedToStart && resolution.IsBound;
+            TorrentAdapterNotFoundText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show)
+            {
+                System.Windows.Automation.AutomationProperties.SetName(
+                    TorrentAdapterNotFoundText, resolution.ErrorMessage ?? "Adapter not found");
+            }
+        }
+        catch { }
+    }
+
+    // TASK 0.46 (Feature F5 / A5, spec pages 2, 4, 7, 8, 17): the visible
+    // "Forward TCP {t} and UDP {u} on your router" note + Copy button.
+    // Shown iff Port mode == Fixed; collapsed in Range. The text updates as
+    // the user types (invalid intermediate input falls back to the last
+    // valid/clamped ports so the string is always well-formed).
+    private void RefreshFixedPortForwardHelper()
+    {
+        if (TorrentFixedPortForwardPanel is null) return;
+        var fixedMode = PortModeCombo?.SelectedIndex == 1;
+        TorrentFixedPortForwardPanel.Visibility = fixedMode ? Visibility.Visible : Visibility.Collapsed;
+        var tcp = ParsePortFallback(FixedTcpPortBox?.Text, _lastValidTcpPort);
+        var udp = ParsePortFallback(FixedUdpPortBox?.Text, _lastValidUdpPort);
+        _lastValidTcpPort = tcp;
+        _lastValidUdpPort = udp;
+        var note = ReaDM.Core.Engine.TorrentPortForwardingHelper.FormatFixedPortForwardingNote(tcp, udp);
+        TorrentFixedPortForwardText.Text = note;
+        // Spec: the TextBlock's AutomationProperties.Name tracks the current
+        // .Text exactly, so UIA/DeskPet always read the live value.
+        System.Windows.Automation.AutomationProperties.SetName(TorrentFixedPortForwardText, note);
+    }
+
+    // TASK 0.50 (Feature F9 / B1): the Preset bar.
+    private bool _suppressPresetSelection;
+
+    private void SelectPresetComboForWorking()
+    {
+        if (TorrentPresetCombo is null) return;
+        var want = (_torrentsWorking?.SelectedPreset ?? ReaDM.Core.Engine.TorrentPresetKind.Default).ToString();
+        try
+        {
+            _suppressPresetSelection = true;
+            foreach (var item in TorrentPresetCombo.Items)
+            {
+                if (item is ComboBoxItem cb && string.Equals(cb.Tag as string, want, StringComparison.OrdinalIgnoreCase))
+                {
+                    TorrentPresetCombo.SelectedItem = cb;
+                    return;
+                }
+            }
+            TorrentPresetCombo.SelectedItem = TorrentPresetCombo.Items.OfType<ComboBoxItem>().FirstOrDefault();
+        }
+        finally
+        {
+            _suppressPresetSelection = false;
+        }
+    }
+
+    private int ReadLineSpeedMbps() =>
+        TorrentLineSpeedMbpsBox is null
+            ? 0
+            : Math.Clamp(ParseInt(TorrentLineSpeedMbpsBox.Text?.Trim() ?? "0", 0), 0, 100000);
+
+    // TASK 0.53 (Feature F12 / B6): Stall timeout is stored as seconds. The
+    // dialog accepts bare whole minutes (unchanged legacy behavior) or an
+    // explicit seconds suffix ("5s") so a live DeskPet verification can use a
+    // five-second stall window without waiting half an hour.
+    private static string FormatStallTimeout(int totalSeconds)
+        => totalSeconds > 0 && totalSeconds % 60 != 0
+            ? totalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "s"
+            : (totalSeconds / 60).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static int ParseStallTimeoutSeconds(string? text)
+    {
+        var s = (text ?? string.Empty).Trim().ToLowerInvariant();
+        if (s.Length == 0) return 0;
+        const int hardCapSeconds = 7 * 24 * 3600;
+        if (s.EndsWith("s", StringComparison.Ordinal)
+            && int.TryParse(s[..^1], System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var secs))
+        {
+            return Math.Clamp(secs, 0, hardCapSeconds);
+        }
+        if (s.EndsWith("m", StringComparison.Ordinal) || s.EndsWith("min", StringComparison.Ordinal))
+        {
+            var raw = s.EndsWith("min", StringComparison.Ordinal) ? s[..^3] : s[..^1];
+            if (int.TryParse(raw, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var mins))
+            {
+                return Math.Clamp(mins, 0, hardCapSeconds / 60) * 60;
+            }
+            return 0;
+        }
+        return Math.Clamp(ParseInt(s, 0), 0, hardCapSeconds / 60) * 60;
+    }
+
+    // TASK 0.54 (Feature F13 / B7): like NormalizeBlock, but '*' is accepted
+    // as a line in the excluded trackers list (clears every native tracker).
+    // Fallback trackers are validated strictly - no wildcard there.
+    private static (List<string> Normalized, List<string> Invalid) NormalizeExcludedBlock(string? text)
+    {
+        var normalized = new List<string>();
+        var invalid = new List<string>();
+        if (string.IsNullOrWhiteSpace(text)) return (normalized, invalid);
+        foreach (var raw in text.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (string.Equals(raw, "*", StringComparison.Ordinal))
+            {
+                if (!normalized.Contains("*", StringComparer.Ordinal)) normalized.Add("*");
+                continue;
+            }
+            if (!ReaDM.Core.Engine.TorrentTrackers.IsValidAnnounce(raw))
+            {
+                invalid.Add(raw);
+                continue;
+            }
+            if (!normalized.Contains(raw, StringComparer.OrdinalIgnoreCase)) normalized.Add(raw);
+        }
+        return (normalized, invalid);
+    }
+
+    // TASK 0.54 (Feature F13 / B7): the Fallback trackers box gets a live
+    // singleton-tiers preview: each valid fallback line is its own later
+    // tier in the order aria2 would try them (after exclusions run).
+    private void UpdateEffectiveFallbackTiersPreview()
+    {
+        if (SettingsEffectiveFallbackTiersPreview is null) return;
+        var (valid, _) = ReaDM.Core.Engine.TorrentTrackers.NormalizeBlock(FallbackTrackersBox.Text);
+        if (valid.Count == 0)
+        {
+            SettingsEffectiveFallbackTiersPreview.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var tiers = valid.Select(u => (IReadOnlyList<string>)new[] { u }).ToList();
+        SettingsEffectiveFallbackTiersPreview.Text =
+            "Fallback tiers preview (each configured fallback is its own later tier; only public torrents):\n"
+            + ReaDM.Core.Engine.TorrentEffectiveTiers.FormatTiersForDisplay(tiers);
+        SettingsEffectiveFallbackTiersPreview.Visibility = Visibility.Visible;
+    }
+
+    private void OnFallbackExcludedTextChanged(object sender, TextChangedEventArgs e)
+        => UpdateEffectiveFallbackTiersPreview();
+
+    private void ImportTrackersFromFile(bool intoExcluded)
+    {
+        var box = intoExcluded ? ExcludedTrackersBox : FallbackTrackersBox;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*",
+            Title = intoExcluded ? "Import excluded trackers" : "Import fallback trackers",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        var result = ReaDM.Core.Engine.TorrentTrackerFileImporter.ImportFromFile(
+            dialog.FileName, box.Text, allowWildcardStar: intoExcluded);
+        if (!result.IsValid)
+        {
+            TorrentTrackerErrorLine.Text = result.ErrorMessage ?? "Import failed.";
+            TorrentTrackerErrorLine.Visibility = Visibility.Visible;
+            box.Focus();
+            return;
+        }
+        box.Text = string.Join(Environment.NewLine, result.Merged);
+        TorrentTrackerErrorLine.Visibility = Visibility.Collapsed;
+        UpdateEffectiveFallbackTiersPreview();
+    }
+
+    private void OnImportFallbackTrackers(object sender, RoutedEventArgs e) => ImportTrackersFromFile(intoExcluded: false);
+
+    private void OnImportExcludedTrackers(object sender, RoutedEventArgs e) => ImportTrackersFromFile(intoExcluded: true);
+
+    // TASK 0.55 (Feature F14 / B8): the "Scan for orphaned .aria2 files" tool
+    // on the Storage and cleanup section. The Core scanner decides what an
+    // orphan is; this handler only gathers the candidate directories (profile
+    // default downloads folder, the TorrentFileFolder, and the distinct
+    // destination dirs of every known row), asks which internal trees to
+    // exclude, and shows the result in a modal that can delete exactly the
+    // listed orphans (never a payload, never a row).
+    private void OnScanOrphanControlFiles(object sender, RoutedEventArgs e)
+    {
+        var torrents = _settingsTemplate?.Torrents;
+        var profileRoot = ReaDM.Core.Engine.ProfileRoot.Root;
+        var rows = _rowsProvider?.Invoke() ?? Array.Empty<DownloadRow>();
+
+        var defaultDir = _settingsTemplate?.DefaultDirectory;
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(defaultDir)) candidates.Add(defaultDir!);
+        var torrentFolder = ResolveTorrentFileFolderNoCreate(torrents, defaultDir);
+        if (!string.IsNullOrWhiteSpace(torrentFolder)) candidates.Add(torrentFolder!);
+        foreach (var row in rows)
+        {
+            var dir = SafeDirectoryName(row?.TargetPath);
+            if (dir is not null) candidates.Add(dir);
+            var effectiveRoot = EffectiveTorrentRootDir(row);
+            if (effectiveRoot is not null) candidates.Add(effectiveRoot);
+        }
+
+        var activePaths = rows.Select(r => r?.TargetPath)
+            .OfType<string>()
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .ToList();
+        var activeRoots = rows.Select(EffectiveTorrentRootDir)
+            .OfType<string>()
+            .ToList();
+
+        // Internal trees ReaDM prunes itself are never reported as orphans.
+        var excludeRoots = new List<string>();
+        try
+        {
+            var configured = torrents?.MetadataCacheFolder?.Trim();
+            if (!string.IsNullOrWhiteSpace(configured) && Path.IsPathRooted(configured))
+            {
+                excludeRoots.Add(Path.GetFullPath(configured));
+            }
+            else if (!string.IsNullOrWhiteSpace(profileRoot))
+            {
+                excludeRoots.Add(Path.Combine(profileRoot, "metadata-cache"));
+            }
+            if (!string.IsNullOrWhiteSpace(profileRoot))
+            {
+                excludeRoots.Add(ReaDM.Core.Engine.ProfileRoot.MetadataCacheDirectory);
+            }
+        }
+        catch { /* exclude list is best effort */ }
+
+        var result = ReaDM.Core.Engine.OrphanedAria2Scanner.Scan(
+            candidates, activePaths, activeRoots, excludeRoots);
+
+        var dialog = new OrphanControlFilesDialog { Owner = this };
+        dialog.SetOrphans(result.Orphans);
+        if (dialog.ShowDialog() == true)
+        {
+            TorrentOrphanControlFilesStatusText.Text = dialog.DeletedCount == 0
+                ? "Nothing deleted."
+                : $"Deleted {dialog.DeletedCount} orphaned .aria2 control file(s). Payload files were not touched.";
+        }
+        else
+        {
+            TorrentOrphanControlFilesStatusText.Text = result.Orphans.Count == 0
+                ? "No orphaned .aria2 control files found."
+                : $"Found {result.Orphans.Count} orphaned .aria2 control file(s) that have no matching download row; nothing deleted.";
+        }
+    }
+
+    private static string? SafeDirectoryName(string? path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            return string.IsNullOrWhiteSpace(dir) ? null : dir;
+        }
+        catch { return null; }
+    }
+
+    private static string? EffectiveTorrentRootDir(DownloadRow? row)
+    {
+        if (row is null) return null;
+        var root = (row.TorrentRootFolder ?? string.Empty).Trim();
+        if (root.Length == 0) return null;
+        if (Path.IsPathRooted(root)
+            || root.IndexOf('/') >= 0 || root.IndexOf('\\') >= 0
+            || string.Equals(root, ".", StringComparison.Ordinal)
+            || string.Equals(root, "..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var dir = SafeDirectoryName(row.TargetPath);
+        if (dir is null) return null;
+        try { return Path.GetFullPath(Path.Combine(dir, root)); }
+        catch { return null; }
+    }
+
+    private static string? ResolveTorrentFileFolderNoCreate(ReaDM.Core.Engine.TorrentSettings? torrents, string? defaultDownloadDir)
+    {
+        var configured = torrents?.TorrentFileFolder?.Trim();
+        if (!string.IsNullOrWhiteSpace(configured) && Path.IsPathRooted(configured))
+        {
+            try { return Path.GetFullPath(configured); } catch { /* fall through to default */ }
+        }
+        if (string.IsNullOrWhiteSpace(defaultDownloadDir)) return null;
+        return Path.Combine(defaultDownloadDir, "Torrents");
+    }
+
+    // TASK 0.52 (Feature F11 / B3): "HH:mm" (24h) / bare minutes parsing for the
+    // schedule window; tolerant fallbacks keep the dialog honest on bad input.
+    private static int ParseClockMinutes(string? text, int fallback)
+    {
+        var s = (text ?? string.Empty).Trim();
+        if (s.Length == 0) return fallback;
+        if (int.TryParse(s, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var raw))
+            return Math.Clamp(raw, 0, 1439);
+        if (TimeSpan.TryParseExact(s, new[] { @"h\:mm", @"hh\:mm", @"h\:mm\:ss", @"hh\:mm\:ss" },
+                System.Globalization.CultureInfo.InvariantCulture, out var ts))
+            return Math.Clamp((int)ts.TotalMinutes, 0, 1439);
+        return fallback;
+    }
+
+    private static string FormatClock(int minutes)
+    {
+        var clamped = Math.Clamp(minutes, 0, 1439);
+        return $"{clamped / 60:00}:{clamped % 60:00}";
+    }
+
+    private ReaDM.Core.Engine.TorrentWeekdayMask ReadWeekdayMask()
+    {
+        var mask = ReaDM.Core.Engine.TorrentWeekdayMask.None;
+        if (TorrentScheduleDayMonCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Monday;
+        if (TorrentScheduleDayTueCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Tuesday;
+        if (TorrentScheduleDayWedCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Wednesday;
+        if (TorrentScheduleDayThuCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Thursday;
+        if (TorrentScheduleDayFriCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Friday;
+        if (TorrentScheduleDaySatCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Saturday;
+        if (TorrentScheduleDaySunCheck?.IsChecked == true) mask |= ReaDM.Core.Engine.TorrentWeekdayMask.Sunday;
+        return mask;
+    }
+
+    private void OnSpeedScheduleReset(object sender, RoutedEventArgs e)
+    {
+        var working = ReadTorrentWorking();
+        foreach (var key in new[]
+        {
+            nameof(ReaDM.Core.Engine.TorrentSettings.SpeedScheduleEnabled),
+            nameof(ReaDM.Core.Engine.TorrentSettings.AlternateOverallDownloadLimitBytes),
+            nameof(ReaDM.Core.Engine.TorrentSettings.AlternateOverallUploadLimitBytes),
+            nameof(ReaDM.Core.Engine.TorrentSettings.SpeedScheduleStartMinutes),
+            nameof(ReaDM.Core.Engine.TorrentSettings.SpeedScheduleEndMinutes),
+            nameof(ReaDM.Core.Engine.TorrentSettings.SpeedScheduleDays),
+        })
+        {
+            ReaDM.Core.Engine.TorrentSettingsResets.TryResetSetting(working, key);
+        }
+        _torrentsWorking = working;
+        LoadTorrentWorking();
+    }
+
+    private void RefreshTorrentPresetBanners()
+    {
+        try
+        {
+            // Always a fresh snapshot from the live controls (the same source
+            // ReadTorrentWorking consumes), so "<Preset>, modified" and the
+            // unset note reflect every keystroke immediately.
+            var current = ReadTorrentWorking();
+            if (TorrentPresetStatusText is not null)
+            {
+                var text = ReaDM.Core.Engine.TorrentPresetService.FormatPresetDisplayStatus(current);
+                TorrentPresetStatusText.Text = text;
+                System.Windows.Automation.AutomationProperties.SetName(TorrentPresetStatusText, text);
+            }
+            if (TorrentLineSpeedUnsetNote is not null)
+            {
+                var unset = current.LineSpeedMbps <= 0;
+                TorrentLineSpeedUnsetNote.Visibility = unset ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (TorrentSeederDetachAskPanel is not null)
+            {
+                // TASK 0.67: the preset switch itself never mutates an
+                // engine-restart setting - the pure helper only DESCRIBES the
+                // separate, non-blocking ask.
+                var companion = ReaDM.Core.Engine.TorrentPresetService
+                    .GetCompanionRecommendation(current.SelectedPreset, current);
+                TorrentSeederDetachAskPanel.Visibility = companion is not null
+                    ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        catch { /* preset chrome never breaks the page */ }
+    }
+
+    private void OnTorrentPresetComboChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressPresetSelection) return;
+        if (sender is not ComboBox combo || combo.SelectedItem is not ComboBoxItem item) return;
+        if (!Enum.TryParse<ReaDM.Core.Engine.TorrentPresetKind>(item.Tag as string, ignoreCase: true, out var kind)) return;
+        var working = ReadTorrentWorking();
+        working.LineSpeedMbps = ReadLineSpeedMbps();
+        // ApplyPreset stamps working.SelectedPreset itself.
+        ReaDM.Core.Engine.TorrentPresetService.ApplyPreset(
+            working, kind, working.LineSpeedMbps, baselineConcurrentTorrents: working.ConcurrentTorrents);
+        _torrentsWorking = working;
+        LoadTorrentWorking();
+    }
+
+    private void OnTorrentPresetReset(object sender, RoutedEventArgs e)
+    {
+        var working = ReadTorrentWorking();
+        ReaDM.Core.Engine.TorrentPresetService.ApplyPreset(
+            working, working.SelectedPreset, working.LineSpeedMbps, baselineConcurrentTorrents: working.ConcurrentTorrents);
+        _torrentsWorking = working;
+        LoadTorrentWorking();
+    }
+
+    private void OnTorrentSeederDetachAskAccept(object sender, RoutedEventArgs e)
+    {
+        if (SeedDetachFromQueueCheck is not null) SeedDetachFromQueueCheck.IsChecked = true;
+        RefreshTorrentPresetBanners();
+    }
+
+    private void OnTorrentSeederDetachAskDismiss(object sender, RoutedEventArgs e)
+    {
+        if (TorrentSeederDetachAskPanel is not null) TorrentSeederDetachAskPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private static int ParsePortFallback(string? text, int fallback) =>
+        int.TryParse(text?.Trim(), System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var v)
+            ? ReaDM.Core.Engine.TorrentPortForwardingHelper.ClampPort(v)
+            : ReaDM.Core.Engine.TorrentPortForwardingHelper.ClampPort(fallback);
+
+    // TASK 0.47 (Feature F6 / A6, spec page 4): the three Page-4 warnings,
+    // re-evaluated live from the controls (exactly what ReadTorrentWorking
+    // consumes). AutomationProperties.Name carries the exact .Text so
+    // UIA/DeskPet always read the live value.
+    private void RefreshTorrentWarningBanners()
+    {
+        if (TorrentDhtOffWarningText is not null)
+        {
+            var show = ReaDM.Core.Engine.TorrentWarningCopyHelper.ShouldShowDhtOffWarning(
+                EnableDhtCheck?.IsChecked == true);
+            TorrentDhtOffWarningText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            System.Windows.Automation.AutomationProperties.SetName(
+                TorrentDhtOffWarningText, ReaDM.Core.Engine.TorrentWarningCopyHelper.DhtOffWarning);
+        }
+        if (TorrentEncryptedPayloadWarningText is not null)
+        {
+            var mode = SelectedTag(EncryptionCombo) switch
+            {
+                "obf" => ReaDM.Core.Engine.TorrentEncryptionMode.RequireObfuscation,
+                "payload" => ReaDM.Core.Engine.TorrentEncryptionMode.RequireEncryptedPayload,
+                _ => ReaDM.Core.Engine.TorrentEncryptionMode.LegacyAllowed,
+            };
+            var show = ReaDM.Core.Engine.TorrentWarningCopyHelper.ShouldShowRequireEncryptedPayloadWarning(mode);
+            TorrentEncryptedPayloadWarningText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            System.Windows.Automation.AutomationProperties.SetName(
+                TorrentEncryptedPayloadWarningText, ReaDM.Core.Engine.TorrentWarningCopyHelper.RequireEncryptedPayloadWarning);
+        }
+        if (TorrentUnlimitedUploadSeedingWarningText is not null)
+        {
+            var seedGoal = SelectedTag(SeedGoalCombo) switch
+            {
+                "ratio" => ReaDM.Core.Engine.TorrentSeedGoalMode.UntilRatio,
+                "time" => ReaDM.Core.Engine.TorrentSeedGoalMode.ForMinutes,
+                "both" => ReaDM.Core.Engine.TorrentSeedGoalMode.RatioOrMinutes,
+                "until-stop" => ReaDM.Core.Engine.TorrentSeedGoalMode.UntilStopped,
+                _ => ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed,
+            };
+            var warningApplies = ReaDM.Core.Engine.TorrentWarningCopyHelper.ShouldShowUnlimitedUploadWhileSeedingWarning(
+                seedGoal,
+                ParseBytesFromKb(OverallUploadLimitKbBox?.Text ?? ""),
+                ParseBytesFromKb(TorrentUploadLimitKbBox?.Text ?? ""));
+            // TASK 0.70 Safety Invariant 8: the hint is one-time. Once the user
+            // dismisses it, it stays hidden until seeding is reset or defaults
+            // are restored (which re-arm the state).
+            var show = ReaDM.Core.Engine.TorrentWarningCopyHelper.ShouldShowUnlimitedUploadHintOnce(
+                warningApplies, _unlimitedUploadHintState.Dismissed);
+            if (TorrentUnlimitedUploadSeedingHintBar is not null)
+                TorrentUnlimitedUploadSeedingHintBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            TorrentUnlimitedUploadSeedingWarningText.Visibility = Visibility.Visible;
+            System.Windows.Automation.AutomationProperties.SetName(
+                TorrentUnlimitedUploadSeedingWarningText,
+                ReaDM.Core.Engine.TorrentWarningCopyHelper.UnlimitedUploadWhileSeedingWarning);
+        }
+    }
+
+    // TASK 0.70: one-time acknowledgement of the unlimited-upload seeding hint.
+    // Hides the whole bar (text + "Got it") until the next re-arm.
+    private void OnDismissUnlimitedUploadSeedingHint(object sender, RoutedEventArgs e)
+    {
+        _unlimitedUploadHintState.Dismiss();
+        if (TorrentUnlimitedUploadSeedingHintBar is not null)
+            TorrentUnlimitedUploadSeedingHintBar.Visibility = Visibility.Collapsed;
+    }
+
+    private int _lastValidTcpPort = 6881;
+    private int _lastValidUdpPort = 6881;
+
+    // TASK 0.46 (Feature F5 / A5): copy the exact port-forwarding note to the
+    // Windows clipboard with a retry-safe wrapper (transient clipboard locks
+    // are common), then audit + briefly flip the button label so a human and
+    // an automated check can both see that the copy happened.
+    private void OnCopyPortForwardNote(object sender, RoutedEventArgs e)
+    {
+        var note = TorrentFixedPortForwardText?.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(note)) return;
+        var copied = TrySetClipboard(note);
+        try { DownloadStore.Audit($"port-forward-copied: {note}"); } catch { }
+        if (copied && TorrentFixedPortForwardCopyButton is not null)
+        {
+            var original = TorrentFixedPortForwardCopyButton.Content;
+            TorrentFixedPortForwardCopyButton.Content = "Copied";
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            timer.Tick += (_, _) =>
+            {
+                TorrentFixedPortForwardCopyButton.Content = original;
+                timer.Stop();
+            };
+            timer.Start();
+        }
+    }
+
+    // TASK 0.56 (Feature F15 / B9): "Copy diagnostics". Collects the live
+    // diagnostics inputs (capability cache + aria2.getVersion/getGlobalOption
+    // when the shared engine is running, per-torrent tellStatus/getOption for
+    // attached rows, offline option-map build + descriptor-based tier compute
+    // for unattached rows), builds the secret-free report via
+    // TorrentDiagnosticsBuilder, writes it to the clipboard with the F5
+    // retry-safe helper, audits exactly once, and flips the status text.
+    private async void OnCopyTorrentDiagnostics(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var settings = _settingsTemplate?.Torrents ?? new ReaDM.Core.Engine.TorrentSettings();
+            var capabilities = Aria2EngineCapabilityCache.Current;
+            var rows = _rowsProvider?.Invoke() ?? Array.Empty<DownloadRow>();
+
+            var entries = await TorrentDiagnosticsCollector.CollectAsync(
+                rows, settings, capabilities).ConfigureAwait(true);
+            var liveGlobal = await TorrentDiagnosticsCollector.CollectLiveGlobalOptionsAsync()
+                .ConfigureAwait(true);
+            var rpcSecret = TorrentDiagnosticsCollector.ActiveEngineRpcSecret();
+
+            var report = ReaDM.Core.Engine.TorrentDiagnosticsBuilder.BuildDiagnosticsReport(
+                capabilities, settings, liveGlobal, entries, rpcSecret);
+
+            var copied = TrySetClipboard(report);
+            if (!copied)
+            {
+                SetDiagnosticsStatus("Diagnostics were NOT copied - the clipboard was unavailable.");
+                return;
+            }
+
+            try { DownloadStore.Audit($"diagnostics-copied: rows={entries.Count} bytes={report.Length} redacted=true"); }
+            catch { /* audit is best effort */ }
+            SetDiagnosticsStatus("Copied diagnostics to clipboard (secrets redacted).");
+
+            if (sender is Button button && button.Content is string original)
+            {
+                button.Content = "Copied";
+                var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                timer.Tick += (_, _) => { button.Content = original; timer.Stop(); };
+                timer.Start();
+            }
+        }
+        catch
+        {
+            SetDiagnosticsStatus("Diagnostics copy failed unexpectedly; no secrets left the app.");
+        }
+
+        void SetDiagnosticsStatus(string text)
+        {
+            if (TorrentDiagnosticsStatusText is not null)
+            {
+                TorrentDiagnosticsStatusText.Text = text;
+                System.Windows.Automation.AutomationProperties.SetName(TorrentDiagnosticsStatusText, text);
+            }
+        }
+    }
+
+    // ---- TASK 0.61 (Feature F20 / C5): redacted settings export & import ----
+
+    private void SetTorrentSettingsExportImportStatus(string text, bool error)
+    {
+        if (TorrentSettingsExportImportStatusText is null) return;
+        TorrentSettingsExportImportStatusText.Text = text;
+        TorrentSettingsExportImportStatusText.Foreground = (Brush)FindResource(error ? "ErrorTextBrush" : "EmeraldBrush");
+        System.Windows.Automation.AutomationProperties.SetName(TorrentSettingsExportImportStatusText, text);
+    }
+
+    private static string OneLineSettingsBackup(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "unknown error";
+        var chars = text.Select(c => char.IsControl(c) ? ' ' : c).ToArray();
+        return new string(chars).Trim();
+    }
+
+    private void OnTorrentSettingsExport(object sender, RoutedEventArgs e)
+    {
+        var torrents = ReadTorrentWorking();
+        string? target = null;
+        try
+        {
+            if (ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+            {
+                var pointer = Path.Combine(ReaDM.Core.Engine.ProfileRoot.Root, "test-export-settings-path.txt");
+                if (File.Exists(pointer))
+                {
+                    target = File.ReadAllText(pointer).Trim();
+                }
+            }
+
+            if (target is null)
+            {
+                var dialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "Export torrent settings",
+                    Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+                    FileName = "readm-torrent-settings.json",
+                    OverwritePrompt = true,
+                };
+                if (dialog.ShowDialog(this) != true)
+                {
+                    return;
+                }
+
+                target = dialog.FileName;
+            }
+            else if (!Path.IsPathFullyQualified(target))
+            {
+                SetTorrentSettingsExportImportStatus("Export refused: the test path pointer is not absolute.", true);
+                return;
+            }
+
+            ReaDM.Core.Configuration.TorrentSettingsExportImportService.ExportToFile(target, torrents);
+            try { DownloadStore.Audit($"torrent-settings-exported: file={Path.GetFileName(target)} bytes={new FileInfo(target).Length} redacted=true"); }
+            catch { /* audit is best effort */ }
+            SetTorrentSettingsExportImportStatus("Exported torrent settings (secrets redacted).", false);
+        }
+        catch (Exception ex)
+        {
+            SetTorrentSettingsExportImportStatus($"Export failed: {OneLineSettingsBackup(ex.Message)}", true);
+        }
+    }
+
+    private void OnTorrentSettingsImport(object sender, RoutedEventArgs e)
+    {
+        string? target = null;
+        try
+        {
+            if (ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+            {
+                var pointer = Path.Combine(ReaDM.Core.Engine.ProfileRoot.Root, "test-import-settings-path.txt");
+                if (File.Exists(pointer))
+                {
+                    target = File.ReadAllText(pointer).Trim();
+                }
+            }
+
+            if (target is null)
+            {
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Import torrent settings",
+                    Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+                    CheckFileExists = true,
+                };
+                if (dialog.ShowDialog(this) != true)
+                {
+                    return;
+                }
+
+                target = dialog.FileName;
+            }
+            else if (!Path.IsPathFullyQualified(target))
+            {
+                SetTorrentSettingsExportImportStatus("Import refused: the test path pointer is not absolute.", true);
+                return;
+            }
+
+            string json;
+            try
+            {
+                json = File.ReadAllText(target);
+            }
+            catch (Exception ex)
+            {
+                SetTorrentSettingsExportImportStatus($"Could not read the file: {OneLineSettingsBackup(ex.Message)}", true);
+                return;
+            }
+
+            var result = ReaDM.Core.Configuration.TorrentSettingsExportImportService.ImportFromJson(json);
+            if (!result.Success)
+            {
+                SetTorrentSettingsExportImportStatus(result.ErrorMessage ?? "Import failed: the file is not a valid torrent settings export.", true);
+                return;
+            }
+
+            var working = result.Settings!;
+            _torrentsWorking = working;
+            // LoadTorrentWorking re-reads every control from the working copy and
+            // re-evaluates the F1 (engine restart), F2 (apply to running), F6
+            // warning banners and F9 preset status bars - the AT-11 apply-scope
+            // integration mandated by the F20 contract.
+            LoadTorrentWorking();
+            var note = result.StrippedRedactedTrackersCount > 0
+                ? $" ({result.StrippedRedactedTrackersCount} redacted tracker placeholder(s) skipped)"
+                : string.Empty;
+            try { DownloadStore.Audit($"torrent-settings-imported: file={Path.GetFileName(target)} strippedRedacted={result.StrippedRedactedTrackersCount}"); }
+            catch { /* audit is best effort */ }
+            SetTorrentSettingsExportImportStatus($"Imported torrent settings{note}.", false);
+        }
+        catch (Exception ex)
+        {
+            SetTorrentSettingsExportImportStatus($"Import failed: {OneLineSettingsBackup(ex.Message)}", true);
+        }
+    }
+
+    private static bool TrySetClipboard(string text)
+    {
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            try
+            {
+                Clipboard.SetDataObject(text, true);
+                return true;
+            }
+            catch
+            {
+                try { Clipboard.SetText(text); return true; }
+                catch { }
+                try { System.Threading.Thread.Sleep(60); } catch { }
+            }
+        }
+        return false;
+    }
+
+    private T ComboEnum<T>(ComboBox? combo, T fallback) where T : struct, Enum
+    {
+        var tag = SelectedTag(combo);
+        if (string.IsNullOrEmpty(tag)) return fallback;
+        return Enum.TryParse<T>(tag.Replace('-', '_'), ignoreCase: true, out var value) ? value : fallback;
+    }
+
+    private static long ParseBytesFromKb(string text) =>
+        long.TryParse(text?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var kb)
+            ? Math.Max(0, kb) * 1024L : 0;
+
+    private static long ParseBytesFromGb(string text) =>
+        double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gb)
+            ? (long)Math.Max(0, gb * 1024L * 1024L * 1024L) : 0;
+
+    private static int ParseInt(string text, int fallback = 0) =>
+        int.TryParse(text?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value : fallback;
+
+    private static double ParseDouble(string text, double fallback = 0) =>
+        double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value : fallback;
+
+    private ReaDM.Core.Engine.TorrentSettings ReadTorrentWorking()
+    {
+        // TASK 0.70: the 3-mode selector is authoritative; the hidden legacy
+        // checkbox stays in sync for compatibility only.
+        var followMode = SelectedTag(TorrentLinkFollowModeCombo) switch
+        {
+            "payload" => ReaDM.Core.Engine.TorrentLinkFollowMode.Payload,
+            "file-only" => ReaDM.Core.Engine.TorrentLinkFollowMode.TorrentFileOnly,
+            _ => ReaDM.Core.Engine.TorrentLinkFollowMode.PayloadInMemory
+        };
+        var s = new ReaDM.Core.Engine.TorrentSettings
+        {
+            LinkFollowMode = followMode,
+            AfterMetadataAction = string.Equals(SelectedTag(AfterMetadataCombo), "largest", StringComparison.OrdinalIgnoreCase) ? ReaDM.Core.Engine.TorrentAfterMetadataAction.LargestOnly
+                : string.Equals(SelectedTag(AfterMetadataCombo), "all", StringComparison.OrdinalIgnoreCase) ? ReaDM.Core.Engine.TorrentAfterMetadataAction.AllFiles
+                : ReaDM.Core.Engine.TorrentAfterMetadataAction.Ask,
+            AutoStartAfterSelection = AutoStartAfterSelectionCheck.IsChecked == true,
+            AutoStartSizeLimitBytes = ParseBytesFromGb(AutoStartSizeLimitGbBox.Text),
+            KeepFetchedMetadata = KeepFetchedMetadataCheck.IsChecked == true,
+            ReverifyExistingData = SelectedTag(ReverifyExistingDataCombo) == "off" ? ReaDM.Core.Engine.TorrentVerificationMode.Off
+                : SelectedTag(ReverifyExistingDataCombo) == "always" ? ReaDM.Core.Engine.TorrentVerificationMode.Always
+                : ReaDM.Core.Engine.TorrentVerificationMode.OnResume,
+            FileAllocation = SelectedTag(FileAllocationCombo) switch
+            {
+                "none" => ReaDM.Core.Engine.TorrentFileAllocationMode.None,
+                "prealloc" => ReaDM.Core.Engine.TorrentFileAllocationMode.Prealloc,
+                "falloc" => ReaDM.Core.Engine.TorrentFileAllocationMode.Falloc,
+                "auto" => ReaDM.Core.Engine.TorrentFileAllocationMode.AutoByVolume,
+                _ => _torrentsWorking.FileAllocation
+            },
+            AutoFileAllocationByVolume = string.Equals(SelectedTag(FileAllocationCombo), "auto", StringComparison.OrdinalIgnoreCase),
+            PortMode = string.Equals(SelectedTag(PortModeCombo), "fixed", StringComparison.OrdinalIgnoreCase)
+                ? ReaDM.Core.Engine.TorrentPortMode.Fixed
+                : ReaDM.Core.Engine.TorrentPortMode.Range,
+            ListenPortMin = ParseInt(ListenPortMinBox.Text, 6881),
+            ListenPortMax = ParseInt(ListenPortMaxBox.Text, 6999),
+            FixedTcpPort = ParseInt(FixedTcpPortBox.Text, 6881),
+            FixedUdpPort = ParseInt(FixedUdpPortBox.Text, 6881),
+            EnableDht = EnableDhtCheck.IsChecked == true,
+            EnableDht6 = EnableDht6Check.IsChecked == true,
+            EnablePeerExchange = EnablePeerExchangeCheck.IsChecked == true,
+            EnableLocalPeerDiscovery = EnableLocalPeerDiscoveryCheck.IsChecked == true,
+            BindInterface = BindAdapterBox.Text.Trim(),
+            // F8: preserve the adapter identity fields through every control-
+            // driven working-copy read; only the F8 combo and the paired Reset
+            // ever change them.
+            BoundNetworkAdapterId = _torrentsWorking?.BoundNetworkAdapterId ?? string.Empty,
+            BoundNetworkAdapterName = _torrentsWorking?.BoundNetworkAdapterName ?? string.Empty,
+            // F9: preserve the preset state through every control-driven read;
+            // only the preset combo / Reset to preset / Line-speed box change it.
+            PrivateSeedGoal = _torrentsWorking?.PrivateSeedGoal ?? ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed,
+            PrivateSeedRatio = _torrentsWorking?.PrivateSeedRatio ?? 1.0,
+            SelectedPreset = _torrentsWorking?.SelectedPreset ?? ReaDM.Core.Engine.TorrentPresetKind.Default,
+            LineSpeedMbps = ReadLineSpeedMbps(),
+            MaxPeersPerTorrent = ParseInt(MaxPeersBox.Text, 55),
+            RequestPeerSpeedLimitKbps = ParseInt(RequestPeersBox.Text, 50),
+            FallbackTrackers = string.Join(",", ReaDM.Core.Engine.TorrentTrackers.NormalizeBlock(FallbackTrackersBox.Text).Normalized),
+            // TASK 0.54 (Feature F13 / B7): '*' is a legal wildcard only in
+            // the excluded trackers list (clears every native tracker).
+            ExcludedTrackers = string.Join(",", NormalizeExcludedBlock(ExcludedTrackersBox.Text).Normalized),
+            TrackerConnectTimeoutSeconds = ParseInt(TrackerConnectTimeoutBox.Text, 60),
+            TrackerTimeoutSeconds = ParseInt(TrackerTimeoutBox.Text, 60),
+            TrackerIntervalSeconds = ParseInt(TrackerIntervalBox.Text, 0),
+            EncryptionMode = SelectedTag(EncryptionCombo) switch
+            {
+                "obf" => ReaDM.Core.Engine.TorrentEncryptionMode.RequireObfuscation,
+                "payload" => ReaDM.Core.Engine.TorrentEncryptionMode.RequireEncryptedPayload,
+                _ => ReaDM.Core.Engine.TorrentEncryptionMode.LegacyAllowed
+            },
+            OverallDownloadLimitBytes = ParseBytesFromKb(OverallDownloadLimitKbBox.Text),
+            OverallUploadLimitBytes = ParseBytesFromKb(OverallUploadLimitKbBox.Text),
+            PerTorrentUploadLimitBytes = ParseBytesFromKb(TorrentUploadLimitKbBox.Text),
+            PerTorrentDownloadLimitBytes = ParseBytesFromKb(TorrentDownloadLimitKbBox.Text),
+            ConcurrentTorrents = ParseInt(ConcurrentTorrentsBox.Text, 0),
+            StallTimeoutSeconds = ParseStallTimeoutSeconds(StallTimeoutBox.Text),
+            SpeedScheduleEnabled = TorrentSpeedScheduleEnableCheck?.IsChecked == true,
+            AlternateOverallDownloadLimitBytes = ParseBytesFromKb(TorrentAltDownloadLimitBox?.Text ?? string.Empty),
+            AlternateOverallUploadLimitBytes = ParseBytesFromKb(TorrentAltUploadLimitBox?.Text ?? string.Empty),
+            SpeedScheduleStartMinutes = ParseClockMinutes(TorrentSpeedScheduleStartBox?.Text, 9 * 60),
+            SpeedScheduleEndMinutes = ParseClockMinutes(TorrentSpeedScheduleEndBox?.Text, 17 * 60),
+            SpeedScheduleDays = ReadWeekdayMask(),
+            SeedGoal = SelectedTag(SeedGoalCombo) switch
+            {
+                "ratio" => ReaDM.Core.Engine.TorrentSeedGoalMode.UntilRatio,
+                "time" => ReaDM.Core.Engine.TorrentSeedGoalMode.ForMinutes,
+                "both" => ReaDM.Core.Engine.TorrentSeedGoalMode.RatioOrMinutes,
+                "until-stop" => ReaDM.Core.Engine.TorrentSeedGoalMode.UntilStopped,
+                _ => ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed
+            },
+            SeedRatio = ParseDouble(SeedRatioBox.Text, 1),
+            SeedTimeMinutes = ParseDouble(SeedTimeMinutesBox.Text, 0),
+            SeedDetachFromQueue = SeedDetachFromQueueCheck.IsChecked == true,
+            SeedCompletionAction = string.Equals(SelectedTag(SeedCompletionCombo), "remove-keep", StringComparison.OrdinalIgnoreCase)
+                ? ReaDM.Core.Engine.TorrentCompletionAction.RemoveAndKeepFiles
+                : ReaDM.Core.Engine.TorrentCompletionAction.StopAndKeep,
+            MaxOpenFiles = ParseInt(MaxOpenFilesBox.Text, 100),
+            PreviewPriority = SelectedTag(PreviewPriorityCombo) switch
+            {
+                "head" => ReaDM.Core.Engine.TorrentPreviewPriority.Head,
+                "tail" => ReaDM.Core.Engine.TorrentPreviewPriority.Tail,
+                "head-tail" => ReaDM.Core.Engine.TorrentPreviewPriority.HeadAndTail,
+                _ => ReaDM.Core.Engine.TorrentPreviewPriority.Off
+            },
+            DisableIpv6 = DisableIpv6Check.IsChecked == true,
+            DiskCacheMegabytes = ParseInt(DiskCacheBox.Text, 16),
+            MetadataUnusedDays = ParseInt(MetadataUnusedDaysBox.Text, 90),
+            FreeSpaceReserveBytes = ParseBytesFromGb(FreeSpaceReserveBox.Text),
+            ControlFileSaveIntervalSeconds = ParseInt(ControlFileIntervalBox.Text, 60),
+            DhtRoutingTableFile = DhtRoutingTableFileBox.Text.Trim(),
+            MetadataHintTimeoutSeconds = _torrentsWorking?.MetadataHintTimeoutSeconds ?? 45,
+            MetadataCancelTimeoutSeconds = _torrentsWorking?.MetadataCancelTimeoutSeconds ?? 300,
+            TorrentFileFolder = TorrentFileFolderBox.Text.Trim(),
+            MetadataCacheFolder = MetadataCacheFolderBox.Text.Trim(),
+            WatchFolderEnabled = TorrentWatchFolderEnableCheck.IsChecked == true,
+            WatchFolderPath = (TorrentWatchFolderPathBox.Text ?? "").Trim()
+        };
+        return s;
+    }
+
+    public ReaDM.Core.Engine.TorrentSettings Torrents => ReadTorrentWorking();
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
@@ -1006,25 +2430,75 @@ public partial class SettingsDialog : Window
         }
     }
 
+    public static Action? QuickAppearanceHook { get; set; }
+    public static Action? QuickToolbarHook { get; set; }
+
+    private void OnResetCurrentSection(object sender, RoutedEventArgs e)
+    {
+        var defaults = new AppSettings();
+        if (GeneralPane.Visibility == Visibility.Visible)
+        {
+            AutoStartCheck.IsChecked = defaults.AutoStartWithWindows;
+            ClipboardCheck.IsChecked = defaults.ClipboardMonitoring;
+            if (AutoUpdateCheck is not null) AutoUpdateCheck.IsChecked = defaults.CheckForUpdatesDaily;
+        }
+        else if (NetworkPane.Visibility == Visibility.Visible)
+        {
+            ConnsCombo.SelectedItem = defaults.DefaultConnections.ToString();
+            MaxBox.Text = defaults.MaxConcurrentDownloads.ToString();
+            SpeedBox.Text = defaults.SpeedLimitKbPerSec.ToString();
+        }
+        else if (DownloadsPane.Visibility == Visibility.Visible)
+        {
+            DirBox.Text = defaults.DefaultDirectory;
+            TempDirBox.Text = defaults.TempDirectory ?? "";
+            if (ShowCompleteCheck is not null) ShowCompleteCheck.IsChecked = defaults.ShowDownloadCompleteDialog;
+            if (ConfirmDeleteCheck is not null) ConfirmDeleteCheck.IsChecked = defaults.ConfirmDeleteFiles;
+            SelectTag(ProgressViewCombo, "minimized");
+        }
+        else if (TorrentsPane.Visibility == Visibility.Visible)
+        {
+            _torrentsWorking = new ReaDM.Core.Engine.TorrentSettings();
+            LoadTorrentWorking();
+            UpdateEngineRestartBarVisibility();
+        }
+        else if (FileTypesPane.Visibility == Visibility.Visible)
+        {
+            FileTypesBox.Text = string.Join(" ", defaults.CaptureRules.FileTypes);
+        }
+    }
+
+    private void OnQuickAppearance(object sender, RoutedEventArgs e)
+    {
+        Close();
+        QuickAppearanceHook?.Invoke();
+    }
+
+    private void OnQuickToolbar(object sender, RoutedEventArgs e)
+    {
+        Close();
+        QuickToolbarHook?.Invoke();
+    }
+
     private void OnOk(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(DefaultDirectory))
         {
-            MessageBox.Show(this, "Download folder is required.", "Settings",
+            MessageBox.Show(this, Strings.Get("settings-download-folder-required"), Strings.Get("settings"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (!string.IsNullOrWhiteSpace(FileTypesBox.Text) && GetCaptureRuleSet().FileTypes.Count == 0)
         {
-            MessageBox.Show(this, "Enter at least one valid file extension (for example: zip exe mp4).", "Settings",
+            MessageBox.Show(this, Strings.Get("settings-file-extension-required"), Strings.Get("settings"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (!int.TryParse(MediaMinSizeBox.Text.Trim(), out _))
         {
-            MessageBox.Show(this, "Minimum media panel size must be a whole number of megabytes (0-10240).", "Settings",
+            MessageBox.Show(this, Strings.Get("settings-media-min-size-invalid"), Strings.Get("settings"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -1033,14 +2507,14 @@ public partial class SettingsDialog : Window
             .GroupBy(c => c.Name.Trim(), StringComparer.OrdinalIgnoreCase)
             .Any(g => g.Count() > 1 || CategoryTaxonomy.IsBuiltin(g.Key)))
         {
-            MessageBox.Show(this, "A category collides with a built-in name.", "Settings",
+            MessageBox.Show(this, Strings.Get("settings-category-name-collision"), Strings.Get("settings"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (!DownloadStorage.TryCreateConfigured(TempDirectory, out _, out var tempError))
         {
-            MessageBox.Show(this, tempError + " Set an absolute path, or leave the field empty to use the default.", "Settings",
+            MessageBox.Show(this, Strings.Format("settings-temp-dir-hint", tempError), Strings.Get("settings"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -1049,7 +2523,34 @@ public partial class SettingsDialog : Window
             (!TimeSpan.TryParse(ScheduleDailyTime, out var t) ||
              t < TimeSpan.Zero || t >= TimeSpan.FromHours(24)))
         {
-            MessageBox.Show(this, "Daily time must be HH:MM (00:00-23:59).", "Settings",
+            MessageBox.Show(this, Strings.Get("settings-daily-time-invalid"), Strings.Get("settings"),
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // TASK 0.34 (D-010 / AT-10): in-app malformed-tracker rejection,
+        // surfaced inline (CrimsonBrush, UIA-readable, LiveSetting=Assertive)
+        // rather than silently stripping/merging invalid lines. Save is
+        // refused; the on-disk settings.json is left untouched. '*' is only
+        // legal in the excluded trackers list (TASK 0.54 / Feature F13).
+        var trackerErrors = ReaDM.Core.Engine.TorrentTrackers.NormalizeBlock(FallbackTrackersBox.Text).Invalid
+            .Concat(NormalizeExcludedBlock(ExcludedTrackersBox.Text).Invalid)
+            .ToList();
+        if (trackerErrors.Count > 0)
+        {
+            TorrentTrackerErrorLine.Text = "Invalid tracker URL(s) - every line must be an http, https or udp announce URL: "
+                + string.Join("; ", trackerErrors.Select(e => e.Length <= 64 ? e : e[..61] + "..."));
+            TorrentTrackerErrorLine.Visibility = Visibility.Visible;
+            FallbackTrackersBox.Focus();
+            return;
+        }
+        TorrentTrackerErrorLine.Visibility = Visibility.Collapsed;
+
+        var torrents = ReadTorrentWorking();
+        var torrentResult = TorrentSettingsValidator.Validate(torrents);
+        if (!torrentResult.IsValid)
+        {
+            MessageBox.Show(this, string.Join("\n", torrentResult.Errors), Strings.Get("torrent-settings"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -1110,8 +2611,13 @@ public partial class SettingsDialog : Window
 
     private bool ApplyAutoStart()
     {
+        // TASK 0.9 (D-022): an unrelated settings save must never rewrite the
+        // Run key. When the preference is unchanged the registry is not
+        // touched at all — not written, not repaired, not messaged.
+        if (AutoStartWithWindows == _initialAutoStart)
+            return true;
         if (StartupRegistration.TrySetEnabled(AutoStartWithWindows, out var error)) return true;
-        MessageBox.Show(this, "Windows startup could not be updated: " + error, "Settings",
+        MessageBox.Show(this, Strings.Format("windows-startup-update-failed", error), Strings.Get("settings"),
             MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
     }
@@ -1211,3 +2717,4 @@ public partial class SettingsDialog : Window
         row.SoundPath = "";
     }
 }
+

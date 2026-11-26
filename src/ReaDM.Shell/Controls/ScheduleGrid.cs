@@ -371,13 +371,15 @@ public sealed class ScheduleGrid : Canvas
             dc.DrawLine(day == 0 ? dividerPen : hourPen, new Point(x, 0), new Point(x, HourHeight * HourCount));
         }
 
-        // Painted slot layer: active #2563EB over the #11131A canvas with a
-        // #1E3A8A edge. Drawn per contiguous run so a swept stroke reads as
+        // Painted slot layer: translucent accent over the glass canvas with a
+        // deep-accent edge. Drawn per contiguous run so a swept stroke reads as
         // one block, and drawn beneath the real window children.
         if (_paintedSlots.Count > 0)
         {
-            var slotFill = new SolidColorBrush(Color.FromArgb(0xD9, 0x25, 0x63, 0xEB));
-            var slotStroke = new SolidColorBrush(Color.FromRgb(0x1E, 0x3A, 0x8A));
+            var accent = ThemeManager.GetBrush("AccentBrush");
+            var accentColor = accent is SolidColorBrush solid ? solid.Color : Color.FromRgb(0xDD, 0xE1, 0xE7);
+            var slotFill = new SolidColorBrush(Color.FromArgb(0x38, accentColor.R, accentColor.G, accentColor.B));
+            var slotStroke = new SolidColorBrush(Color.FromArgb(0xCC, accentColor.R, accentColor.G, accentColor.B));
             slotFill.Freeze();
             slotStroke.Freeze();
             var slotPen = new Pen(slotStroke, 1);

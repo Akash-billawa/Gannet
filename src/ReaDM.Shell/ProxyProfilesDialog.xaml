@@ -1,45 +1,119 @@
 <Window x:Class="ReaDM.Shell.ProxyProfilesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Proxy profiles" Height="420" Width="600" WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource InputBrush}" ResizeMode="NoResize" ShowInTaskbar="False">
-    <Grid Margin="16">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="200" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+        Title="Proxy Profiles" Height="460" Width="660" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False" Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Proxy Profiles">
 
-        <StackPanel Grid.Column="0" Margin="0,0,12,0">
-            <ListBox x:Name="ProfileList" Height="280" SelectionChanged="OnProfileSelected"
-                     Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
-            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                <Button Content="Add" Padding="10,4" Click="OnAdd" />
-                <Button Content="Delete" Padding="10,4" Margin="6,0,0,0" Click="OnDelete" />
-            </StackPanel>
-        </StackPanel>
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-        <StackPanel Grid.Column="1">
-            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Profile name" Margin="0,0,0,4" />
-            <TextBox x:Name="NameBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Path Data="M 2,8 H 14 M 8,2 V 14 M 4,4 C 8,6.5 8,9.5 4,12 M 12,4 C 8,6.5 8,9.5 12,12"
+                          Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2"
+                          Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" />
+                    <TextBlock Text="{DynamicResource loc.proxy-configuration}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
 
-            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Type" Margin="0,10,0,4" />
-            <ComboBox x:Name="TypeCombo" Width="160" HorizontalAlignment="Left"
-                      Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" SelectionChanged="OnTypeChanged" />
+            <!-- Body with Inverted Cards -->
+            <Grid Grid.Row="1" Margin="16,4,16,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="210" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Address (host)" Margin="0,10,0,4" />
-            <TextBox x:Name="AddressBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
-            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Port (1-65535)" Margin="0,10,0,4" />
-            <TextBox x:Name="PortBox" Width="90" HorizontalAlignment="Left" Padding="6,4"
-                     Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
-            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Username (optional)" Margin="0,10,0,4" />
-            <TextBox x:Name="UserBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
-            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="Password (optional)" Margin="0,10,0,4" />
-            <TextBox x:Name="PassBox" Padding="6,4" Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}" />
-        </StackPanel>
+                <!-- Left Profile List -->
+                <Border Grid.Column="0" Style="{StaticResource InvertedCardStyle}" Margin="0,0,10,0" Padding="12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="{DynamicResource loc.Profiles}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,6" />
+                        <ListBox Grid.Row="1" x:Name="ProfileList" SelectionChanged="OnProfileSelected"
+                                 Background="{DynamicResource InvertedSectionBrush}"
+                                 Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                 BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                 BorderThickness="1" />
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="{DynamicResource loc.add}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Padding="12,0" Click="OnAdd" />
+                            <Button Content="{DynamicResource loc.delete}" Style="{StaticResource DialogGhostButtonStyle}"
+                                    Height="28" Padding="12,0" Margin="6,0,0,0" Click="OnDelete" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-        <StackPanel Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="OK" Padding="16,6" Margin="0,0,8,0" IsDefault="True" Click="OnOk" />
-            <Button Content="Cancel" Padding="16,6" IsCancel="True" />
-        </StackPanel>
-    </Grid>
+                <!-- Right Profile Details Form -->
+                <Border Grid.Column="1" Style="{StaticResource InvertedCardStyle}" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource loc.profile-name}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,4" />
+                            <TextBox x:Name="NameBox" Style="{StaticResource DialogTextBoxStyle}" />
+
+                            <TextBlock Text="{DynamicResource loc.proxy-protocol}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,10,0,4" />
+                            <ComboBox x:Name="TypeCombo" Width="160" HorizontalAlignment="Left"
+                                      Style="{StaticResource DialogComboBoxStyle}" SelectionChanged="OnTypeChanged" />
+
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="90" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{DynamicResource loc.address-host}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,4" />
+                                    <TextBox x:Name="AddressBox" Style="{StaticResource DialogTextBoxStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{DynamicResource loc.Port}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,4" />
+                                    <TextBox x:Name="PortBox" Style="{StaticResource DialogTextBoxStyle}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="{DynamicResource loc.username-optional}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,10,0,4" />
+                            <TextBox x:Name="UserBox" Style="{StaticResource DialogTextBoxStyle}" />
+
+                            <TextBlock Text="{DynamicResource loc.password-optional}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,10,0,4" />
+                            <TextBox x:Name="PassBox" Style="{StaticResource DialogTextBoxStyle}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="84" Margin="0,0,8,0" IsCancel="True" />
+                    <Button Content="{DynamicResource loc.save}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Width="84" IsDefault="True" Click="OnOk" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
 </Window>

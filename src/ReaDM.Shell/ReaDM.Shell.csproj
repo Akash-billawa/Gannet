@@ -2,15 +2,34 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- TASK 0.99 / AD-F29-04: direct inbox WinRT toast API needs a Windows 10
+         19041+ TFM. No Microsoft.WindowsAppSDK package, no self-contained flag,
+         no AppxPackage MSBuild tasks (AD-F29-01 superseded by AD-F29-04). -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- TASK 0.71: stage the bundled engine tools into the dev/Release build
+         output so a locally-built Shell always has aria2c.exe beside it. The
+         installer (packaging\build-installer.ps1) stages the same three tools
+         into stage-app; keeping them here too means live DeskPet RPC readbacks
+         are never blocked by a missing aria2c.exe in bin\Release. Conditioned
+         on existence so a clean checkout without publish_out still builds. -->
+    <Content Include="..\..\publish_out\aria2c.exe" Link="aria2c.exe"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\publish_out\aria2c.exe')" />
+    <Content Include="..\..\publish_out\yt-dlp.exe" Link="yt-dlp.exe"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\publish_out\yt-dlp.exe')" />
+    <Content Include="..\..\publish_out\ffmpeg.exe" Link="ffmpeg.exe"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\publish_out\ffmpeg.exe')" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,5 +46,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ReaDM.Core\ReaDM.Core.csproj" />
   </ItemGroup>
+
 
 </Project>

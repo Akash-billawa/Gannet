@@ -49,6 +49,14 @@ internal static class Strings
 
     public static string Get(string key) => _catalog?.Get(key) ?? key;
 
+    /// <summary>
+    /// Localized value, or <paramref name="fallback"/> when no shipped locale
+    /// defines the key. Used by runtime-built lists (tool cards) whose source
+    /// text lives outside XAML and must still work before the catalog loads.
+    /// </summary>
+    public static string GetOr(string key, string fallback)
+        => _catalog?.TryGetValue(key) ?? fallback;
+
     public static string Format(string key, params object?[] args) =>
         _catalog?.Format(key, args) ?? key;
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -6,23 +7,65 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ReaDM.Core.Drop;
 using ReaDM.Core.Engine;
+using ReaDM.Core.Health;
 using ReaDM.Core.Grabber;
 using ReaDM.Core.Models;
 using ReaDM.Core.Scheduling;
+using ReaDM.Core.Security;
+using ReaDM.Core.SoakHarness;
+using ReaDM.Core.SpeedGraph;
+using ReaDM.Core.ToastPreferences;
+using ReaDM.Core.ToolbarResponsive;
+using ReaDM.Core.Ui;
 using ReaDM.Shell.Controls;
 
 namespace ReaDM.Shell;
 
 public partial class MainWindow : Window
 {
+    private static readonly IntegrityVerifier StagedFileFinalizer = new(new SafeFileGuard(), new MotwWriter());
     private readonly AppSettings _settings;
     private readonly DownloadManager _manager;
+    // TASK 0.72: read-only Observer/Journal bridge (records lifecycle events).
+    private ObserverService? _observer;
+    // TASK 0.73: Smart Magnet Resolver stack (Gate-routed, disposable-profile scoped).
+    private ResolverService? _resolver;
+    // TASK 0.74: per-torrent override stack (F8).
+    private OverrideService? _overrides;
+    // TASK 0.75: conflict detection linter (F10).
+    private LinterService? _linter;
+    // TASK 0.76: torrent doctor (F1).
+    private DoctorService? _doctor;
+    // TASK 0.77: intelligent download queue (F5).
+    private QueueService? _queue;
+    // TASK 0.78: live engine settings (F14).
+    private SettingsService? _liveSettings;
+    // TASK 0.96 (F26): per-row PropertyChanged("SpeedText") subscriptions, kept
+    // so they can be detached when a row is removed. Event-driven only — no
+    // DispatcherTimer and no periodic read of SpeedText anywhere.
+    private readonly Dictionary<DownloadRow, PropertyChangedEventHandler> _speedGraphRowHandlers = new();
+    private ReaDM.Shell.Views.SpeedGraphPanel? _speedGraphPanel;
+    // TASK 0.97 (F27 / PANEL-TOAST): the NEW toast preference panel. No existing
+    // UI state or AutomationId is rebound (AT-13).
+    private ReaDM.Shell.Views.ToastPreferencesPanel? _toastPreferencesPanel;
+    // TASK 0.98 (F28 / PANEL-SOAK): the NEW bounded final-soak panel. No existing
+    // UI state or AutomationId is rebound (AT-13).
+    private ReaDM.Shell.Views.SoakPanel? _soakPanel;
+    private readonly ReaDM.Shell.WatchFolderController _watchFolderController;
+    private volatile bool _torrentsReady = true;
+    // TASK 0.65: "the startup pass is finished" is a separate fact from
+    // "every legacy row reconciled". A finished pass that quarantined old rows
+    // must never block a new user-submitted magnet/.torrent.
+    private volatile bool _torrentRecoveryPassFinished;
+    private volatile bool _torrentRecoveryEngineAvailable = true;
+    private System.Threading.Tasks.Task<EngineRecoveryReport>? _torrentRecovery;
     private readonly DispatcherTimer _refreshTimer;
     private readonly System.ComponentModel.ICollectionView _view;
     // One flat navigation tag drives the list: "All", a category name, or
@@ -34,12 +77,15 @@ public partial class MainWindow : Window
     private List<NavigationItem> _queueNav = new();
     private TrayIconService? _tray;
     private DropTargetWindow? _dropTarget;
-    private bool _forceExit;
+    private bool _bypassCloseToTray;
+    private bool _bypassExitPrompt;
     private bool _windowHiddenToTray;
     private readonly Dictionary<DownloadRow, DownloadProgressDialog> _progressDialogs = new();
     private readonly Dictionary<DownloadRow, DownloadCompleteDialog> _completeDialogs = new();
-    private readonly HashSet<DownloadRow> _cancelDelete = new();
-    private readonly HashSet<DownloadRow> _cancelRemove = new();
+    // Rows whose cancel was requested with file disposal attached: remember
+    // the requested mode until the row reaches a terminal state, then delete
+    // per the 3-choice mode (TASK 0.55 / Feature F14).
+    private readonly Dictionary<DownloadRow, ReaDM.Core.Engine.RowDeleteCleanupMode> _cancelDispose = new();
     // The row whose ⋯ button (or right-click) opened the menu. Kept apart from
     // SelectedItem so a multi-selection survives a right-click on a member.
     private DownloadRow? _rowMenuRow;
@@ -54,10 +100,19 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _offlineRewriteTimer;
     // In-canvas temporal matrix state. The week always starts on Monday.
     private readonly DispatcherTimer _scheduleClockTimer;
+    // TASK 0.52 (Feature F11 / B3): Speed schedule (one-minute evaluation) timer.
+    private readonly DispatcherTimer _speedScheduleTimer = null!;
+    private readonly ReaDM.Core.Engine.TorrentSpeedScheduleController _speedSchedule = new();
+    private bool _speedScheduleStartupEvalDone;
+    private bool _speedScheduleTickRunning;
     private DateTime _scheduleWeekStart = WeekStartFor(DateTime.Today);
     private bool _scheduleViewActive;
     // One modeless Grabber window per project, keyed by project id.
     private readonly Dictionary<string, GrabberDialog> _grabberWindows = new(StringComparer.OrdinalIgnoreCase);
+    // WP-M3b: live Core power/scheduler wiring — WM_POWERBROADCAST wake hook,
+    // 60 s cancellable countdown overlay and calm startup/missed-run banners.
+    private HwndSource? _powerHwndSource;
+    private Views.PowerActionCountdownWindow? _powerCountdownWindow;
     private bool DialogUiEnabled => !App.SmokeMode || App.DialogSmoke;
 
     public MainWindow()
@@ -72,6 +127,70 @@ public partial class MainWindow : Window
         RestoreWindowPlacement();
         CategoryTaxonomy.SetUserCategories(_settings.CategoryTree);
         _manager = new DownloadManager(() => _settings, Persist, s => s.Save(), allowEmpty => Persist(allowEmpty));
+        // TASK 0.59 (Feature F18 / C3): watch folder for .torrent files.
+        // Reads saved settings live; Reconfigured at the end of OnLoaded
+        // (after store restore) and on every SettingsDialog save.
+        _watchFolderController = new ReaDM.Shell.WatchFolderController(_manager, () => _settings, Dispatcher);
+        // TASK 0.42 (Feature F1 / A1): the engine spawns lazily with the current
+        // profile's startup settings; register them before the first spawn so
+        // the running engine is byte-identical to the snapshot the settings
+        // surface diffs against.
+        SharedAria2Engine.RecordStartupSettings(_settings.Torrents);
+        // TASK 0.57 (Feature F16 / C1, spec - "Separate Torrent Engine Process"):
+        // TEST-MODE-ONLY hook for live verification: with
+        // ReaDM_TEST_HTTP_ENGINE_ON_START=1 the HTTP engine spawns eagerly
+        // right after the torrent engine's startup settings register, so a
+        // disposable test run can exercise both engine slots side by side.
+        // Inert in production (never a spawn path there) and inert in test
+        // mode without the env var.
+        if (ReaDM.Core.Engine.ProfileRoot.TestModeEnabled
+            && string.Equals(Environment.GetEnvironmentVariable("ReaDM_TEST_HTTP_ENGINE_ON_START"), "1", StringComparison.Ordinal))
+        {
+            try
+            {
+                _ = SharedAria2Engine.EnsureHttpEngineStartedAsync();
+                try { DownloadStore.Audit("engine-test-hook: role=http on-start hook fired env-var=ReaDM_TEST_HTTP_ENGINE_ON_START"); } catch { }
+            }
+            catch { }
+        }
+
+        // TASK 0.57 (Feature F16 / C1): second, independent TEST-MODE-ONLY
+        // restart hook. ReaDM_TEST_ENGINE_RESTART_ON_START=torrent|http
+        // makes BOTH engines spawn eagerly at startup (so the independence
+        // proof has both lanes alive), then restarts exactly that slot. The
+        // spec's v2 gate: pid_before/pid_after differ for the restarted role
+        // only. Inert in production; inert without the env var.
+        var restartLane = Environment.GetEnvironmentVariable("ReaDM_TEST_ENGINE_RESTART_ON_START");
+        if (ReaDM.Core.Engine.ProfileRoot.TestModeEnabled
+            && (restartLane == "torrent" || restartLane == "http"))
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    // Spawn both slots deterministically so independence can be proven.
+                    try
+                    {
+                        await Task.WhenAll(
+                            SharedAria2Engine.EnsureHttpEngineStartedAsync(),
+                            SharedAria2Engine.GetAsync(ReaDM.Core.Engine.Aria2EngineRole.Torrent))
+                            .ConfigureAwait(false);
+                    }
+                    catch { }
+                    await Task.Delay(1500).ConfigureAwait(false); // let the engines warm up
+                    if (restartLane == "torrent")
+                    {
+                        await SharedAria2Engine.RestartTorrentEngineAsync("test-hook").ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await SharedAria2Engine.RestartHttpEngineAsync("test-hook").ConfigureAwait(false);
+                    }
+                    try { DownloadStore.Audit($"engine-test-hook: role={restartLane} restart-on-start hook fired"); } catch { }
+                }
+                catch (Exception ex) { try { DownloadStore.Audit($"engine-test-hook: role={restartLane} error={ex.Message}"); } catch { } }
+            });
+        }
         _view = System.Windows.Data.CollectionViewSource.GetDefaultView(_manager.Rows);
         _view.Filter = FilterRows;
         Downloads.ItemsSource = _view;
@@ -84,6 +203,16 @@ public partial class MainWindow : Window
         ApplyTableSort();
         InitializeQueueScheduler();
         InitializeGrabberScheduler();
+        _completionActions = new CompletionActionDispatcher(
+            Dispatcher,
+            _manager,
+            ShowCompleteDialogHandler,
+            CheckShutdownOnCompletionHandler,
+            QueueGrabberOfflineRewriteHandler,
+            RegisterQuotaBytesHandler,
+            InvokeCompletionExtrasHandler,
+            InvokeAfterDownloadOpenHandler);
+        _completionActions.Start();
         RebuildTree();
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         _refreshTimer.Tick += OnRefreshTick;
@@ -95,9 +224,29 @@ public partial class MainWindow : Window
             if (_scheduleViewActive) ScheduleGrid.Now = DateTime.Now;
         };
         _scheduleClockTimer.Start();
+        // TASK 0.52 (Feature F11 / B3): one-minute Speed schedule evaluation
+        // timer (Page 16). Evaluates the local-time window, flips the status
+        // chip and pushes the overall pair only when it changed.
+        _speedScheduleTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
+        _speedScheduleTimer.Tick += (_, _) => _ = OnSpeedScheduleTickAsync("timer-tick");
+        _speedScheduleTimer.Start();
         ScheduleGrid.BlockClicked += OnScheduleBlockClicked;
         ScheduleGrid.PaintedSlotsChanged += OnSchedulePaintedSlotsChanged;
         PreviewKeyDown += OnWindowKeyDown;
+        SizeChanged += OnWindowSizeChanged;
+        // TASK 0.95 (F17 / AD-95-01): the ONLY new adaptation trigger. The handler
+        // calls the EXISTING UpdateHeaderResponsiveLayout/ApplyToolbar path — no
+        // new layout engine, no theme engine, no polling loop (G1/G2/G11).
+        DpiChanged += OnWindowDpiChanged;
+        ClipboardCapturePopup.SiteExcludedHook = host =>
+        {
+            if (!_settings.CaptureRules.ExcludedSites.Contains(host, StringComparer.OrdinalIgnoreCase))
+            {
+                _settings.CaptureRules.ExcludedSites.Add(host);
+                _settings.Save();
+            }
+            ShowToast($"Excluded {host} from clipboard capture", "🚫");
+        };
         InitTray();
         if (_settings.DropTargetVisible)
         {
@@ -105,12 +254,27 @@ public partial class MainWindow : Window
         }
     }
 
-    // Re-renders every string this window builds in code after the user
-    // changes language in Options. XAML attributes update through the merged
-    // resource dictionary; these projections need an explicit refresh.
+    // Durable completion outbox + dispatcher for torrent completion actions.
+    // Started during window construction; rows enqueue intents at payload
+    // completion and the dispatcher executes them on the UI thread.
+    private CompletionActionDispatcher? _completionActions;
+
+    private static bool IsTorrentLifecycleRow(DownloadRow row)
+    {
+        if (row.StreamType == "torrent") return true;
+        if (!string.IsNullOrWhiteSpace(row.TorrentInfoHash)) return true;
+        if (string.Equals(row.Category, "Torrents", StringComparison.OrdinalIgnoreCase)) return true;
+        if (row.FileNameText.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)) return true;
+        return row.Url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)
+            || ReaDM.Core.Engine.MagnetLink.IsMagnet(row.Url);
+    }
+
     private void OnUiLanguageChanged()
     {
         SearchBox.Tag = Strings.Get("search-placeholder");
+        // Tool cards are built in code, so they need an explicit rebuild when
+        // the locale changes; XAML surfaces update through DynamicResource.
+        BuildToolsPage();
         foreach (var row in _manager.Rows) row.RefreshUi();
         RebuildTree();
         UpdateSortLabel();
@@ -126,7 +290,7 @@ public partial class MainWindow : Window
     {
         _tray = new TrayIconService(_settings.DropTargetVisible, _settings.CloseToTray);
         _tray.ShowRequested += ShowFromTray;
-        _tray.QuitRequested += () => QuitApp(force: true);
+        _tray.QuitRequested += () => QuitApp(force: false);
         _tray.DropTargetToggled += ToggleDropTarget;
         _tray.CloseToTrayToggled += value =>
         {
@@ -148,8 +312,9 @@ public partial class MainWindow : Window
 
     internal void QuitApp(bool force)
     {
-        if (force) _forceExit = true;
-        Application.Current.Shutdown();
+        _bypassCloseToTray = true;
+        if (force) _bypassExitPrompt = true;
+        Close();
     }
 
     // --- Floating drop basket (M13) ----------------------------------------
@@ -257,6 +422,8 @@ public partial class MainWindow : Window
         _ => Strings.Get("default")
     };
 
+    private readonly Dictionary<string, (string Id, bool Asc)> _sortPerCategory = new(StringComparer.OrdinalIgnoreCase);
+
     private void UpdateSortLabel()
     {
         if (SortButtonLabel is null) return;
@@ -264,6 +431,21 @@ public partial class MainWindow : Window
         SortButtonLabel.Text = _tableSort is { } sort
             ? $"{SortLabel(id)} {(sort.Asc ? "\u2191" : "\u2193")}"
             : Strings.Get("default");
+
+        if (SortButton is not null)
+        {
+            SortButton.ToolTip = _tableSort is { } s
+                ? $"Sorted by {SortLabel(s.Id)} ({(s.Asc ? "ascending" : "descending")})"
+                : Strings.Get("sort-downloads");
+        }
+
+        // Update table column header sort indicators
+        UpdateSortIndicator(SortIndicator_file, "file", id, _tableSort?.Asc);
+        UpdateSortIndicator(SortIndicator_status, "status", id, _tableSort?.Asc);
+        UpdateSortIndicator(SortIndicator_size, "size", id, _tableSort?.Asc);
+        UpdateSortIndicator(SortIndicator_speed, "speed", id, _tableSort?.Asc);
+        UpdateSortIndicator(SortIndicator_lastatt, "lastatt", id, _tableSort?.Asc);
+
         if (SortButton?.ContextMenu is not { } menu) return;
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
@@ -271,6 +453,36 @@ public partial class MainWindow : Window
             item.IsChecked = tag == "none" ? _tableSort is null
                 : string.Equals(tag, id, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    private static void UpdateSortIndicator(TextBlock? indicator, string colId, string? activeId, bool? asc)
+    {
+        if (indicator is null) return;
+        if (string.Equals(colId, activeId, StringComparison.OrdinalIgnoreCase) && asc.HasValue)
+        {
+            indicator.Text = asc.Value ? "▲" : "▼";
+            indicator.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            indicator.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnColumnHeaderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string colId) return;
+        var asc = true;
+        if (_tableSort is { } current && string.Equals(current.Id, colId, StringComparison.OrdinalIgnoreCase))
+        {
+            asc = !current.Asc;
+        }
+        _tableSort = (colId, asc);
+        if (!string.IsNullOrEmpty(_categoryFilter))
+        {
+            _sortPerCategory[_categoryFilter] = _tableSort.Value;
+        }
+        ApplyTableSort();
     }
 
     internal void ApplyTableSort()
@@ -330,38 +542,59 @@ public partial class MainWindow : Window
         var categories = new List<NavigationItem>
         {
             CreateNavItem(Strings.Get("all-categories"), "All", CategoryGlyphs.All, CategoryGlyphs.AccentFor("All")),
+            CreateNavItem("General", "General", CategoryGlyphs.Custom, "#9CA3AF"),
             CreateNavItem(Strings.Get("nav-compressed"), "Compressed", CategoryGlyphs.Compressed, CategoryGlyphs.AccentFor("Compressed")),
             CreateNavItem(Strings.Get("nav-documents"), "Documents", CategoryGlyphs.Documents, CategoryGlyphs.AccentFor("Documents")),
-            CreateNavItem(Strings.Get("nav-music"), "Music", CategoryGlyphs.Music, CategoryGlyphs.AccentFor("Music")),
-            CreateNavItem(Strings.Get("nav-programs"), "Programs", CategoryGlyphs.Programs, CategoryGlyphs.AccentFor("Programs")),
-            CreateNavItem(Strings.Get("nav-video"), "Video", CategoryGlyphs.Video, CategoryGlyphs.AccentFor("Video"))
+            CreateNavItem(Strings.Get("nav-music"), "Music", CategoryGlyphs.Audio, CategoryGlyphs.AccentFor("Music")),
+            CreateNavItem(Strings.Get("nav-video"), "Video", CategoryGlyphs.Videos, CategoryGlyphs.AccentFor("Video")),
+            CreateNavItem(Strings.Get("nav-programs"), "Programs", CategoryGlyphs.Installers, CategoryGlyphs.AccentFor("Programs"))
         };
 
-        // User-defined categories render between the built-ins and Grabber
-        // Projects. Names are unique and may not shadow a built-in lane, since
-        // rows only carry the category name as their filter key.
+        var extraCategories = new HashSet<string>(
+            _settings.LibraryAdditionalCategories ?? [], StringComparer.OrdinalIgnoreCase);
+
         var usedCategoryNames = new HashSet<string>(
             categories.Select(c => c.Tag), StringComparer.OrdinalIgnoreCase)
         {
-            "General",
             "Grabber",
             "All Categories",
-            "Grabber Projects"
+            "Grabber Projects",
+            "Audio",
+            "Installers",
+            "Other",
+            "Videos"
         };
         foreach (var category in _settings.CategoryTree)
         {
             var name = category.Name?.Trim();
             if (string.IsNullOrEmpty(name) || name.StartsWith("Q:", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!extraCategories.Contains(name)) continue;
             if (!usedCategoryNames.Add(name)) continue;
             categories.Add(CreateNavItem(name, name, CategoryGlyphs.Custom, "#9CA3AF"));
         }
 
-        categories.Add(CreateGrabberHeaderItem());
-        foreach (var project in _settings.GrabberProjects
-                     .Where(project => !string.IsNullOrWhiteSpace(project.Id))
-                     .OrderBy(project => project.Name, StringComparer.OrdinalIgnoreCase))
+        // Include any category actively present in existing rows so they remain reachable in rail
+        foreach (var row in _manager.Rows)
         {
-            categories.Add(CreateGrabberProjectItem(project));
+            var cat = row.Category?.Trim();
+            if (string.IsNullOrEmpty(cat)) continue;
+            if (usedCategoryNames.Add(cat))
+            {
+                var glyph = CategoryGlyphs.For(cat);
+                var accent = CategoryGlyphs.AccentFor(cat);
+                categories.Add(CreateNavItem(cat, cat, glyph, accent));
+            }
+        }
+
+        if (extraCategories.Contains("Grabber Projects"))
+        {
+            categories.Add(CreateGrabberHeaderItem());
+            foreach (var project in _settings.GrabberProjects
+                         .Where(project => !string.IsNullOrWhiteSpace(project.Id))
+                         .OrderBy(project => project.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                categories.Add(CreateGrabberProjectItem(project));
+            }
         }
 
         var queues = new List<NavigationItem>
@@ -387,7 +620,7 @@ public partial class MainWindow : Window
             QueueView.ItemsSource = queues;
 
             var queueItem = queues.FirstOrDefault(i =>
-                string.Equals(i.Tag, previousTag, StringComparison.Ordinal));
+                string.Equals(i.Tag, previousTag, StringComparison.OrdinalIgnoreCase));
             if (queueItem is { })
             {
                 QueueView.SelectedItem = queueItem;
@@ -397,7 +630,7 @@ public partial class MainWindow : Window
             else
             {
                 var categoryItem = categories.FirstOrDefault(i =>
-                    string.Equals(i.Tag, previousTag, StringComparison.Ordinal)) ?? categories[0];
+                    string.Equals(i.Tag, previousTag, StringComparison.OrdinalIgnoreCase)) ?? categories[0];
                 CategoryView.SelectedItem = categoryItem;
                 QueueView.SelectedIndex = -1;
                 _categoryFilter = categoryItem.Tag;
@@ -555,14 +788,44 @@ public partial class MainWindow : Window
     private void DeleteQueue(string queueName)
     {
         if (string.Equals(queueName, "General", StringComparison.Ordinal)) return;
-        StopQueueNow(queueName, manual: true);
         var rows = _manager.Rows.Where(r => string.Equals(r.Queue, queueName, StringComparison.Ordinal)).ToList();
+
+        if (!App.SmokeMode)
+        {
+            var prompt = new ConfirmPromptDialog(
+                "Delete Queue",
+                $"Are you sure you want to delete queue '{queueName}'?",
+                $"Downloads in this queue ({rows.Count}) will be moved to the 'General' queue.",
+                confirmText: "Delete Queue",
+                cancelText: "Cancel",
+                isDestructive: true
+            ) { Owner = this };
+
+            if (prompt.ShowDialog() != true) return;
+        }
+
+        StopQueueNow(queueName, manual: true);
         if (rows.Count > 0) _manager.SetQueue(rows, "General");
         _settings.Queues.RemoveAll(q => string.Equals(q.Name, queueName, StringComparison.Ordinal));
         _settings.NamedQueues.RemoveAll(n => string.Equals(n, queueName, StringComparison.Ordinal));
         _queueRuntime.Remove(queueName);
         _settings.Save();
         RebuildTree();
+        StatusLine.Text = $"Deleted queue '{queueName}'. Rows moved to General.";
+
+        var oldRows = rows.ToList();
+        ShowUndoToast($"Deleted queue '{queueName}'", "📁", () =>
+        {
+            if (!_settings.Queues.Any(q => string.Equals(q.Name, queueName, StringComparison.OrdinalIgnoreCase)))
+            {
+                _settings.Queues.Add(new QueueDefinition { Name = queueName });
+                _settings.NamedQueues.Add(queueName);
+                _settings.Save();
+            }
+            if (oldRows.Count > 0) _manager.SetQueue(oldRows, queueName);
+            RebuildTree();
+            StatusLine.Text = $"Restored queue '{queueName}'.";
+        });
     }
 
     private bool FilterRows(object item)
@@ -584,6 +847,18 @@ public partial class MainWindow : Window
         {
             return row.SourceProject.Length > 0;
         }
+        if (string.Equals(_categoryFilter, "Music", StringComparison.OrdinalIgnoreCase) || string.Equals(_categoryFilter, "Audio", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(row.Category, "Music", StringComparison.OrdinalIgnoreCase) || string.Equals(row.Category, "Audio", StringComparison.OrdinalIgnoreCase);
+        }
+        if (string.Equals(_categoryFilter, "Programs", StringComparison.OrdinalIgnoreCase) || string.Equals(_categoryFilter, "Installers", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(row.Category, "Programs", StringComparison.OrdinalIgnoreCase) || string.Equals(row.Category, "Installers", StringComparison.OrdinalIgnoreCase);
+        }
+        if (string.Equals(_categoryFilter, "General", StringComparison.OrdinalIgnoreCase) || string.Equals(_categoryFilter, "Other", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(row.Category, "General", StringComparison.OrdinalIgnoreCase) || string.Equals(row.Category, "Other", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(row.Category);
+        }
         return string.Equals(row.Category, _categoryFilter, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -592,20 +867,29 @@ public partial class MainWindow : Window
         {
             "Unfinished" => row.State != DownloadState.Completed,
             "Finished" => row.State == DownloadState.Completed,
+            "Downloading" => row.State is DownloadState.Running or DownloadState.Probing,
+            "Paused" => row.State == DownloadState.Paused,
+            "Queued" => row.State == DownloadState.Queued,
+            "Failed" => row.State == DownloadState.Error,
             _ => true
         };
 
-    // Toolbar search: one case-insensitive substring across the row's identity
-    // fields (file name, URL, description, category and queue lane); combined
-    // with the active navigation lane and status segment rather than replacing
-    // them.
+    // Toolbar search: matches file name, URL, target path, status, description, category, and queue
     private string _searchText = "";
 
     private bool MatchesSearch(DownloadRow row)
     {
         if (_searchText.Length == 0) return true;
-        var haystack = string.Concat(row.FileNameText, "\n", row.Url, "\n", row.Description ?? "",
-            "\n", row.Category, "\n", row.Queue);
+        var haystack = string.Concat(
+            row.FileNameText, "\n",
+            row.Url, "\n",
+            row.TargetPath, "\n",
+            row.State.ToString(), "\n",
+            row.StateLabel, "\n",
+            row.TimelineText, "\n",
+            row.Description ?? "", "\n",
+            row.Category, "\n",
+            row.Queue);
         return haystack.Contains(_searchText, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -642,22 +926,37 @@ public partial class MainWindow : Window
         UpdateViewState();
     }
 
-    // Counts follow the search/status slice so the rail stays a live summary,
-    // not a stale total. One pass over the model feeds both lists.
+    // Counts reflect the full dataset, independent of transient search query/status filter.
     private void UpdateNavigationCounts()
     {
         if (_categoryNav.Count == 0 && _queueNav.Count == 0) return;
         var byCategory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var byQueue = new Dictionary<string, int>(StringComparer.Ordinal);
+        var byQueue = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var byProject = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var total = 0;
         var grabberTotal = 0;
         foreach (var row in _manager.Rows)
         {
-            if (!MatchesSearch(row) || !MatchesStatus(row)) continue;
             total++;
-            byCategory[row.Category] = byCategory.GetValueOrDefault(row.Category) + 1;
-            byQueue[row.Queue] = byQueue.GetValueOrDefault(row.Queue) + 1;
+            var cat = string.IsNullOrWhiteSpace(row.Category) ? "General" : row.Category;
+            byCategory[cat] = byCategory.GetValueOrDefault(cat) + 1;
+            if (string.Equals(cat, "Audio", StringComparison.OrdinalIgnoreCase))
+                byCategory["Music"] = byCategory.GetValueOrDefault("Music") + 1;
+            else if (string.Equals(cat, "Music", StringComparison.OrdinalIgnoreCase))
+                byCategory["Audio"] = byCategory.GetValueOrDefault("Audio") + 1;
+
+            if (string.Equals(cat, "Installers", StringComparison.OrdinalIgnoreCase))
+                byCategory["Programs"] = byCategory.GetValueOrDefault("Programs") + 1;
+            else if (string.Equals(cat, "Programs", StringComparison.OrdinalIgnoreCase))
+                byCategory["Installers"] = byCategory.GetValueOrDefault("Installers") + 1;
+
+            if (string.Equals(cat, "Other", StringComparison.OrdinalIgnoreCase))
+                byCategory["General"] = byCategory.GetValueOrDefault("General") + 1;
+            else if (string.Equals(cat, "General", StringComparison.OrdinalIgnoreCase))
+                byCategory["Other"] = byCategory.GetValueOrDefault("Other") + 1;
+
+            var q = string.IsNullOrWhiteSpace(row.Queue) ? "General" : row.Queue;
+            byQueue[q] = byQueue.GetValueOrDefault(q) + 1;
             if (row.SourceProject.Length > 0)
             {
                 byProject[row.SourceProject] = byProject.GetValueOrDefault(row.SourceProject) + 1;
@@ -680,7 +979,7 @@ public partial class MainWindow : Window
         }
         foreach (var item in _queueNav)
         {
-            item.Count = byQueue.GetValueOrDefault(item.QueueName);
+            item.Count = byQueue.GetValueOrDefault(item.QueueName ?? item.Tag);
         }
     }
 
@@ -736,26 +1035,63 @@ public partial class MainWindow : Window
         {
             EmptyStateTitle.Text = Strings.Get("nothing-here-yet");
             EmptyStateBody.Text = Strings.Get("empty-no-downloads");
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("add-url");
         }
         else if (_searchText.Length > 0)
         {
             EmptyStateTitle.Text = Strings.Get("empty-no-matches");
             EmptyStateBody.Text = Strings.Format("empty-nothing-matches-query", _searchText);
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = "Clear Search";
+        }
+        else if (_statusFilter != "All")
+        {
+            EmptyStateTitle.Text = $"No {_statusFilter.ToLowerInvariant()} downloads";
+            EmptyStateBody.Text = $"No downloads match the '{_statusFilter}' filter in this view.";
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = "Show All Downloads";
         }
         else if (string.Equals(_statusFilter, "Finished", StringComparison.Ordinal))
         {
             EmptyStateTitle.Text = Strings.Get("empty-nothing-finished");
             EmptyStateBody.Text = Strings.Get("empty-completed-here");
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("add-url");
         }
         else if (string.Equals(_statusFilter, "Unfinished", StringComparison.Ordinal))
         {
             EmptyStateTitle.Text = Strings.Get("empty-all-caught-up");
             EmptyStateBody.Text = Strings.Get("empty-nothing-queued");
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("add-url");
+        }
+        else if (!_categoryFilter.StartsWith("Q:", StringComparison.Ordinal)
+                 && !_categoryFilter.StartsWith("G:", StringComparison.Ordinal)
+                 && !string.Equals(_categoryFilter, "Grabber", StringComparison.Ordinal)
+                 && !string.Equals(_categoryFilter, "All", StringComparison.Ordinal))
+        {
+            EmptyStateTitle.Text = Strings.Format("empty-category-title", CurrentNavLabel());
+            EmptyStateBody.Text = Strings.Get("empty-category-body");
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("add-url");
         }
         else
         {
             EmptyStateTitle.Text = Strings.Get("empty-nothing-view");
             EmptyStateBody.Text = Strings.Get("empty-try-another");
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("add-url");
+        }
+    }
+
+    private void OnEmptyStateAction(object sender, RoutedEventArgs e)
+    {
+        if (_searchText.Length > 0)
+        {
+            SearchBox.Text = "";
+            SearchBox.Focus();
+        }
+        else if (_statusFilter != "All")
+        {
+            AllStatusFilter.IsChecked = true;
+        }
+        else
+        {
+            OnAddUrl(sender, e);
         }
     }
 
@@ -804,7 +1140,14 @@ public partial class MainWindow : Window
             {
                 RowMenu.Items.Add(RowMenuItem("View torrent contents", OnViewTorrentContents));
             }
+            if (IsExtractableMedia(row.TargetPath, row.FileNameText))
+            {
+                RowMenu.Items.Add(RowMenuItem("Extract Audio to MP3…", OnExtractAudioFromRow));
+            }
             RowMenu.Items.Add(RowMenuItem("Properties…", OnProperties));
+            AddTrackersMenuItemIfApplicable(RowMenu, row);
+            AddTorrentOverridesMenuItemIfApplicable(RowMenu, row);
+            AddInspectorMenuItemIfApplicable(RowMenu, row);
             RowMenu.Items.Add(new Separator());
             RowMenu.Items.Add(RowMenuItem("Remove from list", OnRemove, "Del"));
             RowMenu.Items.Add(RowMenuItem("Delete file from disk", OnDeleteFileFromDisk,
@@ -814,12 +1157,25 @@ public partial class MainWindow : Window
 
         // Template B - live, paused, queued, probing and error rows. Pause,
         // Resume and Retry already live beside the trigger on the row itself.
+        // TASK 0.53 (Feature F12 / B6): a Stalled or Error row gets its explicit Retry
+        // entry first (spec: RowMenu_RetryStalled, enabled when the row is Stalled/Error).
+        if (row.State is DownloadState.Stalled or DownloadState.Error)
+        {
+            var retryItem = RowMenuItem("Retry", OnRowRetryMenuClick);
+            retryItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_RetryStalled");
+            System.Windows.Automation.AutomationProperties.SetName(retryItem, "Retry");
+            RowMenu.Items.Add(retryItem);
+        }
         RowMenu.Items.Add(RowMenuItem("Refresh download address…", OnRefreshAddress));
         RowMenu.Items.Add(RowMenuItem("Connections…", OnShowConnections));
         RowMenu.Items.Add(BuildMoveToQueueMenu(row));
         RowMenu.Items.Add(RowMenuItem("Copy referrer URL", OnCopyReferrerMenu,
             enabled: row.HasReferrer));
         RowMenu.Items.Add(RowMenuItem("Properties…", OnProperties));
+        AddTrackersMenuItemIfApplicable(RowMenu, row);
+        AddTorrentOverridesMenuItemIfApplicable(RowMenu, row);
+        AddInspectorMenuItemIfApplicable(RowMenu, row);
+        RowMenu.Items.Add(RowMenuItem("Select all in view", (_, _) => Downloads.SelectAll(), "Ctrl+A"));
         RowMenu.Items.Add(new Separator());
         RowMenu.Items.Add(RowMenuItem("Cancel & remove", OnRemove, "Del"));
         RowMenu.Items.Add(RowMenuItem("Delete partial file", OnDeleteFileFromDisk,
@@ -827,7 +1183,7 @@ public partial class MainWindow : Window
     }
 
     private static MenuItem RowMenuItem(string header, RoutedEventHandler click,
-        string? gesture = null, bool destructive = false, bool enabled = true)
+        string? gesture = null, bool destructive = false, bool enabled = true, string? tooltip = null)
     {
         var item = new MenuItem
         {
@@ -835,9 +1191,242 @@ public partial class MainWindow : Window
             InputGestureText = gesture ?? string.Empty,
             IsEnabled = enabled
         };
+        if (tooltip is not null) item.ToolTip = tooltip;
         if (destructive) item.Tag = "destructive";
         item.Click += click;
         return item;
+    }
+
+    // D-011 (AT-06 "Add trackers where permitted"): show the per-torrent
+    // "Add trackers" action only for torrent rows. Private torrents never
+    // receive tracker overrides - the action renders disabled with the
+    // refusal reason as a tooltip, so no trackers are ever merged for
+    // private rows even if the menu is rebuilt or focused programmatically.
+    private void AddTrackersMenuItemIfApplicable(ContextMenu menu, DownloadRow row)
+    {
+        if (!IsTorrentRowForTrackerMerge(row)) return;
+        MenuItem item;
+        if (row.TorrentIsPrivate)
+        {
+            item = RowMenuItem("Add trackers…", OnAddTrackersMenu, enabled: false,
+                tooltip: "Private torrents do not receive tracker overrides.");
+        }
+        else
+        {
+            item = RowMenuItem("Add trackers…", OnAddTrackersMenu);
+        }
+        item.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, "Add Trackers");
+        menu.Items.Add(item);
+    }
+
+    // TASK 0.51 (Feature F10 / B2): per-torrent override editor + bulk edit.
+    // Shown only for torrent rows. The bulk-edit action enables whenever
+    // two or more TORRENT rows are currently selected (AT-15).
+    private void AddTorrentOverridesMenuItemIfApplicable(ContextMenu menu, DownloadRow row)
+    {
+        if (!IsTorrentRowForTrackerMerge(row)) return;
+        var overridesItem = RowMenuItem("Torrent overrides...", OnTorrentOverridesMenu);
+        overridesItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "TorrentRowOverridesMenuItem");
+        System.Windows.Automation.AutomationProperties.SetName(overridesItem, "Torrent overrides");
+        menu.Items.Add(overridesItem);
+
+        var selectedTorrents = SelectedRows().Count(r => IsTorrentRowForTrackerMerge(r));
+        var bulkItem = RowMenuItem("Bulk edit torrents...", OnTorrentBulkEditMenu,
+            enabled: selectedTorrents >= 2,
+            tooltip: selectedTorrents >= 2
+                ? $"Apply the same overrides to the {selectedTorrents} selected torrents"
+                : "Select at least two torrents to bulk edit");
+        bulkItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "TorrentBulkEditMenuItem");
+        System.Windows.Automation.AutomationProperties.SetName(bulkItem, "Bulk edit torrents");
+        menu.Items.Add(bulkItem);
+    }
+
+    // TASK 0.58 (Feature F17 / C2, spec - "Peer and Tracker Inspector UI"):
+    // row context-menu entry "Inspect peers & trackers..." opening the
+    // read-only inspector surface. Torrent/magnet rows only; same pattern as
+    // the overrides menu item (spec: AutomationId RowMenu_InspectPeersTrackers,
+    // Name "Inspect peers and trackers").
+    private void AddInspectorMenuItemIfApplicable(ContextMenu menu, DownloadRow row)
+    {
+        if (!IsTorrentRowForTrackerMerge(row)) return;
+        var inspectorItem = RowMenuItem("Inspect peers & trackers...", OnInspectPeersTrackersMenu);
+        inspectorItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_InspectPeersTrackers");
+        System.Windows.Automation.AutomationProperties.SetName(inspectorItem, "Inspect peers and trackers");
+        menu.Items.Add(inspectorItem);
+    }
+
+    // TASK 0.58 (Feature F17 / C2, spec - "Peer and Tracker Inspector UI"):
+    // opens TorrentInspectorDialog for the menu's torrent row. Read-only;
+    // the inspector's own "Add trackers..." re-enters the same row-scoped
+    // flow the row menu uses.
+    private async void OnInspectPeersTrackersMenu(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        if (!IsTorrentRowForTrackerMerge(row)) return;
+
+        var settings = _settings?.Torrents ?? new ReaDM.Core.Engine.TorrentSettings();
+        var target = row;
+        var inspector = new TorrentInspectorDialog(
+            row, settings,
+            () => AddTrackersForRowAsync(target))
+        {
+            Owner = this
+        };
+        inspector.ShowDialog();
+        await Task.CompletedTask.ConfigureAwait(true);
+    }
+
+    private static bool IsTorrentRowForTrackerMerge(DownloadRow row)
+        => row.StreamType == "torrent" || ReaDM.Core.Engine.MagnetLink.IsMagnet(row.Url);
+
+    // Working-copy safety (D-035 lesson): mutate ONLY the targeted row's
+    // TorrentTrackers collection. Never reads or writes the global settings
+    // working copy; never touches other rows or unrelated row state.
+    private async void OnAddTrackersMenu(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        if (!IsTorrentRowForTrackerMerge(row)) return;
+        await AddTrackersForRowAsync(row).ConfigureAwait(true);
+    }
+
+    // TASK 0.54 / 0.58: row-scoped add-trackers flow (menu + inspector dialog
+    // button). Private torrents never receive tracker overrides - the status
+    // line shows the refusal reason; AddTrackersDialog is only opened for
+    // public/unflagged rows.
+    private async Task AddTrackersForRowAsync(DownloadRow row)
+    {
+        if (row.TorrentIsPrivate)
+        {
+            StatusLine.Text = "Private torrents do not receive tracker overrides.";
+            return;
+        }
+
+        var dialog = new AddTrackersDialog { Owner = this };
+        // TASK 0.54 (Feature F13 / B7): the effective announce tiers, live
+        // from tellStatus when the row is attached, else computed from the
+        // cached descriptor + current settings. Shown before the operator
+        // edits anything; aria2 never reports per-tracker health.
+        var tiersText = await ComputeEffectiveTiersSummaryAsync(row).ConfigureAwait(true);
+        dialog.SetEffectiveTiers(tiersText);
+        if (dialog.ShowDialog() != true || dialog.Trackers is not { Count: > 0 } added) return;
+
+        // Merge with what the row already carries (magnet tr= list is
+        // engine-side; the row collection is the persisted operator copy).
+        // Case-insensitive dedup, existing first, invalid lines skipped.
+        row.TorrentTrackers = ReaDM.Core.Engine.TorrentTrackers.Merge(row.TorrentTrackers, added);
+        Persist();
+
+        // Live engine propagation is best-effort; the persisted row state
+        // carries the trackers into the next engine job submission either
+        // way. Never block the UI thread on the engine round-trip.
+        _ = PropagateTrackersToEngineAsync(row);
+
+        StatusLine.Text = $"Trackers saved for this torrent ({row.TorrentTrackers.Count} listed).";
+    }
+
+    // TASK 0.54 (Feature F13 / B7): the effective announce tier structure,
+    // parsed from the live engine when the row has an attached GID
+    // (bittorrent.announceList), else computed from the cached descriptor
+    // (TASK 0.34) + current exclusion/fallback settings exactly as aria2
+    // composes them. Header line never claims a tracker is healthy or broken.
+    private async Task<string> ComputeEffectiveTiersSummaryAsync(DownloadRow row)
+    {
+        var caption = ReaDM.Core.Engine.TorrentEffectiveTiers.EffectiveTiersCaption;
+        try
+        {
+            var engine = SharedAria2Engine.TryGet();
+            if (engine is not null && !string.IsNullOrWhiteSpace(row.Aria2Gid))
+            {
+                var status = await engine.TellStatusAsync(row.Aria2Gid).ConfigureAwait(true);
+                var live = ReaDM.Core.Engine.TorrentEffectiveTiers.ParseFromTellStatusNode(status);
+                if (live.Count > 0)
+                {
+                    return caption + "\n" + ReaDM.Core.Engine.TorrentEffectiveTiers.FormatTiersForDisplay(live);
+                }
+            }
+        }
+        catch { /* fall through to the descriptor computation */ }
+
+        IReadOnlyList<IReadOnlyList<string>> native = Array.Empty<IReadOnlyList<string>>();
+        try
+        {
+            var bytes = ReaDM.Core.Engine.TorrentDescriptorStore.TryRead(row.JournalPath, row.TorrentInfoHash);
+            if (bytes is not null)
+            {
+                var preview = ReaDM.Core.Engine.TorrentPreview.Parse(bytes);
+                if (preview.Available)
+                {
+                    native = preview.AnnounceList.Count > 0
+                        ? preview.AnnounceList
+                        : preview.Announce is { Length: > 0 } single
+                            ? new[] { new[] { single } }
+                            : Array.Empty<IReadOnlyList<string>>();
+                }
+            }
+        }
+        catch { native = Array.Empty<IReadOnlyList<string>>(); }
+
+        var eff = ReaDM.Core.Engine.TorrentEffectiveTiers.ComputeEffectiveTiers(
+            native,
+            _settings?.Torrents?.ExcludedTrackers,
+            _settings?.Torrents?.FallbackTrackers,
+            row.TorrentIsPrivate);
+        return caption + "\n"
+            + (eff.Count == 0 ? "(no tiers)" : ReaDM.Core.Engine.TorrentEffectiveTiers.FormatTiersForDisplay(eff));
+    }
+
+    // TASK 0.51 (Feature F10 / B2): opens the per-torrent overrides editor
+    // for the menu's torrent row. Live-scope overrides push immediately;
+    // restart-scope overrides reconnect only this row (AT-11) on save.
+    private void OnTorrentOverridesMenu(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        if (!IsTorrentRowForTrackerMerge(row)) return;
+
+        var dialog = new TorrentOverridesDialog(row, _manager, _settings, () => Persist()) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!string.IsNullOrWhiteSpace(dialog.ApplySummary)) StatusLine.Text = dialog.ApplySummary;
+    }
+
+    // TASK 0.51 (Feature F10 / B2): bulk-edit the selected torrents. Enabled
+    // only when at least two torrent rows are selected; affects only those.
+    private async void OnTorrentBulkEditMenu(object sender, RoutedEventArgs e)
+    {
+        var selected = SelectedRows().Where(IsTorrentRowForTrackerMerge).ToList();
+        if (selected.Count < 2) return;
+
+        var dialog = new TorrentBulkEditDialog(selected, _manager, () => Persist()) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!string.IsNullOrWhiteSpace(dialog.ApplySummary)) StatusLine.Text = dialog.ApplySummary;
+        await Task.CompletedTask.ConfigureAwait(true);
+    }
+
+    private async Task PropagateTrackersToEngineAsync(DownloadRow row)
+    {
+        try
+        {
+            if (row.TorrentIsPrivate) return;
+            var gid = row.Aria2Gid;
+            if (string.IsNullOrEmpty(gid)) return; // not attached in this process; next job merges instead
+
+            var engine = await SharedAria2Engine.GetAsync().ConfigureAwait(false);
+            var optionsNode = await engine.GetOptionsAsync(gid).ConfigureAwait(false);
+            var existing = optionsNode?["bt-tracker"]?.ToString();
+            var merged = ReaDM.Core.Engine.TorrentTrackers.Merge(
+                ReaDM.Core.Engine.TorrentOptionBuilder.ParseTrackers(existing ?? ""),
+                row.TorrentTrackers);
+            if (merged.Count == 0) return;
+
+            await engine.ChangeOptionAsync(gid,
+                new Dictionary<string, string> { ["bt-tracker"] = string.Join(",", merged) })
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort only. The persisted row TorrentTrackers list is
+            // authoritative for future engine jobs; a transient engine
+            // failure here must not fail the operator action.
+        }
     }
 
     private MenuItem BuildMoveToQueueMenu(DownloadRow row)
@@ -898,9 +1487,11 @@ public partial class MainWindow : Window
     {
         if (sender is not MenuItem item || item.Tag is not string name) return;
         var rows = SelectedRows();
+        if (rows.Count == 0 && MenuTargetRow() is { } single) rows = new List<DownloadRow> { single };
         if (rows.Count == 0) return;
         EnsureQueue(name);
         _manager.SetQueue(rows, name);
+        ShowToast($"Moved {rows.Count} download(s) to '{name}' queue", "📦");
     }
 
     private void OnQueueNew(object sender, RoutedEventArgs e)
@@ -938,7 +1529,13 @@ public partial class MainWindow : Window
         {
             _suppressNavSelection = false;
         }
+        if (_toolsViewActive) ShowTools(false);
         _categoryFilter = item.Tag;
+        if (_sortPerCategory.TryGetValue(_categoryFilter, out var rememberedSort))
+        {
+            _tableSort = rememberedSort;
+            ApplyTableSort();
+        }
         RefreshFilteredView();
     }
 
@@ -954,16 +1551,128 @@ public partial class MainWindow : Window
         {
             _suppressNavSelection = false;
         }
+        if (_toolsViewActive) ShowTools(false);
         _categoryFilter = item.Tag;
+        if (_sortPerCategory.TryGetValue(_categoryFilter, out var rememberedSort))
+        {
+            _tableSort = rememberedSort;
+            ApplyTableSort();
+        }
         RefreshFilteredView();
     }
 
+    private bool _updatingStatusFilter;
+
     private void OnStatusFilterChanged(object sender, RoutedEventArgs e)
     {
-        if (!IsInitialized) return;
+        if (!IsInitialized || _updatingStatusFilter) return;
         if (sender is not RadioButton { IsChecked: true, Tag: string tag }) return;
+        ApplyStatusFilter(tag);
+    }
+
+    private void OnStatusMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag }) ApplyStatusFilter(tag);
+    }
+
+    private void OnStatusCompactButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (StatusCompactButton?.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = StatusCompactButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    // One path for both the wide segmented strip and the narrow status menu so
+    // the two controls can never disagree about the active slice.
+    private void ApplyStatusFilter(string tag)
+    {
         _statusFilter = tag;
-        RefreshFilteredView();
+        _updatingStatusFilter = true;
+        try
+        {
+            AllStatusFilter.IsChecked = tag == "All";
+            DownloadingStatusFilter.IsChecked = tag == "Downloading";
+            PausedStatusFilter.IsChecked = tag == "Paused";
+            QueuedStatusFilter.IsChecked = tag == "Queued";
+            FinishedStatusFilter.IsChecked = tag == "Finished";
+            FailedStatusFilter.IsChecked = tag == "Failed";
+        }
+        finally
+        {
+            _updatingStatusFilter = false;
+        }
+        UpdateStatusCompactState();
+        if (IsInitialized) RefreshFilteredView();
+    }
+
+    private void UpdateStatusCompactState()
+    {
+        if (StatusCompactLabel is null || StatusCompactMenu is null) return;
+        StatusCompactLabel.Text = StatusFilterLabel(_statusFilter);
+        foreach (var item in StatusCompactMenu.Items.OfType<MenuItem>())
+        {
+            item.IsChecked = string.Equals(item.Tag as string, _statusFilter,
+                StringComparison.Ordinal);
+        }
+    }
+
+    // The header is two rigid groups: title/count on the left and the status
+    // strip plus sort on the right. Below ~1040 px the six-chip strip leaves no
+    // room for the title, so it collapses to the status menu.
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // TASK 0.95 (F17): observability only — the shipped path below still
+        // drives the real layout. Null-safe before OnLoaded wires _liveSettings.
+        _liveSettings?.ToolbarResponsive?.RecordSizeChanged(e.NewSize.Width);
+        UpdateHeaderResponsiveLayout(e.NewSize.Width);
+    }
+
+    // TASK 0.95 (F17 / AD-95-01): additive DpiChanged subscription. This is the
+    // entire DPI adaptation — the existing width-based path is reused verbatim.
+    private void OnWindowDpiChanged(object sender, DpiChangedEventArgs e)
+    {
+        if (e is null || DesignerProperties.GetIsInDesignMode(this)) return;
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        _liveSettings?.ToolbarResponsive?.RecordDpiChanged(width);
+        UpdateHeaderResponsiveLayout(width);
+    }
+
+    private void UpdateHeaderResponsiveLayout(double width)
+    {
+        if (StatusFilterPill is null || StatusCompactButton is null) return;
+        var compact = width > 0 && width < 1220;
+        StatusFilterPill.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        StatusCompactButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        UpdateStatusCompactState();
+
+        // Responsive toolbar density adaptation:
+        // 'Large buttons and text' (style 2) takes significantly more horizontal width,
+        // so its thresholds trigger earlier. On medium and small screens, progressively
+        // collapse secondary labels (Grabber, Import, Export, Appearance, Settings, Seeding, Caps)
+        // to icons, and then all labels, preventing any clipping or overlap.
+        var style = Math.Clamp(_settings?.ToolbarStyle ?? 1, 0, 3);
+        var tier = ToolbarDensityTier.Full;
+        if (style == 2) // Large buttons and text
+        {
+            if (width > 0 && width < 1080) tier = ToolbarDensityTier.IconOnly;
+            else if (width > 0 && width < 1340) tier = ToolbarDensityTier.Compact;
+        }
+        else if (style == 1) // Small buttons and text
+        {
+            if (width > 0 && width < 940) tier = ToolbarDensityTier.IconOnly;
+            else if (width > 0 && width < 1140) tier = ToolbarDensityTier.Compact;
+        }
+        else
+        {
+            tier = ToolbarDensityTier.IconOnly;
+        }
+
+        if (tier != _toolbarDensity)
+        {
+            _toolbarDensity = tier;
+            ApplyToolbar();
+        }
     }
 
     private void OnNewQueue(object sender, RoutedEventArgs e) => NewQueueInteractive();
@@ -1118,7 +1827,23 @@ public partial class MainWindow : Window
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e)
-        => WindowState = WindowState.Minimized;
+    {
+        if (_settings.MinimizeToTray && _settings.CloseToTray && _tray is { IsAdded: true })
+        {
+            _windowHiddenToTray = true;
+            Hide();
+            if (!_settings.HasSeenCloseToTrayNotification)
+            {
+                _tray.ShowBalloon("ReaDM is still running", "ReaDM has minimized to the system tray. Click the tray icon to restore.");
+                _settings.HasSeenCloseToTrayNotification = true;
+                _settings.Save();
+            }
+        }
+        else
+        {
+            WindowState = WindowState.Minimized;
+        }
+    }
 
     private void OnMaximizeClick(object sender, RoutedEventArgs e)
         => WindowState = WindowState == WindowState.Maximized
@@ -1131,6 +1856,108 @@ public partial class MainWindow : Window
     {
         ThemeManager.ApplyWindowChrome(this, _settings.AppearanceTheme);
         UpdateWindowStateGlyphs();
+
+        // WP-M3b: attach the sleep/wake hook and live Core power/scheduler events.
+        _powerHwndSource = PresentationSource.FromVisual(this) as HwndSource;
+        _powerHwndSource?.AddHook(PowerBroadcastWndProc);
+        WireCorePowerEvents();
+    }
+
+    /// <summary>WP-M3b: WM_POWERBROADCAST sleep/wake hook — surface missed runs, never fire stale shutdowns.</summary>
+    private IntPtr PowerBroadcastWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_POWERBROADCAST = 0x0218;
+        const int PBT_APMRESUMESUSPEND = 0x0007;
+        const int PBT_APMRESUMEAUTOMATIC = 0x0012;
+        if (msg == WM_POWERBROADCAST)
+        {
+            var code = wParam.ToInt32();
+            if (code == PBT_APMRESUMESUSPEND || code == PBT_APMRESUMEAUTOMATIC)
+            {
+                _ = Dispatcher.BeginInvoke(new Action(async () =>
+                {
+                    try
+                    {
+                        if (App.Core?.Schedules is not null) await App.Core.Schedules.NotifySystemResumedAsync();
+                    }
+                    catch { /* resume notice must never disrupt the UI */ }
+                }));
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    private void WireCorePowerEvents()
+    {
+        var core = App.Core;
+        if (core is null) return;
+        if (core.PowerGuard is not null) core.PowerGuard.CountdownTick += OnCorePowerCountdownTick;
+        if (core.Schedules is not null) core.Schedules.MissedRunDetected += OnCoreMissedRunDetected;
+        if (!string.IsNullOrWhiteSpace(App.StartupRecoveryNotice))
+            ShowNotice(App.StartupRecoveryNotice!, "✓");
+    }
+
+    private void OnCorePowerCountdownTick(object? sender, ReaDM.Core.Schedules.PowerCountdownTickEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnCorePowerCountdownTick(sender, e)));
+            return;
+        }
+        var core = App.Core;
+        if (core is null) return;
+        if (e.State == ReaDM.Core.Schedules.PowerCountdownState.CountingDown)
+        {
+            _powerCountdownWindow ??= new Views.PowerActionCountdownWindow(core.PowerGuard, core.Localization);
+            _powerCountdownWindow.Begin(core.PowerGuard.PendingAction, e.RemainingSeconds);
+            if (!_powerCountdownWindow.IsVisible) _powerCountdownWindow.Show();
+        }
+        else if (_powerCountdownWindow is not null)
+        {
+            _powerCountdownWindow.Close();
+            _powerCountdownWindow = null;
+        }
+    }
+
+    private void OnCoreMissedRunDetected(object? sender, ReaDM.Core.Schedules.MissedRunNotice notice)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnCoreMissedRunDetected(sender, notice)));
+            return;
+        }
+        ShowNotice(notice.Message, "⏰", "Run Now", () =>
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (App.Core is not null) await App.Core.Schedules.AcknowledgeMissedRunAsync(notice.Id, true);
+                }
+                catch { }
+            });
+        });
+    }
+
+    private void ShowNotice(string message, string icon, string? actionText = null, Action? action = null)
+    {
+        if (StatusLine is not null) StatusLine.Text = message;
+        ShowToast(message, icon, actionText, action, 12);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _powerHwndSource?.RemoveHook(PowerBroadcastWndProc);
+        _powerHwndSource = null;
+        if (_powerCountdownWindow is not null)
+        {
+            _powerCountdownWindow.Close();
+            _powerCountdownWindow = null;
+        }
+        var core = App.Core;
+        if (core?.PowerGuard is not null) core.PowerGuard.CountdownTick -= OnCorePowerCountdownTick;
+        if (core?.Schedules is not null) core.Schedules.MissedRunDetected -= OnCoreMissedRunDetected;
+        base.OnClosed(e);
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e) => UpdateWindowStateGlyphs();
@@ -1143,6 +1970,21 @@ public partial class MainWindow : Window
         RestoreGlyph.Visibility = maximized ? Visibility.Visible : Visibility.Collapsed;
         MaximizeButton.ToolTip = maximized ? "Restore" : "Maximize";
         System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "Restore" : "Maximize");
+    }
+
+    // TASK 0.53 (Feature F12 / B6): context-menu Retry for a Stalled row
+    // (RowMenu_RetryStalled). Distinct from toolbar/inline Resume, same pipeline.
+    private void OnRowRetryMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        if (row.State == DownloadState.Stalled
+            ? _manager.RetryStalledRow(row)
+            : _manager.RetryRow(row))
+        {
+            StatusLine.Text = $"Retrying {row.FileNameText}.";
+            ShowToast($"Retrying {row.FileNameText}", "🔄");
+        }
+        e.Handled = true;
     }
 
     private static DownloadRow? RowFrom(object sender)
@@ -1167,7 +2009,11 @@ public partial class MainWindow : Window
     private void OnRowRetryClick(object sender, RoutedEventArgs e)
     {
         if (RowFrom(sender) is not { } row) return;
-        if (_manager.RetryRow(row))
+        // TASK 0.53 (Feature F12 / B6): a Stalled row retries through the
+        // audited RetryStalledRow path (stall-retry audit line).
+        if (row.State == DownloadState.Stalled
+            ? _manager.RetryStalledRow(row)
+            : _manager.RetryRow(row))
         {
             StatusLine.Text = $"Retrying {row.FileNameText}.";
         }
@@ -1245,8 +2091,9 @@ public partial class MainWindow : Window
     private void OnRowDeleteClick(object sender, RoutedEventArgs e)
     {
         if (RowFrom(sender) is not { } row) return;
-        RemoveRow(row, deleteFile: false);
+        RemoveRow(row, ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles);
         StatusLine.Text = $"Removed {row.FileNameText} from the list. The file was kept.";
+        ShowUndoToast($"Removed {row.FileNameText}", "🗑️", () => RestoreRows(new[] { row }));
         e.Handled = true;
     }
 
@@ -1341,6 +2188,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OpenFileOrFolder(DownloadRow row)
+    {
+        try
+        {
+            if (File.Exists(row.TargetPath))
+            {
+                Process.Start(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true });
+                return;
+            }
+        }
+        catch { }
+        OpenContainingFolder(row);
+    }
+
     // Appearance has two layers: ThemeManager swaps the DynamicResource palette
     // (and the DWM frame) while typography updates the same theme dictionary so
     // popups and the main surface stay in sync.
@@ -1354,6 +2215,8 @@ public partial class MainWindow : Window
 
         ThemeManager.Apply(_settings.AppearanceTheme);
         ThemeManager.SetTypography(familyName, size);
+        foreach (var row in _manager.Rows)
+            row.RefreshAppearance();
         Downloads.FontFamily = family;
         Downloads.FontSize = size;
         ThemeManager.ApplyWindowChrome(this, _settings.AppearanceTheme);
@@ -1366,6 +2229,668 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true || !dialog.Commit(_settings)) return;
         _settings.Save();
         ApplyAppearance();
+    }
+
+    private void OnToggleCompactDensity(object sender, RoutedEventArgs e)
+    {
+        _settings.CompactRowDensity = !_settings.CompactRowDensity;
+        if (CompactDensityMenuItem is not null) CompactDensityMenuItem.IsChecked = _settings.CompactRowDensity;
+        _settings.Save();
+        ApplyRowDensity();
+        ShowToast(_settings.CompactRowDensity ? "Compact row density enabled" : "Standard row density enabled", "📐");
+    }
+
+    private void ApplyRowDensity()
+    {
+        var height = _settings.CompactRowDensity ? 54.0 : 76.0;
+        Application.Current.Resources["DownloadRowHeight"] = height;
+        Resources["DownloadRowHeight"] = height;
+    }
+
+    // --- View mode (Normal / Torrent) ----------------------------------------
+    // Chrome organisation only. Rows, status filters and both engines are
+    // untouched: the mode decides which option surfaces are shown, never which
+    // transfers exist. Each mode keeps every shared surface.
+    private DownloadUiMode _uiMode = DownloadUiMode.Normal;
+
+    private IEnumerable<(string Key, FrameworkElement Element)> UiModeSurfaces()
+    {
+        yield return ("toolbar.grabber", ToolbarGrabberButton);
+        yield return ("toolbar.seeding", ToolbarSeedingButton);
+        yield return ("toolbar.caps", ToolbarCapsButton);
+        yield return ("header.smart-scheduler-panel", SchedPanelButton);
+        yield return ("status.alternate-speed", StatusBarAlternateSpeedToggle);
+        yield return ("menu.site-grabber", MenuSiteGrabber);
+        yield return ("menu.add-batch-download", MenuAddBatch);
+        yield return ("menu.stream-variant-picker", MenuVariantPicker);
+        yield return ("menu.audio-extraction", MenuAudioExtract);
+        yield return ("menu.seed-existing-torrent", MenuSeedExistingTorrent);
+        yield return ("menu.smart-magnet-resolver", MenuSmartMagnet);
+        yield return ("menu.torrent-doctor", MenuTorrentDoctor);
+        yield return ("menu.intelligent-seeding", MenuIntelligentSeeding);
+        yield return ("menu.smart-scheduler", MenuSmartScheduler);
+        yield return ("menu.rules", MenuRules);
+        yield return ("menu.resource-protection", MenuWatchdog);
+        yield return ("menu.swarm-balance", MenuSwarmBalance);
+        yield return ("menu.health-score", MenuHealth);
+        yield return ("menu.piece-priority", MenuPiece);
+        yield return ("menu.swarm-recovery", MenuSwarm);
+        yield return ("menu.vpn-guard", MenuVpn);
+        yield return ("menu.per-torrent-overrides", MenuPerTorrentOverrides);
+        yield return ("toolbar.torrent-tools", ToolsButton);
+        yield return ("menu.torrent-tools", MenuTorrentTools);
+        // The divider after the entry has nothing to divide when the entry is
+        // hidden, so it follows the same key.
+        yield return ("menu.torrent-tools", MenuTorrentToolsSeparator);
+        // In Torrent mode the tools page is the single front door; the classic
+        // submenu stays available in Normal mode as the fallback.
+        yield return ("menu.advanced-panels", MenuAdvancedPanels);
+    }
+
+    private void InitializeUiMode()
+    {
+        _uiMode = UiModePolicy.Parse(_settings.UiMode);
+        ApplyUiMode();
+    }
+
+    private void ApplyUiMode()
+    {
+        // Programmatic IsChecked changes do not raise Click, so the rail pill
+        // and the overflow menu can be mirrored here without re-entering
+        // SetUiMode.
+        UiModeNormalRadio.IsChecked = _uiMode == DownloadUiMode.Normal;
+        UiModeTorrentRadio.IsChecked = _uiMode == DownloadUiMode.Torrent;
+        UiModeMenuNormal.IsChecked = _uiMode == DownloadUiMode.Normal;
+        UiModeMenuTorrent.IsChecked = _uiMode == DownloadUiMode.Torrent;
+
+        foreach (var (key, element) in UiModeSurfaces())
+        {
+            element.Visibility = UiModePolicy.IsSurfaceVisible(_uiMode, key)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        // Tool cards follow the same registry as their menu counterparts and
+        // the current search; headings with nothing to show disappear.
+        SyncToolVisibility();
+        SyncStatusModeChip();
+        LayoutModeThumb(animate: _modeSwitchLaidOut);
+    }
+
+    // The workspace switch is one physical control: a light thumb that slides,
+    // stretches slightly and glows when the mode changes. Reduced-motion users
+    // get the same end state without the travel, and a resize re-lays it out
+    // silently so the switch never animates because of a window drag.
+    private bool _modeSwitchLaidOut;
+
+    private void OnModeTrackSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var firstLayout = !_modeSwitchLaidOut;
+        _modeSwitchLaidOut = true;
+        LayoutModeThumb(animate: firstLayout && _uiMode == DownloadUiMode.Torrent);
+    }
+
+    private void LayoutModeThumb(bool animate)
+    {
+        if (ModeTrack is null || ModeThumbLayer is null || ModeThumbShift is null) return;
+        var width = ModeTrack.ActualWidth;
+        if (width <= 0) return;
+        var half = width / 2;
+        ModeThumbLayer.Width = half;
+
+        var target = (_uiMode == DownloadUiMode.Torrent ? 1 : 0) * half;
+        var travel = Math.Abs(ModeThumbShift.X - target);
+        if (!animate || !SystemParameters.ClientAreaAnimation || travel < 0.5)
+        {
+            ModeThumbShift.BeginAnimation(TranslateTransform.XProperty, null);
+            ModeThumbShift.X = target;
+            return;
+        }
+
+        var slide = new DoubleAnimation(ModeThumbShift.X, target, TimeSpan.FromMilliseconds(240))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        ModeThumbShift.BeginAnimation(TranslateTransform.XProperty, slide);
+
+        if (ModeThumbScale is not null)
+        {
+            ModeThumbScale.CenterX = half / 2;
+            ModeThumbScale.CenterY = ModeThumbLayer.ActualHeight / 2;
+            var stretch = new DoubleAnimationUsingKeyFrames
+            {
+                Duration = TimeSpan.FromMilliseconds(340),
+                FillBehavior = FillBehavior.Stop
+            };
+            stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+            stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1.045, KeyTime.FromPercent(0.28),
+                new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+            stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(1),
+                new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+            ModeThumbScale.BeginAnimation(ScaleTransform.ScaleXProperty, stretch);
+        }
+
+        var halo = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = TimeSpan.FromMilliseconds(460),
+            FillBehavior = FillBehavior.Stop
+        };
+        halo.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+        halo.KeyFrames.Add(new EasingDoubleKeyFrame(0.5, KeyTime.FromPercent(0.16),
+            new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        halo.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1),
+            new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        ModeThumbHalo.BeginAnimation(OpacityProperty, halo);
+    }
+
+    // The rail pill vanishes with the rail, so the footer keeps a compact mode
+    // switch for that state - the mode is never invisible or unreachable.
+    private void SyncStatusModeChip()
+    {
+        if (StatusModeButton is null) return;
+        var railHidden = CategoryColumn is null || CategoryColumn.Width.Value <= 0;
+        StatusModeButton.Visibility = railHidden ? Visibility.Visible : Visibility.Collapsed;
+        if (railHidden)
+        {
+            StatusModeButton.Content = string.Format(
+                Strings.Get("mode-switch-label"),
+                Strings.Get(_uiMode == DownloadUiMode.Torrent ? "mode-torrent" : "mode-normal"));
+        }
+    }
+
+    private void OnStatusModeToggle(object sender, RoutedEventArgs e)
+        => SetUiMode(_uiMode == DownloadUiMode.Torrent
+            ? DownloadUiMode.Normal
+            : DownloadUiMode.Torrent);
+
+    private void SetUiMode(DownloadUiMode mode)
+    {
+        if (mode != _uiMode)
+        {
+            var closedToolsPage = mode != DownloadUiMode.Torrent && _toolsViewActive;
+            _uiMode = mode;
+            // The Torrent tools page is torrent chrome: leaving Torrent mode
+            // returns to the list instead of stranding a torrent page on screen.
+            if (closedToolsPage) ShowTools(false);
+            _settings.UiMode = UiModePolicy.Serialize(mode);
+            try { _settings.Save(); }
+            catch (Exception ex) { try { DownloadStore.Audit($"ui-mode: save failed ({ex.Message})"); } catch { } }
+            StatusLine.Text = mode == DownloadUiMode.Torrent
+                ? "Interface mode: Torrents - normal download options are hidden."
+                : "Interface mode: Normal downloads - torrent options are hidden.";
+            if (closedToolsPage)
+            {
+                ShowToast(Strings.Get("tools-closed"), "🧰");
+            }
+        }
+        ApplyUiMode();
+        // Toolbar visibility is composed from user configuration AND the mode,
+        // so it must be recomputed here as well as on resize/customize.
+        ApplyToolbar();
+    }
+
+    private void OnUiModeClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag }) return;
+        SetUiMode(UiModePolicy.Parse(tag));
+    }
+
+    private void OnUiModeMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag }) return;
+        SetUiMode(UiModePolicy.Parse(tag.StartsWith("mode:", StringComparison.OrdinalIgnoreCase)
+            ? tag["mode:".Length..]
+            : tag));
+    }
+
+    // --- Torrent tools page ----------------------------------------------------
+    // One organised page for every torrent panel: grouped cards, left click opens
+    // that specific panel, right click offers the same list. The shell supplies
+    // the openers; grouping and order come from the pure Core catalog.
+    private bool _toolsViewActive;
+    private bool _toolsClosing;
+    private int _toolsCloseToken;
+    private string _toolFilter = string.Empty;
+    private readonly List<(TorrentTool Tool, Button Card)> _toolCards = new();
+    private readonly List<(TextBlock Heading, Panel Wrap)> _toolGroups = new();
+
+    // Tool copy lives in the Core catalog as English source text; the shipped
+    // locales override it by stable id, with the catalog text as the fallback
+    // for any key a locale does not define yet.
+    private static string ToolTitle(TorrentTool tool)
+        => Strings.GetOr("tool." + tool.Id + ".title", tool.Title);
+
+    private static string ToolDescription(TorrentTool tool)
+        => Strings.GetOr("tool." + tool.Id + ".desc", tool.Description);
+
+    private static string GroupTitle(string group) => group switch
+    {
+        TorrentToolCatalog.Diagnose => Strings.GetOr("tool.group.diagnose", group),
+        TorrentToolCatalog.SeedingAndPeers => Strings.GetOr("tool.group.seeding", group),
+        TorrentToolCatalog.Automation => Strings.GetOr("tool.group.automation", group),
+        TorrentToolCatalog.FindAndFix => Strings.GetOr("tool.group.findfix", group),
+        TorrentToolCatalog.Configuration => Strings.GetOr("tool.group.config", group),
+        TorrentToolCatalog.Utilities => Strings.GetOr("tool.group.utilities", group),
+        _ => group
+    };
+
+    private void BuildToolsPage()
+    {
+        if (ToolsGroups is null) return;
+        ToolsGroups.Children.Clear();
+        _toolCards.Clear();
+
+        _toolGroups.Clear();
+        var sectionStyle = (Style)FindResource("DialogSectionTitleStyle");
+        foreach (var group in TorrentToolCatalog.GroupOrder)
+        {
+            var heading = new TextBlock
+            {
+                Text = GroupTitle(group),
+                Style = sectionStyle,
+                Margin = new Thickness(2, 10, 0, 10)
+            };
+            ToolsGroups.Children.Add(heading);
+
+            // Two fluid columns fill the stage at every window width: fixed
+            // 320px cards left a dead lane on wide monitors.
+            var wrap = new UniformGrid { Columns = 2 };
+            foreach (var tool in TorrentToolCatalog.InGroup(group))
+            {
+                var card = BuildToolCard(tool);
+                _toolCards.Add((tool, card));
+                wrap.Children.Add(card);
+            }
+            ToolsGroups.Children.Add(wrap);
+            _toolGroups.Add((heading, wrap));
+        }
+
+        ApplyUiMode();
+        RebuildToolsContextMenu();
+    }
+
+    // The right-click list mirrors what is on screen: the active filter and the
+    // mode decide which groups and entries appear, so it never offers a tool the
+    // page is currently hiding.
+    private void RebuildToolsContextMenu()
+    {
+        if (ToolsScroll is null) return;
+        var menu = new ContextMenu();
+        foreach (var group in TorrentToolCatalog.GroupOrder)
+        {
+            var tools = TorrentToolCatalog.InGroup(group)
+                .Where(t => UiModePolicy.IsSurfaceVisible(_uiMode, t.SurfaceKey)
+                    && ToolMatchesSearch(t, _toolFilter))
+                .ToList();
+            if (tools.Count == 0) continue;
+            menu.Items.Add(new MenuItem { Header = GroupTitle(group), IsEnabled = false });
+            foreach (var tool in tools)
+            {
+                var title = ToolTitle(tool);
+                var item = new MenuItem
+                {
+                    Header = tool.Shortcut is null ? title : $"{title}  ({tool.Shortcut})"
+                };
+                var id = tool.Id;
+                item.Click += (_, _) => OpenTool(id);
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Separator());
+        }
+        if (menu.Items.Count == 0)
+        {
+            menu.Items.Add(new MenuItem { Header = "No tools match that search.", IsEnabled = false });
+        }
+        ToolsScroll.ContextMenu = menu;
+    }
+
+    private Button BuildToolCard(TorrentTool tool)
+    {
+        var titleText = ToolTitle(tool);
+        var descriptionText = ToolDescription(tool);
+        var title = new TextBlock
+        {
+            Text = titleText,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition());
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(title);
+        if (tool.Shortcut is not null)
+        {
+            var shortcut = new TextBlock
+            {
+                Text = tool.Shortcut,
+                FontSize = 10.5
+            };
+            shortcut.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFontFamily");
+            shortcut.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1, 5, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = shortcut
+            };
+            chip.SetResourceReference(Border.BackgroundProperty, "GlassButtonHoverBrush");
+            Grid.SetColumn(chip, 1);
+            head.Children.Add(chip);
+        }
+
+        var content = new StackPanel();
+        content.Children.Add(head);
+        var description = new TextBlock
+        {
+            Text = descriptionText,
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 5, 0, 0),
+            MaxHeight = 32
+        };
+        description.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        content.Children.Add(description);
+
+        var card = new Button
+        {
+            Style = (Style)FindResource("ToolCardStyle"),
+            MinHeight = 84,
+            Margin = new Thickness(0, 0, 12, 12),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(14, 10, 14, 10),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            Content = content,
+            Tag = tool.Id,
+            ToolTip = tool.Shortcut is null ? titleText : $"{titleText}  ({tool.Shortcut})"
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(card, "ToolCard-" + tool.Id);
+        System.Windows.Automation.AutomationProperties.SetName(card, titleText);
+        card.Click += OnToolCardClick;
+
+        var menu = new ContextMenu();
+        var open = new MenuItem { Header = Strings.Format("tools-open", titleText) };
+        var id = tool.Id;
+        open.Click += (_, _) => OpenTool(id);
+        menu.Items.Add(open);
+        if (tool.Shortcut is not null)
+            menu.Items.Add(new MenuItem
+            {
+                Header = Strings.Format("tools-shortcut", tool.Shortcut),
+                IsEnabled = false
+            });
+        card.ContextMenu = menu;
+        return card;
+    }
+
+    private void OnToolCardClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string id }) OpenTool(id);
+    }
+
+    private void OnToolsSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        _toolFilter = ToolsSearchBox?.Text?.Trim() ?? string.Empty;
+        if (ToolsSearchClear is not null)
+        {
+            ToolsSearchClear.Visibility = _toolFilter.Length > 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        SyncToolVisibility();
+        RebuildToolsContextMenu();
+        ToolsScroll?.ScrollToTop();
+    }
+
+    private void OnClearToolsSearch(object sender, RoutedEventArgs e)
+    {
+        if (ToolsSearchBox is null) return;
+        ToolsSearchBox.Text = string.Empty;
+        ToolsSearchBox.Focus();
+    }
+
+    private void OnToolsSearchKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case System.Windows.Input.Key.Escape:
+                // First Esc clears the filter, a second one leaves the page.
+                if (ToolsSearchBox is not null && ToolsSearchBox.Text.Length > 0)
+                    ToolsSearchBox.Text = string.Empty;
+                else
+                    ShowTools(false);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private static bool ToolMatchesSearch(TorrentTool tool, string filter)
+    {
+        if (filter.Length == 0) return true;
+        static bool Hit(string? text, string needle)
+            => text is not null && text.Contains(needle, StringComparison.OrdinalIgnoreCase);
+        // Localized copy first, then the English source: a user typing the
+        // product name still finds the card in a translated locale.
+        return Hit(ToolTitle(tool), filter)
+            || Hit(ToolDescription(tool), filter)
+            || Hit(tool.Title, filter)
+            || Hit(tool.Description, filter)
+            || Hit(tool.Id, filter)
+            || Hit(GroupTitle(tool.Group), filter)
+            || Hit(tool.Group, filter)
+            || Hit(tool.Shortcut, filter);
+    }
+
+    // One place decides which cards are on the page: mode scope from the Core
+    // policy AND the current search. Headings with no visible card disappear,
+    // and an empty result says so instead of leaving a blank canvas.
+    private void SyncToolVisibility()
+    {
+        if (ToolsView is null) return;
+        foreach (var (tool, card) in _toolCards)
+        {
+            card.Visibility = UiModePolicy.IsSurfaceVisible(_uiMode, tool.SurfaceKey)
+                && ToolMatchesSearch(tool, _toolFilter)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        foreach (var (heading, wrap) in _toolGroups)
+        {
+            heading.Visibility = wrap.Children.OfType<Button>()
+                .Any(card => card.Visibility == Visibility.Visible)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        var visible = _toolCards.Count(p => p.Card.Visibility == Visibility.Visible);
+        if (ToolsEmptyText is not null)
+        {
+            ToolsEmptyText.Visibility = visible > 0
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+        // A count next to the title answers "did my search find anything?"
+        // without making the user scan the cards.
+        if (ToolsResultBadge is not null)
+        {
+            ToolsResultBadge.Visibility = _toolFilter.Length > 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (ToolsResultCount is not null)
+                ToolsResultCount.Text = $"{visible} / {_toolCards.Count}";
+        }
+    }
+
+    private void OpenTool(string id)
+    {
+        var args = new RoutedEventArgs();
+        switch (id)
+        {
+            case "doctor": OnOpenDoctor(this, args); break;
+            case "health": OnOpenHealth(this, args); break;
+            case "linter": OnOpenLinter(this, args); break;
+            case "swarm-recovery": OnOpenSwarm(this, args); break;
+            case "observer": OnOpenObserver(this, args); break;
+            case "seeding": OnOpenSeeding(this, args); break;
+            case "piece-priority": OnOpenPiece(this, args); break;
+            case "swarm-balance": OnOpenBalance(this, args); break;
+            case "vpn-guard": OnOpenVpn(this, args); break;
+            case "scheduler": OnOpenScheduler(this, args); break;
+            case "rules": OnOpenRules(this, args); break;
+            case "watchdog": OnOpenWatchdog(this, args); break;
+            case "resolver": OnOpenResolver(this, args); break;
+            case "overrides": OnOpenOverrides(this, args); break;
+            case "settings-surface": OnOpenSettings(this, args); break;
+            case "profiles": OnOpenProfiles(this, args); break;
+            case "queue": OnOpenQueue(this, args); break;
+            case "scanner": OnOpenScanner(this, args); break;
+            case "variant-picker": OnOpenPicker(this, args); break;
+            case "audio-extraction": OnOpenAudioExtract(this, args); break;
+            case "dvr": OnOpenDvr(this, args); break;
+            case "site-grabber": OnOpenGrabberUi(this, args); break;
+            case "toolbar-responsive": OnOpenToolbarResponsive(this, args); break;
+            case "speed-graph": OnOpenSpeedGraph(this, args); break;
+            case "toast-preferences": OnOpenToastPreferences(this, args); break;
+            case "soak": OnOpenSoak(this, args); break;
+            default:
+                StatusLine.Text = Strings.Format("tools-unknown", id);
+                break;
+        }
+    }
+
+    private void OnToggleTools(object sender, RoutedEventArgs e) => ShowTools(!_toolsViewActive);
+    private void OnOpenToolsMenu(object sender, RoutedEventArgs e) => ShowTools(true);
+    private void OnCloseTools(object sender, RoutedEventArgs e) => ShowTools(false);
+
+    private void ShowTools(bool show)
+    {
+        if (ToolsView is null || DownloadView is null) return;
+
+        if (show)
+        {
+            // A reopen during the exit fade takes the page back immediately.
+            _toolsClosing = false;
+            _toolsCloseToken++;
+            ToolsView.BeginAnimation(OpacityProperty, null);
+            ToolsView.Opacity = 1;
+            ToolsView.IsHitTestVisible = true;
+            _toolsViewActive = true;
+            if (_scheduleViewActive)
+            {
+                _scheduleViewActive = false;
+                ScheduleView.Visibility = Visibility.Collapsed;
+                SchedulerButton.Tag = null;
+            }
+            ToolsView.Visibility = Visibility.Visible;
+            DownloadView.Visibility = Visibility.Collapsed;
+            if (ToolsButton is not null) ToolsButton.Tag = "active";
+
+            // Every visit starts from the full list; a leftover filter would
+            // hide cards the user did not mean to hide.
+            if (ToolsSearchBox is not null) ToolsSearchBox.Text = string.Empty;
+            ToolsScroll?.ScrollToTop();
+            ToolsSearchBox?.Focus();
+            StatusLine.Text = Strings.Get("tools-status-hint");
+            AnimateToolCardsEntrance();
+            return;
+        }
+
+        _toolsViewActive = false;
+        if (ToolsButton is not null) ToolsButton.Tag = null;
+        if (ToolsView.Visibility != Visibility.Visible)
+        {
+            ToolsView.Visibility = Visibility.Collapsed;
+            DownloadView.Visibility = Visibility.Visible;
+            return;
+        }
+
+        // The harness and reduced-motion sessions collapse synchronously; the
+        // smoke asserts visibility right after leaving the page.
+        if (App.SmokeMode || !SystemParameters.ClientAreaAnimation)
+        {
+            ToolsView.BeginAnimation(OpacityProperty, null);
+            ToolsView.Opacity = 1;
+            ToolsView.Visibility = Visibility.Collapsed;
+            DownloadView.Visibility = Visibility.Visible;
+            return;
+        }
+
+        // Mirror of the entrance: a short fade over the list, then collapse once
+        // the last frame is gone. A reopen bumps the token and cancels it.
+        _toolsClosing = true;
+        ToolsView.IsHitTestVisible = false;
+        var token = ++_toolsCloseToken;
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+        };
+        fade.Completed += (_, _) =>
+        {
+            if (!_toolsClosing || token != _toolsCloseToken) return;
+            _toolsClosing = false;
+            ToolsView.BeginAnimation(OpacityProperty, null);
+            ToolsView.Opacity = 1;
+            ToolsView.Visibility = Visibility.Collapsed;
+            ToolsView.IsHitTestVisible = true;
+            // The list is transparent over the same canvas, so revealing it
+            // before the page has dissolved would bleed the two together.
+            DownloadView.Visibility = Visibility.Visible;
+        };
+        ToolsView.BeginAnimation(OpacityProperty, fade);
+    }
+
+    // A page-opening transition only: each card fades and rises 10px, staggered
+    // through the groups so the list assembles in reading order. Delays cap out
+    // so the last row never waits on the first. Reduced-motion users, and the
+    // smoke harness (which reads Visibility, never opacity), skip it entirely.
+    private void AnimateToolCardsEntrance()
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        const int staggerMs = 16;
+        const int maxSteps = 10;
+        var order = 0;
+        var delayFor = new Func<int, TimeSpan>(i =>
+            TimeSpan.FromMilliseconds(Math.Min(i, maxSteps) * staggerMs));
+
+        void Rise(FrameworkElement element)
+        {
+            var delay = delayFor(order);
+            if (element.RenderTransform is not TranslateTransform shift)
+            {
+                shift = new TranslateTransform();
+                element.RenderTransform = shift;
+            }
+            element.Opacity = 0;
+            shift.Y = 10;
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1,
+                TimeSpan.FromMilliseconds(260))
+            {
+                BeginTime = delay,
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            });
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0,
+                TimeSpan.FromMilliseconds(320))
+            {
+                BeginTime = delay,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            order++;
+        }
+
+        // Headings lead the row of cards they title, so the page assembles in
+        // reading order instead of cards appearing under static labels.
+        foreach (var (heading, wrap) in _toolGroups)
+        {
+            if (heading.Visibility == Visibility.Visible) Rise(heading);
+            foreach (var card in wrap.Children.OfType<Button>())
+            {
+                if (card.Visibility == Visibility.Visible) Rise(card);
+            }
+        }
     }
 
     // --- Toolbar (IDM 4 styles + Customize dialog) -----------------------------
@@ -1383,9 +2908,32 @@ public partial class MainWindow : Window
         "settings"
     };
 
+    private enum ToolbarDensityTier
+    {
+        Full,
+        Compact,
+        IconOnly
+    }
+
+    private ToolbarDensityTier _toolbarDensity = ToolbarDensityTier.Full;
+
+    private void OnToolbarPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (sender is ScrollViewer sv && sv.ScrollableWidth > 0)
+        {
+            if (e.Delta < 0) sv.LineRight();
+            else sv.LineLeft();
+            e.Handled = true;
+        }
+    }
+
     private void ApplyToolbar()
     {
         var style = Math.Clamp(_settings.ToolbarStyle, 0, 3);
+        var styleShowsLabels = style is not 0 and not 3;
+        var isIconOnly = _toolbarDensity == ToolbarDensityTier.IconOnly;
+        var isCompact = _toolbarDensity == ToolbarDensityTier.Compact;
+
         var items = new HashSet<string>(_settings.ToolbarItems ?? (IEnumerable<string>)ToolbarItemIds,
             StringComparer.OrdinalIgnoreCase);
 
@@ -1399,6 +2947,13 @@ public partial class MainWindow : Window
         {
             "resume", "stop", "clear-completed", "grabber",
             "import", "export", "appearance", "settings"
+        };
+        var commandScopes = new[]
+        {
+            UiSurfaceScope.Shared, UiSurfaceScope.Shared, UiSurfaceScope.Shared,
+            UiSurfaceScope.NormalOnly,
+            UiSurfaceScope.Shared, UiSurfaceScope.Shared, UiSurfaceScope.Shared,
+            UiSurfaceScope.Shared
         };
         var labels = new[]
         {
@@ -1415,15 +2970,22 @@ public partial class MainWindow : Window
 
         for (var i = 0; i < commandButtons.Length; i++)
         {
-            var show = items.Contains(commandIds[i]);
+            // User toolbar configuration AND the view mode both decide, so a
+            // resize or Customize pass can never re-show a hidden mode surface.
+            var show = items.Contains(commandIds[i])
+                && UiModePolicy.IsSurfaceVisible(_uiMode, commandScopes[i]);
             commandButtons[i].Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            labels[i].Visibility = show && style is not 0 and not 3 ? Visibility.Visible : Visibility.Collapsed;
-            labels[i].FontSize = style == 2 ? 13 : 11;
+            // Primary transport commands (i < 3) stay labeled in Compact tier; collapse in IconOnly.
+            // Secondary commands (i >= 3) collapse to icons in both Compact and IconOnly tiers.
+            var labelVisible = show && styleShowsLabels && (!isIconOnly && (!isCompact || i < 3));
+            labels[i].Visibility = labelVisible ? Visibility.Visible : Visibility.Collapsed;
+            labels[i].FontSize = style == 2 ? 12.5 : 11;
+            labels[i].Margin = new Thickness(labelVisible ? (style == 2 ? 7 : 5) : 0, 0, 0, 0);
             icons[i].Width = icons[i].Height = style switch
             {
                 0 => 15,
                 1 => 13,
-                2 => 17,
+                2 => 16,
                 3 => 20,
                 _ => 13
             };
@@ -1431,15 +2993,102 @@ public partial class MainWindow : Window
             {
                 0 => 28,
                 1 => 32,
-                2 => 36,
+                2 => 34,
                 3 => 36,
                 _ => 32
             };
-            commandButtons[i].MinWidth = style == 0 ? 28 : 30;
+            commandButtons[i].MinWidth = style == 0 ? 28 : (labelVisible ? 30 : 28);
+            commandButtons[i].Padding = labelVisible
+                ? new Thickness(style == 2 ? 9 : 7, 0, style == 2 ? 9 : 7, 0)
+                : new Thickness(6, 0, 6, 0);
         }
 
+        // Primary action: Refresh (matches Resume / Stop / Clear Completed)
+        var refreshLabelVisible = styleShowsLabels && !isIconOnly;
+        ToolbarRefreshButton.Height = style switch
+        {
+            0 => 28,
+            1 => 32,
+            2 => 34,
+            3 => 36,
+            _ => 32
+        };
+        ToolbarRefreshButton.MinWidth = style == 0 ? 28 : (refreshLabelVisible ? 30 : 28);
+        ToolbarRefreshButton.Padding = refreshLabelVisible
+            ? new Thickness(style == 2 ? 9 : 7, 0, style == 2 ? 9 : 7, 0)
+            : new Thickness(6, 0, 6, 0);
+        ToolbarRefreshLabel.Visibility = refreshLabelVisible ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarRefreshLabel.FontSize = style == 2 ? 12.5 : 11;
+        ToolbarRefreshLabel.Margin = new Thickness(refreshLabelVisible ? (style == 2 ? 7 : 5) : 0, 0, 0, 0);
+        ToolbarRefreshIcon.Width = ToolbarRefreshIcon.Height = style switch
+        {
+            0 => 15,
+            1 => 13,
+            2 => 16,
+            3 => 20,
+            _ => 13
+        };
+
+        // Secondary panels: Seeding & Caps (torrent-engine surfaces; collapse
+        // in Compact and IconOnly tiers, and hide outside Torrent/All modes).
+        var seedingVisible = UiModePolicy.IsSurfaceVisible(_uiMode, "toolbar.seeding");
+        ToolbarSeedingButton.Visibility = seedingVisible ? Visibility.Visible : Visibility.Collapsed;
+        var capsVisible = UiModePolicy.IsSurfaceVisible(_uiMode, "toolbar.caps");
+        ToolbarCapsButton.Visibility = capsVisible ? Visibility.Visible : Visibility.Collapsed;
+        var seedingLabelVisible = seedingVisible && styleShowsLabels && !isIconOnly && !isCompact;
+        ToolbarSeedingButton.Height = style switch
+        {
+            0 => 28,
+            1 => 32,
+            2 => 34,
+            3 => 36,
+            _ => 32
+        };
+        ToolbarSeedingButton.MinWidth = style == 0 ? 28 : (seedingLabelVisible ? 30 : 28);
+        ToolbarSeedingButton.Padding = seedingLabelVisible
+            ? new Thickness(style == 2 ? 9 : 7, 0, style == 2 ? 9 : 7, 0)
+            : new Thickness(6, 0, 6, 0);
+        ToolbarSeedingLabel.Visibility = seedingLabelVisible ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarSeedingLabel.FontSize = style == 2 ? 12.5 : 11;
+        ToolbarSeedingLabel.Margin = new Thickness(seedingLabelVisible ? (style == 2 ? 7 : 5) : 0, 0, 0, 0);
+        ToolbarSeedingIcon.Width = ToolbarSeedingIcon.Height = style switch
+        {
+            0 => 15,
+            1 => 13,
+            2 => 16,
+            3 => 20,
+            _ => 13
+        };
+
+        var capsLabelVisible = capsVisible && styleShowsLabels && !isIconOnly && !isCompact;
+        ToolbarCapsButton.Height = style switch
+        {
+            0 => 28,
+            1 => 32,
+            2 => 34,
+            3 => 36,
+            _ => 32
+        };
+        ToolbarCapsButton.MinWidth = style == 0 ? 28 : (capsLabelVisible ? 30 : 28);
+        ToolbarCapsButton.Padding = capsLabelVisible
+            ? new Thickness(style == 2 ? 9 : 7, 0, style == 2 ? 9 : 7, 0)
+            : new Thickness(6, 0, 6, 0);
+        ToolbarCapsLabel.Visibility = capsLabelVisible ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarCapsLabel.FontSize = style == 2 ? 12.5 : 11;
+        ToolbarCapsLabel.Margin = new Thickness(capsLabelVisible ? (style == 2 ? 7 : 5) : 0, 0, 0, 0);
+        ToolbarCapsIcon.Width = ToolbarCapsIcon.Height = style switch
+        {
+            0 => 15,
+            1 => 13,
+            2 => 16,
+            3 => 20,
+            _ => 13
+        };
+
         var anyLeft = items.Contains("resume") || items.Contains("stop") || items.Contains("clear-completed");
-        var anyMiddle = items.Contains("grabber") || items.Contains("import") || items.Contains("export");
+        var anyMiddle = (items.Contains("grabber")
+                && UiModePolicy.IsSurfaceVisible(_uiMode, "toolbar.grabber"))
+            || items.Contains("import") || items.Contains("export");
         var anyRight = items.Contains("appearance") || items.Contains("settings");
         ToolbarSeparator1.Visibility = anyLeft && anyMiddle ? Visibility.Visible : Visibility.Collapsed;
         ToolbarSeparator2.Visibility = anyMiddle && anyRight ? Visibility.Visible : Visibility.Collapsed;
@@ -1447,13 +3096,297 @@ public partial class MainWindow : Window
 
     private void OnCustomizeToolbar(object sender, RoutedEventArgs e)
     {
-        var dialog = new ToolbarCustomizationDialog(_settings) { Owner = this };
+        var dialog = new ToolbarCustomizationDialog(_settings, _uiMode) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         if (!dialog.Commit(_settings)) return;
         _settings.Save();
+        UpdateHeaderResponsiveLayout(ActualWidth > 0 ? ActualWidth : Width);
         ApplyToolbar();
     }
 
+    // TASK 0.95 (F17 / PANEL-TOOLBAR): opens the NEW panel. No action on load
+    // beyond display state; the panel's "Customize toolbar" entry re-invokes the
+    // EXISTING OnCustomizeToolbar flow above (read-only, no AutomationId rebind).
+    // Panels are modeless and independent, so nothing stopped the same card or
+    // menu entry from stacking identical windows. One window per tool: the
+    // second open focuses the existing one and says so.
+    private readonly Dictionary<string, Window> _panelWindows = new(StringComparer.Ordinal);
+
+    private void ShowPanelOnce(string key, Func<Window> create)
+    {
+        if (_panelWindows.TryGetValue(key, out var existing) && existing.IsLoaded)
+        {
+            if (existing.WindowState == WindowState.Minimized)
+                existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            StatusLine.Text = Strings.Format("panel-already-open", existing.Title);
+            return;
+        }
+        var w = create();
+        w.Owner = this;
+        w.Closed += (_, _) => _panelWindows.Remove(key);
+        _panelWindows[key] = w;
+        w.Show();
+    }
+
+    private void OnOpenToolbarResponsive(object sender, RoutedEventArgs e)
+    {
+        var panel = new ReaDM.Shell.Views.ToolbarResponsivePanel(
+            _liveSettings?.ToolbarResponsive, _settings.CompactRowDensity,
+            () => OnCustomizeToolbar(this, new RoutedEventArgs())) { Owner = this };
+        panel.ShowDialog();
+    }
+
+    // TASK 0.95 (F17): consumes a user-initiated density request published by the
+    // panel and drives the EXISTING CompactDensityMenuItem / CompactRowDensity
+    // state path — the same statements as OnToggleCompactDensity, with an explicit
+    // target value. No second toggle implementation and no new state field.
+    private void OnToolbarDensityChangeRequested(ToolbarDensityRequest request)
+    {
+        if (request is null) return;
+        try
+        {
+            var compact = request.RequestedDensity == ToolbarDensityPreference.Compact;
+            _settings.CompactRowDensity = compact;
+            if (CompactDensityMenuItem is not null) CompactDensityMenuItem.IsChecked = compact;
+            _settings.Save();
+            ApplyRowDensity();
+            ShowToast(compact ? "Compact row density enabled" : "Standard row density enabled", "📐");
+        }
+        catch { /* the density affordance must never fault the app */ }
+    }
+
+    // TASK 0.96 (F26 / PANEL-SPEED-GRAPH): opens the NEW additive panel. No action
+    // on load beyond display state; no timer, no periodic SpeedText read, no
+    // change to any existing UI state or AutomationId (AT-13).
+    private void OnOpenSpeedGraph(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _speedGraphPanel?.Close();
+            var panel = new ReaDM.Shell.Views.SpeedGraphPanel(_liveSettings?.SpeedGraph) { Owner = this };
+            _speedGraphPanel = panel;
+            panel.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_speedGraphPanel, panel)) _speedGraphPanel = null;
+            };
+            panel.Show();
+        }
+        catch { /* the affordance must never fault the shell */ }
+    }
+
+    // TASK 0.96 (F26): consumes a user-initiated display request published by
+    // the panel and drives the panel's OWN graph visibility method. This is the
+    // single consumer of the static edge — no second toggle implementation and
+    // no existing UI state is changed by this handler.
+    private void OnSpeedGraphDisplayToggleRequested(SpeedDisplayRequest request)
+    {
+        if (request is null) return;
+        try { _speedGraphPanel?.SetGraphVisible(request.Visible); }
+        catch { /* the display affordance must never fault the app */ }
+    }
+
+    // TASK 0.97 (F27 / PANEL-TOAST): opens the NEW additive panel. No action on
+    // load beyond displaying persisted state; no native OS toast, no new
+    // rendering path, no change to any existing UI state or AutomationId (AT-13).
+    private void OnOpenToastPreferences(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _toastPreferencesPanel?.Close();
+            var panel = new ReaDM.Shell.Views.ToastPreferencesPanel(_liveSettings?.ToastPreferences) { Owner = this };
+            _toastPreferencesPanel = panel;
+            panel.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_toastPreferencesPanel, panel)) _toastPreferencesPanel = null;
+            };
+            panel.Show();
+        }
+        catch { /* the affordance must never fault the shell */ }
+    }
+
+    // TASK 0.97: consumes a REAL delivered action observed on the PRE-EXISTING
+    // CompletionActionDispatcher's guarded timer (no second loop). The service
+    // records delivered/suppressed counts + journal evidence; it never fabricates
+    // a toast and never queues anything for after ReaDM closes (OQ7).
+    private void OnToastDispatcherEvent(string eventId, ToastEventType type)
+    {
+        if (string.IsNullOrEmpty(eventId)) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnToastDispatcherEvent(eventId, type)));
+            return;
+        }
+        try { _liveSettings?.ToastPreferences?.ProcessEvent(eventId, type); }
+        catch { /* toast evidence must never fault the completion dispatcher */ }
+    }
+
+    // TASK 0.97: consumes a user-initiated per-event toggle published through
+    // the shipped host static edge. Only updates the new panel's own status text;
+    // no second toggle implementation, no automatic display mutation.
+    private void OnToastToggleRequested(ToastPreferenceRequest request)
+    {
+        if (request is null) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnToastToggleRequested(request)));
+            return;
+        }
+        try { _toastPreferencesPanel?.OnTogglePublished(request); }
+        catch { /* the affordance must never fault the shell */ }
+    }
+
+    // TASK 0.98 (F28 / PANEL-SOAK): opens the NEW additive final-soak panel. No
+    // action on load beyond display state; no timer, no polling, no change to any
+    // existing UI state or AutomationId (AT-13).
+    private void OnOpenSoak(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _soakPanel?.Close();
+            var panel = new ReaDM.Shell.Views.SoakPanel(_liveSettings?.Soak) { Owner = this };
+            _soakPanel = panel;
+            panel.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_soakPanel, panel)) _soakPanel = null;
+            };
+            panel.Show();
+        }
+        catch { /* the affordance must never fault the shell */ }
+    }
+
+    // TASK 0.99 (F29): opt-in native toast settings panel. No existing id rebind.
+    private ReaDM.Shell.Views.NativeToastPanel? _nativeToastPanel;
+
+    private void OnOpenNativeToast(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _nativeToastPanel?.Close();
+            if (_liveSettings?.NativeToast is not { } host) return;
+            var panel = new ReaDM.Shell.Views.NativeToastPanel(host) { Owner = this };
+            _nativeToastPanel = panel;
+            panel.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_nativeToastPanel, panel)) _nativeToastPanel = null;
+            };
+            panel.Show();
+        }
+        catch { /* the affordance must never fault the shell */ }
+    }
+
+    // TASK 0.98: single consumer of the shipped SoakHost static edge. The Core
+    // service is the only producer (it fires inside a user-initiated StartSoak).
+    // The handler drives the shipped validation path: it reflects the invocation
+    // on the panel and invokes the TEST-MODE-ONLY bounded-workload driver exposed
+    // by the shipped SoakSmoke hook. No new engine, loop or polling is created.
+    private void OnNativeToastActivation(object? sender, ReaDM.Core.NativeToast.NativeToastActivation a)
+    {
+        if (!a.Valid) return;
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(() => OnNativeToastActivation(sender, a))); return; }
+        try
+        {
+            Activate();
+            // Select the target download row by its stable CycleId.
+            var row = _manager.Rows.FirstOrDefault(r => string.Equals(r.CycleId, a.DownloadId, StringComparison.Ordinal));
+            if (row is not null) Downloads.SelectedItem = row;
+        }
+        catch { /* activation must never fault the shell */ }
+    }
+
+    private void OnSoakInvocationRequested(string runId)
+    {
+        if (string.IsNullOrEmpty(runId)) return;
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnSoakInvocationRequested(runId)));
+            return;
+        }
+        try { _soakPanel?.OnInvocationObserved(runId); }
+        catch { /* the affordance must never fault the shell */ }
+        try { BoundedWorkloadDriver?.Invoke(runId); }
+        catch { /* validation evidence must never fault the shell */ }
+    }
+
+    // Single gate helper used by the three shipped ShowToast call sites. When
+    // the host is unavailable (should not happen in the shipped app), the
+    // existing behavior is preserved rather than suppressing a toast.
+    private bool ToastShouldDeliver(ToastEventType type)
+        => _liveSettings?.ToastPreferences?.ShouldDeliver(type) ?? true;
+
+    // TASK 0.99 (F29 / AD-F29-02): emit a NATIVE OS toast ALONGSIDE the existing
+    // in-app toast when the opt-in is on. No-op by default; all OS/HKCU writes
+    // are confined to the adapter, and only after the Core service says register.
+    private void MaybeEmitNativeToast(string message, string icon, DownloadRow? row = null)
+    {
+        try
+        {
+            var host = _liveSettings?.NativeToast;
+            if (host is null || !host.Config.EnableNativeWindowsToasts) return;
+            var req = new ReaDM.Core.NativeToast.NativeToastRequest(
+                "native-toast-" + Guid.NewGuid().ToString("N"),
+                icon == "✓" ? "Download complete" : "Download failed",
+                message, row?.CycleId ?? "", DateTimeOffset.UtcNow);
+            host.EmitForCompletion(req);
+        }
+        catch { /* additive feature must never fault the shell */ }
+    }
+
+    private void OnSpeedGraphRowsCollectionChanged(object? sender,
+        System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+    {
+        if (args.NewItems is not null)
+            foreach (DownloadRow added in args.NewItems) SubscribeSpeedGraphRow(added);
+        if (args.OldItems is not null)
+            foreach (DownloadRow removed in args.OldItems) UnsubscribeSpeedGraphRow(removed);
+    }
+
+    private void SubscribeSpeedGraphRow(DownloadRow row)
+    {
+        if (_speedGraphRowHandlers.ContainsKey(row)) return;
+        PropertyChangedEventHandler handler = (_, e) =>
+        {
+            if (!string.Equals(e.PropertyName, nameof(DownloadRow.SpeedText), StringComparison.Ordinal)) return;
+            try { _liveSettings?.SpeedGraph?.OnSpeedTextChanged(row.FileNameText, row.SpeedText); }
+            catch { /* the additive sampler must never fault the shell */ }
+        };
+        _speedGraphRowHandlers[row] = handler;
+        row.PropertyChanged += handler;
+    }
+
+    private void UnsubscribeSpeedGraphRow(DownloadRow row)
+    {
+        if (!_speedGraphRowHandlers.TryGetValue(row, out var handler)) return;
+        row.PropertyChanged -= handler;
+        _speedGraphRowHandlers.Remove(row);
+    }
+
+    private void OnCustomizeLibrary(object sender, RoutedEventArgs e)
+    {
+        var dialog = new CustomizeLibraryDialog(_settings) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        if (!dialog.Commit(_settings)) return;
+        CategoryTaxonomy.SetUserCategories(_settings.CategoryTree);
+        _settings.Save();
+        RebuildTree();
+    }
+
+
+    // The download-list shortcuts below act on Downloads.SelectedItem, and the
+    // selection survives when another view covers the list. Without this guard
+    // Delete/Space/Enter/Ctrl+A would silently hit a row the user cannot see.
+    private bool IsDownloadListView => !_toolsViewActive && !_scheduleViewActive;
+
+    // Torrent-only panels are hidden in Normal mode; their F-keys must not open
+    // a window the UI says is not there.
+    private static string? TorrentOnlyPanelName(System.Windows.Input.Key key) => key switch
+    {
+        System.Windows.Input.Key.F6 => "Per-Torrent Overrides",
+        System.Windows.Input.Key.F7 => "Smart Magnet Resolver",
+        System.Windows.Input.Key.F12 => "Torrent Doctor",
+        System.Windows.Input.Key.F16 => "Intelligent Seeding",
+        _ => null
+    };
 
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
@@ -1462,17 +3395,130 @@ public partial class MainWindow : Window
         var editing = System.Windows.Input.Keyboard.FocusedElement
             is System.Windows.Controls.Primitives.TextBoxBase
             or PasswordBox;
+
+        if (_uiMode != DownloadUiMode.Torrent
+            && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.None
+            && TorrentOnlyPanelName(e.Key) is { } panelName)
+        {
+            StatusLine.Text = $"{panelName} is a Torrent-mode tool. Switch the mode toggle to Torrent to open it.";
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
+            case System.Windows.Input.Key.F1:
+                OpenKeyboardShortcuts();
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F9:
+                // TASK 0.72: open the read-only Live + Timeline observer view.
+                OnOpenObserver(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F13:
+                // TASK 0.77: open the intelligent download queue.
+                OnOpenQueue(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F14:
+                // TASK 0.78: open the live settings surface (F14; F1-F13 taken).
+                OnOpenSettings(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F15:
+                // TASK 0.79: open the configuration profiles panel (F15).
+                OnOpenProfiles(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F16:
+                // TASK 0.80: open the intelligent seeding panel (F16).
+                OnOpenSeeding(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F12:
+                // TASK 0.76: open the torrent doctor card (F11 swallowed by WPF).
+                OnOpenDoctor(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F8:
+                // TASK 0.75: open the conflict detection linter panel (F4/F5 swallowed/bound).
+                OnOpenLinter(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F6:
+                // TASK 0.74: open the per-torrent override panel.
+                OnOpenOverrides(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.F7:
+                // TASK 0.73: open the Smart Magnet Resolver card (F10 is swallowed by WPF's system-menu key handling).
+                OnOpenResolver(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
             case System.Windows.Input.Key.N when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+            case System.Windows.Input.Key.U when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
                 OpenFileInfoDialog(null, null, null);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.V when !editing && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+                {
+                    var text = "";
+                    try { if (Clipboard.ContainsText()) text = Clipboard.GetText()?.Trim(); } catch { }
+                    OpenFileInfoDialog(!string.IsNullOrWhiteSpace(text) ? text : null, null, null);
+                    e.Handled = true;
+                    break;
+                }
+            case System.Windows.Input.Key.F when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+                // Ctrl+F must focus the search box the user can actually see.
+                if (_toolsViewActive && ToolsSearchBox is not null)
+                {
+                    ToolsSearchBox.Focus();
+                    ToolsSearchBox.SelectAll();
+                }
+                else
+                {
+                    SearchBox.Focus();
+                    SearchBox.SelectAll();
+                }
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.OemComma when System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
+                OnOpenSettings(this, new RoutedEventArgs());
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Space when !editing && IsDownloadListView && Downloads.SelectedItem is DownloadRow selRow:
+                if (selRow.State == DownloadState.Running)
+                    _manager.Pause(selRow);
+                else if (selRow.State is DownloadState.Paused or DownloadState.Error or DownloadState.Stalled)
+                    _manager.Resume(selRow);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Enter when !editing && IsDownloadListView && Downloads.SelectedItem is DownloadRow selRow2:
+                OpenFileOrFolder(selRow2);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Escape when System.Windows.Input.Keyboard.FocusedElement == SearchBox:
+                SearchBox.Text = "";
+                Downloads.Focus();
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Escape when _toolsViewActive && !editing:
+                // The tools search box handles its own Esc, so this only fires
+                // when focus is elsewhere on the page: one key exits the page.
+                ShowTools(false);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Escape when _scheduleViewActive && !editing:
+                // The week view has no Back button; Esc is the way out.
+                ToggleScheduleView();
                 e.Handled = true;
                 break;
             case System.Windows.Input.Key.B when System.Windows.Input.Keyboard.Modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift):
                 OpenBatchWizard();
                 e.Handled = true;
                 break;
-            case System.Windows.Input.Key.A when !editing
+            case System.Windows.Input.Key.A when !editing && IsDownloadListView
                 && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control:
                 Downloads.SelectAll();
                 e.Handled = true;
@@ -1482,13 +3528,13 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back
-                when !editing
+                when !editing && IsDownloadListView
                 && System.Windows.Input.Keyboard.Modifiers == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift):
                 OnDeleteCompleted(this, new RoutedEventArgs());
                 e.Handled = true;
                 break;
             case System.Windows.Input.Key.Delete or System.Windows.Input.Key.Back
-                when !editing && Downloads.SelectedItem is DownloadRow:
+                when !editing && IsDownloadListView && Downloads.SelectedItem is DownloadRow:
                 if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0)
                 {
                     OnDeleteFileFromDisk(this, new RoutedEventArgs());
@@ -1504,6 +3550,151 @@ public partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        UpdateHeaderResponsiveLayout(ActualWidth);
+        if (CompactDensityMenuItem is not null) CompactDensityMenuItem.IsChecked = _settings.CompactRowDensity;
+        ApplyRowDensity();
+        // TASK 0.72: initialise the read-only observer journal bridge.
+        try
+        {
+            _observer = new ObserverService();
+            _manager.Rows.CollectionChanged += (_, args) =>
+            {
+                if (args.NewItems is null) return;
+                foreach (DownloadRow added in args.NewItems)
+                {
+                    try { _observer?.RecordAdded(added.CycleId, added.TargetPath ?? added.Url,
+                        gid: string.IsNullOrEmpty(added.Aria2Gid) ? null : added.Aria2Gid,
+                        infohash: added.TorrentInfoHash); } catch { }
+                }
+            };
+        }
+        catch (Exception ex) { try { DownloadStore.Audit($"observer: init failed ({ex.Message})"); } catch { } }
+        // TASK 0.96 (F26): ADDITIVE event-driven sampler wiring. Subscribe to
+        // each row's PropertyChanged and forward ONLY SpeedText to the shipped
+        // host. No DispatcherTimer, no polling, no new engine, no XAML rewrite,
+        // no rebind of existing AutomationIds (AT-13). Registered here so rows
+        // already loaded at startup are covered as well as future additions.
+        try
+        {
+            _manager.Rows.CollectionChanged += OnSpeedGraphRowsCollectionChanged;
+            foreach (var existingRow in _manager.Rows) SubscribeSpeedGraphRow(existingRow);
+        }
+        catch { /* the additive sampler must never fault the shell */ }
+        // TASK 0.73: initialise the Smart Magnet Resolver stack.
+        try { _resolver = new ResolverService(); }
+        catch (Exception ex) { try { DownloadStore.Audit($"resolver: init failed ({ex.Message})"); } catch { } }
+        // TASK 0.74: initialise the per-torrent override stack.
+        try { _overrides = new OverrideService(); }
+        catch (Exception ex) { try { DownloadStore.Audit($"overrides: init failed ({ex.Message})"); } catch { } }
+        // TASK 0.75: initialise the conflict detection linter.
+        try { _linter = new LinterService(); }
+        catch (Exception ex) { try { DownloadStore.Audit($"linter: init failed ({ex.Message})"); } catch { } }
+        // TASK 0.76: initialise the torrent doctor.
+        try { _doctor = new DoctorService(); }
+        catch (Exception ex) { try { DownloadStore.Audit($"doctor: init failed ({ex.Message})"); } catch { } }
+        // TASK 0.77: initialise the intelligent download queue.
+        try { _queue = new QueueService(); }
+        catch (Exception ex) { try { DownloadStore.Audit($"queue: init failed ({ex.Message})"); } catch { } }
+        // TASK 0.78: initialise the live settings host; revert any expired
+        // try-for-a-while entries before any other action (2.11).
+        try
+        {
+            _liveSettings = new SettingsService();
+            // TASK 0.92 (F14): the quick-action publishes a USER-INITIATED
+            // request on this static edge; only this handler drives the shipped
+            // AddDownloadAsync audio-only path (never a download on load).
+            AudioExtractHost.AudioExtractRequested += OnAudioExtractRequested;
+            // TASK 0.93 (F15): the one-shot DVR snapshot panel publishes a
+            // USER-INITIATED request on this static edge; only this handler
+            // drives the shipped AddDownloadAsync HLS path (never on load).
+            DvrHost.DvrCaptureRequested += OnDvrCaptureRequested;
+            // TASK 0.94 (F22): the bounded Site Grabber panel publishes a
+            // USER-INITIATED crawl request on this static edge; only this
+            // handler drives the shipped CrawlAsync/Store/AddDownloadAsync path.
+            GrabberUiHost.GrabberCrawlRequested += OnGrabberCrawlRequested;
+            // TASK 0.95 (F17): the responsive-toolbar panel publishes a
+            // USER-INITIATED density request on this static edge; only this
+            // handler drives the EXISTING OnToggleCompactDensity state path.
+            ToolbarResponsiveHost.DensityChangeRequested += OnToolbarDensityChangeRequested;
+            // TASK 0.96 (F26): the speed-graph panel publishes a USER-INITIATED
+            // display request on this static edge; only this handler drives the
+            // panel's own graph visibility — no second toggle state.
+            SpeedGraphHost.DisplayToggleRequested += OnSpeedGraphDisplayToggleRequested;
+            // TASK 0.97 (F27): observe REAL delivered actions on the PRE-EXISTING
+            // completion dispatcher (no new timer/loop) and consume user-initiated
+            // per-event toggle requests published by the new panel. No existing
+            // AutomationId is rebound (AT-13).
+            CompletionActionDispatcher.ToastEventHook += OnToastDispatcherEvent;
+            ToastPreferencesHost.ToggleRequested += OnToastToggleRequested;
+            // TASK 0.98 (F28): observe the shipped host's invocation edge. The panel
+            // publishes user intent through SoakHost; this is the single consumer
+            // that drives the bounded validation path. No existing id is rebound.
+            SoakHost.SoakInvocationRequested += OnSoakInvocationRequested;
+            // TASK 0.99 (F29): native toast activation (focus + select download).
+            // Marshalled to the WPF UI thread; args are validated in the Core service.
+            _liveSettings.NativeToast.ActivationRequested += OnNativeToastActivation;
+            // TASK 0.86 (F12): bind read-only health results to the download-list
+            // badge. Results arrive from the background poll; marshal to UI thread.
+            _liveSettings.Health.ResultPublished += (_, result) =>
+            {
+                try
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        var view = HealthBadgeView.From(result);
+                        var text = view.ScoreText ?? "—";
+                        foreach (var row in _manager.Rows)
+                            if (string.Equals(row.Aria2Gid, result.TorrentId, StringComparison.Ordinal))
+                                row.HealthBadgeText = $"{text} {view.BandState}";
+                    });
+                }
+                catch { /* health badge must never fault the app */ }
+            };
+            // TASK 0.87 (F6): bind Gate-approved piece-priority modes to the
+            // download-list badge (display only; no engine write from the UI).
+            _liveSettings.Piece.ApplyPublished += (_, result) =>
+            {
+                try
+                {
+                    if (!result.Applied) return;
+                    Dispatcher.Invoke(() =>
+                    {
+                        foreach (var row in _manager.Rows)
+                            if (string.Equals(row.Aria2Gid, result.TorrentId, StringComparison.Ordinal))
+                                row.PieceModeBadgeText = result.Mode.ToString();
+                    });
+                }
+                catch { /* piece badge must never fault the app */ }
+            };
+            _liveSettings.RevertExpiredTryOnStartup();
+            // TASK 0.79 (R5 / DP-79-12): converge any profile switch interrupted
+            // by a crash, before any other settings action.
+            var recovered = _liveSettings.RecoverProfilesAtStartup();
+            if (recovered != "no_marker:none")
+                try { DownloadStore.Audit($"profiles: startup recovery {recovered}"); } catch { }
+        }
+        catch (Exception ex) { try { DownloadStore.Audit($"settings: init failed ({ex.Message})"); } catch { } }
+
+        // TASK 0.48 (Feature F7 / B5, spec page 6): ONE-TIME bundled aria2c.exe
+        // startup capability probe. Records version + enabled features + which
+        // file-allocation values the bundled binary accepts; cached by
+        // sha256(file bytes)+length so a replaced/upgraded binary re-probes
+        // automatically. A failure degrades to the safe set (falloc/trunc
+        // clamped to none) instead of blocking startup.
+        try
+        {
+            var aria2c = DownloadManager.ResolveAria2cPath();
+            var (capabilities, source) = ReaDM.Core.Engine.Aria2CapabilityProbe.ProbeOrLoadCached(
+                aria2c, ReaDM.Core.Engine.ProfileRoot.Root);
+            Aria2EngineCapabilityCache.Current = capabilities;
+            DownloadStore.Audit(
+                $"engine-capabilities: version={capabilities.Version} enabledFeatures={string.Join("/", capabilities.EnabledFeatures)} accepted={string.Join(",", capabilities.SupportedFileAllocationValues)} source={source}");
+        }
+        catch (Exception ex)
+        {
+            try { DownloadStore.Audit($"engine-capabilities: unavailable ({ex.Message})"); } catch { }
+        }
+
         var restoredCount = 0;
         foreach (var saved in DownloadStore.Load())
         {
@@ -1512,9 +3703,38 @@ public partial class MainWindow : Window
                 Url = saved.Url,
                 TargetPath = saved.TargetPath,
                 JournalPath = saved.JournalPath,
+                CycleId = string.IsNullOrWhiteSpace(saved.CycleId) ? Guid.NewGuid().ToString("N") : saved.CycleId,
                 Connections = saved.Connections,
                 StreamType = saved.StreamType ?? "",
                 TorrentPayloadIndex = saved.TorrentPayloadIndex,
+                TorrentFileSelection = saved.TorrentFileSelection,
+                TorrentInfoHash = saved.TorrentInfoHash,
+                TorrentTrackers = saved.TorrentTrackers?.ToList(),
+                Aria2Gid = saved.Aria2Gid ?? "",
+                TorrentIsPrivate = saved.IsPrivateTorrent,
+                TorrentJobOptionsSnapshotJson = saved.TorrentJobOptionsSnapshot,
+                TorrentOverrides = saved.TorrentOverrides,
+                TorrentRootFolder = saved.TorrentRootFolder ?? "",
+                SeedExistingFiles = saved.SeedExistingFiles,
+                TorrentRemoveUnselectedFiles = saved.TorrentRemoveUnselectedFiles,
+                TorrentAllFiles = saved.TorrentAllFiles?.Select(f => new PersistedTorrentFile
+                {
+                    Index = f.Index,
+                    Path = f.Path,
+                    Length = f.Length
+                }).ToList(),
+                RecoveryIntent = ParseRecoveryIntent(saved.TorrentRecoveryIntent),
+                PayloadCompleteAtUtc = saved.PayloadCompleteAtUtc,
+                SeedingActive = saved.SeedingActive,
+                SeedingStopped = saved.SeedingStopped,
+                PriorSessionUploadedBytes = saved.PriorSessionUploadedBytes,
+                PayloadCompletionNotifiedAtUtc = saved.PayloadCompletionNotifiedAtUtc,
+                TorrentSelectedFiles = saved.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
+                {
+                    Index = f.Index,
+                    Path = f.Path,
+                    Length = f.Length
+                }).ToList(),
                 DashVideoId = saved.DashVideoId ?? "",
                 DashAudioId = saved.DashAudioId ?? "",
                 DashTextId = saved.DashTextId ?? "",
@@ -1535,6 +3755,19 @@ public partial class MainWindow : Window
                 {
                     DownloadState.Completed => DownloadState.Completed,
                     DownloadState.Cancelled => DownloadState.Cancelled,
+                    // D-007: a row persisted mid-Seeding must come back as Seeding,
+                    // not be flattened into Paused - the seed goal may not have run.
+                    DownloadState.Seeding => DownloadState.Seeding,
+                    // D-031 (TASK 0.36): a row persisted as Queued ("Add Later" /
+                    // deferred, or an explicit lane FIFO wait) must come back as
+                    // Queued, not be flattened into Paused. It stays out of
+                    // auto-start until the user explicitly resumes the row or its
+                    // lane's queue is started.
+                    DownloadState.Queued => DownloadState.Queued,
+                    // TASK 0.53 (Feature F12 / B6): a Stalled row persisted in
+                    // downloads.json restores as Stalled, not flattened to
+                    // Paused/Error, and never auto-starts.
+                    DownloadState.Stalled => DownloadState.Stalled,
                     _ => DownloadState.Paused
                 },
                 IsHeld = saved.Held && saved.State != DownloadState.Completed
@@ -1547,27 +3780,68 @@ public partial class MainWindow : Window
             row.ShowCompletionDialog = saved.ShowCompletionDialog;
             if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
             row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
-            if (saved.State == DownloadState.Error)
+            if (saved.State is DownloadState.Error or DownloadState.Stalled)
             {
-                // Failed rows keep their Error status and message across a
+                // Failed/Stalled rows keep their status and message across a
                 // restart (the store already persists both); they must not
                 // replay the failure sound on the first refresh tick.
-                row.SetTerminated(DownloadState.Error, saved.Error);
+                row.SetTerminated(saved.State, saved.Error);
                 _failedSeen.Add(row);
             }
+            // TASK 0.51 (Feature F10 / B2): infohash-keyed fallback restore —
+            // if the persisted row lost its overrides (fresh download re-added
+            // after removal), revive them from the profile infohash store.
+            if (row.TorrentOverrides is null || !row.TorrentOverrides.HasAnySetSlot())
+            {
+                try
+                {
+                    var key = ReaDM.Core.Engine.TorrentInfoHash.Normalize(row.TorrentInfoHash);
+                    var map = ReaDM.Core.Engine.TorrentOverridesStore.Load();
+                    if (key is not null && map.TryGetValue(key, out var savedOverrides) && savedOverrides.HasAnySetSlot())
+                    {
+                        row.TorrentOverrides = savedOverrides;
+                    }
+                }
+                catch { /* best-effort */ }
+            }
+            // Historical payload completions must not replay the completed-file
+            // actions (sound, dialog, after-download action) on the first tick.
+            if (saved.PayloadCompleteAtUtc is not null) _payloadCompletionSeen.Add(row);
             if (TryReadRowSize(saved, out var total, out var done)) row.NoteProgress(done, total);
+            // TASK 0.72: backfill the read-only journal on cold start.
+            try
+            {
+                _observer?.RecordAdded(row.CycleId, row.TargetPath ?? row.Url,
+                    gid: string.IsNullOrEmpty(row.Aria2Gid) ? null : row.Aria2Gid,
+                    infohash: row.TorrentInfoHash);
+            }
+            catch { /* journal is best-effort, never blocks startup */ }
             _manager.Rows.Add(row);
+            // D-031 (TASK 0.36): a row persisted as Queued must come back into the
+            // limiter's FIFO so an explicit Resume / lane start has something to
+            // pump. Restored rows are never auto-started by this registration;
+            // deferred rows stay immune to Pump either way.
+            if (row.State == DownloadState.Queued) _manager.RestoreQueuedRow(row);
             restoredCount++;
         }
         EnsureQueueDefinitions();
+        // TASK 0.44 (Feature F3 / A3): prune stale magnet-metadata cache
+        // entries at startup (QQ-13; see MetadataCacheCleanup). Runs after
+        // rows are restored so known infohashes are protected.
+        MetadataCacheCleanup.Run(_settings.Torrents, _manager.Rows);
+        _torrentsReady = false;
+        _torrentRecovery = RunTorrentRecoveryAsync();
         RebuildTree();
         if (restoredCount > 0) Persist();
         _refreshTimer.Start();
         UpdateButtons();
         ApplyAppearance();
+        BuildToolsPage();
+        InitializeUiMode();
         ApplyToolbar();
+        var wasFirstRun = !_settings.FirstRunDone;
         FirstRunSetup();
-        if (_settings.ShowTipsOnStartup && _smokeUrl is null && _smokeQueueUrls is null && _smokeScheduleReport is null)
+        if (!wasFirstRun && _settings.ShowTipsOnStartup && _smokeUrl is null && _smokeQueueUrls is null && _smokeScheduleReport is null)
         {
             ShowTipOfDay();
         }
@@ -1597,7 +3871,17 @@ public partial class MainWindow : Window
             _smokeSeq = null;
             _smokeRemoveMode = null;
         }
+
+        // TASK 0.59 (Feature F18 / C3): arm the watch folder (or the poll
+        // timer) now that the store has been restored into live rows -
+        // duplicate-infohash protection needs the full row set.
+        _watchFolderController.Reconfigure();
     }
+
+    private static TorrentRecoveryIntent ParseRecoveryIntent(string? value) =>
+        Enum.TryParse<TorrentRecoveryIntent>(value, ignoreCase: true, out var parsed)
+            ? parsed
+            : TorrentRecoveryIntent.RecoveryRequired;
 
     private static bool TryReadRowSize(PersistedDownload saved, out long total, out long done)
     {
@@ -1645,6 +3929,95 @@ public partial class MainWindow : Window
         }
         _settings.FirstRunDone = true;
         _settings.Save();
+
+        if (_smokeUrl is null && _smokeQueueUrls is null && _smokeScheduleReport is null && !ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    var sheet = new WelcomeSheetDialog(_settings) { Owner = this };
+                    sheet.ShowDialog();
+                }
+                catch { }
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    private async Task<EngineRecoveryReport> RunTorrentRecoveryAsync()
+    {
+        _torrentRecoveryPassFinished = false;
+        _torrentRecoveryEngineAvailable = true;
+        var candidates = _manager.Rows
+            .Where(r => r.StreamType == "torrent" || ReaDM.Core.Engine.MagnetLink.IsMagnet(r.Url))
+            .ToList();
+        if (!candidates.Any())
+        {
+            _torrentRecoveryPassFinished = true;
+            _torrentsReady = true;
+            return new EngineRecoveryReport(true, "No torrent rows to recover.",
+                Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), 0);
+        }
+        try
+        {
+            var report = await TorrentRecoveryService.ReconcileAsync(candidates, torrents: _settings.Torrents);
+            // D-007: a row that came back as Seeding with its payload verified
+            // complete must resume as a SEED job (not be flattened into
+            // Completed). Re-drive exactly like a resume; the run path reuses
+            // a surviving engine job when present and re-attaches a seed-add
+            // otherwise (the payload is never re-downloaded - the resumed job
+            // verifies with check-integrity and seeds).
+            foreach (var row in candidates
+                .Where(r => r.State == DownloadState.Seeding && r.PayloadCompleteAtUtc is not null))
+            {
+                row.RecoveryIntent = TorrentRecoveryIntent.Active;
+                _manager.Enqueue(row, jumpFront: false);
+            }
+            foreach (var row in candidates) row.RefreshUi();
+            _torrentRecoveryPassFinished = true;
+            _torrentRecoveryEngineAvailable = report.EngineAvailable;
+            _torrentsReady = report.Completed;
+            if (!_torrentsReady)
+            {
+                // Legacy rows were quarantined per row. Truthful status, but
+                // explicitly NOT a block: new adds are allowed by the gate.
+                StatusLine.Text = "Torrent startup: " + report.Summary
+                    + " Unverified legacy rows are quarantined; new downloads are allowed.";
+            }
+            else if (report.Matched > 0) StatusLine.Text = $"Torrent recovery completed ({report.Matched}).";
+            return report;
+        }
+        catch (Exception ex)
+        {
+            _torrentRecoveryPassFinished = true;
+            _torrentRecoveryEngineAvailable = false;
+            _torrentsReady = false;
+            StatusLine.Text = "Torrent recovery failed: " + ex.Message;
+            return new EngineRecoveryReport(false, "Torrent recovery failed: " + ex.Message,
+                Array.Empty<string>(), candidates.Select(r => r.FileNameText).ToArray(),
+                new[] { ex.Message }, 0, EngineAvailable: false);
+        }
+    }
+
+    private async System.Threading.Tasks.Task<bool> WaitForTorrentRecoveryAsync(TimeSpan timeout)
+    {
+        // TASK 0.65: the gate is about engine availability and pass completion,
+        // NOT about whether unrelated legacy rows reconciled. A finished pass
+        // with quarantined rows must allow a new add.
+        if (TorrentAddRecoveryGate.AllowsNewAdd(
+                _torrentRecoveryPassFinished, _torrentRecoveryEngineAvailable))
+            return true;
+        if (_torrentRecovery is null) _torrentRecovery = RunTorrentRecoveryAsync();
+        try
+        {
+            await _torrentRecovery.WaitAsync(timeout);
+            return TorrentAddRecoveryGate.AllowsNewAdd(
+                _torrentRecoveryPassFinished, _torrentRecoveryEngineAvailable);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void UpdateIntegrationStatus()
@@ -1689,12 +4062,79 @@ public partial class MainWindow : Window
         }
     }
 
+    internal void PersistForShutdown()
+    {
+        _settings.Save();
+        Persist(allowEmpty: true);
+    }
+
     private void Persist() => Persist(allowEmpty: false);
 
     private void Persist(bool allowEmpty)
     {
         DownloadStore.Save(_manager.Rows, allowEmpty);
-        UpdateStatusSummary();
+        // Storage is synchronous; the status line is a WPF control and must
+        // only be touched on the UI thread. Without this, every persist from
+        // a background download worker raised InvalidOperationException on
+        // this call (visible to the torrent path as a spurious row error).
+        if (Dispatcher.CheckAccess())
+        {
+            UpdateStatusSummary();
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(UpdateStatusSummary));
+        }
+    }
+
+    // TASK 0.52 (Feature F11 / B3): one Speed-schedule evaluation, guarded
+    // against overlap (a slow engine must not stack ticks). Audit and the
+    // change-only gate live in the controller; the status chip is refreshed
+    // here so it flips even when no RPC was needed.
+    private async Task OnSpeedScheduleTickAsync(string reason)
+    {
+        if (_speedScheduleTickRunning) return;
+        _speedScheduleTickRunning = true;
+        try
+        {
+            var globals = _settings?.Torrents;
+            if (globals is null) return;
+            await _speedSchedule.EvaluateAsync(globals, DateTime.Now,
+                (dl, ul, mode) => _manager.PushGlobalOverallLimitsAsync(dl, ul, mode),
+                DownloadStore.Audit,
+                reason,
+                force: reason == "settings-saved").ConfigureAwait(true);
+        }
+        catch { /* next tick retries */ }
+        finally
+        {
+            _speedScheduleTickRunning = false;
+        }
+        RefreshAlternateSpeedChip();
+    }
+
+    private void RefreshAlternateSpeedChip()
+    {
+        var text = _speedSchedule.IsAlternateActive ? "Speed: Alternate" : "Speed: Normal";
+        if (StatusBarAlternateSpeedToggle is null) return;
+        StatusBarAlternateSpeedToggle.Content = text;
+        System.Windows.Automation.AutomationProperties.SetName(StatusBarAlternateSpeedToggle, text);
+    }
+
+    // Status-bar Alternate/Normal toggle (spec Page 9). Manual override is a
+    // one-window override: it is cleared at the next scheduled boundary.
+    private async void OnStatusBarAlternateSpeedToggle(object sender, RoutedEventArgs e)
+    {
+        var globals = _settings?.Torrents;
+        if (globals is null) return;
+        var next = !_speedSchedule.IsAlternateActive;
+        _speedSchedule.SetManualAlternateOverride(next);
+        await _speedSchedule.EvaluateAsync(globals, DateTime.Now,
+            (dl, ul, mode) => _manager.PushGlobalOverallLimitsAsync(dl, ul, mode),
+            DownloadStore.Audit,
+            "status-bar-toggle").ConfigureAwait(true);
+        RefreshAlternateSpeedChip();
+        StatusLine.Text = next ? "Alternate speed limits (manual)" : "Normal speed limits (manual)";
     }
 
     // The status bar's idle line is built at runtime, so it is refreshed both
@@ -1706,19 +4146,71 @@ public partial class MainWindow : Window
         StatusLine.Text = running == 0 && queued == 0
             ? Strings.Get("ready")
             : Strings.Format("status-running-queued", running, queued);
+
+        // The rail telemetry card must describe the current process, not a
+        // decorative constant: engine presence and transfer activity are real.
+        if (EngineStatusText is not null)
+        {
+            var engineUp = SharedAria2Engine.TryGet(Aria2EngineRole.Torrent) is not null
+                || SharedAria2Engine.TryGet(Aria2EngineRole.Http) is not null;
+            var stateBrush = (Brush)FindResource(engineUp ? "EmeraldBrush" : "AmberBrush");
+            EngineStatusText.Text = engineUp ? "ONLINE" : (running > 0 ? "STARTING" : "STANDBY");
+            EngineStatusText.Foreground = stateBrush;
+            if (EngineStatusDotOuter is not null) EngineStatusDotOuter.Fill = stateBrush;
+            if (EngineStatusDotInner is not null) EngineStatusDotInner.Fill = stateBrush;
+        }
+        if (BandwidthStateText is not null)
+        {
+            BandwidthStateText.Text = running > 0 ? "ACTIVE" : "IDLE";
+        }
     }
 
     private void OnRefreshTick(object? sender, EventArgs e)
     {
+        // TASK 0.52 (Feature F11 / B3): one-shot startup evaluation as soon as
+        // the engine exists (the engine spawns JIT after the first pump).
+        if (!_speedScheduleStartupEvalDone && SharedAria2Engine.TryGet() is not null)
+        {
+            _speedScheduleStartupEvalDone = true;
+            _ = OnSpeedScheduleTickAsync("startup");
+        }
         var running = new List<DownloadRow>();
         var completionShift = false;
+        // TASK 0.84 / E-84-07: the watchdog is deliberately NOT driven here.
+        // It is driven from DownloadManager.EnginePollHook (the real background
+        // TellStatus poll loop, off the UI thread) so protection cannot lapse when
+        // this UI DispatcherTimer throttles/stops (minimised/hidden/UI thread stall).
         foreach (var row in _manager.Rows)
         {
             row.RefreshUi();
-            // Completion edge: fire the per-task "when a download finishes"
-            // action exactly once per completed cycle. A redownload moves the
-            // row out of Completed, which re-arms the edge for the next run.
-            if (row.State == DownloadState.Completed)
+            // Torrent payload completion is the completed-file action edge
+            // (sound, dialog, after-download action). Execution is durable via
+            // the completion outbox: HTTP rows keep synchronous behavior here,
+            // torrent rows are enqueued once per cycle and handled by the
+            // dispatcher.
+            if (row.PayloadCompleteAtUtc is not null)
+            {
+                if (_payloadCompletionSeen.Add(row))
+                {
+                    completionShift = true;
+                    if (IsTorrentLifecycleRow(row))
+                    {
+                        DownloadManager.EnqueuePayloadCompleteIntentsForRow(row);
+                    }
+                    else
+                    {
+                        InvokeCompletedAction(row);
+                        ShowCompleteDialog(row);
+                        CheckShutdownOnCompletion(row);
+                        if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is { } payloadDoneAt
+                            && payloadDoneAt >= _runStartedUtc.AddSeconds(-1))
+                        {
+                            QueueGrabberOfflineRewrite(row);
+                        }
+                    }
+                }
+            }
+            else if (row.State == DownloadState.Completed)
             {
                 if (_completedSeen.Add(row))
                 {
@@ -1726,6 +4218,16 @@ public partial class MainWindow : Window
                     InvokeCompletedAction(row);
                     ShowCompleteDialog(row);
                     CheckShutdownOnCompletion(row);
+                    if (_windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible)
+                    {
+                        _tray?.ShowBalloon("Download Complete", $"{row.FileNameText} has finished downloading.");
+                    }
+                    // TASK 0.97: gate the EXISTING in-app toast — no new rendering.
+                    else if (ToastShouldDeliver(ToastEventType.Completion))
+                    {
+                        ShowToast($"Finished: {row.FileNameText}", "✓");
+                        MaybeEmitNativeToast($"Finished: {row.FileNameText}", "✓", row);
+                    }
                     // Only completions observed in this session trigger the
                     // offline pass; restored history is already rewritten.
                     if (row.CompletedUtc is { } completedAt
@@ -1738,12 +4240,23 @@ public partial class MainWindow : Window
             else
             {
                 if (_completedSeen.Remove(row)) completionShift = true;
+                _payloadCompletionSeen.Remove(row);
             }
             if (row.State == DownloadState.Error)
             {
                 if (_failedSeen.Add(row))
                 {
                     SoundService.Play(_settings.Sounds.DownloadFailed, System.Media.SystemSounds.Hand, "DownloadFailed");
+                    if (_windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible)
+                    {
+                        _tray?.ShowBalloon("Download Failed", $"{row.FileNameText}: {row.ErrorMessage ?? "Download failed."}");
+                    }
+                    // TASK 0.97: gate the EXISTING in-app toast — no new rendering.
+                    else if (ToastShouldDeliver(ToastEventType.Error))
+                    {
+                        ShowToast($"Failed: {row.FileNameText}", "❌");
+                        MaybeEmitNativeToast($"Failed: {row.FileNameText}", "❌", row);
+                    }
                 }
             }
             else
@@ -1932,13 +4445,14 @@ public partial class MainWindow : Window
             var queueArmed = _settings.ShutdownWhenAllComplete;
             if (!rowArmed && !queueArmed) return;
             // Only completions observed in this session arm the countdown.
-            if (completedRow.CompletedUtc is not { } completedAt
+            if ((completedRow.CompletedUtc ?? completedRow.PayloadCompleteAtUtc) is not { } completedAt
                 || completedAt < _runStartedUtc.AddSeconds(-1)) return;
 
             if (!rowArmed && queueArmed)
             {
                 var remaining = _manager.Rows.Any(r => r.State is DownloadState.Probing
                     or DownloadState.Running
+                    or DownloadState.Seeding
                     or DownloadState.Queued
                     or DownloadState.Paused);
                 if (remaining) return;
@@ -1961,65 +4475,84 @@ public partial class MainWindow : Window
         if (!DialogUiEnabled || !wantsDialog) return;
         // Restored completed tasks are historical: only a completion observed
         // in this session gets a fresh complete window.
-        if (row.CompletedUtc is not { } completed || completed < _runStartedUtc.AddSeconds(-1)) return;
-        if (_completeDialogs.ContainsKey(row)) return;
-        var dialog = new DownloadCompleteDialog(row) { Owner = this };
-        _completeDialogs[row] = dialog;
-        dialog.Closed += (_, _) => _completeDialogs.Remove(row);
-        dialog.Show();
+        if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is not { } completed
+            || completed < _runStartedUtc.AddSeconds(-1)) return;
+        // TASK 0.39 (D-045): deterministic at-most-one-per-completion-lifecycle
+        // latch. The inline refresh path and the outbox dispatcher both call
+        // here (and a row can be finalized on two adjacent refresh ticks);
+        // this guard is atomic w.r.t. both callers. A row removed from the
+        // store between the finalize tick and this call is never given a
+        // fresh dialog - its artifacts are being deleted right now.
+        lock (_completeDialogs)
+        {
+            if (_completeDialogs.ContainsKey(row)) return;
+            if (!_manager.Rows.Contains(row)) return;
+            var dialog = new DownloadCompleteDialog(row, _settings) { Owner = this };
+            if (!_completeDialogs.TryAdd(row, dialog)) return;
+            dialog.Closed += (_, _) => { lock (_completeDialogs) { _completeDialogs.Remove(row); } };
+            dialog.Show();
+        }
     }
 
-    internal void CancelAndDeleteRow(DownloadRow row) => CancelAndDisposeRow(row, deleteFile: true);
-
-    internal void CancelAndRemoveRow(DownloadRow row) => CancelAndDisposeRow(row, deleteFile: false);
-
-    // A live writer owns the target file, so destructive/remove-only actions
-    // are deferred until the run reaches a terminal state. Queued rows cancel
-    // synchronously and are disposed immediately.
-    private void CancelAndDisposeRow(DownloadRow row, bool deleteFile)
+    // TASK 0.39 (D-045): rows leaving the store (remove-only or
+    // delete-from-disk) must not leave a stale completion window behind.
+    private void CloseCompletionDialogForRow(DownloadRow row)
     {
+        lock (_completeDialogs)
+        {
+            if (_completeDialogs.Remove(row, out var dialog)) dialog.Close();
+        }
+    }
+
+    internal void CancelAndDeleteRow(DownloadRow row) => CancelAndDisposeRow(row, ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile);
+
+    internal void CancelAndRemoveRow(DownloadRow row) => CancelAndDisposeRow(row, ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles);
+
+    // A live writer owns the target file, so destructive actions
+    // are deferred until the run reaches a terminal state. Queued rows cancel
+    // synchronously and are disposed immediately. TASK 0.55 (Feature F14): the
+    // mode picks exactly what is deleted at removal time; Cancel = zero action.
+    private void CancelAndDisposeRow(DownloadRow row, ReaDM.Core.Engine.RowDeleteCleanupMode mode)
+    {
+        if (mode == ReaDM.Core.Engine.RowDeleteCleanupMode.Cancel) return;
         if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued)
         {
-            if (deleteFile) _cancelDelete.Add(row); else _cancelRemove.Add(row);
+            _cancelDispose[row] = mode;
             _manager.Cancel(row);
             if (row.State is DownloadState.Cancelled or DownloadState.Paused or DownloadState.Error)
             {
-                _cancelDelete.Remove(row);
-                _cancelRemove.Remove(row);
-                RemoveRow(row, deleteFile);
+                _cancelDispose.Remove(row);
+                RemoveRow(row, mode);
             }
             return;
         }
-        RemoveRow(row, deleteFile);
+        RemoveRow(row, mode);
     }
 
     private void ProcessCancelDelete()
     {
-        ProcessCancelDispose(_cancelDelete, deleteFile: true);
-        ProcessCancelDispose(_cancelRemove, deleteFile: false);
-
-        void ProcessCancelDispose(HashSet<DownloadRow> pending, bool deleteFile)
+        // TASK 0.55 (Feature F14 / B8): the deferred-disposal drain. A row whose
+        // cancel was requested with a destructive mode reaches terminal state and
+        // is disposed per the requested mode; a cancellation that lost the race
+        // against success keeps its file and stays in the list (destructive modes only).
+        if (_cancelDispose.Count == 0) return;
+        foreach (var (row, mode) in _cancelDispose.ToList())
         {
-            if (pending.Count == 0) return;
-            foreach (var row in pending.ToList())
+            if (!_manager.Rows.Contains(row))
             {
-                if (!_manager.Rows.Contains(row))
-                {
-                    pending.Remove(row);
-                    continue;
-                }
-                if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued) continue;
-                pending.Remove(row);
-                // A cancellation that lost the race against success keeps its
-                // file and, for the destructive path, stays in the list.
-                if (deleteFile && row.State == DownloadState.Completed) continue;
-                RemoveRow(row, deleteFile);
+                _cancelDispose.Remove(row);
+                continue;
             }
+            if (row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Queued) continue;
+            _cancelDispose.Remove(row);
+            if (mode != ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles && row.State == DownloadState.Completed) continue;
+            RemoveRow(row, mode);
         }
     }
 
     private readonly HashSet<DownloadRow> _completedSeen = new();
     private readonly HashSet<DownloadRow> _failedSeen = new();
+    private readonly HashSet<DownloadRow> _payloadCompletionSeen = new();
     // Start/pause/resume sounds are driven by observed state transitions, not
     // by call sites: the manager can settle a row asynchronously after a pause
     // or a cancelled probe. _soundLastState keeps the last observed stable
@@ -2039,17 +4572,22 @@ public partial class MainWindow : Window
     private bool _smokeSoundFired;
     private bool _smokeAvRan;
 
+    // M19/M18: split into extras (idempotent-ish: stamp, AV, sound) and the
+    // after-download open action, which is at-most-once via the outbox.
     private void InvokeCompletedAction(DownloadRow row)
     {
-        // Restored completed rows are historical: only a completion observed in
-        // this session runs the "when a download finishes" extras (timestamp
-        // stamp, AV scan, completion sound, open-file/folder), mirroring the
-        // ShowCompleteDialog guard below. Without this, every app start
-        // replayed the completion extras - one sound per restored finished row.
-        if (row.CompletedUtc is not { } completedAt || completedAt < _runStartedUtc.AddSeconds(-1)) return;
+        InvokeCompletionExtras(row);
+        InvokeAfterDownloadOpen(row);
+    }
+
+    private void InvokeCompletionExtras(DownloadRow row)
+    {
+        // Restored rows are historical: only a completion observed in this session
+        // runs the extras (mirrors ShowCompleteDialog's session-time guard).
+        if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is not { } completedAt || completedAt < _runStartedUtc.AddSeconds(-1)) return;
         // M19 extras, all on the once-per-row completion edge: stamp the file
         // with the server's Last-Modified, run the configured AV command, play
-        // the completion sound, then the M18 open-file/open-folder action.
+        // the completion sound.
         if (_settings.ApplyServerTimestamp) _ = StampServerTimestampAsync(row);
         if (_settings.AvEnabled && !string.IsNullOrWhiteSpace(_settings.AvCommand)) RunAvScan(row);
         if (_settings.Sounds.DownloadComplete.Enabled)
@@ -2064,6 +4602,14 @@ public partial class MainWindow : Window
                 SoundService.Play(_settings.Sounds.DownloadComplete, System.Media.SystemSounds.Asterisk, "DownloadComplete");
             }
         }
+    }
+
+    private void InvokeAfterDownloadOpen(DownloadRow row)
+    {
+        if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is not { } completedAt || completedAt < _runStartedUtc.AddSeconds(-1)) return;
+        // M18 after-download open action: at-most-once per cycle. External
+        // commands (open file/open folder) must not re-run when a crash makes
+        // their previous outcome uncertain.
         switch (_settings.CompletedFileAction)
         {
             case "open-file":
@@ -2096,6 +4642,26 @@ public partial class MainWindow : Window
         }
     }
 
+    // Outbox dispatcher adapters: wrap existing helpers with the delivery-record
+    // parameter required by the dispatcher's at-most-once policy.
+    private void InvokeCompletionExtrasHandler(PersistedCompletionAction action, DownloadRow row)
+        => InvokeCompletionExtras(row);
+
+    private void InvokeAfterDownloadOpenHandler(PersistedCompletionAction action, DownloadRow row)
+        => InvokeAfterDownloadOpen(row);
+
+    private void ShowCompleteDialogHandler(PersistedCompletionAction action, DownloadRow row)
+        => ShowCompleteDialog(row);
+
+    private void CheckShutdownOnCompletionHandler(PersistedCompletionAction action, DownloadRow row)
+        => CheckShutdownOnCompletion(row);
+
+    private void QueueGrabberOfflineRewriteHandler(PersistedCompletionAction action, DownloadRow row)
+        => QueueGrabberOfflineRewrite(row);
+
+    private void RegisterQuotaBytesHandler(PersistedCompletionAction action, DownloadRow row)
+        => _manager.RegisterQuotaBytesForRow(row);
+
     // Server timestamp: a completion-edge HEAD picks up Last-Modified and
     // stamps the finished target. Failures are silent (offline servers,
     // auth-gated hosts) — the file simply keeps its download time.
@@ -2120,6 +4686,10 @@ public partial class MainWindow : Window
     // scan runs hidden and detached from the UI.
     private void RunAvScan(DownloadRow row)
     {
+        // TASK 0.90 (F24 / AD-90-05): when F24 is enabled it SUPERSEDES this
+        // legacy raw-Arguments scanner — exactly one scan per completion.
+        if (_liveSettings?.Scanner is not null && _liveSettings.Scanner.Config.MasterEnabled)
+            return;
         try
         {
             var args = _settings.AvParameters.Trim().Replace("{file}", $"\"{row.TargetPath}\"");
@@ -2140,19 +4710,39 @@ public partial class MainWindow : Window
 
     // Explicit destructive action behind Shift+Del and the coral menu items.
     // Completed rows lose their file; live/error rows lose their partial data.
-    // Neither path prompts with a remove-only middle option anymore: Del is
-    // always remove-only and Shift+Del is always delete-from-disk.
+    // Del is always remove-only; Shift+Del asks via the 3-choice dialog when
+    // Settings confirmation is enabled (otherwise deletes payload + control
+    // file, the historical behavior). TASK 0.55 (Feature F14 / B8).
     private void OnDeleteFileFromDisk(object sender, RoutedEventArgs e)
     {
         var rows = SelectedRows();
         if (rows.Count == 0) return;
-        if (_settings.ConfirmDeleteFiles)
+        var mode = ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile;
+        if (_settings.ConfirmDeleteFiles || !App.SmokeMode)
         {
-            var ask = new ConfirmDeleteDialog(rows.Count) { Owner = this };
+            var isAllTorrents = rows.All(IsTorrentLifecycleRow);
+            var isAnyTorrents = rows.Any(IsTorrentLifecycleRow);
+            var targetKind = isAllTorrents
+                ? DeleteTargetKind.Torrent
+                : (isAnyTorrents ? DeleteTargetKind.Mixed : DeleteTargetKind.NormalDownload);
+
+            var ask = new ConfirmDeleteDialog(rows.Count, targetKind) { Owner = this };
             if (ask.ShowDialog() != true) return;
+            mode = ask.Result;
+            if (mode == ReaDM.Core.Engine.RowDeleteCleanupMode.Cancel) return;
         }
-        foreach (var row in rows) CancelAndDisposeRow(row, deleteFile: true);
-        StatusLine.Text = $"Deleting the file data for {rows.Count} task(s) and removing them from the list.";
+        foreach (var row in rows) CancelAndDisposeRow(row, mode);
+        StatusLine.Text = mode switch
+        {
+            ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile => rows.All(IsTorrentLifecycleRow)
+                ? (rows.Count == 1 ? "Deleted torrent and all downloaded files from disk." : $"Deleted {rows.Count} torrents and all files from disk.")
+                : (rows.Count == 1 ? "Deleted file from disk and removed from list." : $"Deleted {rows.Count} files from disk and removed from list."),
+            ReaDM.Core.Engine.RowDeleteCleanupMode.ControlFileOnly => $"Deleted .torrent and resume control file for {rows.Count} task(s). Downloaded files kept on disk.",
+            ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles => rows.All(IsTorrentLifecycleRow)
+                ? (rows.Count == 1 ? "Removed torrent from the list. Files on disk were kept." : $"Removed {rows.Count} torrents from the list. Files on disk were kept.")
+                : (rows.Count == 1 ? "Removed download from the list. File on disk was kept." : $"Removed {rows.Count} downloads from the list. Files on disk were kept."),
+            _ => $"Removing {rows.Count} task(s) from the list."
+        };
     }
 
     private void UpdateButtons()
@@ -2184,7 +4774,7 @@ public partial class MainWindow : Window
             smokeEagerHoldMs: smokeEagerHoldMs, smokeCancelEager: smokeCancelEager,
             smokeEagerMoveDir: smokeEagerMoveDir, smokePreview: smokePreview,
             browserCookies: capture?.BrowserCookies, browserUserAgent: capture?.UserAgent,
-            browserReferrer: capture?.Referrer)
+            browserReferrer: capture?.Referrer, capture: capture)
         {
             // Standalone captures (browser link, main window hidden) must not
             // drag the full ReaDM window to the foreground; the dialog is a
@@ -2194,18 +4784,27 @@ public partial class MainWindow : Window
         if (standalone)
         {
             dialog.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen;
+            dialog.Topmost = true;
         }
         // Eager pre-transfer: the dialog asks the shell to start a real row as
         // soon as the probe lands, so data accumulates while it is still open.
         dialog.EagerStartHook = provisional =>
         {
+            // TASK 0.91 (AD-91-05): when the variant picker is enabled for a
+            // DASH/HLS stream, suppress the eager row until the user selects a
+            // variant or chooses the default — otherwise the picker is bypassed.
+            var picker = _liveSettings?.Picker;
+            if (picker is not null && picker.Config.MasterEnabled && picker.Config.ShowPickerOnDownload
+                && (provisional.Url.Contains(".mpd", StringComparison.OrdinalIgnoreCase)
+                    || provisional.Url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase)))
+                return null;
             if (_manager.FindDuplicateLinks(provisional.Url).Count > 0) return null;
             return _manager
                 .AddFromUrlAsync(provisional.Url, provisional.SaveDir, provisional.Connections,
                     provisional.Description, provisional.Category, provisional.FileName,
                     authUser: provisional.AuthUser, authPass: provisional.AuthPass, queue: "General",
                     referrer: provisional.Referrer, browserCookies: provisional.BrowserCookies,
-                    userAgent: provisional.UserAgent)
+                    userAgent: provisional.UserAgent, streamType: provisional.StreamType)
                 .GetAwaiter().GetResult();
         };
         dialog.EagerDiscardHook = DiscardEagerRow;
@@ -2226,7 +4825,8 @@ public partial class MainWindow : Window
         SetBasketIntakeBlocked(true);
         try
         {
-            if (dialog.ShowDialog() != true)
+            var dlgRes = dialog.ShowDialog();
+            if (dlgRes != true)
             {
                 // Cancel: the eager transfer and any partial file go with it.
                 // If it already reached a terminal state the row is dropped from
@@ -2270,7 +4870,18 @@ public partial class MainWindow : Window
         DuplicateLinkAction? ForcedAction = null,
         int? PayloadIndex = null,
         string? ContentType = null,
-        string? SourceUrl = null);
+        string? SourceUrl = null,
+        int[]? TorrentFileSelection = null,
+        long TorrentExpectedBytes = -1,
+        IReadOnlyList<TorrentFileInfo>? TorrentSelectedFiles = null,
+        bool IsPrivateTorrent = false,
+        bool TorrentRemoveUnselectedFiles = false,
+        IReadOnlyList<TorrentFileInfo>? TorrentAllFiles = null,
+        string? TorrentRootFolder = null,
+        bool SeedExistingFiles = false,
+        string? SeedExistingTargetPath = null,
+        IReadOnlyList<string>? MetalinkMirrors = null,
+        string? ExpectedSha256 = null);
 
     private static DuplicateLinkAction ParseDuplicatePolicy(string? policy) =>
         (policy ?? "").Trim().ToLowerInvariant() switch
@@ -2283,6 +4894,33 @@ public partial class MainWindow : Window
 
     private async Task<DownloadRow?> AddDownloadAsync(AddDownloadRequest request)
     {
+        // TASK 0.64 (v2.0.1): magnet/torrent submissions are never silent.
+        // One audit line per submission attempt, including the blocked case.
+        if (ReaDM.Core.Engine.MagnetLink.IsMagnet(request.Url)
+            || string.Equals(request.StreamType, "torrent", StringComparison.OrdinalIgnoreCase))
+        {
+            if (MagnetSubmissionAudit.Describe(request.Url, MagnetSubmissionAudit.AddUrlMode) is { } submitted)
+            {
+                try { DownloadStore.Audit(submitted); } catch { }
+            }
+            if (!await WaitForTorrentRecoveryAsync(TimeSpan.FromSeconds(15)))
+            {
+                // One fresh reconciliation pass per user-initiated add: a row
+                // that has since become verifiable (or whose engine job
+                // reappeared) opens the gate; otherwise it stays honestly
+                // blocked and the status line keeps the truth visible.
+                _torrentRecovery = null;
+                if (!await WaitForTorrentRecoveryAsync(TimeSpan.FromSeconds(15)))
+                {
+                    StatusLine.Text = "Torrent recovery is incomplete; ReaDM will not start a new torrent job until recovery succeeds.";
+                    if (MagnetSubmissionAudit.Describe(request.Url, MagnetSubmissionAudit.AddUrlBlockedTorrentRecoveryMode) is { } blocked)
+                    {
+                        try { DownloadStore.Audit(blocked); } catch { }
+                    }
+                    return null;
+                }
+            }
+        }
         // Quality and subtitle rows share one manifest URL; the representation
         // ids are what makes them distinct downloads.
         var duplicates = _manager.FindDuplicateLinks(request.Url, request.DashVideoId, request.DashAudioId,
@@ -2308,7 +4946,17 @@ public partial class MainWindow : Window
             switch (action)
             {
                 case DuplicateLinkAction.Skip:
-                    StatusLine.Text = $"Duplicate link skipped: {duplicates[0].FileNameText}";
+                    var dup = duplicates[0];
+                    StatusLine.Text = $"Duplicate link skipped: {dup.FileNameText}";
+                    // TASK 0.97: gate the EXISTING in-app toast — no new rendering.
+                    if (ToastShouldDeliver(ToastEventType.Warning))
+                    {
+                        ShowToast($"Duplicate skipped: {dup.FileNameText}", "🔗", "Show", () =>
+                        {
+                            Downloads.SelectedItem = dup;
+                            Downloads.ScrollIntoView(dup);
+                        });
+                    }
                     return null;
                 case DuplicateLinkAction.Overwrite:
                     foreach (var duplicate in duplicates)
@@ -2332,7 +4980,10 @@ public partial class MainWindow : Window
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
                 request.BrowserCookies, request.UserAgent, forceUnique,
                 payloadIndex: request.PayloadIndex,
-                contentType: request.ContentType, sourceUrl: request.SourceUrl);
+                contentType: request.ContentType, sourceUrl: request.SourceUrl,
+                fileSelection: request.TorrentFileSelection, expectedFileSize: request.TorrentExpectedBytes, selectedFiles: request.TorrentSelectedFiles, privateTorrent: request.IsPrivateTorrent,
+            removeUnselectedFiles: request.TorrentRemoveUnselectedFiles, allFiles: request.TorrentAllFiles, torrentRootFolder: request.TorrentRootFolder, seedExistingFiles: request.SeedExistingFiles, seedExistingTargetPath: request.SeedExistingTargetPath,
+            metalinkMirrors: request.MetalinkMirrors, expectedSha256: request.ExpectedSha256);
         }
         if (request.Deferred)
         {
@@ -2342,7 +4993,10 @@ public partial class MainWindow : Window
                 request.BrowserCookies, request.UserAgent,
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId, forceUnique,
                 payloadIndex: request.PayloadIndex,
-                contentType: request.ContentType, sourceUrl: request.SourceUrl);
+                contentType: request.ContentType, sourceUrl: request.SourceUrl,
+                fileSelection: request.TorrentFileSelection, expectedFileSize: request.TorrentExpectedBytes, selectedFiles: request.TorrentSelectedFiles, privateTorrent: request.IsPrivateTorrent,
+            removeUnselectedFiles: request.TorrentRemoveUnselectedFiles, allFiles: request.TorrentAllFiles, torrentRootFolder: request.TorrentRootFolder, seedExistingFiles: request.SeedExistingFiles, seedExistingTargetPath: request.SeedExistingTargetPath,
+            metalinkMirrors: request.MetalinkMirrors, expectedSha256: request.ExpectedSha256);
         }
         return await _manager.AddFromUrlAsync(request.Url, request.Directory, request.Connections,
             request.Description, request.CategoryOverride, request.FileNameOverride,
@@ -2350,7 +5004,10 @@ public partial class MainWindow : Window
             request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
             request.BrowserCookies, request.UserAgent, forceUnique,
             payloadIndex: request.PayloadIndex,
-            contentType: request.ContentType, sourceUrl: request.SourceUrl);
+            contentType: request.ContentType, sourceUrl: request.SourceUrl,
+            fileSelection: request.TorrentFileSelection, expectedFileSize: request.TorrentExpectedBytes, selectedFiles: request.TorrentSelectedFiles, privateTorrent: request.IsPrivateTorrent,
+            removeUnselectedFiles: request.TorrentRemoveUnselectedFiles, allFiles: request.TorrentAllFiles, torrentRootFolder: request.TorrentRootFolder, seedExistingFiles: request.SeedExistingFiles, seedExistingTargetPath: request.SeedExistingTargetPath,
+            metalinkMirrors: request.MetalinkMirrors, expectedSha256: request.ExpectedSha256);
     }
 
     // Applies the composed File Info result: optional saved-login persistence,
@@ -2358,6 +5015,75 @@ public partial class MainWindow : Window
     // immediately (Start) or deferred without a pump call (Add Later).
     private async void RunFileInfoResult(FileInfoDialog.Result result, bool startNow = true, FileInfoDialog? dialog = null)
     {
+        if (result.StreamType == "mega-folder" && result.MegaBatchFiles is { Count: > 0 } megaFiles)
+        {
+            var megaQueue = ApplyResultMeta(result);
+            var folderRootName = CleanMediaName(Path.GetFileName(result.FileName)) ?? "MEGA";
+            var baseDir = string.IsNullOrWhiteSpace(result.SaveDir)
+                ? _settings.DefaultDirectory
+                : result.SaveDir;
+            var added = 0;
+            foreach (var mf in megaFiles)
+            {
+                var relParts = mf.RelativePath.Replace('\\', '/')
+                    .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                    .Where(seg => seg is not ("." or ".."))
+                    .Select(seg => CleanMediaName(seg) ?? "_")
+                    .ToArray();
+                var fileName = relParts.Length > 0 ? relParts[^1] : (CleanMediaName(mf.RelativePath) ?? "download.bin");
+                var subSegments = relParts.Length > 1 ? relParts[..^1] : Array.Empty<string>();
+                var targetDir = subSegments.Length > 0
+                    ? Path.Combine(new[] { baseDir, folderRootName }.Concat(subSegments).ToArray())
+                    : Path.Combine(baseDir, folderRootName);
+                var row = await AddDownloadAsync(new AddDownloadRequest(
+                    mf.Url, targetDir, result.Connections, result.Description,
+                    FileNameOverride: fileName,
+                    CategoryOverride: result.Category,
+                    Queue: megaQueue,
+                    Referrer: result.Referrer,
+                    StreamType: "mega",
+                    ContentType: mf.ContentType,
+                    SourceUrl: result.Url,
+                    TorrentExpectedBytes: mf.Size,
+                    Deferred: !startNow));
+                if (row is not null) added++;
+            }
+            if (added > 0)
+            {
+                StatusLine.Text = startNow
+                    ? $"Started {added} MEGA folder download{(added == 1 ? "" : "s")}."
+                    : $"Added {added} MEGA folder download{(added == 1 ? "" : "s")} to queue.";
+            }
+            return;
+        }
+
+        if (dialog?.StagedPath is { Length: > 0 } staged && File.Exists(staged))
+        {
+            var targetDir = string.IsNullOrWhiteSpace(result.SaveDir)
+                ? _settings.DefaultDirectory
+                : result.SaveDir;
+            var targetName = string.IsNullOrWhiteSpace(result.FileName)
+                ? Path.GetFileName(staged)
+                : result.FileName;
+            var targetPath = DownloadManager.MakeTargetPathNamed(targetName, targetDir);
+            try
+            {
+                targetPath = await PublishStagedFileAsync(staged, targetPath, result.Url);
+            }
+            catch (Exception ex)
+            {
+                StatusLine.Text = $"Failed to save staged file: {ex.Message}";
+                return;
+            }
+
+            var stagedQueue = ApplyResultMeta(result);
+            var completedRow = _manager.AddCompletedLocalFile(targetPath, result.Url, result.Category, stagedQueue, result.Description);
+            StatusLine.Text = $"Download complete: {completedRow.FileNameText}";
+            ShowToast($"Finished: {completedRow.FileNameText}", "✓");
+            MaybeEmitNativeToast($"Finished: {completedRow.FileNameText}", "✓", completedRow);
+            return;
+        }
+
         DownloadRow? discardedEager = null;
         if (dialog?.EagerRow is { } deferredEager && !startNow)
         {
@@ -2401,14 +5127,49 @@ public partial class MainWindow : Window
             discardedEager = eager;
         }
         var queue = ApplyResultMeta(result);
+        // TASK 0.91 (AD-91-05): the File Info flow is the pre-download trigger.
+        // Publish the picker request before AddDownloadAsync; the shipped host
+        // consumes it and applies the user's selection to Dash*Id fields.
+        var picker = _liveSettings?.Picker;
+        var pickerPending = picker is not null && picker.Config.MasterEnabled && picker.Config.ShowPickerOnDownload
+            && (result.Url.Contains(".mpd", StringComparison.OrdinalIgnoreCase)
+                || result.Url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase));
+        if (pickerPending)
+        {
+            var enumeration = new ReaDM.Core.VariantPicker.VariantEnumeration(
+                ReaDM.Core.VariantPicker.StreamKind.Dash,
+                System.Array.Empty<ReaDM.Core.VariantPicker.VariantTrack>(),
+                System.Array.Empty<ReaDM.Core.VariantPicker.VariantTrack>(),
+                ParseSucceeded: true, Reason: "file-info-pre-download");
+            var request = new ReaDM.Core.VariantPicker.PickerRequest(
+                result.Url, enumeration, AutoEagerStartBlocked: true, DateTime.Now);
+            ReaDM.Shell.VariantPickerHost.VariantSelectionRequested?.Invoke(result.Url, request);
+        }
         await AddDownloadAsync(new AddDownloadRequest(
             result.Url, result.SaveDir, result.Connections, result.Description, result.Category, result.FileName,
             result.AuthUser, result.AuthPass, queue, result.Referrer,
             BrowserCookies: result.BrowserCookies, UserAgent: result.UserAgent,
-            StreamType: result.StreamType is { Length: > 0 } st ? st : null,
-            Deferred: !startNow, Except: discardedEager,
+            StreamType: result.AudioOnly && (result.StreamType is null || result.StreamType.Length == 0)
+                ? "music"
+                : (result.StreamType is { Length: > 0 } st ? st : null),
+            DashVideoId: result.AudioOnly ? "audio" : null,
+            // AD-91-05: a picker-pending row is HELD (Paused/IsHeld) until the
+            // user selects a variant or chooses the default — it must not be
+            // Running or Queued before selection.
+            Deferred: !startNow && !pickerPending, Held: pickerPending, Except: discardedEager,
             PayloadIndex: result.PayloadIndex,
-            ContentType: result.ContentType, SourceUrl: result.SourceUrl));
+            ContentType: result.ContentType, SourceUrl: result.SourceUrl,
+            TorrentFileSelection: result.TorrentFileSelection,
+            TorrentExpectedBytes: result.TorrentExpectedBytes,
+            TorrentSelectedFiles: result.TorrentSelectedFiles,
+            IsPrivateTorrent: result.IsPrivateTorrent,
+            TorrentRemoveUnselectedFiles: result.TorrentRemoveUnselectedFiles,
+            TorrentAllFiles: result.TorrentAllFiles,
+            TorrentRootFolder: result.TorrentRootFolder,
+            SeedExistingFiles: result.SeedExistingFiles,
+            SeedExistingTargetPath: result.SeedExistingTargetPath,
+            MetalinkMirrors: result.MetalinkMirrors,
+            ExpectedSha256: result.ExpectedSha256));
     }
 
     // Saved-login persistence, URL-history commit and lane registration — the
@@ -2550,30 +5311,68 @@ public partial class MainWindow : Window
 
     internal void CaptureUrl(CaptureItem item)
     {
-        // A capture coming from the native messaging host (Edge) may arrive
-        // while ReaDM is behind Edge or minimized. The File Info dialog is a
-        // persistent topmost window of its own, so the main window is no
-        // longer restored/activated to carry it into view - only the small
-        // dialog appears, never the full ReaDM window.
-        if (_settings.ShowStartDialog)
+        try
         {
-            // Always standalone: an owned dialog would drag the main window
-            // into the foreground with it (SetForegroundWindow raises the
-            // whole owned chain). The dialog is a topmost window of its
-            // own; the full ReaDM window never appears for a browser
-            // capture.
-            OpenFileInfoDialog(item.Url, null, null, capture: item, standalone: true);
-            return;
+            if (_settings.ShowStartDialog)
+            {
+                OpenFileInfoDialog(item.Url, null, null, capture: item, standalone: true);
+                return;
+            }
+            _ = AddCapturedUrlAsync(item);
         }
-        // Silent capture (dialog off): add the row without raising the main
-        // window. The tray carries the notification.
-        _ = AddCapturedUrlAsync(item);
+        catch
+        {
+        }
     }
 
     private async System.Threading.Tasks.Task AddCapturedUrlAsync(CaptureItem item)
     {
         try
         {
+            if (item.StagedFilePath is { Length: > 0 } staged && File.Exists(staged))
+            {
+                var targetName = !string.IsNullOrWhiteSpace(item.Name)
+                    ? item.Name
+                    : Path.GetFileName(staged);
+                var category = _settings.DownloadOrganizationEnabled
+                    ? ReaDM.Core.Organization.DownloadOrganizer.Categorize(targetName, null)
+                    : CategoryTaxonomy.DetectCategory(targetName).Name;
+                var targetDir = _settings.DownloadOrganizationEnabled
+                    ? ReaDM.Core.Organization.DownloadOrganizer.ResolveCategoryDirectory(_settings.OrganizationRoot, category, _settings.OrganizationFolderNames, out _)
+                    : CategoryTaxonomy.All.FirstOrDefault(c => string.Equals(c.Name, category, StringComparison.OrdinalIgnoreCase))?.ResolveDir(_settings.DefaultDirectory)
+                        ?? _settings.DefaultDirectory;
+                var targetPath = DownloadManager.MakeTargetPathNamed(targetName, targetDir);
+                try
+                {
+                    targetPath = await PublishStagedFileAsync(staged, targetPath, item.Url);
+                }
+                catch (Exception ex)
+                {
+                    StatusLine.Text = $"Failed to save staged file: {ex.Message}";
+                    return;
+                }
+                var completedRow = _manager.AddCompletedLocalFile(targetPath, item.Url, category, "General", "");
+                StatusLine.Text = $"Download complete: {completedRow.FileNameText}";
+                ShowToast($"Finished: {completedRow.FileNameText}", "✓");
+                return;
+            }
+            if (item.StreamBridgeUrl is { Length: > 0 } bridgeUrl)
+            {
+                var streamName = string.IsNullOrWhiteSpace(item.Name) ? null : CleanMediaName(item.Name);
+                var streamRow = await AddDownloadAsync(new AddDownloadRequest(
+                    bridgeUrl, null, 1, FileNameOverride: streamName,
+                    Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
+                    StreamType: "browser-stream",
+                    UserAgent: item.UserAgent,
+                    SourceUrl: item.Url,
+                    TorrentExpectedBytes: item.FileSize > 0 ? item.FileSize : -1,
+                    Deferred: _settings.AddToQueueOnly));
+                if (streamRow is null) return;
+                StatusLine.Text = _settings.AddToQueueOnly
+                    ? $"Added to queue: {streamRow.FileNameText}"
+                    : $"Downloading: {streamRow.FileNameText}";
+                return;
+            }
             // Same resolution engine as Add URL and the basket: a landing or
             // thank-you page the browser hands us must not be queued as the
             // "file". Resolution failure falls back to the legacy behavior —
@@ -2599,10 +5398,55 @@ public partial class MainWindow : Window
                 }
                 if (Uri.TryCreate(item.Url, UriKind.Absolute, out var captureUri))
                 {
+                    if (MegaClient.TryParseMegaUrl(captureUri, out var megaLink)
+                        && megaLink.IsFolder && !megaLink.HasSingleNode && !megaLink.AsZip)
+                    {
+                        var folder = await MegaClient.ResolveFolderAsync(client, megaLink);
+                        if (folder.Files.Count > 0)
+                        {
+                            var baseRoot = string.IsNullOrWhiteSpace(_settings.DefaultDirectory)
+                                ? ReaDM.Core.Organization.DownloadOrganizer.DefaultRoot()
+                                : _settings.DefaultDirectory;
+                            var folderDirName = CleanMediaName(folder.FolderName) ?? megaLink.RootId;
+                            var added = 0;
+                            foreach (var mf in folder.Files)
+                            {
+                                var relParts = mf.RelativePath.Replace('\\', '/')
+                                    .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                                    .Where(seg => seg is not ("." or ".."))
+                                    .Select(seg => CleanMediaName(seg) ?? "_")
+                                    .ToArray();
+                                var fileName = relParts.Length > 0 ? relParts[^1] : mf.FileName;
+                                var subSegs = relParts.Length > 1 ? relParts[..^1] : Array.Empty<string>();
+                                var dirPath = subSegs.Length > 0
+                                    ? Path.Combine(new[] { baseRoot, folderDirName }.Concat(subSegs).ToArray())
+                                    : Path.Combine(baseRoot, folderDirName);
+                                var fRow = await AddDownloadAsync(new AddDownloadRequest(
+                                    mf.CanonicalUrl, dirPath, null, FileNameOverride: fileName,
+                                    Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
+                                    StreamType: "mega",
+                                    ContentType: MegaClient.GuessMimeType(mf.FileName),
+                                    SourceUrl: megaLink.CanonicalUrl,
+                                    TorrentExpectedBytes: mf.Size,
+                                    Deferred: _settings.AddToQueueOnly));
+                                if (fRow is not null) added++;
+                            }
+                            StatusLine.Text = $"Queued {added} MEGA folder download{(added == 1 ? "" : "s")}.";
+                            return;
+                        }
+                    }
+
                     var resolution = await DownloadResolver.ResolveAsync(client, captureUri);
                     if (resolution.Kind is DownloadResolutionKind.Direct or DownloadResolutionKind.LandingResolved)
                     {
                         effectiveUrl = resolution.FinalUrl;
+                        resolvedName = resolution.FileName;
+                    }
+                    else if (resolution.Kind == DownloadResolutionKind.Ambiguous
+                        && MegaClient.TryParseMegaUrl(captureUri, out var megaZipLink)
+                        && megaZipLink.IsFolder && megaZipLink.AsZip)
+                    {
+                        effectiveUrl = megaZipLink.CanonicalUrl;
                         resolvedName = resolution.FileName;
                     }
                 }
@@ -2610,11 +5454,16 @@ public partial class MainWindow : Window
             catch { /* metadata is best-effort on the silent path; the legacy behavior stands */ }
             finally { ownedClient?.Dispose(); }
 
+            var effectiveStream = item.Stream.Length > 0
+                ? item.Stream
+                : (Uri.TryCreate(effectiveUrl, UriKind.Absolute, out var effUri) && MegaClient.TryParseMegaUrl(effUri, out var effMega)
+                    ? (effMega.AsZip ? "mega-zip" : (effMega.HasSingleNode ? "mega" : ""))
+                    : "");
             var name = resolvedName ?? (string.IsNullOrWhiteSpace(item.Name) ? null : CleanMediaName(item.Name));
             var row = await AddDownloadAsync(new AddDownloadRequest(
                 effectiveUrl, null, null, FileNameOverride: name,
                 Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
-                StreamType: item.Stream.Length > 0 ? item.Stream : null,
+                StreamType: effectiveStream.Length > 0 ? effectiveStream : null,
                 DashVideoId: item.DashVideoId.Length > 0 ? item.DashVideoId : null,
                 DashAudioId: item.DashAudioId.Length > 0 ? item.DashAudioId : null,
                 DashTextId: item.DashTextId.Length > 0 ? item.DashTextId : null,
@@ -2628,6 +5477,66 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusLine.Text = "Browser download could not be added: " + ex.Message;
+        }
+    }
+
+    private static async System.Threading.Tasks.Task<string> PublishStagedFileAsync(
+        string source, string destination, string sourceUrl)
+    {
+        var fullSource = Path.GetFullPath(source);
+        var fullDestination = Path.GetFullPath(destination);
+        var origin = Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ? sourceUri : null;
+        if (string.Equals(fullSource, fullDestination, StringComparison.OrdinalIgnoreCase))
+        {
+            var motw = await new MotwWriter().WriteInternetZoneAsync(fullDestination, origin);
+            if (motw.Status == MotwWriteStatus.Failed)
+                throw new IOException(motw.Detail ?? "Mark-of-the-Web could not be written.");
+            return fullDestination;
+        }
+
+        var destinationDirectory = Path.GetDirectoryName(fullDestination)!;
+        Directory.CreateDirectory(destinationDirectory);
+        var staged = fullDestination + ".rdmpart";
+        var ownsStaging = false;
+        try
+        {
+            try { if (File.Exists(staged)) File.Delete(staged); } catch { }
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    await using var input = new FileStream(fullSource, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 1024 * 1024, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                    await using var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write,
+                        FileShare.None, 1024 * 1024, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                    ownsStaging = true;
+                    await input.CopyToAsync(output);
+                    await output.FlushAsync();
+                    break;
+                }
+                catch (IOException) when (attempt < 4)
+                {
+                    await System.Threading.Tasks.Task.Delay(200);
+                }
+            }
+            if (!ownsStaging) throw new IOException("The staged file could not be copied.");
+
+            var length = new FileInfo(staged).Length;
+            var finalization = await StagedFileFinalizer.FinalizeCompletedFileAsync(
+                destinationDirectory, staged, fullDestination, length, sourceUrl: origin,
+                collisionPolicy: DestinationCollisionPolicy.Overwrite);
+            if (!finalization.Succeeded)
+                throw new IOException(finalization.Reason ?? finalization.ErrorCode ?? "Staged file finalization failed.");
+            try { File.Delete(fullSource); } catch { }
+            return finalization.FinalFilePath!;
+        }
+        catch
+        {
+            if (ownsStaging)
+            {
+                try { File.Delete(staged); } catch { }
+            }
+            throw;
         }
     }
 
@@ -2840,7 +5749,7 @@ public partial class MainWindow : Window
                 {
                     case "pause": _manager.Pause(row); break;
                     case "cancel": _manager.Cancel(row); break;
-                    case "remove": RemoveRow(row, deleteFile: false); break;
+                    case "remove": RemoveRow(row, ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles); break;
                 }
             }
 
@@ -3043,6 +5952,618 @@ public partial class MainWindow : Window
 
     private void OnAddBatch(object sender, RoutedEventArgs e) => OpenBatchWizard();
 
+    // TASK 0.60 (Feature F19 / C4): adopt an already-downloaded payload.
+    // Picks a local .torrent, then the folder that already holds the complete
+    // payload; validation must pass before the job is created (hash-verify
+    // in place, never re-download, never a second copy).
+    private void OnSeedExistingTorrent(object sender, RoutedEventArgs e) => RunSeedExistingTorrentFlow();
+
+    private void RunSeedExistingTorrentFlow()
+    {
+        var picker = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Pick the .torrent descriptor to adopt",
+            Filter = "Torrent files (*.torrent)|*.torrent",
+            CheckFileExists = true,
+        };
+        if (picker.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(picker.FileName);
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = $"Could not read the torrent file: {ex.Message}";
+            return;
+        }
+
+        var preview = ReaDM.Core.Engine.TorrentPreview.Parse(bytes);
+        if (!preview.Available)
+        {
+            MessageBox.Show(this, preview.Error ?? Strings.Get("torrent-file-not-valid"),
+                Strings.Get("readm"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Pick the folder holding the complete payload (or its root).
+        var folder = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Pick the folder that already contains the payload (or its root folder)",
+        };
+        if (folder.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var validation = ReaDM.Core.Engine.TorrentSeedExistingService.ValidateExistingPayload(preview, folder.FolderName);
+        if (!validation.IsValid)
+        {
+            MessageBox.Show(this, validation.ErrorMessage ?? Strings.Get("no-matching-payload-files"),
+                Strings.Get("readm"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            StatusLine.Text = validation.ErrorMessage ?? "Seed existing files: no matching payload found.";
+            return;
+        }
+
+        var infoHash = preview.InfoHashHex.Trim().ToLowerInvariant();
+        var allFiles = preview.Files.ToList();
+        var indices = allFiles.Select(f => f.Index).ToArray();
+        var totalBytes = 0L;
+        foreach (var f in allFiles)
+        {
+            totalBytes += Math.Max(0, f.Length);
+        }
+
+        var multiFile = preview.MultiFile && preview.Files.Count > 1;
+        var rootFolder = multiFile
+            ? ReaDM.Core.Organization.DownloadOrganizer.SanitizeFileName(preview.Name, "torrent")
+            : null;
+        var fileName = multiFile
+            ? rootFolder!
+            : (string.IsNullOrWhiteSpace(preview.Name) ? Path.GetFileNameWithoutExtension(picker.FileName) : preview.Name);
+
+        // In-place adoption: no collision rename; the job opens the existing
+        // payload and hash-verifies it (check-integrity=true). The DPAPI
+        // journal sibling lets the engine re-attach offline, exactly like the
+        // watch-folder and magnet flows.
+        var row = _manager.AddPendingRow(
+            urlText: "magnet:?xt=urn:btih:" + infoHash,
+            directory: Path.GetDirectoryName(validation.TargetPath),
+            connections: null,
+            description: "Seed existing files: " + picker.FileName,
+            streamType: "torrent",
+            fileNameOverride: fileName,
+            forceUniqueName: false,
+            allowExistingTarget: true,
+            fileSelection: indices,
+            expectedFileSize: totalBytes,
+            selectedFiles: allFiles,
+            privateTorrent: preview.Private,
+            removeUnselectedFiles: false,
+            allFiles: allFiles,
+            torrentRootFolder: rootFolder,
+            seedExistingFiles: true,
+            seedExistingTargetPath: validation.TargetPath);
+
+        try { ReaDM.Core.Engine.TorrentDescriptorStore.Write(row.JournalPath, bytes); }
+        catch { /* the engine job re-writes the sibling on submission */ }
+
+        try
+        {
+            var cacheDir = ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveMetadataCacheDirectory(_settings.Torrents, ReaDM.Core.Engine.ProfileRoot.Root);
+            Directory.CreateDirectory(cacheDir);
+            ReaDM.Core.Engine.TorrentDescriptorStore.WriteAbsolute(Path.Combine(cacheDir, infoHash + ".torrent"), bytes);
+        }
+        catch { /* the journal sibling is authoritative */ }
+
+        row.NeedsFreshProbe = true;
+        _manager.Enqueue(row);
+        StatusLine.Text = $"Seeding existing payload: {preview.Name} (check-integrity=true; bt-seed-unverified never used)";
+    }
+
+    // TASK 0.77 (R7): intelligent download queue (F13).
+    private void OnOpenQueue(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_queue is null) { ReportPanelError("Queue unavailable."); return; }
+            ShowPanelOnce("queue", () => new ReaDM.Shell.Views.QueueView(_queue, _liveSettings?.CapsResolver));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Queue view unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.82 (F19 / PANEL-SCHED): Smart Scheduler panel.
+    private void OnOpenScheduler(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings is null) { ReportPanelError("Smart Scheduler unavailable."); return; }
+            ShowPanelOnce("scheduler", () => new ReaDM.Shell.Views.SchedulePanel(
+                _liveSettings.Scheduler, () => OnOpenCaps(this, new RoutedEventArgs()),
+                _liveSettings.SchedulerStore, _liveSettings.SchedulerTimeZone));
+        }
+        catch (Exception ex) { ReportPanelError("Smart Scheduler unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.83 (F18 / PANEL-RULES): Rules engine panel.
+    private void OnOpenRules(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings is null) { ReportPanelError("Rules unavailable."); return; }
+            ShowPanelOnce("rules", () => new ReaDM.Shell.Views.RulesPanel(
+                _liveSettings.Rules, () => OnOpenCaps(this, new RoutedEventArgs())));
+        }
+        catch (Exception ex) { ReportPanelError("Rules unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.84 (F25 / PANEL-WATCHDOG): Resource Protection panel.
+    private void OnOpenWatchdog(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings?.Watchdog is null) { ReportPanelError("Resource Protection unavailable."); return; }
+            var vm = _liveSettings.Watchdog.BuildPanelViewModel();
+            ShowPanelOnce("watchdog", () => new ReaDM.Shell.Views.WatchdogPanel(
+                vm, () => OnOpenCaps(this, new RoutedEventArgs()), _liveSettings.Watchdog));
+        }
+        catch (Exception ex) { ReportPanelError("Resource Protection unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.85 (F4 / PANEL-PEERS): Swarm Balance Controller panel.
+    private void OnOpenBalance(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var vm = _liveSettings?.Balance is not null
+                ? _liveSettings.Balance.BuildPanelViewModel()
+                : new ReaDM.Shell.ViewModels.BalancePanelViewModel();
+            ShowPanelOnce("swarm-balance", () => new ReaDM.Shell.Views.BalancePanel(
+                vm, () => OnOpenCaps(this, new RoutedEventArgs()), _liveSettings?.Balance));
+        }
+        catch (Exception ex) { ReportPanelError("Swarm Balance unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.86 (F12 / PANEL-HEALTH): read-only Health Score panel.
+    private void OnOpenHealth(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var vm = new ReaDM.Shell.ViewModels.HealthPanelViewModel();
+            if (_liveSettings?.Health is not null)
+            {
+                var gid = SelectedRows().FirstOrDefault()?.Aria2Gid;
+                if (!string.IsNullOrEmpty(gid) && _liveSettings.Health.Service.LatestByTorrent.TryGetValue(gid, out var result))
+                    vm.Update(result);
+            }
+            ShowPanelOnce("health", () => new ReaDM.Shell.Views.HealthPanel(vm, _liveSettings?.Health));
+        }
+        catch (Exception ex) { ReportPanelError("Health Score unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.87 (F6 / PANEL-PIECE): Gate-routed piece-priority panel.
+    private void OnOpenPiece(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var gid = SelectedRows().FirstOrDefault()?.Aria2Gid;
+            var vm = new ReaDM.Shell.ViewModels.PiecePanelViewModel();
+            if (_liveSettings?.Piece is not null && !string.IsNullOrEmpty(gid))
+            {
+                vm.Mode = _liveSettings.Piece.Service.LatestModes.TryGetValue(gid, out var m)
+                    ? m : _liveSettings.Piece.Config.DefaultMode;
+                vm.PreviewEngaged = _liveSettings.Piece.Service.IsEngaged(gid);
+            }
+            ShowPanelOnce("piece-priority:" + (gid ?? "none"),
+                () => new ReaDM.Shell.Views.PiecePanel(vm, _liveSettings?.Piece, gid));
+        }
+        catch (Exception ex) { ReportPanelError("Piece Priority unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.88 (F2 / PANEL-SWARM): Gate-routed swarm recovery panel.
+    private void OnOpenSwarm(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var gid = SelectedRows().FirstOrDefault()?.Aria2Gid;
+            var vm = new ReaDM.Shell.ViewModels.SwarmPanelViewModel();
+            if (_liveSettings?.Swarm is not null)
+            {
+                if (!string.IsNullOrEmpty(gid)
+                    && _liveSettings.Swarm.Service.LatestByTorrent.TryGetValue(gid, out var ev))
+                    vm.StallIndicator = ev.CanDetermine
+                        ? (ev.IsStalled ? "stalled (heuristic)" : "not stalled") : "cannot determine";
+                var last = _liveSettings.Swarm.Service.LastResult;
+                if (last is not null)
+                    vm.RecoveryStatus = $"{last.Action} — {last.GateReason} ({(last.Applied ? "applied" : "blocked")})";
+            }
+            ShowPanelOnce("swarm-recovery:" + (gid ?? "none"),
+                () => new ReaDM.Shell.Views.SwarmPanel(vm, _liveSettings?.Swarm, gid));
+        }
+        catch (Exception ex) { ReportPanelError("Swarm Recovery unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.89 (F23 / PANEL-VPN): event-driven VPN guard panel.
+    private void OnOpenVpn(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var vm = new ReaDM.Shell.ViewModels.VpnPanelViewModel();
+            if (_liveSettings?.Vpn is not null)
+            {
+                var last = _liveSettings.Vpn.Service.LastEvaluation;
+                vm.BoundStatus = last is null ? "cannot determine"
+                    : last.State.ToString();
+            }
+            ShowPanelOnce("vpn-guard", () => new ReaDM.Shell.Views.VpnPanel(vm, _liveSettings?.Vpn));
+        }
+        catch (Exception ex) { ReportPanelError("VPN Guard unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.90 (F24 / PANEL-SCANNER): post-completion scanner panel.
+    private void OnOpenScanner(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var gid = SelectedRows().FirstOrDefault()?.Aria2Gid;
+            var vm = new ReaDM.Shell.ViewModels.ScannerPanelViewModel();
+            if (_liveSettings?.Scanner is not null)
+            {
+                var obs = _liveSettings.Scanner.Service.LastObservation;
+                vm.ScanStatus = obs is null ? "no scan"
+                    : obs.Result == ReaDM.Core.Scanner.ScanResult.Error ? "Error — scan could not run"
+                    : obs.Result.ToString();
+                if (obs is not null && obs.Result == ReaDM.Core.Scanner.ScanResult.ThreatDetected)
+                    vm.QuarantineStatus = "threat detected — approval required";
+            }
+            // Per-torrent panel: two different torrents are two different
+            // windows, not a stale copy of the first one.
+            ShowPanelOnce("scanner:" + (gid ?? "none"),
+                () => new ReaDM.Shell.Views.ScannerPanel(vm, _liveSettings?.Scanner, gid));
+        }
+        catch (Exception ex) { ReportPanelError("Antivirus Scanner unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.91 (F13 / PANEL-VARIANT-PICKER): pre-download variant picker.
+    private void OnOpenPicker(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var id = SelectedRows().FirstOrDefault()?.Aria2Gid ?? "manual";
+            var enumeration = new ReaDM.Core.VariantPicker.VariantEnumeration(
+                ReaDM.Core.VariantPicker.StreamKind.Dash,
+                System.Array.Empty<ReaDM.Core.VariantPicker.VariantTrack>(),
+                System.Array.Empty<ReaDM.Core.VariantPicker.VariantTrack>(),
+                true, "manual-inspection");
+            ShowPanelOnce("variant-picker:" + id,
+                () => new ReaDM.Shell.Views.VariantPickerPanel(id, enumeration, _liveSettings?.Picker));
+        }
+        catch (Exception ex) { ReportPanelError("Variant Picker unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.92 (F14 / PANEL-AUDIO-EXTRACT): pre-download direct-audio quick
+    // action. Opening the panel never starts a download — only the panel's
+    // user-invoked quick-action button publishes the request edge.
+    private void OnOpenAudioExtract(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ShowPanelOnce("audio-extraction", () => new ReaDM.Shell.Views.AudioExtractPanel(_liveSettings?.AudioExtract));
+        }
+        catch (Exception ex) { ReportPanelError("Audio Extraction unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.93 (F15 / PANEL-DVR): one-shot HLS playlist snapshot panel.
+    // Opening the panel never captures anything — only the panel's user-invoked
+    // Record button publishes the request edge, and Stop ends that one capture.
+    private void OnOpenDvr(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ShowPanelOnce("dvr", () => new ReaDM.Shell.Views.DvrPanel(_liveSettings?.Dvr));
+        }
+        catch (Exception ex) { ReportPanelError("DVR Snapshot Recorder unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.93 (F15): consume the shipped one-shot capture request. Build the
+    // EXISTING HLS stream state and drive the shipped AddDownloadAsync — no new
+    // download method, no refresh loop, no new muxer/probe, no DRM logic.
+    private async void OnDvrCaptureRequested(ReaDM.Core.DvrRecorder.DvrCaptureRequest request)
+    {
+        if (request is null) return;
+        try
+        {
+            // TASK 0.92 defect lesson: AddFromUrlAsync only accepts stream types
+            // "hls"/"dash"/"youtube"/"ytdl"/"torrent" (others normalize to ""),
+            // and RunRowAsync routes only hls/dash/torrent (:1357). Use "hls"
+            // EXACTLY so the finite HLS segment path is taken. The .ts target
+            // flows through the existing remux-to-mp4 path on completion.
+            var fileName = "dvr-" + request.DownloadId + ".ts";
+            await AddDownloadAsync(new AddDownloadRequest(
+                request.Url,
+                Description: "DVR",
+                CategoryOverride: "DVR",
+                FileNameOverride: fileName,
+                StreamType: "hls",
+                DashVideoId: request.VariantId));
+        }
+        catch (Exception ex)
+        {
+            try { DownloadStore.Audit("dvr: add failed (" + ex.Message + ")"); } catch { }
+            StatusLine.Text = "DVR snapshot could not start: " + ex.Message;
+        }
+    }
+
+    // TASK 0.92 (F14): consume the shipped quick-action request. Build the
+    // EXISTING audio-only state (.m4a/.mp3 target extension, Category "Music",
+    // StreamType "music", DashVideoId "audio") and drive the shipped
+    // AddDownloadAsync — no new download method, no DRM logic, no engine flag.
+    private async void OnAudioExtractRequested(ReaDM.Core.AudioExtract.AudioExtractRequest request)
+    {
+        if (request is null) return;
+        try
+        {
+            var extension = ReaDM.Core.AudioExtract.AudioFacts.ExtensionFor(request.Format);
+            var fileName = "audio-extract-" + request.DownloadId + extension;
+            // TASK 0.92 (F14): the shipped routing in RunRowAsync dispatches
+            // stream rows only when StreamType is "hls"/"dash"/"torrent"
+            // (DownloadManager.cs:1357). "music" is normalized to "" at
+            // AddFromUrlAsync (:474-475), which sent the row down the generic
+            // HTTP path (no audio-only branch). Derive the real stream kind
+            // from the URL exactly as the File Info flow does — this keeps the
+            // existing audio-only path and adds no new download method.
+            var streamKind =
+                request.Url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase) ? "hls"
+                : request.Url.Contains(".mpd", StringComparison.OrdinalIgnoreCase) ? "dash"
+                : "music"; // direct audio file: generic HTTP path is correct
+            await AddDownloadAsync(new AddDownloadRequest(
+                request.Url,
+                Description: "Music",
+                CategoryOverride: "Music",
+                FileNameOverride: fileName,
+                StreamType: streamKind,
+                DashVideoId: "audio"));
+        }
+        catch (Exception ex)
+        {
+            try { DownloadStore.Audit("audio-extract: add failed (" + ex.Message + ")"); } catch { }
+            StatusLine.Text = "Audio extraction could not start: " + ex.Message;
+        }
+    }
+
+    // TASK 0.94 (F22 / PANEL-GRABBER): opening the panel NEVER crawls. Only its
+    // explicit Crawl button publishes the request edge the handler below drives.
+    private void OnOpenGrabberUi(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var w = new ReaDM.Shell.Views.GrabberUiPanel(_liveSettings?.GrabberUi) { Owner = this };
+            w.Show();
+        }
+        catch (Exception ex) { ReportPanelError("Site Grabber (F22) unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.94 (F22): consume one bounded, USER-INITIATED crawl request. The
+    // real engine is the SHIPPED GrabberCrawler; this handler only builds the
+    // shipped GrabberProject, persists through the shipped GrabberProjectStore
+    // and hands checked candidates to the NORMAL add path via AddDownloadAsync.
+    // No new crawler engine, no new download method, no polling loop.
+    private async void OnGrabberCrawlRequested(ReaDM.Core.GrabberUi.GrabberCrawlRequest request)
+    {
+        if (request is null) return;
+        try
+        {
+            await RunGrabberUiCrawlAsync(request);
+        }
+        catch (Exception ex)
+        {
+            try { DownloadStore.Audit("grabber-ui: crawl failed (" + ex.Message + ")"); } catch { }
+            StatusLine.Text = "Site Grabber crawl could not complete: " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// The one shipped crawl path shared by the UI edge and the TEST-MODE-ONLY
+    /// smoke hook: build project -> Crawler.CrawlAsync -> GrabberProjectStore
+    /// -> existing AddDownloadAsync (normal file URL, NOT a stream row) ->
+    /// change-only StopCrawl. Returns the resulting UI-service crawl result.
+    /// </summary>
+    internal async Task<ReaDM.Core.GrabberUi.GrabberCrawlResult> RunGrabberUiCrawlAsync(
+        ReaDM.Core.GrabberUi.GrabberCrawlRequest request)
+    {
+        var host = _liveSettings?.GrabberUi
+            ?? throw new InvalidOperationException("grabber-ui-host-not-wired");
+        var project = GrabberUiHost.BuildProject(request, _settings.DefaultDirectory);
+        var progress = new Progress<GrabberProgress>(_ => { /* status is published on completion */ });
+        var crawler = new GrabberCrawler(
+            ftpProxy: DownloadManager.ResolveFtpProxyForCrawl(_settings, project.StartUrl));
+
+        Core.Grabber.GrabberCrawlResult result;
+        try
+        {
+            result = await Task.Run(() => crawler.CrawlAsync(project, progress, host.TokenFor(request.ProjectId)));
+        }
+        catch (OperationCanceledException)
+        {
+            // A user stop is already journaled by the panel's StopCrawl call;
+            // cancellation is never relabelled as scope exhaustion.
+            return host.Service.ResultFor(request.ProjectId)
+                ?? host.StopCrawl(request.ProjectId, ReaDM.Core.GrabberUi.GrabberFacts.StopUser, 0);
+        }
+
+        GrabberProjectStore.SaveResult(project.Id, result);
+        var discovered = result.Pages.Count + result.Files.Count;
+
+        var planner = new GrabberTargetPlanner(project, _settings,
+            _manager.Rows.Select(row => row.TargetPath));
+        var existing = _manager.Rows.Select(row => row.Url)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in result.Files.Where(file => file.IsChecked))
+        {
+            if (!existing.Add(file.Url)) continue;
+            try
+            {
+                var plan = planner.Plan(file);
+                var row = await AddDownloadAsync(new AddDownloadRequest(
+                    file.Url,
+                    Directory: plan.Directory,
+                    Description: file.Description,
+                    FileNameOverride: plan.FileName,
+                    Referrer: file.Referrer));
+                if (row is not null) row.SourceProject = project.Id;
+            }
+            catch
+            {
+                // One failed add never faults the crawl; the shipped pipeline
+                // reports its own failure. No new download path is attempted.
+            }
+        }
+        Persist();
+
+        // A naturally ended crawl exhausted its configured depth/breadth scope.
+        return host.StopCrawl(request.ProjectId, ReaDM.Core.GrabberUi.GrabberFacts.StopScopeExhausted, discovered);
+    }
+
+    // TASK 0.81 (R6): effective-cap popover.
+    private void OnOpenCaps(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings is null) { ReportPanelError("Effective caps unavailable."); return; }
+            var w = new ReaDM.Shell.Views.EffectiveCapsPopover(
+                _liveSettings.CapsResolver.GetEffectiveCaps(), _liveSettings.CapsResolver.GetContributions())
+            { Owner = this };
+            w.Show();
+        }
+        catch (Exception ex) { ReportPanelError("Effective caps unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.80 (R10): intelligent seeding panel (F16).
+    private void OnOpenSeeding(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings is null) { ReportPanelError("Seeding panel unavailable."); return; }
+            ShowPanelOnce("seeding", () => new ReaDM.Shell.Views.SeedingPanel(
+                _liveSettings.SeedGoals, _liveSettings.RatioLedger, _liveSettings.Journal,
+                _liveSettings.SeedControl, _liveSettings.SeedPause, _liveSettings.SeedResume,
+                _liveSettings.SeedStop));
+        }
+        catch (Exception ex) { ReportPanelError("Seeding panel unavailable: " + ex.Message); }
+    }
+
+    // TASK 0.79 (R8): configuration profiles panel (F15).
+    private void OnOpenProfiles(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings is null) { ReportPanelError("Profiles unavailable."); return; }
+            ShowPanelOnce("profiles", () => new ReaDM.Shell.Views.ProfilesView(_liveSettings.Profiles, _liveSettings.SwitchProfile));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Profiles unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.78 (R1): live engine settings surface (F14).
+    private void OnOpenSettings(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_liveSettings is null) { ReportPanelError("Settings unavailable."); return; }
+            ShowPanelOnce("settings-surface", () => new ReaDM.Shell.Views.SettingsView(_liveSettings));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Settings unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.76 (D5): torrent doctor card (F11).
+    private void OnOpenDoctor(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_doctor is null) { ReportPanelError("Doctor unavailable."); return; }
+            ShowPanelOnce("doctor", () => new ReaDM.Shell.Views.DoctorCardWindow(_doctor));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Doctor card unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.75 (R3): conflict detection linter panel (F5).
+    private void OnOpenLinter(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_linter is null) { ReportPanelError("Linter unavailable."); return; }
+            ShowPanelOnce("linter", () => new ReaDM.Shell.Views.LinterPanelWindow(_linter));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Linter panel unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.74 (R6): per-torrent override panel (F6).
+    private void OnOpenOverrides(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_overrides is null) { ReportPanelError("Overrides unavailable."); return; }
+            var row = _manager.Rows.FirstOrDefault(r => r.State == DownloadState.Running
+                && !string.IsNullOrWhiteSpace(r.Aria2Gid)) ?? _manager.Rows.FirstOrDefault();
+            var hash = ReaDM.Core.Engine.TorrentInfoHash.Normalize(row?.TorrentInfoHash);
+            var key = hash is null
+                ? ReaDM.Core.Overrides.IdentityKeyBuilder.BuildBt(new string('0', 40))
+                : ReaDM.Core.Overrides.IdentityKeyBuilder.BuildBt(hash);
+            var gid = string.IsNullOrWhiteSpace(row?.Aria2Gid) ? "gid-panel" : row!.Aria2Gid;
+            ShowPanelOnce("overrides:" + gid,
+                () => new ReaDM.Shell.Views.OverridePanelWindow(_overrides, key, gid));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Override panel unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.73 (R8): Smart Magnet Resolver card (F7).
+    private void OnOpenResolver(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_resolver is null) { ReportPanelError("Resolver unavailable."); return; }
+            ShowPanelOnce("resolver", () => new ReaDM.Shell.Views.ResolverCardWindow(_resolver.Resolver, _resolver.DownloadDir));
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Resolver card unavailable: " + ex.Message);
+        }
+    }
+
+    // TASK 0.72 Phase E: read-only Live + Timeline observer view.
+    private void OnOpenObserver(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ShowPanelOnce("observer", () => new ReaDM.Shell.Views.ObserverWindow());
+        }
+        catch (Exception ex)
+        {
+            ReportPanelError("Observer view unavailable: " + ex.Message);
+        }
+    }
+
     // --- Site Grabber -----------------------------------------------------
     private void OnOpenGrabberWizard(object sender, RoutedEventArgs e) => NewGrabberProjectInteractive();
 
@@ -3052,6 +6573,8 @@ public partial class MainWindow : Window
     // checked path, with the existing save folder rules.
     private void OpenFtpDirectoryBrowser(Uri directory, string? user, string? password)
     {
+        ShowToast($"Opening FTP directory in Site Grabber: {directory.Host}", "📁");
+        StatusLine.Text = $"Browsing FTP directory {directory.AbsoluteUri} in Site Grabber.";
         var authProbe = directory.AbsoluteUri;
         var login = _settings.ResolveLoginForUrl(
             authProbe,
@@ -3128,7 +6651,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not save the schedule: {ex.Message}", "Site Grabber",
+            MessageBox.Show(this, Strings.Format("could-not-save-schedule", ex.Message), Strings.Get("g-site-grabber"),
                 MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
@@ -3157,8 +6680,8 @@ public partial class MainWindow : Window
     private void DeleteGrabberProject(GrabberProject project)
     {
         var answer = MessageBox.Show(this,
-            $"Delete the Grabber project \"{project.Name}\" and its saved explore results?",
-            "Site Grabber", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            Strings.Format("delete-grabber-project-confirm", project.Name),
+            Strings.Get("g-site-grabber"), MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (answer != MessageBoxResult.Yes) return;
 
         _settings.GrabberProjects.RemoveAll(candidate =>
@@ -3169,7 +6692,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not save the project list: {ex.Message}", "Site Grabber",
+            MessageBox.Show(this, Strings.Format("could-not-save-project-list", ex.Message), Strings.Get("g-site-grabber"),
                 MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
@@ -3223,7 +6746,7 @@ public partial class MainWindow : Window
             .ToList();
         if (urls.Count == 0)
         {
-            MessageBox.Show(this, "Clipboard holds no http(s) URL lines.", "Import",
+            MessageBox.Show(this, Strings.Get("clipboard-no-http-urls"), Strings.Get("import"),
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -3245,7 +6768,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Import failed: {ex.Message}", "Import",
+            MessageBox.Show(this, Strings.Format("import-failed", ex.Message), Strings.Get("import"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -3255,7 +6778,7 @@ public partial class MainWindow : Window
             .ToList();
         if (urls.Count == 0)
         {
-            MessageBox.Show(this, "No http(s) URL lines in that file.", "Import",
+            MessageBox.Show(this, Strings.Get("no-http-urls-in-file"), Strings.Get("import"),
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -3287,7 +6810,8 @@ public partial class MainWindow : Window
             "selected" => SelectedRows(),
             _ => _manager.Rows
         };
-        var lines = rows.Select(r => r.Url).ToList();
+        // D-027: an exported URL list must not carry tracker credentials.
+        var lines = rows.Select(r => ReaDM.Core.Models.TrackerSecret.RedactUrl(r.Url)).ToList();
         try
         {
             File.WriteAllLines(path, lines);
@@ -3566,12 +7090,27 @@ public partial class MainWindow : Window
 
     private void OnPause(object sender, RoutedEventArgs e)
     {
-        foreach (var row in SelectedRows().Where(r => r.State == DownloadState.Running)) _manager.Pause(row);
+        foreach (var row in SelectedRows().Where(r => r.State == DownloadState.Running))
+        {
+            try { _observer?.RecordPaused(row.CycleId, string.IsNullOrEmpty(row.Aria2Gid) ? null : row.Aria2Gid); } catch { }
+            _manager.Pause(row);
+        }
     }
 
     private void OnResume(object sender, RoutedEventArgs e)
     {
-        foreach (var row in SelectedRows()) _manager.Resume(row);
+        foreach (var row in SelectedRows())
+        {
+            try { _observer?.RecordResumed(row.CycleId, string.IsNullOrEmpty(row.Aria2Gid) ? null : row.Aria2Gid); } catch { }
+            _manager.Resume(row);
+            // TASK 0.77 / T3: restore the persisted queue position after every
+            // unpause. C-2 negative control: --disable-position-restorer runs
+            // the same flow with the restorer off, proving the DP asserts on
+            // the real artifact.
+            if (!string.IsNullOrWhiteSpace(row.Aria2Gid)
+                && !Environment.GetCommandLineArgs().Contains("--disable-position-restorer"))
+                try { _queue?.RestoreAfterResume(row.CycleId, row.Aria2Gid); } catch { }
+        }
     }
 
     private void OnCancel(object sender, RoutedEventArgs e)
@@ -3591,6 +7130,78 @@ public partial class MainWindow : Window
         path is { Length: > 0 } value
         && value.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)
         && File.Exists(value);
+
+    private static bool IsExtractableMedia(string? path, string? fileName = null)
+    {
+        var ext = Path.GetExtension(path);
+        if (string.IsNullOrEmpty(ext) && !string.IsNullOrEmpty(fileName))
+        {
+            ext = Path.GetExtension(fileName);
+        }
+        return string.Equals(ext, ".mp4", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".mkv", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".webm", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".ts", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".avi", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".mov", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".flv", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async void OnExtractAudioFromRow(object? sender, RoutedEventArgs e)
+    {
+        var row = MenuTargetRow();
+        if (row is null || !File.Exists(row.TargetPath)) return;
+
+        var inputPath = row.TargetPath;
+        var settings = _settings;
+        var audioDir = ReaDM.Core.Organization.DownloadOrganizer.ResolveCategoryDirectory(
+            string.IsNullOrWhiteSpace(settings.OrganizationRoot) ? ReaDM.Core.Organization.DownloadOrganizer.DefaultRoot() : settings.OrganizationRoot,
+            ReaDM.Core.Organization.DownloadOrganizer.Audio,
+            settings.OrganizationFolderNames,
+            out _);
+
+        Directory.CreateDirectory(audioDir);
+        var baseName = Path.GetFileNameWithoutExtension(inputPath);
+        var outputPath = Path.Combine(audioDir, baseName + ".mp3");
+
+        var counter = 1;
+        while (File.Exists(outputPath))
+        {
+            outputPath = Path.Combine(audioDir, $"{baseName} ({counter++}).mp3");
+        }
+
+        StatusLine.Text = $"Extracting audio from {Path.GetFileName(inputPath)} to MP3...";
+
+        try
+        {
+            var success = await Task.Run(() => DashMuxer.ExtractAudio(inputPath, outputPath));
+            if (success && File.Exists(outputPath))
+            {
+                var fi = new FileInfo(outputPath);
+                StatusLine.Text = $"Audio extracted: {Path.GetFileName(outputPath)} ({fi.Length:N0} bytes)";
+                var audioRow = new DownloadRow
+                {
+                    Url = row.Url,
+                    TargetPath = outputPath,
+                    State = DownloadState.Completed,
+                    Category = ReaDM.Core.Organization.DownloadOrganizer.Audio,
+                    Connections = 1,
+                    Description = $"Extracted audio from {Path.GetFileName(inputPath)}"
+                };
+                audioRow.NoteProgress(fi.Length, fi.Length);
+                audioRow.SetTerminated(DownloadState.Completed);
+                _manager.Rows.Add(audioRow);
+            }
+            else
+            {
+                StatusLine.Text = "Audio extraction failed. Verify FFmpeg is installed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = $"Audio extraction error: {ex.Message}";
+        }
+    }
 
     private void OnViewTorrentContents(object sender, RoutedEventArgs e)
         => ShowTorrentContents(MenuTargetRow());
@@ -3689,8 +7300,8 @@ public partial class MainWindow : Window
             if (descChanged)
                 _manager.UpdateDescription(row, newDesc.Length > 0 ? newDesc : null);
             MessageBox.Show(this,
-                "The download started while Properties was open. Stop it before changing the address, save location, or login.",
-                "Properties", MessageBoxButton.OK, MessageBoxImage.Information);
+                Strings.Get("download-running-properties-change"),
+                Strings.Get("properties"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -3748,73 +7359,273 @@ public partial class MainWindow : Window
         var rows = SelectedRows();
         if (rows.Count == 0) return;
         var active = rows.Count(r => r.State != DownloadState.Completed);
+        var deletePartial = false;
+
+        if (active > 0 && !App.SmokeMode)
+        {
+            var prompt = new ConfirmPromptDialog(
+                "Remove Downloads",
+                $"Remove {rows.Count} download(s) from the list?",
+                $"{active} download(s) are currently in progress or incomplete.",
+                confirmText: "Remove",
+                cancelText: "Cancel",
+                checkBoxText: "Also delete partial files from disk",
+                isDestructive: false
+            ) { Owner = this };
+
+            if (prompt.ShowDialog() != true) return;
+            deletePartial = prompt.IsChecked;
+        }
+
+        var snapshot = rows.ToList();
+        var cleanupMode = deletePartial
+            ? ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile
+            : ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles;
+
+        if (active > 0)
+        {
+            StatusLine.Text = $"Cancelling {active} task(s)...";
+        }
+
         foreach (var row in rows)
         {
-            if (row.State == DownloadState.Completed) RemoveRow(row, deleteFile: false);
-            else CancelAndRemoveRow(row);
+            if (row.State == DownloadState.Completed) RemoveRow(row, cleanupMode);
+            else CancelAndDisposeRow(row, cleanupMode);
         }
+
         StatusLine.Text = active == 0
             ? $"Removed {rows.Count} task(s) from the list. Files on disk were kept."
-            : $"Cancelling {active} task(s) and removing them from the list. Partial files were kept.";
+            : (deletePartial
+                ? $"Cancelled {active} task(s) and deleted partial files from disk."
+                : $"Cancelling {active} task(s) and removing them from the list. Partial files were kept.");
+
+        // Undo can only put a completed row back truthfully. A cancelled row
+        // lost its engine job and journal, and a partial delete cannot restore
+        // bytes, so offering Undo there would be a false promise.
+        if (active == 0)
+        {
+            ShowUndoToast($"Removed {rows.Count} download(s)", "🗑️", () => RestoreRows(snapshot));
+        }
+        else
+        {
+            ShowToast($"Removing {rows.Count} download(s)", "🗑️");
+        }
     }
 
-    internal void RemoveRow(DownloadRow row, bool deleteFile)
+    private sealed record UndoToastEntry(string Message, string Icon, Action Action, DateTime ExpiresUtc);
+
+    private const int UndoToastTimeoutSeconds = 10;
+    private readonly List<UndoToastEntry> _undoStack = new();
+    private Action? _toastAction;
+    private DispatcherTimer? _toastTimer;
+    private bool _toastIsUndo;
+
+    // Panel failures used to live only in the 11px footer, where they were easy
+    // to miss. Report them in both places - but never let reporting itself throw
+    // for callers that run before the window chrome exists.
+    private void ReportPanelError(string message)
     {
-        // Only touch disk state for non-running rows: a running row's engine
-        // task still owns both files; its removal is remove-only (existing).
+        StatusLine.Text = message;
+        if (ToastContainer is null || ToastMessage is null) return;
+        ShowToast(message, "⚠");
+    }
+
+    internal void ShowToast(string message, string icon = "ℹ", string? actionText = null, Action? action = null, int timeoutSeconds = 6)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(() => ShowToast(message, icon, actionText, action, timeoutSeconds));
+            return;
+        }
+
+        _toastTimer?.Stop();
+        _undoStack.Clear();
+        _toastIsUndo = false;
+        ToastMessage.Text = message;
+        ToastIcon.Text = icon;
+        _toastAction = action;
+
+        if (!string.IsNullOrWhiteSpace(actionText) && action is not null)
+        {
+            ToastActionButton.Content = actionText;
+            ToastActionButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ToastActionButton.Visibility = Visibility.Collapsed;
+        }
+
+        ToastContainer.Visibility = Visibility.Visible;
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(timeoutSeconds) };
+        _toastTimer.Tick += (_, _) => HideToast();
+        _toastTimer.Start();
+    }
+
+    // Destructive actions push onto a LIFO stack instead of replacing the
+    // previous Undo. The toast always shows the newest action; after undoing
+    // it, the next unexpired action is surfaced again. Each action keeps its
+    // own 10-second deadline, so a rapid burst can be reversed one by one
+    // without extending the window indefinitely.
+    private void ShowUndoToast(string message, string icon, Action action)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(() => ShowUndoToast(message, icon, action));
+            return;
+        }
+
+        _undoStack.Add(new UndoToastEntry(message, icon, action,
+            DateTime.UtcNow.AddSeconds(UndoToastTimeoutSeconds)));
+        _toastTimer?.Stop();
+        RefreshUndoToast();
+        StartUndoTimer();
+    }
+
+    private void StartUndoTimer()
+    {
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _toastTimer.Tick += (_, _) => RefreshUndoToast();
+        _toastTimer.Start();
+    }
+
+    private void RefreshUndoToast()
+    {
+        _undoStack.RemoveAll(entry => entry.ExpiresUtc <= DateTime.UtcNow);
+        if (_undoStack.Count == 0)
+        {
+            HideToast();
+            return;
+        }
+
+        var entry = _undoStack[^1];
+        _toastIsUndo = true;
+        _toastAction = entry.Action;
+        ToastMessage.Text = entry.Message;
+        ToastIcon.Text = entry.Icon;
+        ToastActionButton.Content = _undoStack.Count > 1
+            ? $"Undo ({_undoStack.Count})"
+            : "Undo";
+        ToastActionButton.Visibility = Visibility.Visible;
+        ToastContainer.Visibility = Visibility.Visible;
+    }
+
+    private void HideToast()
+    {
+        _toastTimer?.Stop();
+        ToastContainer.Visibility = Visibility.Collapsed;
+        ToastActionButton.Visibility = Visibility.Collapsed;
+        _toastAction = null;
+        _toastIsUndo = false;
+    }
+
+    private void OnToastActionClick(object sender, RoutedEventArgs e)
+    {
+        var wasUndo = _toastIsUndo;
+        var act = _toastAction;
+        _toastTimer?.Stop();
+        ToastContainer.Visibility = Visibility.Collapsed;
+        _toastAction = null;
+        _toastIsUndo = false;
+
+        if (wasUndo)
+        {
+            if (_undoStack.Count == 0) return;
+            var entry = _undoStack[^1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            entry.Action();
+            if (_undoStack.Count > 0)
+            {
+                RefreshUndoToast();
+                StartUndoTimer();
+            }
+            return;
+        }
+
+        act?.Invoke();
+    }
+
+    private void OnToastCloseClick(object sender, RoutedEventArgs e)
+    {
+        _undoStack.Clear();
+        HideToast();
+    }
+
+    private void RestoreRows(IEnumerable<DownloadRow> rowsToRestore)
+    {
+        var restored = 0;
+        foreach (var r in rowsToRestore)
+        {
+            if (!_manager.Rows.Contains(r))
+            {
+                _manager.Rows.Add(r);
+                restored++;
+            }
+        }
+        if (restored > 0)
+        {
+            DownloadStore.Save(_manager.Rows, allowEmpty: false);
+            UpdateButtons();
+            StatusLine.Text = $"Restored {restored} download(s).";
+        }
+    }
+
+    internal void RemoveRow(DownloadRow row, ReaDM.Core.Engine.RowDeleteCleanupMode mode)
+    {
+        // TASK 0.55 (Feature F14 / B8): exactly the artifacts named by the mode
+        // are deleted; the journal is always dropped (the resume anchor is gone
+        // with the row). The deterministic audit line carries the mode and the
+        // component outcomes for machine verification.
+        var payloadDeleted = false;
+        var controlDeleted = false;
         if (row.State != DownloadState.Running)
         {
-            if (deleteFile) DeleteTaskArtifacts(row.TargetPath);
-            // Removing the row abandons its resume anchor — drop the journal too
+            if (mode is ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile or ReaDM.Core.Engine.RowDeleteCleanupMode.ControlFileOnly)
+            {
+                var result = mode == ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile
+                    ? ReaDM.Core.Engine.Aria2RowCleanup.PayloadAndControl(row.TargetPath, row.TorrentRootFolder)
+                    : ReaDM.Core.Engine.Aria2RowCleanup.ControlOnly(row.TargetPath, row.TorrentRootFolder);
+                payloadDeleted = result.PayloadDeleted;
+                controlDeleted = result.ControlDeleted;
+            }
+            // Removing the row abandons its resume anchor - drop the journal too
             // so journal/ does not accumulate orphans.
             try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); }
             catch (IOException) { }
         }
+        try { DownloadStore.Audit(ReaDM.Core.Engine.RowDeleteAudit.RowDelete(row.CycleId, mode, payloadDeleted, controlDeleted)); }
+        catch { /* audit is best-effort; removal must proceed */ }
+        CloseCompletionDialogForRow(row);
         _manager.RemoveAt(row, allowEmptyStore: true);
-    }
-
-    // Destructive removal also takes yt-dlp/HLS part files, which are not the
-    // final target but are still data this task wrote.
-    private static void DeleteTaskArtifacts(string targetPath)
-    {
-        if (string.IsNullOrWhiteSpace(targetPath)) return;
-        TryDeleteFile(targetPath);
-        TryDeleteFile(targetPath + ".ytdl");
-        var directory = Path.GetDirectoryName(targetPath);
-        var name = Path.GetFileName(targetPath);
-        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(name) || !Directory.Exists(directory)) return;
-        try
-        {
-            foreach (var part in Directory.EnumerateFiles(directory, name + ".part*"))
-            {
-                TryDeleteFile(part);
-            }
-            // aria2's resume bitmap for a torrent payload (and the Hls/Dash
-            // equivalents are covered by .part* above).
-            foreach (var ctrl in Directory.EnumerateFiles(directory, name + ".aria2"))
-            {
-                TryDeleteFile(ctrl);
-            }
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
     }
 
     private void OnSettings(object sender, RoutedEventArgs e)
     {
-        var dialog = new SettingsDialog(_settings) { Owner = this };
+        SettingsDialog.QuickAppearanceHook = () => Dispatcher.BeginInvoke(new Action(() => OnAppearance(this, new RoutedEventArgs())));
+        SettingsDialog.QuickToolbarHook = () => Dispatcher.BeginInvoke(new Action(() => OnCustomizeToolbar(this, new RoutedEventArgs())));
+        var dialog = new SettingsDialog(_settings,
+            engineRestart: () => _manager.RestartTorrentEngineAsync("user-confirmed restart from Settings Torrents page"),
+            countRunningTorrentsKeepingValue: () => _manager.CountRunningTorrentsKeepingValue(),
+            rowsProvider: () => _manager.Rows.ToList(),
+            watchFolderStatusProvider: () => _watchFolderController.StatusText,
+            watchFolderScanNow: path => _watchFolderController.ScanNow(path)) { Owner = this };
         if (dialog.ShowDialog() == true) ApplySettings(dialog);
     }
 
     private void ApplySettings(SettingsDialog dialog)
     {
+        if (!ReaDM.Core.Engine.DestinationGuard.ValidateDestination(dialog.DefaultDirectory, out var destErrorDefault))
+        {
+            // Refusing to save is the honest behaviour; the current setting stays.
+            var refusal = destErrorDefault ?? "Default directory is outside the authorized downloads folder; settings not saved.";
+            StatusLine.Text = refusal;
+            if (!App.SmokeMode)
+            {
+                MessageBox.Show(this, refusal, Strings.Get("readm-configuration"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            return;
+        }
         _settings.DefaultConnections = dialog.DefaultConnections;
         _settings.DefaultDirectory = dialog.DefaultDirectory;
         _settings.MaxConcurrentDownloads = dialog.MaxConcurrentDownloads;
@@ -3835,6 +7646,20 @@ public partial class MainWindow : Window
         _settings.AddToQueueOnly = dialog.AddToQueueOnly;
         _settings.ManualUserAgent = dialog.ManualUserAgent;
         _settings.DuplicateLinkPolicy = dialog.DuplicateLinkPolicy;
+        // TASK 0.43 (Feature F2 / A2): snapshot the New-torrents change keys
+        // BEFORE overwriting the settings below, for the audit line and to
+        // verify what this save actually touched.
+        var newTorrentsChanges = ReaDM.Core.Engine.TorrentNewTorrentsScopeDetector
+            .Detect(_settings.Torrents, dialog.Torrents);
+        _settings.Torrents = dialog.Torrents;
+        // TASK 0.44 (Feature F3 / A3): the Torrents block (incl. Storage and
+        // cleanup knobs) is saved -> run the metadata-cache prune against the
+        // newly resolved folder/threshold immediately.
+        MetadataCacheCleanup.Run(_settings.Torrents, _manager.Rows);
+        // TASK 0.59 (Feature F18 / C3): the Torrents block may carry a new
+        // watch-folder configuration - re-arm the watcher/poll and scan now.
+        _watchFolderController.Reconfigure();
+        _settings.TorrentPayloadAsDefault = _settings.Torrents.TorrentLinksAsPayload;
         _settings.CompletedFileAction = dialog.CompletedFileAction;
         _settings.ConfirmDeleteFiles = dialog.ConfirmDeleteFiles;
         _settings.ProgressStartView = dialog.ProgressStartView;
@@ -3882,10 +7707,47 @@ public partial class MainWindow : Window
         _settings.BrowserTargets = dialog.NewBrowserTargets.ToList();
         BrowserIntegration.RegisterTargets(_settings, dialog.EnabledBrowserIds);
         _settings.Save();
+        // TASK 0.38 (AT-11 / D-044): push Live torrent-scope settings into
+        // the running engine so they take effect immediately (globals via
+        // changeGlobalOption, per-gid Live knobs via changeOption). Never
+        // starts the engine; no-op when it is not running.
+        _ = _manager.ApplyLiveTorrentSettingsAsync(_settings.Torrents);
+        // TASK 0.52 (Feature F11 / B3): the saved Speed-schedule values
+        // evaluate immediately so the engine/status bar reflect them now
+        // (change-only gate still applies; audited).
+        _ = OnSpeedScheduleTickAsync("settings-saved");
+        // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): the checkbox is
+        // a per-save opt-in. When ticked and running torrents exist, each is
+        // re-attached against the SAME engine process with the new New-torrents
+        // option map (fresh gid, .aria2 piece continuity). When unticked,
+        // running jobs keep their captured New-torrents snapshot (and gid).
+        if (dialog.ApplyToRunningTorrents)
+        {
+            _ = _manager.ReconnectRunningTorrentsAsync(_settings.Torrents,
+                newTorrentsChanges.ChangedNewTorrentsKeys);
+        }
         CategoryTaxonomy.SetUserCategories(dialog.WorkingCategories);
         RebuildTree();
         StartScheduleMonitor();
         UpdateIntegrationStatus();
+
+        if (SharedAria2Engine.TryGet() is not null)
+        {
+            var restartCheck = ReaDM.Core.Engine.TorrentEngineRestartDetector.Detect(SharedAria2Engine.ActiveEngineSettingsSnapshot, _settings.Torrents);
+            if (restartCheck.RequiresEngineRestart)
+            {
+                _ = _manager.RestartTorrentEngineAsync("auto-restart on Settings save");
+                ShowToast("Torrent engine restarted with updated settings", "🔄");
+            }
+            else
+            {
+                ShowToast("Settings saved and applied to running downloads", "✓");
+            }
+        }
+        else
+        {
+            ShowToast("Settings saved successfully", "✓");
+        }
     }
 
     // Opt-in once-a-day update check (FF-0012). Never runs in a smoke launch
@@ -4038,7 +7900,9 @@ public partial class MainWindow : Window
         // The Options picker lists exactly the shipped locales.
         try
         {
-            var dialog = new SettingsDialog(_settings);
+            var dialog = new SettingsDialog(_settings,
+                engineRestart: () => _manager.RestartTorrentEngineAsync("user-confirmed restart from Settings"),
+                countRunningTorrentsKeepingValue: () => _manager.CountRunningTorrentsKeepingValue());
             lines.Add($"PICKER_OPTIONS={dialog.LanguageOptionCount}");
             Check("PICKER", dialog.LanguageOptionCount == shipped.Length);
             dialog.Close();
@@ -4104,7 +7968,7 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private void OnExit(object sender, RoutedEventArgs e) => QuitApp(force: true);
+    private void OnExit(object sender, RoutedEventArgs e) => QuitApp(force: false);
 
     private static void SmokeWrite(string report, IEnumerable<string> lines)
     {
@@ -4114,6 +7978,162 @@ public partial class MainWindow : Window
     private static void SmokeAppend(string report, IEnumerable<string> lines)
     {
         try { File.AppendAllLines(report, lines.ToArray()); } catch { }
+    }
+
+    // --- UI mode smoke hook ---------------------------------------------------
+    // Walks both modes through the shipped SetUiMode handler and records
+    // REAL control Visibility, so the toggle wiring is proven without a UI
+    // automation run. TEST-MODE-ONLY because each step persists the mode.
+    internal void AutoSmokeUiMode(string report)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            if (!ReaDM.Core.Engine.ProfileRoot.TestModeEnabled)
+            {
+                SmokeWrite(report, new[] { "SKIPPED=test-mode-required" });
+                return;
+            }
+
+            var original = _uiMode;
+            var lines = new List<string>();
+            foreach (var mode in new[]
+                     {
+                         DownloadUiMode.Normal, DownloadUiMode.Torrent,
+                         DownloadUiMode.Normal
+                     })
+            {
+                SetUiMode(mode);
+                lines.Add($"MODE={UiModePolicy.Serialize(mode)}");
+                lines.Add("TORRENT_ONLY=" + string.Join("|", new[]
+                {
+                    Vis(ToolbarSeedingButton), Vis(ToolbarCapsButton), Vis(SchedPanelButton),
+                    Vis(StatusBarAlternateSpeedToggle), Vis(MenuSeedExistingTorrent),
+                    Vis(MenuTorrentDoctor), Vis(MenuVpn)
+                }));
+                lines.Add("NORMAL_ONLY=" + string.Join("|", new[]
+                {
+                    Vis(ToolbarGrabberButton), Vis(MenuSiteGrabber), Vis(MenuAddBatch),
+                    Vis(MenuVariantPicker), Vis(MenuAudioExtract)
+                }));
+                lines.Add("SHARED=" + string.Join("|", new[]
+                {
+                    Vis(ToolbarResumeButton), Vis(ToolbarImportButton), Vis(ToolbarExportButton),
+                    Vis(ToolbarSettingsButton), Vis(SearchBox), Vis(Downloads),
+                    Vis(CategoryView), Vis(QueueView)
+                }));
+                lines.Add($"RADIO={UiModeNormalRadio.IsChecked}|{UiModeTorrentRadio.IsChecked}");
+                lines.Add($"MENU={UiModeMenuNormal.IsChecked}|{UiModeMenuTorrent.IsChecked}");
+                lines.Add($"ADVANCED_MENU={Vis(MenuAdvancedPanels)}");
+                lines.Add($"TOOLS={_toolCards.Count(p => p.Card.Visibility == Visibility.Visible)}/{_toolCards.Count}");
+                lines.Add($"PERSISTED={_settings.UiMode}|RELOADED={AppSettings.Load().UiMode}");
+            }
+
+            // Torrent tools page: search filter, empty result and the mode exit.
+            SetUiMode(DownloadUiMode.Torrent);
+            ShowTools(true);
+            var total = _toolCards.Count;
+            var visibleHeadings = _toolGroups.Count(g => g.Heading.Visibility == Visibility.Visible);
+            lines.Add($"TOOLS_VIEW={Vis(ToolsView)}|BUTTON={Vis(ToolsButton)}|MENU={Vis(MenuTorrentTools)}|TAG={ToolsButton.Tag}");
+            lines.Add($"TOOLS_ALL={_toolCards.Count(p => p.Card.Visibility == Visibility.Visible)}/{total}|HEADINGS={visibleHeadings}/{_toolGroups.Count}");
+            ToolsSearchBox.Text = "vpn";
+            lines.Add($"SEARCH_VPN={_toolCards.Count(p => p.Card.Visibility == Visibility.Visible)}/{total}"
+                + $"|HEADINGS={_toolGroups.Count(g => g.Heading.Visibility == Visibility.Visible)}|EMPTY={Vis(ToolsEmptyText)}");
+            ToolsSearchBox.Text = "zzzz";
+            lines.Add($"SEARCH_NONE={_toolCards.Count(p => p.Card.Visibility == Visibility.Visible)}/{total}"
+                + $"|HEADINGS={_toolGroups.Count(g => g.Heading.Visibility == Visibility.Visible)}|EMPTY={Vis(ToolsEmptyText)}");
+            ToolsSearchBox.Text = "Vpn Guard";
+            lines.Add($"SEARCH_TITLE_CASE={_toolCards.Count(p => p.Card.Visibility == Visibility.Visible)}/{total}");
+            ToolsSearchBox.Text = string.Empty;
+            lines.Add($"SEARCH_CLEARED={_toolCards.Count(p => p.Card.Visibility == Visibility.Visible)}/{total}|EMPTY={Vis(ToolsEmptyText)}");
+            ShowTools(false);
+            ShowTools(true);
+            lines.Add($"REOPEN_FILTER={ToolsSearchBox.Text.Length}|VIEW={Vis(ToolsView)}");
+
+            // The right-click list and the count badge follow the same filter.
+            ToolsSearchBox.Text = "vpn";
+            var menuHeaders = ToolsScroll.ContextMenu is { } menu
+                ? menu.Items.OfType<MenuItem>()
+                    .Select(m => m.Header?.ToString() ?? string.Empty).ToList()
+                : new List<string>();
+            lines.Add($"MENU_FILTER={menuHeaders.Count}"
+                + $"|VPN={menuHeaders.Any(h => h.Contains("VPN Guard"))}"
+                + $"|DOCTOR={menuHeaders.Any(h => h.Contains("Torrent Doctor"))}"
+                + $"|BADGE={Vis(ToolsResultBadge)}|COUNT={ToolsResultCount.Text}");
+            ToolsSearchBox.Text = string.Empty;
+            lines.Add($"MENU_ALL={ToolsScroll.ContextMenu?.Items.Count ?? -1}|BADGE_CLEARED={Vis(ToolsResultBadge)}");
+
+            // One window per tool: a second open focuses instead of stacking.
+            OpenTool("vpn-guard");
+            OpenTool("vpn-guard");
+            lines.Add($"PANEL_SINGLE={Application.Current.Windows.OfType<ReaDM.Shell.Views.VpnPanel>().Count()}");
+            foreach (var panel in Application.Current.Windows.OfType<ReaDM.Shell.Views.VpnPanel>().ToList())
+                panel.Close();
+            lines.Add($"PANEL_CLOSED={Application.Current.Windows.OfType<ReaDM.Shell.Views.VpnPanel>().Count()}");
+
+            SetUiMode(DownloadUiMode.Normal);
+            lines.Add($"MODE_EXIT=VIEW:{Vis(ToolsView)}|BUTTON:{Vis(ToolsButton)}|MENU:{Vis(MenuTorrentTools)}|TAG:{ToolsButton.Tag ?? "null"}");
+
+            // Torrent-only F-keys must explain themselves instead of opening a
+            // panel Normal mode says is hidden.
+            SmokeKey(System.Windows.Input.Key.F12);
+            lines.Add($"GUARD_F12={StatusLine.Text.Contains("Torrent-mode", StringComparison.Ordinal)}");
+
+            // List shortcuts must be inert while another view covers the list.
+            SetUiMode(DownloadUiMode.Torrent);
+            ShowTools(true);
+            lines.Add($"GUARD_LISTVIEW_PAGE={IsDownloadListView}");
+            if (_manager.Rows.Count > 0)
+            {
+                Downloads.SelectedIndex = 0;
+                var rowsBefore = _manager.Rows.Count;
+                SmokeKey(System.Windows.Input.Key.Delete);
+                lines.Add($"GUARD_DELETE={_manager.Rows.Count == rowsBefore}|SELECTED={Downloads.SelectedItem is DownloadRow}");
+            }
+            else
+            {
+                lines.Add("GUARD_DELETE=skipped-no-rows");
+            }
+            SmokeKey(System.Windows.Input.Key.Escape);
+            lines.Add($"GUARD_ESC_PAGE={Vis(ToolsView)}");
+            ToggleScheduleView();
+            lines.Add($"SCHEDULE_OPEN={Vis(ScheduleView)}|LISTVIEW={IsDownloadListView}");
+            SmokeKey(System.Windows.Input.Key.Escape);
+            lines.Add($"GUARD_ESC_SCHEDULE={Vis(ScheduleView)}");
+            lines.Add($"GUARD_LISTVIEW_LIST={IsDownloadListView}");
+            ShowTools(false);
+
+            // With the rail collapsed the pill disappears; the footer chip must
+            // take over so the mode stays visible and switchable.
+            var railWidth = CategoryColumn.Width.Value;
+            CategoryColumn.Width = new GridLength(0);
+            SyncStatusModeChip();
+            lines.Add($"MODE_CHIP={Vis(StatusModeButton)}|TEXT={StatusModeButton.Content}");
+            CategoryColumn.Width = new GridLength(railWidth > 0 ? railWidth : 248);
+            SyncStatusModeChip();
+            lines.Add($"MODE_CHIP_RAIL={Vis(StatusModeButton)}");
+            SmokeWrite(report, lines);
+            SetUiMode(original);
+            Close();
+        }));
+    }
+
+    private static string Vis(FrameworkElement element) => element.Visibility.ToString();
+
+    // Test-mode only: runs the real window key handler so the view/mode guards
+    // are verified through the shipped code path rather than by inspection.
+    private void SmokeKey(System.Windows.Input.Key key)
+    {
+        var source = PresentationSource.FromVisual(this);
+        if (source is null) return;
+        // Simulate focus being on the page/list, not inside a text box: the
+        // text boxes handle their own Esc and edit keys before the window does.
+        System.Windows.Input.Keyboard.ClearFocus();
+        var args = new System.Windows.Input.KeyEventArgs(
+            System.Windows.Input.Keyboard.PrimaryDevice, source, 0, key)
+        {
+            RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent
+        };
+        OnWindowKeyDown(this, args);
     }
 
     // --- Tray smoke hook -----------------------------------------------------
@@ -4298,11 +8318,11 @@ public partial class MainWindow : Window
     private void OnDeleteCompleted(object sender, RoutedEventArgs e)
     {
         var done = _manager.Rows.Where(r => r.State == DownloadState.Completed).ToList();
-        foreach (var r in done) RemoveRow(r, deleteFile: false);
-        if (done.Count > 0)
-        {
-            StatusLine.Text = $"Removed {done.Count} completed task(s) from the list. Files were kept.";
-        }
+        if (done.Count == 0) return;
+        var snapshot = done.ToList();
+        foreach (var r in done) RemoveRow(r, ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles);
+        StatusLine.Text = $"Cleared {done.Count} completed download(s) from the list. Files were kept.";
+        ShowUndoToast($"Cleared {done.Count} completed download(s)", "✓", () => RestoreRows(snapshot));
     }
 
     private void OnScheduler(object sender, RoutedEventArgs e) => ToggleScheduleView();
@@ -4313,9 +8333,19 @@ public partial class MainWindow : Window
 
     private void OnTellAFriend(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(this,
-            "ReaDM - Modern High-Speed Download Manager\n\nRecommend ReaDM to your friends and colleagues!",
-            "Tell a Friend", MessageBoxButton.OK, MessageBoxImage.Information);
+        var prompt = new ConfirmPromptDialog(
+            "Tell a Friend",
+            "Share ReaDM with friends and colleagues",
+            "ReaDM is a modern, high-speed, and open-source download manager designed for maximum performance, smart queueing, and multi-stream acceleration.\n\nProject link: https://github.com/readm",
+            confirmText: "Copy Link",
+            cancelText: "Close",
+            icon: "info"
+        ) { Owner = this };
+
+        if (prompt.ShowDialog() == true)
+        {
+            try { Clipboard.SetText("https://github.com/readm"); ShowToast("Copied ReaDM link to clipboard", "📋"); } catch { }
+        }
     }
 
     private void OnToggleCategories(object sender, RoutedEventArgs e)
@@ -4323,16 +8353,23 @@ public partial class MainWindow : Window
         var show = sender is MenuItem item
             ? item.IsChecked
             : CategoryColumn.Width.Value <= 0;
-        CategoryColumn.Width = new GridLength(show ? 200 : 0);
+        CategoryColumn.Width = new GridLength(show ? 248 : 0);
+        SyncStatusModeChip();
     }
 
     private void OnRefreshView(object sender, RoutedEventArgs e) => RefreshFilteredView();
 
     private void OnRegistrationInfo(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(this,
-            "ReaDM 1.0\nStatus: Registered & Active\nFree and Open-Source Software",
-            "Registration", MessageBoxButton.OK, MessageBoxImage.Information);
+        var prompt = new ConfirmPromptDialog(
+            "Registration Status",
+            "ReaDM 1.0 — Free and Open-Source Software",
+            "License: MIT / Apache 2.0\nStatus: Registered, Unrestricted & Active\nNo license key or serial code required.",
+            confirmText: "OK",
+            cancelText: null,
+            icon: "info"
+        ) { Owner = this };
+        prompt.ShowDialog();
     }
 
     // --- Appearance smoke hook ------------------------------------------------
@@ -4371,7 +8408,9 @@ public partial class MainWindow : Window
         string? forceCaptureKey = null, string? preventCaptureKey = null, string? tempDirectory = null)
     {
         var before = StartupRegistration.IsEnabled();
-        var dialog = new SettingsDialog(_settings) { Owner = this };
+        var dialog = new SettingsDialog(_settings,
+            engineRestart: () => _manager.RestartTorrentEngineAsync("user-confirmed restart from Settings"),
+                countRunningTorrentsKeepingValue: () => _manager.CountRunningTorrentsKeepingValue()) { Owner = this };
         dialog.Show();
         dialog.UpdateLayout();
         dialog.SmokeFill(autoStart ?? dialog.AutoStartWithWindows, clipboard ?? dialog.ClipboardMonitoring,
@@ -4501,7 +8540,9 @@ public partial class MainWindow : Window
             // Dialog evidence: IE is an informational, disabled row; Firefox
             // points at the allowed_extensions manifest; both manifests are
             // written by RegisterTargets below, not assumed to pre-exist.
-            dialog = new SettingsDialog(_settings) { Owner = this };
+            dialog = new SettingsDialog(_settings,
+                engineRestart: () => _manager.RestartTorrentEngineAsync("user-confirmed restart from Settings"),
+                countRunningTorrentsKeepingValue: () => _manager.CountRunningTorrentsKeepingValue()) { Owner = this };
             dialog.Show();
             dialog.SelectSection(1);
             dialog.UpdateLayout();
@@ -4859,10 +8900,43 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
+    // WP-M4: the two previously missing UX screens.
+    private void OnOpenVideoCapture(object sender, RoutedEventArgs e)
+    {
+        var core = App.Core;
+        if (core is null) { ShowNotice("ReaDM is still starting up. Please try again.", "ℹ"); return; }
+        var dialog = new Views.VideoCaptureDialog(core.Media, core.Categories,
+            core.Formatting, core.Localization, dataRoot: core.Options.DataRootPath)
+        { Owner = this };
+        dialog.Show();
+    }
+
+    private void OnOpenUpdates(object sender, RoutedEventArgs e)
+    {
+        var core = App.Core;
+        if (core is null) { ShowNotice("ReaDM is still starting up. Please try again.", "ℹ"); return; }
+        var dialog = new Views.UpdateDialog(core.Updates, core.Store, core.Localization,
+            new ReaDM.Core.Updates.SemanticVersion(1, 0, 0),
+            new Uri("https://updates.readm.app/stable/manifest.json"),
+            core.Options.DataRootPath)
+        { Owner = this };
+        dialog.Show();
+    }
+
     private void OnAbout(object sender, RoutedEventArgs e)
     {
         new AboutDialog(_settings) { Owner = this }.ShowDialog();
     }
+
+    private void OnOpenKeyboardShortcuts(object sender, RoutedEventArgs e) => OpenKeyboardShortcuts();
+
+    internal void OpenKeyboardShortcuts()
+    {
+        var dialog = new KeyboardShortcutsDialog { Owner = this };
+        dialog.ShowDialog();
+    }
+
+    private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshFilteredView();
 
     // --- Add-dialog smoke hook ------------------------------------------------
     // Drives the File Info dialog close-to-completion for the add-dialog chunk:
@@ -4908,7 +8982,8 @@ public partial class MainWindow : Window
                 $"FILE_ALL={File.Exists(row.TargetPath)}",
                 $"STORE_Q={storeRow?.Queue ?? row.Queue}",
                 $"URLHIST={_settings.UrlHistory.Count}",
-                $"HIST0={_settings.UrlHistory.FirstOrDefault() ?? ""}",
+                // D-027: diagnostics never carry a tracker credential.
+                $"HIST0={ReaDM.Core.Models.TrackerSecret.RedactUrl(_settings.UrlHistory.FirstOrDefault()) ?? ""}",
                 $"TOPMOST_AFTER_CLOSE={((addDialog?.Topmost ?? false) ? "True" : "False")}"
             });
         };
@@ -5626,7 +9701,7 @@ public partial class MainWindow : Window
             {
                 if (_progressDialogs.TryGetValue(row, out var dialog)) dialog.CloseForTerminal();
                 if (_completeDialogs.TryGetValue(row, out var completeDialog)) completeDialog.Close();
-                RemoveRow(row, deleteFile: true);
+                RemoveRow(row, ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile);
             }
         }
         catch (Exception ex)
@@ -6676,25 +10751,26 @@ public partial class MainWindow : Window
         SmokeWrite(report, lines);
     }
 
-    // Restore the last normal placement, clamped to the current virtual screen
+    // Restore the last normal placement, clamped to SystemParameters.WorkArea
     // so a monitor that disappeared cannot strand the window off-screen.
     private void RestoreWindowPlacement()
     {
+        var workArea = SystemParameters.WorkArea;
         if (_settings.WindowWidth is { } savedWidth && savedWidth > 0
             && _settings.WindowHeight is { } savedHeight && savedHeight > 0)
         {
-            var maxWidth = Math.Max(640, SystemParameters.VirtualScreenWidth);
-            var maxHeight = Math.Max(480, SystemParameters.VirtualScreenHeight);
-            Width = Math.Min(Math.Max(640, savedWidth), maxWidth);
-            Height = Math.Min(Math.Max(480, savedHeight), maxHeight);
+            var maxWidth = Math.Max(MinWidth, workArea.Width);
+            var maxHeight = Math.Max(MinHeight, workArea.Height);
+            Width = Math.Min(Math.Max(MinWidth, savedWidth), maxWidth);
+            Height = Math.Min(Math.Max(MinHeight, savedHeight), maxHeight);
         }
 
         if (_settings.WindowLeft is { } savedLeft && _settings.WindowTop is { } savedTop)
         {
-            var left = SystemParameters.VirtualScreenLeft;
-            var top = SystemParameters.VirtualScreenTop;
-            var right = left + SystemParameters.VirtualScreenWidth;
-            var bottom = top + SystemParameters.VirtualScreenHeight;
+            var left = workArea.Left;
+            var top = workArea.Top;
+            var right = workArea.Right;
+            var bottom = workArea.Bottom;
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = Math.Min(Math.Max(savedLeft, left), Math.Max(left, right - Width));
             Top = Math.Min(Math.Max(savedTop, top), Math.Max(top, bottom - Height));
@@ -6722,12 +10798,85 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         SaveWindowPlacement();
-        if (_settings.CloseToTray && !_forceExit)
+        AudioExtractHost.AudioExtractRequested -= OnAudioExtractRequested;
+        DvrHost.DvrCaptureRequested -= OnDvrCaptureRequested;
+        GrabberUiHost.GrabberCrawlRequested -= OnGrabberCrawlRequested;
+        ToolbarResponsiveHost.DensityChangeRequested -= OnToolbarDensityChangeRequested;
+        // TASK 0.96 (F26): detach every row sampler and the static edge.
+        SpeedGraphHost.DisplayToggleRequested -= OnSpeedGraphDisplayToggleRequested;
+        // TASK 0.97 (F27): detach the additive toast edges on close. No toast is
+        // queued or delivered after ReaDM exits (OQ7).
+        CompletionActionDispatcher.ToastEventHook -= OnToastDispatcherEvent;
+        ToastPreferencesHost.ToggleRequested -= OnToastToggleRequested;
+        // TASK 0.98 (F28): detach the additive soak invocation edge on close.
+        SoakHost.SoakInvocationRequested -= OnSoakInvocationRequested;
+        if (_liveSettings?.NativeToast is { } nt) nt.ActivationRequested -= OnNativeToastActivation;
+        try
         {
-            e.Cancel = true;
-            _windowHiddenToTray = true;
-            Hide();
-            return;
+            _manager.Rows.CollectionChanged -= OnSpeedGraphRowsCollectionChanged;
+            foreach (var kv in _speedGraphRowHandlers.ToList()) UnsubscribeSpeedGraphRow(kv.Key);
+            _speedGraphPanel?.Close();
+            _speedGraphPanel = null;
+            _toastPreferencesPanel?.Close();
+            _toastPreferencesPanel = null;
+            _soakPanel?.Close();
+            _soakPanel = null;
+        }
+        catch { /* cleanup must never fault the shell */ }
+        try { _observer?.Dispose(); _observer = null; } catch { }
+        try { _resolver?.Dispose(); _resolver = null; } catch { }
+        try { _overrides?.Dispose(); _overrides = null; } catch { }
+        try { _linter?.Dispose(); _linter = null; } catch { }
+        try { _doctor?.Dispose(); _doctor = null; } catch { }
+        try { _queue?.Dispose(); _queue = null; } catch { }
+        if (_settings.CloseToTray && !_bypassCloseToTray)
+        {
+            if (_tray is null || !_tray.IsAdded)
+            {
+                // Tray icon registration failed: disable close-to-tray to avoid stranding the app invisibly
+                _settings.CloseToTray = false;
+                ReportPanelError("System tray icon is unavailable; closing normally.");
+            }
+            else
+            {
+                e.Cancel = true;
+                _windowHiddenToTray = true;
+                Hide();
+                if (!_settings.HasSeenCloseToTrayNotification)
+                {
+                    _tray.ShowBalloon("ReaDM is still running", "ReaDM has minimized to the system tray. Click the tray icon to restore.");
+                    _settings.HasSeenCloseToTrayNotification = true;
+                    _settings.Save();
+                }
+                return;
+            }
+        }
+
+        var runningCount = _manager.Rows.Count(r => r.State is DownloadState.Running or DownloadState.Probing);
+        if (runningCount > 0 && !_bypassExitPrompt && !App.SmokeMode && _settings.ConfirmExitWhenDownloading)
+        {
+            if (_windowHiddenToTray || !IsVisible || WindowState == WindowState.Minimized)
+            {
+                Show();
+                WindowState = WindowState.Normal;
+                Activate();
+            }
+
+            var prompt = new ConfirmPromptDialog(
+                "Active Downloads Running",
+                $"You have {runningCount} download(s) currently in progress.",
+                "Exiting will pause your active downloads. They can be resumed when you launch ReaDM again.",
+                confirmText: "Pause & Exit",
+                cancelText: "Keep Running",
+                isDestructive: false
+            ) { Owner = this };
+
+            if (prompt.ShowDialog() != true)
+            {
+                e.Cancel = true;
+                _bypassCloseToTray = false;
+                return;
+            }
         }
         // Pause anywhere running so journals stay CANCEL-safe across app restarts.
         // The refresh loop must not treat this shutdown park as a user pause.
@@ -6738,7 +10887,10 @@ public partial class MainWindow : Window
         }
         _tray?.Dispose();
         _dropTarget?.Close();
-        Persist();
+        // TASK 0.59 (Feature F18 / C3): stop the watcher and the poll timer.
+        _watchFolderController.Dispose();
+        SharedAria2Engine.Shutdown();
+        PersistForShutdown();
     }
 
     // FF-0008 resume-integrity smoke. The orchestrator seeds downloads.json,
@@ -6770,7 +10922,9 @@ public partial class MainWindow : Window
             var lines = new List<string>();
             lines.Add($"LEGACY_SETTING_DEFAULT_FALSE={AppSettings.Load().IgnoreModificationTimeOnResume == false}");
 
-            var dialog = new SettingsDialog(_settings) { Owner = this };
+            var dialog = new SettingsDialog(_settings,
+                engineRestart: () => _manager.RestartTorrentEngineAsync("user-confirmed restart from Settings"),
+                countRunningTorrentsKeepingValue: () => _manager.CountRunningTorrentsKeepingValue()) { Owner = this };
             dialog.Show();
             dialog.SelectSection(3);
             dialog.UpdateLayout();
@@ -7128,7 +11282,9 @@ public partial class MainWindow : Window
             {
                 if (row.State is DownloadState.Running or DownloadState.Probing) return;
                 waitTimer.Stop();
-                RemoveRow(row, deleteFile: mode == "delete");
+                RemoveRow(row, mode == "delete"
+                    ? ReaDM.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile
+                    : ReaDM.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles);
             };
             waitTimer.Start();
         }
@@ -7206,6 +11362,20 @@ public partial class MainWindow : Window
     }
 
     private void OnListDrop(object sender, DragEventArgs e) => OfferDroppedData(e.Data);
+
+    // The empty state, the tools page and the week view sit above the download
+    // list, so each needs its own drop target: a drag over them would otherwise
+    // be swallowed by an element with no AllowDrop. An accepted drop returns to
+    // the list first so the new row is visible behind the Add dialog.
+    private void OnOverlayDrop(object sender, DragEventArgs e)
+    {
+        if (!CanHandleDrop(e.Data)) return;
+        if (_toolsViewActive) ShowTools(false);
+        if (_scheduleViewActive) ToggleScheduleView();
+        OfferDroppedData(e.Data);
+    }
+
+    private void OnOverlayDragOver(object sender, DragEventArgs e) => OnListDragOver(sender, e);
 
     // Scripted hooks reuse the exact production pipeline: --smoke-drop feeds
     // application text, --smoke-drop-file feeds a FileDrop data object. With
@@ -7431,8 +11601,8 @@ public partial class MainWindow : Window
                 if (!silent)
                 {
                     MessageBox.Show(this,
-                        $"The URL '{url}' is not a valid HTTP, HTTPS, or FTP address.",
-                        "ReaDM", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        Strings.Format("invalid-cli-url", url),
+                        Strings.Get("readm"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 return;
             }
@@ -7515,6 +11685,7 @@ public partial class MainWindow : Window
     private void ToggleScheduleView()
     {
         if (ScheduleView is null || DownloadView is null || SchedulerButton is null) return;
+        if (_toolsViewActive) ShowTools(false);
         _scheduleViewActive = !_scheduleViewActive;
         ScheduleView.Visibility = _scheduleViewActive ? Visibility.Visible : Visibility.Collapsed;
         DownloadView.Visibility = _scheduleViewActive ? Visibility.Collapsed : Visibility.Visible;
@@ -7811,7 +11982,9 @@ public partial class MainWindow : Window
             grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            var result = await new GrabberCrawler().CrawlAsync(project, null, cts.Token);
+            var result = await new GrabberCrawler(
+                ftpProxy: DownloadManager.ResolveFtpProxyForCrawl(_settings, project.StartUrl))
+                .CrawlAsync(project, null, cts.Token);
             grabber.ApplyScheduledResult(result, "Exploration finished");
             grabber.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
 
@@ -8139,3 +12312,6 @@ public partial class MainWindow : Window
         DownloadStore.SaveRows(rows);
     }
 }
+
+
+

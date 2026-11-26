@@ -26,9 +26,11 @@ Add URL, and the `/d` command line are its capture paths.
 
 The native host is `src\ReaDM.Host` — a tiny stdio wrapper speaking the
 native-messaging spec (4-byte little-endian length-prefixed JSON on
-stdin/stdout). It validates the payload, forwards it to the running ReaDM shell
-over the `ReaDM.Capture` named pipe, and acks `{ok, count, error}` back to
-the browser. Media batches also carry the page URL as the Referer.
+stdin/stdout). Capture messages use a versioned envelope with a 256 KiB frame
+limit; the host forwards them over the current-user-only `ReaDM.Capture.<UserSID>`
+named pipe, waits for the shell's correlated acknowledgement, and then acks
+`{ok, count, error}` back to the browser. Media batches also carry the page URL
+as the Referer.
 
     dotnet build C:\ReaDM\src\ReaDM.Host\ReaDM.Host.csproj
 
@@ -183,3 +185,7 @@ the warning page or the server response instead of a generic `download`.
 Connector 0.5.9 loads `special-keys.js` before `takeover.js`; Options > General
 > Keys chooses the modifiers that force a download or let the browser manage
 the click (defaults Ctrl and Alt).
+
+## Canonical Chromium extension ID
+
+The ReaDM connector key in `manifest.json` derives the deterministic Chrome/Edge extension ID `haeddpbbkachpmpefgcpcpifedljcicm` (SHA-256 of the DER public key, first 16 bytes, hex nibbles mapped to a–p). This is the only origin allowed by `com.readm.host.json`; wildcards and placeholders are rejected by `register-host.ps1`.

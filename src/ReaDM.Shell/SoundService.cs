@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Media;
 using System.Threading.Tasks;
@@ -14,6 +15,8 @@ namespace ReaDM.Shell;
 /// </summary>
 public static class SoundService
 {
+    private static readonly ConcurrentDictionary<string, long> _lastPlayedTicks = new(StringComparer.OrdinalIgnoreCase);
+
     public static Action<string>? PlayHook { get; set; }
 
     public static void Play(SoundEventSetting? setting, SystemSound fallbackSound, string eventName = "")
@@ -24,6 +27,17 @@ public static class SoundService
         {
             hook(eventName);
             return;
+        }
+
+        // Throttle rapid repeated cues of the same event (e.g. batch download completions) to at most once per 1200ms
+        if (!string.IsNullOrEmpty(eventName))
+        {
+            var now = Environment.TickCount64;
+            if (_lastPlayedTicks.TryGetValue(eventName, out var last) && now - last < 1200)
+            {
+                return;
+            }
+            _lastPlayedTicks[eventName] = now;
         }
 
         Task.Run(() =>

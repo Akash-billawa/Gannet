@@ -171,7 +171,7 @@ public partial class CategoryTreeDialog : Window
         }
         else
         {
-            MessageBox.Show(this, "Built-in categories cannot be deleted.", "Categories",
+            MessageBox.Show(this, Strings.Get("built-in-categories-cannot-be-deleted"), Strings.Get("categories"),
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
@@ -207,7 +207,7 @@ public partial class CategoryTreeDialog : Window
         }
         if (problems.Count > 0)
         {
-            MessageBox.Show(this, string.Join("\n", problems.Take(6)), "Categories",
+            MessageBox.Show(this, string.Join("\n", problems.Take(6)), Strings.Get("categories"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

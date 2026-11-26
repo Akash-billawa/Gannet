@@ -1,13 +1,17 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ReaDM.Core.Engine;
 using ReaDM.Core.Models;
+using ReaDM.Core.Networking;
+using ReaDM.Core.Security;
 
 namespace ReaDM.Shell;
 
@@ -19,6 +23,8 @@ namespace ReaDM.Shell;
 // holding their slot). Manual smoke paths may bypass the gate deliberately.
 public sealed class DownloadManager
 {
+    private static readonly IntegrityVerifier CompletedFileFinalizer = new(new SafeFileGuard(), new MotwWriter());
+
     // New crash journals and HLS/DASH work directories live under the
     // configurable temporary folder. Existing rows keep their recorded paths.
     private string TempRoot =>
@@ -53,6 +59,77 @@ public sealed class DownloadManager
     // (failed row -> end of its queue -> retry after 30 s).
     public event Action<DownloadRow>? RowFinished;
 
+    // TASK 0.84 (F25 / E-84-07): watchdog re-driven from the REAL background
+    // engine poll loop (after TellStatusAsync), NOT from a UI DispatcherTimer.
+    // The hook runs off the UI thread (ConfigureAwait(false)), so protection
+    // does not lapse when the window is minimised/hidden or the UI thread stalls.
+    public static Action<IReadOnlyList<long>>? EnginePollHook;
+
+    // TASK 0.85 (F4 / Swarm Balance Controller, AD-85-01): narrow-key-only
+    // observation from the SAME existing TellStatusAsync poll (no getPeers,
+    // no bitfield, no new RPC). Runs off the UI thread on ConfigureAwait(false).
+    public sealed record BalancePollObservation(
+        IReadOnlyDictionary<string, string> Status, int ActiveTorrents, bool EngineRunning);
+
+    public static Action<BalancePollObservation>? BalancePollHook;
+
+    // TASK 0.86 (F12 Health Score, read-only): per-torrent Observer narrow keys
+    // from the SAME existing TellStatusAsync poll. No getPeers/bitfield on the
+    // cadence, no new RPC, off the UI thread. On-demand piece reads stay in the
+    // inspector only.
+    public sealed record HealthPollObservation(
+        string Gid, IReadOnlyDictionary<string, string> Status, bool EngineRunning);
+
+    public static Action<IReadOnlyList<HealthPollObservation>>? HealthPollHook;
+
+    // TASK 0.87 (F6 / AD-87-01): the Gate-attributed engine-apply hook. Set by
+    // the DownloadManager instance in its ctor; invoked by the shipped
+    // PiecePriorityHost's ApplyPublished event. (gid, bt-prioritize-piece value,
+    // reason). Persists the per-torrent override value then reconnects the row
+    // via RestartTorrentRowAsync (restart-scope), preserving payload.
+    public static Func<string, string, string, System.Threading.Tasks.Task<string>>? PiecePriorityHook;
+
+    // F6 apply-time inputs from the real row: file size (for percent->bytes)
+    // and private-tracker flag (for Gate Ask-first). Bound in the ctor.
+    public static Func<string, (long? FileSize, bool IsPrivate)>? PiecePriorityInfoHook;
+
+    // TASK 0.88 (F2): stall detection rides the SAME TellStatus narrow-key poll.
+    public static Action<IReadOnlyList<HealthPollObservation>>? SwarmPollHook;
+
+    // F2 privacy + metadata availability from the shipped row (metadata absent
+    // => Unknown => fail-safe private). Bound in the ctor.
+    public static Func<string, (bool IsPrivate, bool HasMetadata)>? SwarmPrivacyHook;
+
+    // Gate-attributed additive tracker substitution. (gid, tracker list, reason).
+    public static Func<string, IReadOnlyList<string>, string, System.Threading.Tasks.Task<string>>? SwarmRecoveryHook;
+
+    // TASK 0.89 (F23): Gate-attributed global binding action. (action, old PID,
+    // new PID). EngineRestart uses the shipped full-restart path (new PID).
+    public static Func<ReaDM.Core.VpnGuard.VpnAction, int, int, System.Threading.Tasks.Task<string>>? VpnGuardHook;
+
+    // TASK 0.90 (F24): real scan process (ArgumentList, no shell) and real file
+    // MOVE for quarantine/restore. Never deletes.
+    public static Func<ReaDM.Core.Scanner.ScanRequest, System.Threading.Tasks.Task<ReaDM.Core.Scanner.ScanObservation>>? ScannerHook;
+    public static Func<ReaDM.Core.Scanner.FileActionResult, System.Threading.Tasks.Task<ReaDM.Core.Scanner.FileActionResult>>? ScannerFileHook;
+    public static string? ScannerQuarantineDirectory;
+
+    // TASK 0.91 (F13): shipped hook that writes a user's variant selection into
+    // the existing persisted DownloadRow.Dash*Id fields (no pipeline mutation).
+    public static Action<string, ReaDM.Core.VariantPicker.VariantSelection>? VariantSelectionHook;
+
+    public static void ApplyVariantSelection(
+        string downloadId, ReaDM.Core.VariantPicker.VariantSelection selection)
+        => VariantSelectionHook?.Invoke(downloadId, selection);
+
+    // AD-91-05: releases a picker-held (deferred) row after selection/default.
+    public static Action<string>? VariantHoldReleaseHook;
+    public static void ReleaseVariantHold(string downloadId)
+        => VariantHoldReleaseHook?.Invoke(downloadId);
+
+    // Static completion edge for the shipped ScannerHost (RowFinished is an
+    // instance event; the manager forwards it here in its ctor).
+    public static Action<DownloadRow>? ScannerCompletionHook;
+
     public DownloadManager(Func<AppSettings> settings, Action persist, Action<AppSettings>? saveSettings = null,
         Action<bool>? persistAllowEmpty = null)
     {
@@ -60,8 +137,50 @@ public sealed class DownloadManager
         _persist = persist;
         _persistSettings = saveSettings;
         _persistAllowEmpty = persistAllowEmpty;
+        // TASK 0.87 (F6): bind the shipped engine-apply hook to this instance.
+        PiecePriorityHook = ApplyPiecePriorityValueAsync;
+        PiecePriorityInfoHook = GetPiecePriorityInfo;
+        // TASK 0.88 (F2): bind the shipped swarm-recovery hooks to this instance.
+        SwarmPrivacyHook = GetSwarmPrivacy;
+        SwarmRecoveryHook = ApplySwarmTrackerRecoveryAsync;
+        VpnGuardHook = ApplyVpnGuardActionAsync;
+        ScannerHook = RunScannerProcessAsync;
+        ScannerFileHook = ApplyScannerFileActionAsync;
+        VariantSelectionHook = ApplyVariantSelectionToRow;
+        VariantHoldReleaseHook = ReleaseVariantHoldRow;
+        RowFinished += row => ScannerCompletionHook?.Invoke(row);
+        // TASK 0.68: the notification coordinator owns the two event edges;
+        // this manager owns row/list/file state. Hook Event B so the configured
+        // "When the goal is reached" action runs with full instance state.
+        TorrentEngineCoordinator.SeedingCompleteHook = HandleSeedingComplete;
+        SeedingGoalConfiguredHook = () => _settings().Torrents.SeedGoal != ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed;
         Directory.CreateDirectory(JournalDir);
+        // TASK 0.42 (Feature F1 / A1): an unclean previous session (crash or
+        // hard kill without a clean stop) forces check-integrity=true on the
+        // next resume regardless of the configured ReverifyExistingData mode.
+        if (SharedAria2Engine.UncleanSessionDetected)
+        {
+            ForceVerifyOnNextResume = true;
+            SharedAria2Engine.ConsumeSessionSentinel();
+            DownloadStore.Audit("unclean-exit: forcing check-integrity=true on next resume");
+        }
+        // TASK 0.42 (Feature F1 / A1): in-session child death (crash/kill of
+        // our managed aria2c) latches the same forcing for the next resume.
+        SharedAria2Engine.UncleanExitDetected += () =>
+        {
+            ForceVerifyOnNextResume = true;
+            try { DownloadStore.Audit("unclean-exit: managed aria2c child terminated unexpectedly; forcing check-integrity=true on next resume"); } catch { }
+        };
     }
+
+    // TASK 0.42 (Feature F1 / A1): crash-recovery latch. Set when the previous
+    // session did not stop cleanly (or when the engine child dies
+    // unexpectedly). While set, every torrent re-submission re-verifies its
+    // payload (check-integrity=true) regardless of ReverifyExistingData, and
+    // Resume() reattaches rows through the engine-restart path (bypassing the
+    // startup-recovery gate whose stale siblings cannot exist in a fresh
+    // engine). Cleared only at process exit (it is process-local, in-memory).
+    internal bool ForceVerifyOnNextResume { get; private set; }
 
     public HttpClient Http => _http;
 
@@ -78,7 +197,6 @@ public sealed class DownloadManager
         {
             var systemKey = BuildClientCacheKey(row.AuthUser, row.AuthPass, row.Referrer,
                 row.BrowserCookies, row.UserAgent);
-            if (string.IsNullOrEmpty(systemKey)) return _http;
             return _profileClients.GetOrAdd("system|" + systemKey,
                 _ => BuildClient(null, row.AuthUser, row.AuthPass, row.Referrer,
                     row.BrowserCookies, row.UserAgent, row.Url, useSystemProxy: true));
@@ -87,6 +205,14 @@ public sealed class DownloadManager
         var name = ResolveProxyForScheme(settings, row.Url, row.ProxyProfileName);
         var referrer = row.Referrer;
         var cookies = row.BrowserCookies;
+        if (cookies.Count == 0 && Uri.TryCreate(row.Url, UriKind.Absolute, out var rowUriForCookie))
+        {
+            var cached = BrowserCookieStore.GetCookiesForHost(rowUriForCookie.Host);
+            if (cached.Count > 0)
+            {
+                cookies = cached.ToList();
+            }
+        }
         var userAgent = row.UserAgent;
         if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(row.AuthUser)
             && string.IsNullOrWhiteSpace(referrer) && cookies.Count == 0
@@ -106,6 +232,83 @@ public sealed class DownloadManager
         // Credential/referrer/cookie changes rebuild the client: the key covers them.
         return _profileClients.GetOrAdd(name + "|" + key,
             _ => BuildClient(profile, row.AuthUser, row.AuthPass, referrer, cookies, userAgent, row.Url));
+    }
+
+    // FTP uses a raw control connection plus one data connection per transfer,
+    // so it cannot use the HttpClient proxy configuration. Resolve the same
+    // profile selection into a transport-neutral Core proxy description.
+    internal static FtpProxySettings? ResolveFtpProxyForCrawl(AppSettings settings, string url)
+    {
+        // HTTP(S) crawls use their own HttpClient route; only an FTP start URL
+        // needs the raw FTP tunnel.
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && FtpProtocol.IsFtp(uri)
+            ? ResolveFtpProxy(settings, url, "")
+            : null;
+    }
+
+    internal static FtpProxySettings? ResolveFtpProxy(AppSettings settings, string url, string stamped)
+    {
+        // The Windows system-proxy option overrides the profile grid. FTP has
+        // no PAC-aware client of its own, so use the system FTP proxy (which
+        // Windows commonly points at the HTTP proxy) for a raw tunnel.
+        if (settings.UseSystemProxy)
+        {
+            var system = SystemProxyReader.Read();
+            if (!system.Enabled) return null;
+            if (TryParseProxyEndpoint(system.Ftp, out var ftpHost, out var ftpPort))
+                return new FtpProxySettings(FtpProxyKind.HttpConnect, ftpHost, ftpPort);
+            if (TryParseProxyEndpoint(system.Socks, out var socksHost, out var socksPort))
+                return new FtpProxySettings(FtpProxyKind.Socks5, socksHost, socksPort);
+            return null;
+        }
+
+        var name = ResolveProxyForScheme(settings, url, stamped);
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var profile = settings.ProxyProfiles.FirstOrDefault(p => p.Name == name);
+        if (profile is null || string.IsNullOrWhiteSpace(profile.Address)
+            || profile.Port is <= 0 or > 65535)
+        {
+            // A named FTP proxy must never silently fall back to a direct
+            // connection: that would bypass the route the operator selected.
+            throw new InvalidOperationException($"FTP proxy profile '{name}' is missing or invalid.");
+        }
+        var kind = profile.Type switch
+        {
+            ProxyType.SOCKS5 => FtpProxyKind.Socks5,
+            ProxyType.SOCKS4 => FtpProxyKind.Socks4,
+            ProxyType.SOCKS4a => FtpProxyKind.Socks4a,
+            _ => FtpProxyKind.HttpConnect
+        };
+        return new FtpProxySettings(kind, profile.Address.Trim(), profile.Port,
+            profile.Username, profile.Password);
+    }
+
+    private static bool TryParseProxyEndpoint(string? value, out string host, out int port)
+    {
+        host = "";
+        port = 0;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        var text = value.Trim();
+        if (text.Contains("://", StringComparison.Ordinal))
+        {
+            if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return false;
+            host = uri.DnsSafeHost;
+            port = uri.IsDefaultPort ? 80 : uri.Port;
+            return host.Length > 0 && port is > 0 and <= 65535;
+        }
+
+        if (text.StartsWith('['))
+        {
+            var close = text.IndexOf(']');
+            if (close < 0 || close + 1 >= text.Length || text[close + 1] != ':') return false;
+            host = text[1..close];
+            return int.TryParse(text[(close + 2)..], out port) && port is > 0 and <= 65535;
+        }
+
+        var colon = text.LastIndexOf(':');
+        if (colon <= 0) return false;
+        host = text[..colon];
+        return int.TryParse(text[(colon + 1)..], out port) && port is > 0 and <= 65535;
     }
 
     // Options > Proxy/Socks: per-protocol routing. A row stamped with an
@@ -171,6 +374,12 @@ public sealed class DownloadManager
                 proxy.Credentials = new NetworkCredential(p.Username, p.Password ?? "");
             }
             handler.Proxy = proxy;
+            handler.UseProxy = true;
+        }
+        else
+        {
+            handler.UseProxy = false;
+            handler.Proxy = null;
         }
         if (!string.IsNullOrWhiteSpace(authUser))
         {
@@ -232,9 +441,28 @@ public sealed class DownloadManager
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
-        string? contentType = null, string? sourceUrl = null)
+        string? contentType = null, string? sourceUrl = null,
+        int[]? fileSelection = null, long expectedFileSize = -1,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles = null,
+        bool privateTorrent = false,
+        bool removeUnselectedFiles = false,
+        IReadOnlyList<TorrentFileInfo>? allFiles = null,
+        string? torrentRootFolder = null,
+        // TASK 0.60 (Feature F19 / C4): seed-existing-files adoption.
+        // When true the row points at the EXISTING payload path (never
+        // collision-renamed) and the job runs check-integrity=true.
+        bool seedExistingFiles = false,
+        string? seedExistingTargetPath = null,
+        IReadOnlyList<string>? metalinkMirrors = null,
+        string? expectedSha256 = null)
     {
         EnsureQuotaWindow(_settings());
+        string? seedExistingTarget = null;
+        if (seedExistingFiles && !string.IsNullOrWhiteSpace(seedExistingTargetPath))
+        {
+            try { seedExistingTarget = Path.GetFullPath(seedExistingTargetPath!); } catch { seedExistingTarget = null; }
+        }
+
         var settings = _settings();
         var effectiveUrl = NormalizeFtpUrl(urlText, ref authUser, ref authPass);
         var effectiveUserAgent = userAgent?.Trim();
@@ -247,8 +475,12 @@ public sealed class DownloadManager
             : fileNameOverride.Trim();
         // "torrent" stays distinct from "hls"/"dash" for category routing:
         // torrent rows keep DetectCategory(fileName) — Video is wrong for .iso.
-        var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" or "torrent"
+        var stream = streamType?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" or "torrent" or "browser-stream" or "mega" or "mega-zip"
             ? streamType!.Trim().ToLowerInvariant() : "";
+        var magnetInfoHash = stream == "torrent"
+            && MagnetLink.TryParse(effectiveUrl, out var magnetInfo, out var _)
+                ? magnetInfo.InfoHash.ToLowerInvariant()
+                : null;
         string categoryName;
         string saveDir;
         if (settings.DownloadOrganizationEnabled)
@@ -259,10 +491,13 @@ public sealed class DownloadManager
             // only .torrent descriptors land in Torrents.
             var isTorrentDescriptor = stream == ""
                 && fileName.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase);
-            var detected = ReaDM.Core.Organization.DownloadOrganizer.Categorize(
-                fileName, contentType,
-                isTorrentPayload: stream == "torrent",
-                isTorrentDescriptor: isTorrentDescriptor);
+            var isVideoStream = stream is "hls" or "dash" or "youtube" or "ytdl";
+            var detected = isVideoStream
+                ? ReaDM.Core.Organization.DownloadOrganizer.Videos
+                : ReaDM.Core.Organization.DownloadOrganizer.Categorize(
+                    fileName, contentType,
+                    isTorrentPayload: stream == "torrent",
+                    isTorrentDescriptor: isTorrentDescriptor);
             var wanted = categoryOverride?.Trim();
             if (!string.IsNullOrEmpty(wanted)
                 && ReaDM.Core.Organization.DownloadOrganizer.Categories.Contains(wanted))
@@ -287,7 +522,7 @@ public sealed class DownloadManager
         }
         else
         {
-            var category = stream.Length > 0 && stream != "youtube" && stream != "torrent"
+            var category = stream.Length > 0 && stream != "youtube" && stream != "torrent" && stream != "mega" && stream != "mega-zip"
                 ? CategoryTaxonomy.All.FirstOrDefault(c => c.Name == "Video") ?? CategoryTaxonomy.General
                 : CategoryTaxonomy.DetectCategory(fileName);
             if (categoryOverride is { } wanted2 && wanted2 != category.Name)
@@ -302,19 +537,68 @@ public sealed class DownloadManager
                 ? category.ResolveDir(settings.DefaultDirectory)
                 : directory;
         }
+        // TASK 0.44 (Feature F3 / A3): the default destination for saving
+        // .torrent metadata files (a plain-HTTP descriptor row) is the
+        // configured TorrentFileFolder, falling back to <downloads>\Torrents.
+        // An explicitly picked directory wins as before; only the DEFAULT is
+        // redirected.
+        if (string.IsNullOrWhiteSpace(directory)
+            && stream.Length == 0
+            && fileName.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase))
+        {
+            saveDir = ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveTorrentFileDirectory(
+                settings.Torrents, settings.DefaultDirectory);
+        }
         var (resolvedUser, resolvedPass) = settings.ResolveLoginForUrl(effectiveUrl, authUser, authPass);
+        var persistedSelection = selectedFiles is { Count: > 0 } rawSelectedFiles
+            ? rawSelectedFiles
+                .GroupBy(f => f.Index)
+                .Select(g => g.First())
+                .OrderBy(f => f.Index)
+                .Select(f => new PersistedTorrentFile { Index = f.Index, Path = f.Path, Length = Math.Max(f.Length, 0) })
+                .ToList()
+            : null;
+        var resolvedSelection = persistedSelection is { Count: > 0 }
+            ? persistedSelection.Select(f => f.Index).ToArray()
+            : (fileSelection is { Length: > 0 } rawSelection
+                ? rawSelection.Where(i => i > 0).Distinct().OrderBy(i => i).ToArray()
+                : null);
+        if (resolvedSelection is { Length: 0 }) resolvedSelection = null;
+        var expectedTotal = expectedFileSize > 0
+            ? expectedFileSize
+            : persistedSelection is { Count: > 0 }
+                ? persistedSelection.Sum(f => f.Length)
+                : -1;
+        var multiFileTorrent = stream == "torrent" && persistedSelection is { Count: > 1 };
         var resumeTarget = stream == "torrent"
             && !forceUniqueName
             && File.Exists(Path.Combine(saveDir, fileName + ".aria2"))
             && File.Exists(Path.Combine(saveDir, fileName))
                 ? Path.Combine(saveDir, fileName)
                 : null;
+        var effectiveCookies = browserCookies?.ToList() ?? new();
+        if (effectiveCookies.Count == 0 && Uri.TryCreate(effectiveUrl, UriKind.Absolute, out var targetUriForCookie))
+        {
+            var cached = BrowserCookieStore.GetCookiesForHost(targetUriForCookie.Host);
+            if (cached.Count > 0)
+            {
+                effectiveCookies.AddRange(cached);
+            }
+        }
+
         var row = new DownloadRow
         {
             Url = effectiveUrl,
             TargetPath = resumeTarget
-                ?? MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath),
-                    forceUniqueName, allowExistingTarget),
+                ?? seedExistingTarget
+                ?? (multiFileTorrent
+                    // aria2 lays out a multi-file torrent under <dir>/<info name>.
+                    // That folder name is not ours to rename, so use the exact
+                    // root even if a pre-existing folder sits there; aria2's
+                    // no-overwrite rule protects whatever it finds inside.
+                    ? Path.Combine(saveDir, fileName)
+                    : MakeTargetPathNamed(fileName, saveDir, Rows.Select(r => r.TargetPath),
+                        forceUniqueName, allowExistingTarget)),
             JournalPath = Path.Combine(JournalDir, $"{Guid.NewGuid():N}.state.json"),
             SourceUrl = string.IsNullOrWhiteSpace(sourceUrl) ? "" : sourceUrl.Trim(),
             Connections = settings.ResolveConnectionsForUrl(effectiveUrl, connections),
@@ -325,7 +609,7 @@ public sealed class DownloadManager
             AuthPass = resolvedPass,
             Referrer = referrer ?? "",
             ParentUrl = referrer ?? "",
-            BrowserCookies = browserCookies?.ToList() ?? new(),
+            BrowserCookies = effectiveCookies,
             UserAgent = effectiveUserAgent,
             Queue = string.IsNullOrWhiteSpace(queue) ? "General" : queue.Trim(),
             StreamType = stream,
@@ -334,9 +618,29 @@ public sealed class DownloadManager
             DashTextId = dashTextId?.Trim() ?? "",
             AllowOverwrite = allowExistingTarget,
             TorrentPayloadIndex = payloadIndex,
+            TorrentFileSelection = resolvedSelection,
+            TorrentIsPrivate = privateTorrent,
+            TorrentInfoHash = magnetInfoHash ?? "",
+            TorrentSelectedFiles = persistedSelection,
+            TorrentRootFolder = (torrentRootFolder ?? string.Empty).Trim(),
+            TorrentRemoveUnselectedFiles = removeUnselectedFiles,
+            SeedExistingFiles = seedExistingFiles,
+            MetalinkMirrors = metalinkMirrors,
+            ExpectedSha256 = expectedSha256,
+            TorrentAllFiles = allFiles is { Count: > 0 } fullList
+                ? fullList.Select(f => new PersistedTorrentFile { Index = f.Index, Path = f.Path, Length = Math.Max(f.Length, 0) }).ToList()
+                : null,
             State = DownloadState.Probing
         };
+        if (expectedTotal > 0)
+        {
+            // Seed the expected total so a magnet row created with picked
+            // files knows the exact number of bytes before aria2 reports
+            // progress.
+            row.NoteProgress(0, expectedTotal);
+        }
         Rows.Add(row);
+        TryRestoreOverridesFromInfoHash(row);
         _persist();
         return row;
     }
@@ -348,12 +652,25 @@ public sealed class DownloadManager
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
-        string? contentType = null, string? sourceUrl = null)
+        string? contentType = null, string? sourceUrl = null,
+        int[]? fileSelection = null, long expectedFileSize = -1,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles = null,
+        bool privateTorrent = false,
+        bool removeUnselectedFiles = false,
+        IReadOnlyList<TorrentFileInfo>? allFiles = null,
+        string? torrentRootFolder = null,
+        // TASK 0.60 (Feature F19 / C4): seed-existing-files adoption.
+        bool seedExistingFiles = false,
+        string? seedExistingTargetPath = null,
+        IReadOnlyList<string>? metalinkMirrors = null,
+        string? expectedSha256 = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
-            contentType, sourceUrl);
+            contentType, sourceUrl, fileSelection, expectedFileSize, selectedFiles, privateTorrent,
+            removeUnselectedFiles, allFiles, torrentRootFolder, seedExistingFiles, seedExistingTargetPath,
+            metalinkMirrors, expectedSha256);
         row.NeedsFreshProbe = true;
         Enqueue(row);
         return Task.FromResult(row);
@@ -378,9 +695,11 @@ public sealed class DownloadManager
             categoryOverride: null, fileNameOverride: source.Name, queue: queue);
         row.NeedsFreshProbe = false;
         var journal = row.JournalPath;
+        var stagedPath = StagingPath(row);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(row.TargetPath)!);
+            try { if (File.Exists(stagedPath)) File.Delete(stagedPath); } catch { }
             row.SetTerminated(DownloadState.Running);
             await System.Threading.Tasks.Task.Run(async () =>
             {
@@ -388,7 +707,7 @@ public sealed class DownloadManager
                 var total = source.Length;
                 row.NoteProgress(0, Math.Max(total, 1));
                 await using var input = new FileStream(source.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
-                await using var output = new FileStream(row.TargetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                await using var output = new FileStream(stagedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
                 var buffer = new byte[bufferSize];
                 long copied = 0;
                 while (true)
@@ -401,12 +720,18 @@ public sealed class DownloadManager
                 }
                 await output.FlushAsync().ConfigureAwait(false);
             }).ConfigureAwait(false);
+            var finalization = await CompletedFileFinalizer.FinalizeCompletedFileAsync(
+                Path.GetDirectoryName(row.TargetPath)!, stagedPath, row.TargetPath, source.Length,
+                sourceUrl: new Uri(sourceUri), collisionPolicy: DestinationCollisionPolicy.FailIfExists);
+            if (!finalization.Succeeded)
+                throw new IOException(finalization.Reason ?? finalization.ErrorCode ?? "Local file finalization failed.");
+            row.TargetPath = finalization.FinalFilePath!;
             row.NoteProgress(source.Length, Math.Max(source.Length, 1));
             row.SetTerminated(DownloadState.Completed);
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(row.TargetPath)) File.Delete(row.TargetPath); } catch { }
+            try { if (File.Exists(stagedPath)) File.Delete(stagedPath); } catch { }
             try { if (File.Exists(journal)) File.Delete(journal); } catch { }
             row.SetTerminated(DownloadState.Error, ex.Message);
         }
@@ -414,6 +739,26 @@ public sealed class DownloadManager
         {
             _persist();
         }
+        return row;
+    }
+
+    // Adds a file that was already saved or moved into its destination (e.g. browser staged download).
+    public DownloadRow AddCompletedLocalFile(string finalPath, string url, string? category = null,
+        string? queue = null, string? description = null)
+    {
+        var fileInfo = new FileInfo(finalPath);
+        if (!fileInfo.Exists) throw new FileNotFoundException("Completed local file was not found.", finalPath);
+        if (fileInfo.Length == 0) throw new InvalidDataException("Completed local file is empty.");
+        var dir = fileInfo.DirectoryName;
+        var name = fileInfo.Name;
+        var row = AddPendingRow(url, dir, connections: 1, description,
+            categoryOverride: category, fileNameOverride: name, queue: queue, allowExistingTarget: true);
+        row.TargetPath = finalPath;
+        row.NeedsFreshProbe = false;
+        var total = fileInfo.Exists ? fileInfo.Length : 0;
+        row.NoteProgress(total, Math.Max(total, 1));
+        row.SetTerminated(DownloadState.Completed);
+        _persist();
         return row;
     }
 
@@ -429,12 +774,25 @@ public sealed class DownloadManager
         string? streamType = null, string? dashVideoId = null, string? dashAudioId = null,
         string? dashTextId = null,
         bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
-        string? contentType = null, string? sourceUrl = null)
+        string? contentType = null, string? sourceUrl = null,
+        int[]? fileSelection = null, long expectedFileSize = -1,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles = null,
+        bool privateTorrent = false,
+        bool removeUnselectedFiles = false,
+        IReadOnlyList<TorrentFileInfo>? allFiles = null,
+        string? torrentRootFolder = null,
+        // TASK 0.60 (Feature F19 / C4): seed-existing-files adoption.
+        bool seedExistingFiles = false,
+        string? seedExistingTargetPath = null,
+        IReadOnlyList<string>? metalinkMirrors = null,
+        string? expectedSha256 = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
-            contentType, sourceUrl);
+            contentType, sourceUrl, fileSelection, expectedFileSize, selectedFiles, privateTorrent,
+            removeUnselectedFiles, allFiles, torrentRootFolder, seedExistingFiles, seedExistingTargetPath,
+            metalinkMirrors, expectedSha256);
         row.NeedsFreshProbe = true;
         EnqueueDeferred(row);
         return Task.FromResult(row);
@@ -451,12 +809,25 @@ public sealed class DownloadManager
         string? dashTextId = null,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? userAgent = null,
         bool forceUniqueName = false, bool allowExistingTarget = false, int? payloadIndex = null,
-        string? contentType = null, string? sourceUrl = null)
+        string? contentType = null, string? sourceUrl = null,
+        int[]? fileSelection = null, long expectedFileSize = -1,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles = null,
+        bool privateTorrent = false,
+        bool removeUnselectedFiles = false,
+        IReadOnlyList<TorrentFileInfo>? allFiles = null,
+        string? torrentRootFolder = null,
+        // TASK 0.60 (Feature F19 / C4): seed-existing-files adoption.
+        bool seedExistingFiles = false,
+        string? seedExistingTargetPath = null,
+        IReadOnlyList<string>? metalinkMirrors = null,
+        string? expectedSha256 = null)
     {
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
-            contentType, sourceUrl);
+            contentType, sourceUrl, fileSelection, expectedFileSize, selectedFiles, privateTorrent,
+            removeUnselectedFiles, allFiles, torrentRootFolder, seedExistingFiles, seedExistingTargetPath,
+            metalinkMirrors, expectedSha256);
         row.NeedsFreshProbe = true;
         row.IsHeld = true;
         row.SetTerminated(DownloadState.Paused);
@@ -613,6 +984,26 @@ public sealed class DownloadManager
         return settings.BytesQuotaPerDay > 0 && Math.Max(settings.BytesToday, 0) >= settings.BytesQuotaPerDay;
     }
 
+    internal void RegisterQuotaBytesForRow(DownloadRow row) => RegisterQuotaBytes(row);
+
+    // Public entry for the dispatcher (CompletionActionDispatcher) to credit a
+    // finished torrent cycle into the quota window; shares the HTTP path.
+    internal static void EnqueuePayloadCompleteIntentsForRow(DownloadRow row)
+    {
+        try
+        {
+            ReaDM.Core.Engine.CompletionOutbox.EnqueuePayloadComplete(
+                row.JournalPath,
+                row.TorrentInfoHash ?? string.Empty,
+                row.CycleId,
+                CompletionActionDispatcher.IntentsFor(row));
+        }
+        catch
+        {
+            // Never let intent persistence break the download path.
+        }
+    }
+
     private void RegisterQuotaBytes(DownloadRow row)
     {
         var settings = _settings();
@@ -632,6 +1023,148 @@ public sealed class DownloadManager
             // rolls over the scheduler may resume it.
             Pause(running, userInitiated: false);
         }
+    }
+
+    // TASK 0.68: the per-job snapshot is the contract handed to aria2 - never
+    // the current global setting (which may have changed since submission).
+    // Homes the per-job contract; for a row persisted BEFORE the snapshot was
+    // stamped (race on fast jobs), fall back to the live seeding goal so a
+    // configured 30 s seed is never misread as Don't-seed.
+    internal static Func<bool>? SeedingGoalConfiguredHook { get; set; }
+
+    internal static bool TorrentSeedingConfigured(DownloadRow row)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(row.TorrentJobOptionsSnapshotJson))
+            {
+                var snapshot = System.Text.Json.JsonSerializer
+                    .Deserialize<ReaDM.Core.Engine.TorrentJobOptionsSnapshot>(row.TorrentJobOptionsSnapshotJson);
+                return snapshot?.SeedGoal != ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed;
+            }
+        }
+        catch { }
+        return SeedingGoalConfiguredHook?.Invoke() ?? false;
+    }
+
+    // TASK 0.68: Event B (aria2.onDownloadComplete / seeding goal reached).
+    // Audits the seeding edge and executes the configured goal action. Removing
+    // the row NEVER deletes payload files (DiscardStreamWork only touches
+    // HLS/DASH scratch dirs), and downloads.json is persisted even when empty.
+    private void HandleSeedingComplete(DownloadRow row)
+    {
+        var goalAction = _settings().Torrents.SeedCompletionAction.ToGoalAction();
+        try
+        {
+            DownloadStore.Audit($"torrent-seeding-complete: id={row.CycleId} infohash={row.TorrentInfoHash} action={goalAction}");
+        }
+        catch { }
+        if (goalAction != TorrentWhenGoalReachedAction.RemoveFromListAndKeepFiles) return;
+
+        var seedingWasConfigured = true;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(row.TorrentJobOptionsSnapshotJson))
+            {
+                var snapshot = System.Text.Json.JsonSerializer
+                    .Deserialize<ReaDM.Core.Engine.TorrentJobOptionsSnapshot>(row.TorrentJobOptionsSnapshotJson);
+                seedingWasConfigured = snapshot?.SeedGoal != ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed;
+            }
+            else seedingWasConfigured = _settings().Torrents.SeedGoal != ReaDM.Core.Engine.TorrentSeedGoalMode.NoSeed;
+        }
+        catch { }
+        if (!seedingWasConfigured) return;
+
+        try
+        {
+            RemoveAt(row, allowEmptyStore: true);
+            DownloadStore.Audit($"torrent-seed-goal-reached-removed: id={row.CycleId} infohash={row.TorrentInfoHash} payloadPreserved=true");
+        }
+        catch (Exception ex)
+        {
+            try { DownloadStore.Audit($"torrent-seed-goal-reached-removed: id={row.CycleId} infohash={row.TorrentInfoHash} payloadPreserved=false error={ex.Message}"); } catch { }
+        }
+    }
+
+    // Payload-completion edge (Event A / onBtDownloadComplete equivalent).
+    // Fires once, even if seeding continues for minutes afterwards.
+    internal static void AuditPayloadComplete(DownloadRow row, bool seeding)
+    {
+        try
+        {
+            DownloadStore.Audit($"torrent-payload-complete: id={row.CycleId} infohash={row.TorrentInfoHash} seeding={(seeding ? "true" : "false")}");
+        }
+        catch { }
+    }
+
+    // Final torrent completion. Engine fact: status==\"complete\" (seeding over
+    // or Don't-seed). Idempotent: when the coordination path already moved the
+    // row to Completed (e.g. Event B or a fast don't-seed Event A), this only
+    // re-asserts the seeding facts and persists.
+    private void ApplyTorrentPayloadFinal(DownloadRow row, BitTorrentDownloader.Result verify, bool countQuota)
+    {
+        // Event A may already have fired while seeding was active; remember it
+        // so Event B can audit the seeding edge and run the goal action.
+        var hadPayloadEdge = row.PayloadCompleteAtUtc is not null;
+        row.NoteProgress(Math.Max(verify.WrittenBytes, 0), Math.Max(verify.WrittenBytes, 0));
+        if (!verify.Completed)
+        {
+            row.SetTerminated(DownloadState.Error, verify.Error ?? "Torrent payload verification failed.");
+            _persist();
+            return;
+        }
+        EnqueuePayloadCompleteIntentsForRow(row);
+        if (row.PayloadCompleteAtUtc is null)
+        {
+            row.PayloadCompleteAtUtc = DateTimeOffset.UtcNow;
+            AuditPayloadComplete(row, seeding: false);
+        }
+        row.SeedingActive = false;
+        row.SeedingStopped = true;
+        if (row.State != DownloadState.Completed)
+        {
+            row.SetTerminated(DownloadState.Completed);
+            if (countQuota) RegisterQuotaBytes(row);
+        }
+        _persist();
+        if (hadPayloadEdge) HandleSeedingComplete(row);
+    }
+
+    // Payload completion reconciliation from the engine poll. The WebSocket
+    // notification path can miss the payload-complete event (the listener may
+    // attach after the job already reached the seeding phase), so the poll
+    // independently promotes a verified payload to the Seeding state. Every
+    // guard is cheap; the method only does work once per payload completion.
+    private void TryApplyTorrentSeedingFromPoll(DownloadRow row, System.Text.Json.Nodes.JsonNode? statusNode,
+        long expectedPayloadSize, IReadOnlyList<ReaDM.Core.Engine.TorrentFileInfo>? selectedFiles)
+    {
+        if (row.PayloadCompleteAtUtc is not null) return;
+        if (statusNode is null) return;
+        var st = statusNode["status"]?.ToString();
+        if (!string.Equals(st, "active", StringComparison.OrdinalIgnoreCase)) return;
+        var isSeeder = string.Equals(statusNode["seeder"]?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        // TASK 0.69 Seam 1: completedLength >= totalLength while aria2 still
+        // reports active/seeder is NOT completion - it is the seeding phase.
+        // The pure helper is the single source of truth for that decision.
+        var completed = long.TryParse(statusNode["completedLength"]?.ToString(), out var cd) ? cd : 0;
+        var total = long.TryParse(statusNode["totalLength"]?.ToString(), out var tl) ? tl : 0;
+        var seedingBySize = ReaDM.Core.Engine.TorrentSeedingLifecycle.MustRemainSeeding(
+            st, isSeeder, completed, total);
+        if (!isSeeder && !seedingBySize && !TorrentSeedingConfigured(row)) return;
+        // D-031 / TASK 0.21: aria2's control artefact proves the job never finished; a
+        // size-based verify proves nothing about piece integrity. Refuse the
+        // promotion outright when it is present or cannot be inspected.
+        if (TorrentControlMarkers.GetControlState(row.TargetPath, row.TorrentRootFolder) != TorrentControlState.Absent) return;
+        var verify = BitTorrentDownloader.VerifyPayloadSelection(row.TargetPath, expectedPayloadSize, selectedFiles);
+        if (!verify.Completed) return;
+        row.NoteProgress(verify.WrittenBytes, verify.WrittenBytes);
+        EnqueuePayloadCompleteIntentsForRow(row);
+        row.PayloadCompleteAtUtc = DateTimeOffset.UtcNow;
+        AuditPayloadComplete(row, seeding: true);
+        row.SeedingActive = true;
+        row.SeedingStopped = false;
+        row.SetTorrentSeeding();
+        _persist();
     }
 
     private async Task LaunchFresh(DownloadRow row)
@@ -709,6 +1242,7 @@ public sealed class DownloadManager
             }
             // Continue with the saved journal; passing the probe would replace
             // its segment offsets and discard the partial progress.
+            if (!TryMigrateLegacyPartialToStaging(row)) return;
             await StartRunAsync(row, null);
         }
         catch (Exception ex)
@@ -726,6 +1260,25 @@ public sealed class DownloadManager
     // partial file (manual deletion, truncated temp, restored row). Continuing
     // would leave zero-filled holes, so require the file to cover every range
     // the journal marks as written.
+    private static string StagingPath(DownloadRow row) => row.TargetPath + ".rdmpart";
+
+    private bool TryMigrateLegacyPartialToStaging(DownloadRow row)
+    {
+        var staged = StagingPath(row);
+        if (File.Exists(staged) || !File.Exists(row.TargetPath)) return true;
+        try
+        {
+            File.Move(row.TargetPath, staged, overwrite: false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            row.SetTerminated(DownloadState.Error, "Could not stage the legacy partial file: " + ex.Message);
+            _persist();
+            return false;
+        }
+    }
+
     private static bool PartialCoversJournal(DownloadRow row, DownloadJournalData journal)
     {
         long required = 0;
@@ -738,7 +1291,8 @@ public sealed class DownloadManager
         }
         try
         {
-            var file = new FileInfo(row.TargetPath);
+            var staged = StagingPath(row);
+            var file = new FileInfo(File.Exists(staged) ? staged : row.TargetPath);
             return file.Exists && file.Length >= required;
         }
         catch
@@ -754,7 +1308,9 @@ public sealed class DownloadManager
     {
         try
         {
-            if (File.Exists(row.TargetPath)) File.Delete(row.TargetPath);
+            var staged = StagingPath(row);
+            if (File.Exists(staged)) File.Delete(staged);
+            else if (File.Exists(row.TargetPath)) File.Delete(row.TargetPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -791,6 +1347,7 @@ public sealed class DownloadManager
             {
                 // Explicit redownload writes INTO this exact path on purpose
                 // (the operator already knows the old content is the junk).
+                row.OverwriteOnPublish = true;
                 row.ForceOverwrite = false;
                 return;
             }
@@ -802,6 +1359,14 @@ public sealed class DownloadManager
             }
             var dir = Path.GetDirectoryName(row.TargetPath);
             if (string.IsNullOrEmpty(dir)) return;
+            // A torrent row whose payload is a multi-file folder is owned by
+            // aria2; keeping the exact folder is what lets aria2 resume the
+            // pieces inside it. Do not rename it to "folder (1)" on retries.
+            if (row.StreamType == "torrent" && row.TorrentSelectedFiles is { Count: > 1 }
+                && Directory.Exists(row.TargetPath))
+            {
+                return;
+            }
             // A torrent row whose payload has a .aria2 control file next to it
             // is a resume of an existing partial, not a fresh duplicate. Keep
             // the exact target path so aria2 reuses its piece bitmap instead
@@ -839,12 +1404,30 @@ public sealed class DownloadManager
 
     public async Task RunRowAsync(DownloadRow row)
     {
+        if (!ReaDM.Core.Engine.DestinationGuard.ValidateDestination(row.TargetPath, out var destError))
+        {
+            row.SetTerminated(DownloadState.Error, destError ?? "Refusing download: destination is outside the authorized downloads folder.");
+            _persist();
+            return;
+        }
+        if (row.StreamType is "mega" or "mega-zip" || MegaClient.IsMegaFileUrl(row.Url))
+        {
+            UniquifyTargetForFreshRun(row);
+            await RunMegaDownloadAsync(row);
+            return;
+        }
+        if (row.StreamType == "browser-stream")
+        {
+            UniquifyTargetForFreshRun(row);
+            await RunStreamingDownloadAsync(row);
+            return;
+        }
         if (row.StreamType is "hls" or "dash" or "torrent")
         {
             await RunStreamRowAsync(row);
             return;
         }
-        var isYouTube = row.StreamType is "youtube" or "ytdl" || IsYouTubeWatchUrl(row.Url) || IsYouTubeWatchUrl(row.Referrer);
+        var isYouTube = row.StreamType is "youtube" or "ytdl" || IsYouTubeWatchUrl(row.Url) || IsYouTubeWatchUrl(row.Referrer) || IsStreamingPlatformUrl(row.Url) || IsStreamingPlatformUrl(row.Referrer);
         if (isYouTube)
         {
             if (IsTextTrackRow(row) && IsYouTubeCaptionUrl(row.Url))
@@ -863,31 +1446,64 @@ public sealed class DownloadManager
         UniquifyTargetForFreshRun(row);
         var rowUri = new Uri(row.Url);
         var isFtp = FtpProtocol.IsFtp(rowUri);
-        if (isFtp && !string.IsNullOrWhiteSpace(row.ProxyProfileName))
+        FtpProxySettings? ftpProxy = null;
+        if (isFtp)
         {
-            // Refuse rather than silently bypassing a proxy the operator chose.
-            row.SetTerminated(DownloadState.Error, "FTP through a proxy is not supported yet.");
-            _persist();
-            return;
-        }
-        DownloadJournalData probe;
-        try
-        {
-            probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), rowUri,
-                isFtp ? FtpProtocol.CredentialsFor(rowUri, row.AuthUser, row.AuthPass) : null);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // FTP has no streaming fallback: report the protocol error instead
-            // of retrying the same URL through the HTTP path.
-            if (isFtp)
+            try
+            {
+                ftpProxy = ResolveFtpProxy(_settings(), row.Url, row.ProxyProfileName);
+            }
+            catch (InvalidOperationException ex)
             {
                 row.SetTerminated(DownloadState.Error, ex.Message);
                 _persist();
                 return;
             }
-            await RunStreamingDownloadAsync(row);
-            return;
+        }
+        DownloadJournalData probe;
+        try
+        {
+            probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), rowUri,
+                isFtp ? FtpProtocol.CredentialsFor(rowUri, row.AuthUser, row.AuthPass) : null,
+                ftpProxy: ftpProxy);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (row.MetalinkMirrors is { Count: > 1 } mirrors)
+            {
+                probe = null!;
+                foreach (var mirror in mirrors)
+                {
+                    if (Uri.TryCreate(mirror, UriKind.Absolute, out var mirrorUri))
+                    {
+                        try
+                        {
+                            probe = await SegmentedDownloader.ProbeAsync(ClientFor(row), mirrorUri);
+                            if (probe.TotalSize > 0) break;
+                        }
+                        catch { }
+                    }
+                }
+                if (probe is null || probe.TotalSize <= 0)
+                {
+                    row.SetTerminated(DownloadState.Error, "All mirrors failed to probe: " + ex.Message);
+                    _persist();
+                    return;
+                }
+            }
+            else
+            {
+                // FTP has no streaming fallback: report the protocol error instead
+                // of retrying the same URL through the HTTP path.
+                if (isFtp)
+                {
+                    row.SetTerminated(DownloadState.Error, ex.Message);
+                    _persist();
+                    return;
+                }
+                await RunStreamingDownloadAsync(row);
+                return;
+            }
         }
 
         ApplyProbeFileName(row, probe.FileName);
@@ -942,7 +1558,7 @@ public sealed class DownloadManager
                 row.SetTerminated(DownloadState.Running);
                 _persist();
 
-                var textDownloader = new TextTrackDownloader(ClientFor(row), ResolveLimiter(_settings()));
+                var textDownloader = new TextTrackDownloader(ClientFor(row), ResolveLimiter(_settings()), CompletedFileFinalizer);
                 var textWritten = await textDownloader.RunAsync(textPlan, row.TargetPath,
                     (done, total) => row.NoteProgress(done, total), token);
                 if (row.RunGeneration != generation) return;
@@ -961,7 +1577,7 @@ public sealed class DownloadManager
                 row.SetTerminated(DownloadState.Running);
                 _persist();
 
-                var textDownloader = new TextTrackDownloader(ClientFor(row), ResolveLimiter(_settings()));
+                var textDownloader = new TextTrackDownloader(ClientFor(row), ResolveLimiter(_settings()), CompletedFileFinalizer);
                 var textWritten = await textDownloader.RunAsync(textPlan, row.TargetPath,
                     (done, total) => row.NoteProgress(done, total), token);
                 if (row.RunGeneration != generation) return;
@@ -973,16 +1589,31 @@ public sealed class DownloadManager
 
             if (row.StreamType == "dash")
             {
+                string? cachedText = null;
+                var manifestFile = Path.Combine(work, "manifest.mpd");
+                if (File.Exists(manifestFile))
+                {
+                    try { cachedText = await File.ReadAllTextAsync(manifestFile, token); } catch { }
+                }
+
+                var isDashAudio = string.Equals(row.DashVideoId, "audio", StringComparison.OrdinalIgnoreCase)
+                    || row.StreamType == "music"
+                    || row.TargetPath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase)
+                    || row.TargetPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+
                 var dashPlan = await DashDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url),
-                    string.IsNullOrWhiteSpace(row.DashVideoId) ? null : row.DashVideoId,
-                    string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token);
+                    isDashAudio ? "audio" : (string.IsNullOrWhiteSpace(row.DashVideoId) ? null : row.DashVideoId),
+                    string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token,
+                    cachedManifestText: cachedText, audioOnly: isDashAudio);
                 if (row.RunGeneration != generation) return;
-                EnsureTargetExtension(row, DashDownloader.ContainerExtension);
+                EnsureTargetExtension(row, isDashAudio
+                    ? (row.TargetPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ? ".mp3" : DashDownloader.AudioExtension)
+                    : DashDownloader.ContainerExtension);
                 row.NoteProgress(0, dashPlan.TotalBytes);
                 row.SetTerminated(DownloadState.Running);
                 _persist();
 
-                var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()));
+                var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer);
                 var draft = await dashDownloader.RunAsync(dashPlan, row.TargetPath,
                     (done, total) => row.NoteProgress(done, total), work, token);
                 if (row.RunGeneration != generation) return;
@@ -992,16 +1623,24 @@ public sealed class DownloadManager
                 return;
             }
 
+            var isHlsAudio = string.Equals(row.DashVideoId, "audio", StringComparison.OrdinalIgnoreCase)
+                || row.StreamType == "music"
+                || row.TargetPath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase)
+                || row.TargetPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+
             var plan = await HlsDownloader.PrepareAsync(ClientFor(row), new Uri(row.Url),
-                string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token);
+                string.IsNullOrWhiteSpace(row.DashAudioId) ? null : row.DashAudioId, token,
+                audioOnly: isHlsAudio);
             if (row.RunGeneration != generation) return;
-            EnsureTargetExtension(row, HlsDownloader.ContainerExtension(plan.Media, plan.Audio is not null,
-                preferMp4: !_settings().MediaPanelAllowTs));
+            EnsureTargetExtension(row, isHlsAudio
+                ? (row.TargetPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ? ".mp3" : HlsDownloader.ContainerExtension(plan.Media, isAudioOnly: true))
+                : HlsDownloader.ContainerExtension(plan.Media, plan.Audio is not null,
+                    preferMp4: !_settings().MediaPanelAllowTs || DashMuxer.CanRemuxToMp4()));
             row.NoteProgress(0, plan.TotalBytes);
             row.SetTerminated(DownloadState.Running);
             _persist();
 
-            var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()));
+            var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer);
             var written = await downloader.RunAsync(plan, row.TargetPath,
                 (done, total) => row.NoteProgress(done, total), work, token);
             if (row.RunGeneration != generation) return;
@@ -1042,22 +1681,786 @@ public sealed class DownloadManager
     // parsed from the descriptor preview, row.TargetPath is the uniquified save
     // target in the chosen folder. aria2 resumes through its own .aria2 control
     // file in that folder; Cancel cleans both payload and bitmap.
-    private async Task RunTorrentRowAsync(DownloadRow row)
+    // Magnet rows: the magnet URI is never submitted as the payload job itself.
+    // aria2 1.37 handles a bare magnet addUri by completing a metadata-only job
+    // first and spawning the payload as a separate gid (followedBy); the row
+    // would be permanently bound to the metadata job while the real payload ran
+    // untracked. Instead the row submits the cached .torrent bytes of the
+    // metadata probe (authoritative spec: Start adds a new job from the cached
+    // bytes; nothing from the probe is reused but the bytes), with --select-file=N,...;
+    // one picked file also gets --index-out (so it is saved under the File
+    // name in the dialog). several picked files keep aria2's default layout
+    // (<save dir>/<torrent root folder>/...), verified file-by-file.
+    // Shared entry point for both magnet and .torrent payload jobs. Reuses
+    // the same delivery helpers as before (selected files, preflight, etc.).
+    // A fresh torrent download cycle re-arms the payload-completion edge.
+    // Never called on restore/resume paths; restored rows keep their
+    // historical payload-completion facts by design.
+    private static void ResetTorrentLifecycleFacts(DownloadRow row)
     {
-        var generation = ++row.RunGeneration;
-        row.TouchLastAttempt();
-        row.SetTerminated(DownloadState.Running);
-        row.Cts = new CancellationTokenSource();
-        var token = row.Cts.Token;
-        _persist();
+        row.PayloadCompleteAtUtc = null;
+        row.SeedingActive = false;
+        row.SeedingStopped = false;
+    }
 
-        var aria2cPath = ResolveAria2cPath();
-        if (!File.Exists(aria2cPath))
+    // TASK 0.45 (Feature F4 / A4): a pure v2 .torrent descriptor reaching the
+    // job-creation seam (e.g. a stale cache entry from before the refusal
+    // shipped) is refused with the exact spec message and never reaches
+    // aria2.addTorrent. Returns true when the row was refused.
+    private bool RefuseIfV2Only(byte[] descriptorBytes, DownloadRow row)
+    {
+        try
         {
-            row.SetTerminated(DownloadState.Error, "aria2c.exe is required for torrent downloads.");
+            var preview = ReaDM.Core.Engine.TorrentPreview.Parse(descriptorBytes);
+            if (!preview.Available && ReaDM.Core.Engine.BitTorrentV2Detector.IsNotSupportedMessage(preview.Error))
+            {
+                row.SetTerminated(DownloadState.Error, ReaDM.Core.Engine.BitTorrentV2Detector.NotSupportedMessage);
+                try { DownloadStore.Audit($"bit-v2-refused: {row.Url} (v2-only .torrent descriptor)"); } catch { }
+                _persist();
+                return true;
+            }
+        }
+        catch { /* normal path shows the real parse/engine diagnostics elsewhere */ }
+        return false;
+    }
+
+    // TASK 0.44 (Feature F3 / A3): KeepFetchedMetadata=false -> the magnet
+    // probe's cached <infohash>.torrent (and any .aria2 sidecar) is not
+    // retained once the payload job is created. Best-effort; failures are
+    // swallowed (this is retention policy, not correctness). The durable
+    // sibling descriptor next to the journal (D-007) is unaffected.
+    private static void TryDeleteCachedMetadata(ReaDM.Core.Engine.TorrentSettings jobTorrents, string infohash)
+    {
+        if (jobTorrents.KeepFetchedMetadata) return;
+        if (string.IsNullOrWhiteSpace(infohash)) return;
+        try
+        {
+            var cacheDir = ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveMetadataCacheDirectory(
+                jobTorrents, ReaDM.Core.Engine.ProfileRoot.Root);
+            foreach (var suffix in new[] { ".torrent", ".torrent.aria2" })
+            {
+                try { File.Delete(Path.Combine(cacheDir, infohash + suffix)); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    // Reads the durable sibling descriptor first (verified against the row's
+    // infohash), then the metadata cache written by the magnet probe.
+    // TASK 0.44 (Feature F3 / A3): the cache directory is the resolved
+    // MetadataCacheFolder (default <profileRoot>\metadata-cache), the same
+    // location the probe writes and the cleanup prunes. Returns null when
+    // neither yields a valid descriptor for this torrent.
+    private static byte[]? TryReadMagnetMetadata(string infohash, string? journalPath, ReaDM.Core.Engine.TorrentSettings? torrents)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(journalPath))
+            {
+                var sibling = ReaDM.Core.Engine.TorrentDescriptorStore.TryRead(journalPath, infohash);
+                if (sibling is not null) return sibling;
+            }
+            if (string.IsNullOrWhiteSpace(infohash)) return null;
+            var cache = ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveMetadataCacheDirectory(
+                torrents, ReaDM.Core.Engine.ProfileRoot.Root);
+            var file = Path.Combine(cache, infohash + ".torrent");
+            var fi = new FileInfo(file);
+            if (!fi.Exists || fi.Length <= 0 || fi.Length > TorrentPreview.MaxTorrentBytes) return null;
+            var raw = File.ReadAllBytes(file);
+            // TASK 0.70: a cache hit refreshes last-write so actively reused
+            // metadata is never aged out by the 90-day eviction pass.
+            ReaDM.Core.Engine.MetadataCacheCleaner.TouchCacheEntry(file, DateTime.UtcNow);
+            // D-029: the cache artifact may be stored protected; ReadBytes
+            // handles both formats transparently.
+            return ReaDM.Core.Engine.TorrentDescriptorStore.TryReadBytes(raw, infohash);
+        }
+        catch { return null; }
+    }
+
+    private async Task RunMagnetRowAsync(DownloadRow row)
+    {
+        if (!ReaDM.Core.Engine.DestinationGuard.ValidateDestination(row.TargetPath, out var destErrorMagnet))
+        {
+            row.SetTerminated(DownloadState.Error, destErrorMagnet ?? "Refusing magnet job: destination is outside the authorized downloads folder.");
             _persist();
             return;
         }
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        // A restored row whose payload is already complete AND whose seeding
+        // facts are live must re-attach as a seed-add with those facts
+        // preserved; only a genuinely fresh torrent job starts clear.
+        var reattach = row.PayloadCompleteAtUtc is not null && row.SeedingActive;
+        if (!reattach) ResetTorrentLifecycleFacts(row);
+        row.SetTerminated(DownloadState.Running);
+        if (reattach) row.SetTorrentSeeding(); // keep honest Seeding display; facts preserved
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        var expectedPayloadSize = row.TotalSize > 0 ? row.TotalSize : -1;
+        List<TorrentFileInfo>? selectedFiles = row.TorrentSelectedFiles is { Count: > 0 } persistedSelection
+            ? persistedSelection
+                .GroupBy(f => f.Index)
+                .Select(g => g.First())
+                .OrderBy(f => f.Index)
+                .Select(f => new TorrentFileInfo { Index = f.Index, Path = f.Path, Length = Math.Max(f.Length, 0) })
+                .ToList()
+            : null;
+        IEnumerable<int>? selected = (row.TorrentFileSelection?.Length ?? 0) > 0
+            ? row.TorrentFileSelection!
+            : null;
+        // A deliberate re-download (RowMenu "Redownload") force-overwrites the
+        // existing payload: thread it into the engine job so aria2 replaces the
+        // file instead of refusing it (magnet payload jobs otherwise submit
+        // allow-overwrite=false and errorCode 13 / 'error' when the payload
+        // already exists). Consumed once, mirroring the .torrent path.
+        var allowOverwrite = row.ForceOverwrite;
+        if (allowOverwrite) row.ForceOverwrite = false;
+        await RunSharedTorrentJobAsync(row, selectedFiles, selected, expectedPayloadSize, generation, token, allowOverwrite);
+    }
+
+    private async Task<byte[]?> ReadTorrentBytesAsync(DownloadRow row, CancellationToken ct)
+    {
+        using var response = await ClientFor(row)
+            .GetAsync(row.Url, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) return null;
+        var advertised = response.Content.Headers.ContentLength ?? -1;
+        if (advertised > TorrentPreview.MaxTorrentBytes) return null;
+        await using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false);
+            if (read == 0) break;
+            if (buffer.Length + read > TorrentPreview.MaxTorrentBytes) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    // Reuse a restored job rather than Submit a duplicate. Returns false if the
+    // restored GID is missing/unusable, so the caller falls back to a new job.
+    // Never reuses when the row was explicitly re-enqueued as fresh
+    // (RowMenu "Redownload", fresh probe, ForceOverwrite): a deliberate
+    // re-download must re-fetch, never adopt the stale completed job.
+    private async Task<bool> TryReuseRestoredJobAsync(
+        DownloadRow row,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles,
+        long expectedPayloadSize,
+        int generation,
+        CancellationToken token)
+    {
+        var gid = row.Aria2Gid;
+        if (string.IsNullOrWhiteSpace(gid)) return false;
+        if (row.NeedsFreshProbe) return false;
+        Aria2Engine engine;
+        try { engine = await SharedAria2Engine.GetAsync(ReaDM.Core.Engine.Aria2EngineRole.Torrent, token).ConfigureAwait(false); }
+        catch { return false; }
+
+        JsonNode? statusNode;
+        try { statusNode = await engine.TellStatusAsync(gid).ConfigureAwait(false); }
+        catch { return false; }
+
+        var status = statusNode?["status"]?.ToString();
+        if (string.IsNullOrWhiteSpace(status)) return false;
+
+        if (string.Equals(status, "complete", StringComparison.OrdinalIgnoreCase))
+        {
+            var verify = BitTorrentDownloader.VerifyPayloadSelection(row.TargetPath, expectedPayloadSize, selectedFiles);
+            ApplyTorrentPayloadFinal(row, verify, countQuota: false);
+            return true;
+        }
+
+        if (!string.Equals(status, "paused", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(status, "active", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(status, "waiting", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (row.RecoveryIntent == TorrentRecoveryIntent.UserPaused)
+        {
+            row.SetTerminated(DownloadState.Paused);
+            _persist();
+            return true;
+        }
+
+        if (string.Equals(status, "paused", StringComparison.OrdinalIgnoreCase))
+        {
+            if (row.RecoveryIntent == TorrentRecoveryIntent.Waiting)
+            {
+                row.SetTerminated(DownloadState.Queued);
+                _persist();
+                return true;
+            }
+            await engine.UnpauseAsync(gid).ConfigureAwait(false);
+        }
+
+        row.SetTerminated(row.RecoveryIntent == TorrentRecoveryIntent.Waiting ? DownloadState.Queued : DownloadState.Running);
+        _persist();
+        long lastDownloaded = 0, lastTotal = 0;
+        while (true)
+        {
+            if (row.RunGeneration != generation) return true;
+            var probe = await engine.TellStatusAsync(gid).ConfigureAwait(false);
+            var current = probe?["status"]?.ToString();
+            var d = long.TryParse(probe?["completedLength"]?.ToString(), out var downloaded) ? downloaded : lastDownloaded;
+            var t = long.TryParse(probe?["totalLength"]?.ToString(), out var total) ? total : lastTotal;
+            if (t > 0) row.NoteProgress(d, t);
+            TryApplyTorrentSeedingFromPoll(row, probe, expectedPayloadSize, selectedFiles);
+
+            if (string.Equals(current, "complete", StringComparison.OrdinalIgnoreCase))
+            {
+                var verify = BitTorrentDownloader.VerifyPayloadSelection(row.TargetPath, expectedPayloadSize, selectedFiles);
+                ApplyTorrentPayloadFinal(row, verify, countQuota: false);
+                return true;
+            }
+            if (string.Equals(current, "error", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(current, "removed", StringComparison.OrdinalIgnoreCase))
+            {
+                // TASK 0.53 (Feature F12 / B6): a bt-stop-timeout stop marks
+                // the row Stalled, not Error.
+                if (TryMarkStalled(row, current, probe)) return true;
+                var detail = DescribeAria2JobError(probe);
+                row.SetTerminated(DownloadState.Error,
+                    $"Torrent job ended with status '{current}' (GID {gid}){detail}.");
+                _persist();
+                return true;
+            }
+            if (token.IsCancellationRequested)
+            {
+                await engine.PauseAsync(gid).ConfigureAwait(false);
+                row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                _persist();
+                return true;
+            }
+            lastDownloaded = d;
+            lastTotal = t > 0 ? t : lastTotal;
+            await Task.Delay(700).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunSharedTorrentJobAsync(
+        DownloadRow row,
+        IReadOnlyList<TorrentFileInfo>? selectedFiles,
+        IEnumerable<int>? selectedIndices,
+        long expectedPayloadSize,
+        int generation,
+        CancellationToken token,
+        bool allowOverwrite = false)
+    {
+        // TASK 0.45 (Feature F4 / A4): defense in depth. A v2-only (btmh-only)
+        // magnet reaching the engine submission seam is refused BEFORE any
+        // engine interaction - exact spec message; audit line for forensics.
+        // Magnet-less .torrent rows are guarded below against pure v2 cached
+        // descriptors the resolver may have missed.
+        if (ReaDM.Core.Engine.BitTorrentV2Detector.IsV2OnlyMagnet(row.Url))
+        {
+            row.SetTerminated(DownloadState.Error, ReaDM.Core.Engine.BitTorrentV2Detector.NotSupportedMessage);
+            try { DownloadStore.Audit($"bit-v2-refused: {row.Url} (v2-only magnet)"); } catch { }
+            _persist();
+            return;
+        }
+        if (!ReaDM.Core.Engine.DestinationGuard.ValidateDestination(row.TargetPath, out var destErrorEngine))
+        {
+            row.SetTerminated(DownloadState.Error, destErrorEngine ?? "Refusing torrent engine job: destination is outside the authorized downloads folder.");
+            _persist();
+            return;
+        }
+        var directory = Path.GetDirectoryName(row.TargetPath);
+        var fileName = Path.GetFileName(row.TargetPath);
+        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(fileName))
+        {
+            row.SetTerminated(DownloadState.Error, "Invalid target path for torrent job.");
+            _persist();
+            return;
+        }
+
+        var removeUnselected = row.TorrentRemoveUnselectedFiles;
+        if (removeUnselected)
+        {
+            // Revalidate the destructive option at the LAST safe moment
+            // before any aria2 job is reused or created. Fail-closed: any
+            // doubt, or any pre-existing unselected target, refuses the
+            // destructive job outright.
+            var all = row.TorrentAllFiles
+                ?.Select(f => new ReaDM.Core.Engine.TorrentFileInfo { Index = f.Index, Path = f.Path, Length = Math.Max(f.Length, 0) })
+                .ToList()
+                ?? Array.Empty<ReaDM.Core.Engine.TorrentFileInfo>().ToList();
+            var jobDir = Path.GetDirectoryName(row.TargetPath) ?? row.TargetPath;
+            // Multi-file torrents always land under the (sanitized) info-dict
+            // name. If the root folder was never persisted (legacy rows), fail
+            // closed: the destructive option is refused outright.
+            if (all.Count > 1 && string.IsNullOrWhiteSpace(row.TorrentRootFolder))
+            {
+                row.SetTerminated(DownloadState.Error,
+                    "Refusing the destructive option: this torrent's root folder was not persisted; cannot safely verify target paths.");
+                _persist();
+                return;
+            }
+            var effectiveRoot = all.Count > 1
+                ? Path.Combine(jobDir, row.TorrentRootFolder)
+                : jobDir;
+            var selectedIndicesForGuard = row.TorrentFileSelection ?? selectedIndices ?? Array.Empty<int>().ToArray();
+            var guard = ReaDM.Core.Engine.TorrentUnselectedFileGuard.Evaluate(
+                effectiveRoot, all, selectedIndicesForGuard);
+            if (!guard.Ok)
+            {
+                row.SetTerminated(DownloadState.Error,
+                    guard.Diagnostic ?? "Refusing the destructive unselected-file option for this torrent.");
+                _persist();
+                return;
+            }
+        }
+
+        // Reuse a restored engine job instead of submitting a duplicate.
+        if (!row.EngineRestartReattach &&
+            await TryReuseRestoredJobAsync(row, selectedFiles, expectedPayloadSize, generation, token))
+        {
+            return;
+        }
+
+        // TASK 0.42 (Feature F1 / A1): the engine-restart orchestrator re-creates
+        // jobs itself; the startup-recovery gate must not block it when stale
+        // sibling rows (gid cleared pre-swap) are absent from the new engine.
+        if (!row.EngineRestartReattach)
+        {
+            var recovery = await TorrentRecoveryService.ReconcileAsync(Rows.ToList(), token, excludeRow: row, torrents: _settings().Torrents);
+            // TASK 0.65 (v2.0.2): same scoped gate as the UI add seam. A false
+            // Completed caused by per-row quarantine of legacy/unverifiable
+            // rows is NOT an engine failure and must never block a NEW job.
+            if (!recovery.Completed && !recovery.EngineAvailable)
+            {
+                row.SetTerminated(DownloadState.Error, "Startup recovery is incomplete: " + recovery.Summary);
+                _persist();
+                return;
+            }
+        }
+        row.EngineRestartReattach = false;
+
+        // D-034: the duplicate guard is evaluated BEFORE the filesystem preflight —
+        // the deep member-name/file-system check must not mask an identical
+        // infohash already in the store; the diagnostic names the twin row and
+        // its status, per the AT-06 bar.
+        var duplicate = PreflightTorrentDuplicate(row);
+        if (duplicate is not null)
+        {
+            row.SetTerminated(DownloadState.Error, duplicate);
+            _persist();
+            return;
+        }
+        var preflight = TorrentPreflight.CheckFileSystem(row.TargetPath, selectedFiles, expectedPayloadSize,
+            _settings().Torrents.FreeSpaceReserveBytes);
+        if (preflight is not null)
+        {
+            row.SetTerminated(DownloadState.Error, preflight);
+            _persist();
+            return;
+        }
+
+        // TASK 0.43 (Feature F2 / A2): the option map is built from the row's
+        // captured New-torrents snapshot (merged over the current settings for
+        // Live and Engine-restart scopes), never from the raw globals alone,
+        // so previously-added jobs keep the values they started with.
+        var jobTorrents = BuildJobTorrentSettings(row, _settings().Torrents);
+        var isMagnet = row.Url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase);
+        // TASK 0.48 (Feature F7 / B5): the file-allocation resolution is
+        // target-path aware (volume format of the row's directory) and gated
+        // by the one-time capability probe (falloc only when probed/confirmed).
+        var targetDir = Path.GetDirectoryName(row.TargetPath);
+        var built = TorrentOptionBuilder.Build(
+            jobTorrents,
+            row.TorrentIsPrivate,
+            inspector: null,
+            targetDirectory: string.IsNullOrWhiteSpace(targetDir) ? null : targetDir,
+            capabilities: Aria2EngineCapabilityCache.Current,
+            // TASK 0.51 (Feature F10 / B2): per-torrent overrides for this row.
+            overrides: row.TorrentOverrides);
+        if (built.ValidationErrors.Count > 0)
+        {
+            row.SetTerminated(DownloadState.Error, string.Join("; ", built.ValidationErrors));
+            _persist();
+            return;
+        }
+        var map = new Dictionary<string, string>(built.Options, StringComparer.Ordinal);
+        if (isMagnet) map.Remove("follow-torrent");
+
+        // Per-torrent operator-added trackers (row menu "Add trackers…").
+        // Merged into bt-tracker so aria2 announces to magnet/URL trackers +
+        // the global fallback list (if any) + what the operator asked for,
+        // deduplicated case-insensitively. Private rows never get this merge.
+        if (row.TorrentTrackers is { Count: > 0 } operatorTrackers && !row.TorrentIsPrivate)
+        {
+            var merged = ReaDM.Core.Engine.TorrentTrackers.Merge(
+                map.TryGetValue("bt-tracker", out var bt) ? TorrentOptionBuilder.ParseTrackers(bt) : null,
+                operatorTrackers);
+            if (merged.Count > 0) map["bt-tracker"] = string.Join(",", merged);
+        }
+        map["dir"] = directory;
+        map["summary-interval"] = "1";
+        map["console-log-level"] = "warn";
+        map["auto-file-renaming"] = "false";
+        map["allow-overwrite"] = allowOverwrite ? "true" : "false";
+        map["max-tries"] = "5";
+        // D-001: do NOT leave an uploaded-metadata sidecar next to the
+        // payload. aria2 normally saves the uploaded torrent to
+        // "<upload-sha1>.torrent" in the payload destination on every
+        // addTorrent call (rpc-save-upload-metadata default true). The
+        // durable sibling descriptor written by TorrentDescriptorStore and
+        // the profile metadata cache are the restore source; the sidecar is
+        // not needed and bypasses the destination-containment story.
+        map["rpc-save-upload-metadata"] = "false";
+        if (removeUnselected)
+        {
+            // Per-torrent opt-in ONLY on this payload job. Never in global
+            // defaults, never in presets, never on metadata probe jobs.
+            map["bt-remove-unselected-file"] = "true";
+        }
+
+        if (selectedIndices is not null)
+        {
+            var list = selectedIndices.Where(i => i > 0).Distinct().OrderBy(i => i).ToList();
+            if (list.Count > 0)
+            {
+                map["select-file"] = string.Join(",", list);
+                if (list.Count == 1) map["index-out"] = $"{list[0]}={fileName}";
+            }
+        }
+        else if (row.TorrentPayloadIndex is > 0)
+        {
+            map["select-file"] = row.TorrentPayloadIndex.Value.ToString();
+            map["index-out"] = $"{row.TorrentPayloadIndex.Value}={fileName}";
+        }
+
+        // TASK 0.60 (Feature F19 / C4): Seed-Existing-Files adoption.
+        // Enforced after every merge: check-integrity=true ALWAYS (even
+        // with ReverifyExistingData=Off or SeedGoal=NoSeed globally),
+        // bt-seed-unverified can never reach the engine, and a job whose
+        // effective goal is NoSeed (and the row carries no explicit
+        // override) promotes to seed-ratio=0.0 / UntilStopped so the
+        // verified payload actively seeds.
+        if (row.SeedExistingFiles)
+        {
+            ReaDM.Core.Engine.TorrentSeedExistingService.BuildSeedExistingOptions(
+                map, jobTorrents.SeedGoal, row.TorrentOverrides);
+        }
+
+        try
+        {
+            Aria2Engine engine;
+            try
+            {
+                engine = await SharedAria2Engine.GetAsync(ReaDM.Core.Engine.Aria2EngineRole.Torrent, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                row.SetTerminated(DownloadState.Error, "Could not start the shared torrent engine: " + ex.Message);
+                _persist();
+                return;
+            }
+
+            try { await TorrentEngineCoordinator.EnsureListenerAsync(token).ConfigureAwait(false); }
+            catch (Exception ex)
+            {
+                row.SetTerminated(DownloadState.Error, "Could not establish torrent lifecycle notifications: " + ex.Message);
+                _persist();
+                return;
+            }
+
+            string gid;
+            byte[]? descriptorBytes = null;
+            try
+            {
+                // A payload that is already fully on disk (e.g. a restored
+                // seeding row) re-attaches as a seed-add. aria2 cannot resume
+                // without its control file, and an unguided re-add is refused
+                // (errorCode 13). check-integrity re-verifies the pieces so
+                // seeding continues without re-downloading a single byte.
+                var payloadComplete = row.PayloadCompleteAtUtc is not null
+                    && BitTorrentDownloader.VerifyPayloadSelection(
+                        row.TargetPath, expectedPayloadSize, selectedFiles).Completed;
+                // TASK 0.42 (Feature F1 / A1): verification on resume. aria2 does
+                // not re-hash pieces after a restore, so ReaDM decides: complete
+                // payloads (seed re-attach) always verify; partial data verifies
+                // per the CAPTURED ReverifyExistingData mode (the row's option
+                // snapshot, not the live global) and is FORCED after an unclean
+                // exit even when the captured mode is Off.
+                var reverifyMode = jobTorrents.ReverifyExistingData;
+                var reverifyLatch = ForceVerifyOnNextResume;
+                if (payloadComplete
+                    || ReaDM.Core.Engine.ReverifyDecision.ShouldVerify(reverifyMode, File.Exists(row.TargetPath), reverifyLatch))
+                {
+                    map["check-integrity"] = "true";
+                }
+                if (isMagnet)
+                {
+                    // A bare magnet addUri splits into a metadata-only job that
+                    // completes with only the metadata, then aria2 spawns the
+                    // payload as a SEPARATE gid (followedBy). Submitting the
+                    // magnet directly would bind the row to the metadata job
+                    // while the real payload ran untracked. Instead the row
+                    // submits the cached probe bytes (spec: Start adds a new
+                    // job from the cached .torrent bytes); nothing from the
+                    // probe is reused but those bytes.
+                    var cached = TryReadMagnetMetadata(row.TorrentInfoHash, row.JournalPath, _settings().Torrents);
+                    if (cached is null)
+                    {
+                        var probe = await MagnetMetadataProbe.ScanWithEngineAsync(engine, row.Url, token, settings: _settings().Torrents).ConfigureAwait(false);
+                        if (!probe.Available || probe.Preview is null)
+                        {
+                            row.SetTerminated(DownloadState.Error, probe.Error ?? "Magnet metadata unavailable.");
+                            _persist();
+                            return;
+                        }
+                        cached = TryReadMagnetMetadata(row.TorrentInfoHash, row.JournalPath, _settings().Torrents);
+                        if (cached is null)
+                        {
+                            row.SetTerminated(DownloadState.Error, "Magnet metadata cache unavailable after probe.");
+                            _persist();
+                            return;
+                        }
+                    }
+                    if (RefuseIfV2Only(cached, row)) return;
+                    descriptorBytes = cached;
+                    gid = await engine.AddTorrentAsync(cached, row.Url, map).ConfigureAwait(false);
+                    TryDeleteCachedMetadata(jobTorrents, row.TorrentInfoHash);
+                }
+                else
+                {
+                    // D-001: the durable sibling descriptor (verified against
+                    // the row's infohash) is preferred over the network source.
+                    // If the user still has the .torrent handy the sibling is
+                    // byte-identical anyway; fallback is the URL.
+                    var bytes = TryReadMagnetMetadata(row.TorrentInfoHash, row.JournalPath, _settings().Torrents)
+                                ?? await ReadTorrentBytesAsync(row, token).ConfigureAwait(false);
+                    if (bytes is null || bytes.Length == 0)
+                    {
+                        row.SetTerminated(DownloadState.Error, "Torrent descriptor was empty.");
+                        _persist();
+                        return;
+                    }
+                    if (bytes.Length > TorrentPreview.MaxTorrentBytes)
+                    {
+                        row.SetTerminated(DownloadState.Error, $"Torrent descriptor is too large ({bytes.Length:N0} bytes).");
+                        _persist();
+                        return;
+                    }
+                    if (RefuseIfV2Only(bytes, row)) return;
+                    descriptorBytes = bytes;
+                    gid = await engine.AddTorrentAsync(bytes, row.Url, map).ConfigureAwait(false);
+                    TryDeleteCachedMetadata(jobTorrents, row.TorrentInfoHash);
+                }
+            }
+            catch (Exception ex)
+            {
+                row.SetTerminated(DownloadState.Error, "aria2 rejected torrent job: " + ex.Message);
+                _persist();
+                return;
+            }
+
+            // TASK 0.76 / R-76-02: a row must never show Running without a
+            // real engine GID. If add returned no GID, fail closed instead of
+            // advancing optimistically (0.72 Observer contract: no running
+            // state without tellStatus confirmation).
+            if (string.IsNullOrWhiteSpace(gid))
+            {
+                row.SetTerminated(DownloadState.Error, "engine did not return a GID (no confirmed active download)");
+                _persist();
+                return;
+            }
+            row.Aria2Gid = gid;
+            // TASK 0.43 (Feature F2 / A2): stamp the job's New-torrents option
+            // snapshot. Because the map was built from jobTorrents (merged),
+            // re-stamping it now records exactly what THIS job got. Legacy rows
+            // without a snapshot keep "no capture" until their next submission.
+            try
+            {
+                var jobSnapshot = ReaDM.Core.Engine.TorrentJobOptionsSnapshot.From(jobTorrents);
+                // TASK 0.60 (Feature F19 / C4): seed-existing-files adoption rows
+                // carry the flag in the per-job snapshot too.
+                jobSnapshot.SeedExistingFiles = row.SeedExistingFiles;
+                row.TorrentJobOptionsSnapshotJson = System.Text.Json.JsonSerializer.Serialize(jobSnapshot);
+            }
+            catch { }
+            // TASK 0.42 (Feature F1 / A1): the unclean-exit latch stays set for
+            // the rest of this session - every torrent submission re-created
+            // after an unclean exit verifies its payload, per the spec's
+            // "whatever the setting says". It is process-local and cleared by a
+            // clean shutdown.
+            // TASK 0.60 (Feature F19 / C4): deterministic audit line at
+            // submission for seed-existing-files adoption jobs.
+            if (row.SeedExistingFiles)
+            {
+                try { DownloadStore.Audit($"seed-existing-start: id={row.CycleId} infohash={row.TorrentInfoHash} dir={Path.GetDirectoryName(row.TargetPath) ?? row.TargetPath} checkIntegrity=true btSeedUnverified=never"); } catch { /* best effort */ }
+            }
+
+            // D-007: persist the descriptor next to the journal so a restart can
+            // re-attach a seed job without the (volatile) temp metadata cache.
+            try { TorrentDescriptorStore.Write(row.JournalPath, descriptorBytes); } catch { }
+            TorrentEngineCoordinator.Register(row, selectedFiles, expectedPayloadSize);
+            _persist();
+
+            // TASK 0.42 (Feature F1 / A1): a previously-paused row gets a fresh
+            // job that must NOT run. Pause the job explicitly and settle the row
+            // back to Paused; the poll loop is never entered.
+            if (row.EngineRestartReattachPaused)
+            {
+                row.EngineRestartReattachPaused = false;
+                row.RecoveryIntent = TorrentRecoveryIntent.UserPaused;
+                try { await engine.PauseAsync(gid).ConfigureAwait(false); } catch { }
+                row.SetTerminated(DownloadState.Paused);
+                _persist();
+                return;
+            }
+
+            long lastDownloaded = 0, lastTotal = 0;
+            while (true)
+            {
+                if (row.RunGeneration != generation) return;
+                var statusNode = await engine.TellStatusAsync(gid).ConfigureAwait(false);
+                var status = statusNode?["status"]?.ToString();
+                var downloaded = long.TryParse(statusNode?["completedLength"]?.ToString(), out var d) ? d : lastDownloaded;
+                var total = long.TryParse(statusNode?["totalLength"]?.ToString(), out var t) ? t : lastTotal;
+                // TASK 0.84 (F25): capture the REAL observed connection count from the
+                // existing TellStatus poll (no new RPC) for the watchdog's pressure signal.
+                row.NoteObservedConnections(
+                    long.TryParse(statusNode?["connections"]?.ToString(), out var obsConns) ? obsConns : null);
+                // TASK 0.84 (E-84-07): publish the observed aggregate to the watchdog
+                // from this REAL engine poll completion (background thread), never
+                // from a UI timer. No new timer/RPC; idempotent hook failures ignored.
+                try
+                {
+                    EnginePollHook?.Invoke(Rows
+                        .Where(r => r.State == DownloadState.Running && r.Aria2Gid is not null
+                                    && r.ObservedConnections is not null)
+                        .Select(r => r.ObservedConnections!.Value).ToList());
+                }
+                catch { /* a watchdog hook must never fault the download poll loop */ }
+                // TASK 0.85 (E-84-07 pattern): publish Observer NARROW keys only.
+                // numSeeders / connections / uploadSpeed / downloadSpeed are all in
+                // ObserverPollScheduler.NarrowKeys — no getPeers, no bitfield, no new RPC.
+                try
+                {
+                    if (BalancePollHook is not null)
+                    {
+                        var narrow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var key in new[] { "numSeeders", "connections", "uploadSpeed", "downloadSpeed", "status" })
+                            if (statusNode?[key] is { } node) narrow[key] = node.ToString();
+                        BalancePollHook(new BalancePollObservation(narrow, ActiveRuns,
+                            SharedAria2Engine.TryGet(Aria2EngineRole.Torrent) is not null));
+                    }
+                }
+                catch { /* a balance hook must never fault the download poll loop */ }
+                // TASK 0.86 (F12): publish this torrent's Observer narrow keys for the
+                // read-only health scorer. No bitfield/getPeers, no new RPC.
+                try
+                {
+                    if (HealthPollHook is not null && !string.IsNullOrEmpty(gid))
+                    {
+                        var narrow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var key in new[] { "numSeeders", "connections", "seeder", "status",
+                                                    "downloadSpeed", "uploadSpeed", "completedLength", "totalLength" })
+                            if (statusNode?[key] is { } node) narrow[key] = node.ToString();
+                        var obs = new HealthPollObservation(gid, narrow,
+                            SharedAria2Engine.TryGet(Aria2EngineRole.Torrent) is not null);
+                        HealthPollHook(new[] { obs });
+                    }
+                }
+                catch { /* a health hook must never fault the download poll loop */ }
+                // TASK 0.88 (F2): forward the SAME narrow-key observation to the
+                // swarm-recovery host. No new RPC, no bitfield/getPeers, no loop.
+                try
+                {
+                    if (SwarmPollHook is not null && !string.IsNullOrEmpty(gid))
+                    {
+                        var narrow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var key in new[] { "numSeeders", "connections", "seeder", "status",
+                                                    "downloadSpeed", "uploadSpeed", "completedLength", "totalLength" })
+                            if (statusNode?[key] is { } node) narrow[key] = node.ToString();
+                        SwarmPollHook(new[] { new HealthPollObservation(gid, narrow,
+                            SharedAria2Engine.TryGet(Aria2EngineRole.Torrent) is not null) });
+                    }
+                }
+                catch { /* a swarm hook must never fault the download poll loop */ }
+                if (total > 0) row.NoteProgress(downloaded, total);
+                TryApplyTorrentSeedingFromPoll(row, statusNode, expectedPayloadSize, selectedFiles);
+
+                if (string.Equals(status, "complete", StringComparison.OrdinalIgnoreCase))
+                {
+                    var verify = BitTorrentDownloader.VerifyPayloadSelection(row.TargetPath, expectedPayloadSize, selectedFiles);
+                    // Quota for torrents is credited exactly once by the outbox
+                    // QuotaRegister action (ApplyTorrentPayloadFinal enqueues the
+                    // intent); a direct credit here would double-count every
+                    // poll-finalized torrent.
+                    ApplyTorrentPayloadFinal(row, verify, countQuota: false);
+                    return;
+                }
+
+                if (string.Equals(status, "error", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(status, "removed", StringComparison.OrdinalIgnoreCase))
+                {
+                    // TASK 0.53 (Feature F12 / B6): bt-stop-timeout stop = Stalled.
+                    if (TryMarkStalled(row, status, statusNode)) return;
+                    var detail = DescribeAria2JobError(statusNode);
+                    row.SetTerminated(DownloadState.Error,
+                        $"Torrent job ended with status '{status}' (GID {gid}){detail}.");
+                    _persist();
+                    return;
+                }
+
+                if (token.IsCancellationRequested)
+                {
+                    await engine.PauseAsync(gid).ConfigureAwait(false);
+                    row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                    _persist();
+                    return;
+                }
+
+                lastDownloaded = downloaded;
+                lastTotal = total > 0 ? total : lastTotal;
+                await Task.Delay(700).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            row.SetTerminated(DownloadState.Paused);
+            _persist();
+        }
+        catch (Exception ex)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+            _persist();
+        }
+    }
+
+    private async Task RunTorrentRowAsync(DownloadRow row)
+    {
+        if (!ReaDM.Core.Engine.DestinationGuard.ValidateDestination(row.TargetPath, out var destErrorTorrent))
+        {
+            row.SetTerminated(DownloadState.Error, destErrorTorrent ?? "Refusing torrent job: destination is outside the authorized downloads folder.");
+            _persist();
+            return;
+        }
+        if (row.Url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
+        {
+            await RunMagnetRowAsync(row);
+            return;
+        }
+
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        // A restored row whose payload is already complete AND whose seeding
+        // facts are live must re-attach as a seed-add with those facts
+        // preserved; only a genuinely fresh torrent job starts clear.
+        var reattach = row.PayloadCompleteAtUtc is not null && row.SeedingActive;
+        if (!reattach) ResetTorrentLifecycleFacts(row);
+        row.SetTerminated(DownloadState.Running);
+        if (reattach) row.SetTorrentSeeding(); // keep honest Seeding display; facts preserved
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        _persist();
 
         try
         {
@@ -1077,6 +2480,8 @@ public sealed class DownloadManager
                 _persist();
                 return;
             }
+            row.TorrentInfoHash = preview.InfoHashHex;
+            TryRestoreOverridesFromInfoHash(row);
             var selected = preview.Files.FirstOrDefault(f => f.Index == index)
                 ?? (preview.Files.Count > 0 ? preview.Files[0] : null);
             if (selected is null)
@@ -1091,13 +2496,20 @@ public sealed class DownloadManager
             // payload path is NEVER truncated or overwritten: only .aria2
             // resume state or a hash-verified complete payload may keep the
             // path; everything else steps aside to the next free sibling.
+            //
+            // TASK 0.60 (Feature F19 / C4): Seed-Existing-Files adoption rows
+            // never short-circuit to Completed and never step the payload
+            // aside: aria2 must hash-verify the in-place file in place and
+            // (re)seed it. The .aria2 control-file rule is unchanged;
+            // anything else on disk is the user's payload to adopt.
             var forceOverwrite = false;
-            if (File.Exists(row.TargetPath) && !File.Exists(row.TargetPath + ".aria2"))
+            var forceSeedExisting = row.SeedExistingFiles;
+            if (File.Exists(row.TargetPath) && !File.Exists(row.TargetPath + ".aria2") && !forceSeedExisting)
             {
                 if (row.ForceOverwrite)
                 {
                     // The operator explicitly chose to replace this file; let
-                    // aria2 overwrite it (it is not a silent action).
+                    // aria2 overwrite it (not a silent action).
                     forceOverwrite = true;
                     row.ForceOverwrite = false;
                 }
@@ -1134,10 +2546,6 @@ public sealed class DownloadManager
                 }
             }
 
-            // The row's byte counters are initialised from the torrent's own
-            // declared payload size - never from the descriptor's size. The
-            // completion dialog and the list both read the row, so they now
-            // agree with the progress window.
             row.NoteProgress(0, expectedPayloadSize);
             _persist();
 
@@ -1149,39 +2557,24 @@ public sealed class DownloadManager
                 _persist();
                 return;
             }
+            var duplicate = PreflightTorrentDuplicate(row);
+            if (duplicate is not null)
+            {
+                row.SetTerminated(DownloadState.Error, duplicate);
+                _persist();
+                return;
+            }
+            var preflight = TorrentPreflight.CheckFileSystem(row.TargetPath, new[] { selected! }, expectedPayloadSize, _settings().Torrents.FreeSpaceReserveBytes);
+            if (preflight is not null)
+            {
+                row.SetTerminated(DownloadState.Error, preflight);
+                _persist();
+                return;
+            }
 
-            var result = await BitTorrentDownloader.RunAsync(
-                aria2cPath, row.Url, dir, fileName,
-                (done, total) => row.NoteProgress(done, total), token,
-                payloadIndex: index, expectedPayloadSize: expectedPayloadSize,
-                allowOverwrite: forceOverwrite);
-            if (row.RunGeneration != generation) return;
-            if (result.Completed)
-            {
-                row.NoteProgress(result.WrittenBytes, result.WrittenBytes);
-                row.SetTerminated(DownloadState.Completed);
-                RegisterQuotaBytes(row);
-            }
-            else if (result.Error == "Cancelled.")
-            {
-                row.SetTerminated(DownloadState.Cancelled);
-            }
-            else if (result.ExitCode == 13 && File.Exists(row.TargetPath))
-            {
-                // The payload target exists and aria2 refused it (exit 13).
-                // If another live row owns the same path, say so instead of
-                // leaving the user with a bare exit code.
-                var owner = Rows.FirstOrDefault(other => !ReferenceEquals(other, row)
-                    && string.Equals(other.TargetPath, row.TargetPath, StringComparison.OrdinalIgnoreCase));
-                var ownerClause = owner is null
-                    ? ""
-                    : $" Another entry in this list already targets that path ({owner.State}).";
-                row.SetTerminated(DownloadState.Error, (result.Error ?? "aria2c failed") + ownerClause);
-            }
-            else
-            {
-                row.SetTerminated(DownloadState.Error, result.Error ?? "aria2c failed");
-            }
+            // Hand the selected payload to the shared application-owned
+            // engine. It downloads through the same aria2 process as magnets.
+            await RunSharedTorrentJobAsync(row, new[] { selected! }, new[] { index }, expectedPayloadSize, generation, token, forceOverwrite);
         }
         catch (OperationCanceledException)
         {
@@ -1220,18 +2613,90 @@ public sealed class DownloadManager
         StreamWorkStore.DeleteDirectory(StreamWorkDirectoryFor(row));
     }
 
-    private static bool IsYouTubeWatchUrl(string url)
+    private static bool IsYouTubeWatchUrl(string url) => ReaDM.Core.Engine.StreamingUrlHelper.IsYouTubeWatchUrl(url);
+
+    private static bool IsStreamingPlatformUrl(string url) => ReaDM.Core.Engine.StreamingUrlHelper.IsStreamingPlatformUrl(url);
+
+    private static string NormalizeStreamingUrl(string url, out bool isNetflix) => ReaDM.Core.Engine.StreamingUrlHelper.NormalizeStreamingUrl(url, out isNetflix);
+
+
+    // TASK 0.53 (Feature F12 / B6): the stall timeout the row's job was
+    // actually submitted with (TorrentJobOptionsSnapshot) wins over the
+    // current global setting - the job can never be judged against a
+    // different contract than the one aria2 received.
+    private int StallTimeoutFor(DownloadRow row)
     {
-        if (string.IsNullOrWhiteSpace(url)) return false;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
-        var host = uri.Host.ToLowerInvariant();
-        if (host == "youtu.be") return true;
-        if (host.EndsWith("youtube.com"))
+        if (!string.IsNullOrWhiteSpace(row.TorrentJobOptionsSnapshotJson))
         {
-            var path = uri.AbsolutePath.ToLowerInvariant();
-            return path.StartsWith("/watch") || path.StartsWith("/shorts") || path.StartsWith("/live");
+            try
+            {
+                var snapshot = System.Text.Json.JsonSerializer
+                    .Deserialize<ReaDM.Core.Engine.TorrentJobOptionsSnapshot>(row.TorrentJobOptionsSnapshotJson);
+                if (snapshot is not null) return Math.Max(0, snapshot.StallTimeoutSeconds);
+            }
+            catch { /* fall through to globals */ }
         }
-        return false;
+        return Math.Max(0, _settings()?.Torrents?.StallTimeoutSeconds ?? 0);
+    }
+
+    // The single place where an aria2 error/removed stop of a torrent row
+    // decides between Stalled and Error. Every stop is classified through
+    // the pure Core classifier; a Stalled transition writes the
+    // deterministic audit line and the row carries a user-facing diagnostic.
+    private bool TryMarkStalled(DownloadRow row, string? status, JsonNode? statusNode)
+    {
+        var isTorrent = string.Equals(row.StreamType, "torrent", StringComparison.OrdinalIgnoreCase);
+        var timeoutSec = StallTimeoutFor(row);
+        var isPayloadComplete = row.PayloadCompleteAtUtc.HasValue;
+        var errorCode = statusNode?["errorCode"]?.ToString();
+        var errorMessage = statusNode?["errorMessage"]?.ToString();
+        if (!ReaDM.Core.Engine.TorrentStallClassifier.IsStallTimeoutStop(
+                isTorrent, timeoutSec, isPayloadComplete, status, errorCode, errorMessage))
+        {
+            return false;
+        }
+        var diagnostic = ReaDM.Core.Engine.TorrentStallClassifier.FormatStalledDiagnostic(timeoutSec);
+        row.SetTerminated(DownloadState.Stalled, diagnostic);
+        try { DownloadStore.Audit($"torrent-stalled: id={row.CycleId} infohash={row.TorrentInfoHash} timeoutSec={timeoutSec}"); }
+        catch { /* best-effort */ }
+        _persist();
+        return true;
+    }
+
+    // D-033: the engine job's own error detail (errorCode/errorMessage from
+    // aria2) is the only trustworthy reason a job ended in 'error' - status
+    // alone is a shrug. Persist it verbatim (with the GID) into the row's
+    // error so the failure is actionable, not just observable.
+    private static string DescribeAria2JobError(JsonNode? statusNode)
+    {
+        try
+        {
+            var code = statusNode?["errorCode"]?.ToString();
+            var message = statusNode?["errorMessage"]?.ToString();
+            if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(message)) return "";
+            var codePart = string.IsNullOrWhiteSpace(code) ? "errorCode ?" : $"errorCode {code}";
+            var msgPart = string.IsNullOrWhiteSpace(message) ? "" : $": {message.Trim()}";
+            return $" ({codePart}{msgPart})";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private string? PreflightTorrentDuplicate(DownloadRow row)
+    {
+        var key = row.TorrentInfoHash;
+        if (string.IsNullOrEmpty(key)) return null;
+        var duplicate = Rows.FirstOrDefault(r => !ReferenceEquals(r, row)
+                                               && string.Equals(r.TorrentInfoHash, key, StringComparison.OrdinalIgnoreCase)
+                                               // D-034: an identical infohash in ANY terminal state — including Error —
+                                               // is still the same torrent; the diagnostic names the existing row and
+                                               // its status instead of re-submitting a job over it. Only Cancelled rows
+                                               // are treated as re-addable.
+                                               && r.State is not (DownloadState.Cancelled));
+        return duplicate is null ? null
+            : $"Duplicate torrent: the same infohash is already in the list as '{duplicate.FileNameText}' ({duplicate.State}).";
     }
 
     private static bool IsYouTubeUrl(string url) => IsYouTubeWatchUrl(url);
@@ -1240,7 +2705,7 @@ public sealed class DownloadManager
     // manifest) instead of a media file. That URL returns an empty body when
     // fetched directly, so these rows are fetched through yt-dlp. A plain
     // <track> URL on a YouTube page is an ordinary file and is left alone.
-    private static string ResolveAria2cPath()
+    internal static string ResolveAria2cPath()
     {
         var appDir = AppDomain.CurrentDomain.BaseDirectory;
         var path = Path.Combine(appDir, "aria2c.exe");
@@ -1409,12 +2874,25 @@ public sealed class DownloadManager
             var ext = isAudioOnly ? ".m4a" : ".mp4";
             var tempTarget = Path.Combine(targetDir, baseName + ext);
 
-            var downloadUrl = IsYouTubeUrl(row.Url) ? row.Url : (IsYouTubeUrl(row.Referrer) ? row.Referrer : row.Url);
-            cookieFile = WriteNetscapeCookieFile(row.BrowserCookies);
+            var effectiveUrl = NormalizeStreamingUrl(row.Url, out var isNetflix);
+            if (!isNetflix && !string.IsNullOrWhiteSpace(row.Referrer))
+            {
+                effectiveUrl = NormalizeStreamingUrl(row.Referrer, out isNetflix);
+            }
+
+            if (isNetflix || (!string.IsNullOrEmpty(row.Url) && row.Url.Contains("netflix.com", StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(row.Referrer) && row.Referrer.Contains("netflix.com", StringComparison.OrdinalIgnoreCase)))
+            {
+                row.SetTerminated(DownloadState.Error, "Netflix content is protected by Widevine DRM and cannot be downloaded.");
+                return;
+            }
+
+            var downloadUrl = IsYouTubeUrl(row.Url) ? row.Url : (IsYouTubeUrl(row.Referrer) ? row.Referrer : effectiveUrl);
+            cookieFile = isNetflix ? null : WriteNetscapeCookieFile(row.BrowserCookies);
 
             var jsRuntimeArg = ResolveJsRuntimeArg();
 
-            async Task<(int ExitCode, string Error)> RunAttemptAsync(bool useCookies)
+            async Task<(int ExitCode, string Error)> RunAttemptAsync(bool useCookies, string? urlOverride = null, string? formatOverride = null)
             {
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
@@ -1428,6 +2906,11 @@ public sealed class DownloadManager
                 };
 
                 psi.ArgumentList.Add("--no-playlist");
+                if (isNetflix)
+                {
+                    psi.ArgumentList.Add("--playlist-items");
+                    psi.ArgumentList.Add("1");
+                }
                 psi.ArgumentList.Add("--newline");
                 psi.ArgumentList.Add("--ffmpeg-location");
                 psi.ArgumentList.Add(ffmpegDir);
@@ -1455,7 +2938,7 @@ public sealed class DownloadManager
                     psi.ArgumentList.Add("-S");
                     psi.ArgumentList.Add($"res:{targetHeight},ext:mp4:m4a");
                     psi.ArgumentList.Add("-f");
-                    psi.ArgumentList.Add("bv*+ba/b");
+                    psi.ArgumentList.Add(formatOverride ?? "bv*+ba/b/best/0");
                     psi.ArgumentList.Add("--merge-output-format");
                     psi.ArgumentList.Add("mp4");
                 }
@@ -1477,7 +2960,7 @@ public sealed class DownloadManager
                 }
                 psi.ArgumentList.Add("-o");
                 psi.ArgumentList.Add(tempTarget);
-                psi.ArgumentList.Add(downloadUrl);
+                psi.ArgumentList.Add(urlOverride ?? downloadUrl);
 
                 using var process = new System.Diagnostics.Process { StartInfo = psi };
                 var errorBuilder = new System.Text.StringBuilder();
@@ -1490,25 +2973,34 @@ public sealed class DownloadManager
                 var carriedBytes = 0L;
                 var streamBytes = 0L;
                 var streamIndex = 0;
+                var expectedStreams = isAudioOnly ? 1 : 2;
                 row.NotePhase(null);
                 process.OutputDataReceived += (_, e) =>
                 {
                     if (string.IsNullOrWhiteSpace(e.Data)) return;
                     var data = e.Data;
+                    if (data.Contains("Downloading 1 format(s):", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var idx = data.IndexOf("Downloading 1 format(s):", StringComparison.OrdinalIgnoreCase);
+                        var fmt = data.Substring(idx + "Downloading 1 format(s):".Length).Trim();
+                        var count = fmt.Split('+').Length;
+                        if (count > 0) expectedStreams = count;
+                    }
                     if (data.Contains("[Merger]") || data.Contains("[ExtractAudio]"))
                     {
                         row.NotePhase("Merging streams...");
                     }
-                    if (data.StartsWith("[download] Destination: ", StringComparison.Ordinal))
+                    if (data.StartsWith("[download] Destination: ", StringComparison.Ordinal)
+                        || data.Contains("has already been downloaded", StringComparison.OrdinalIgnoreCase))
                     {
                         carriedBytes += streamBytes;
                         streamBytes = 0;
                         streamIndex++;
                         row.NotePhase(isAudioOnly
                             ? "Downloading audio"
-                            : streamIndex == 1 ? "Downloading video (1/2)"
+                            : streamIndex == 1 ? (expectedStreams > 1 ? "Downloading video (1/2)" : "Downloading video")
                             : streamIndex == 2 ? "Downloading audio (2/2)"
-                            : $"Downloading stream {streamIndex}");
+                            : $"Downloading stream {streamIndex}/{expectedStreams}");
                     }
                     var match = System.Text.RegularExpressions.Regex.Match(data, @"\[download\]\s+(\d+\.?\d*)%\s+of\s+~?\s*(\d+\.?\d*)\s*([KMG]iB)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if (match.Success)
@@ -1521,7 +3013,18 @@ public sealed class DownloadManager
                             var streamTotal = (long)(szVal * mult);
                             var done = Math.Min((long)(streamTotal * (pct / 100.0)), streamTotal);
                             if (done > streamBytes) streamBytes = done;
-                            row.NoteProgress(carriedBytes + streamBytes, carriedBytes + streamTotal, estimate: true);
+
+                            // When downloading video in a multi-stream job, stream 1 is only the video.
+                            // Anticipate the subsequent audio stream (~7% of video, min 15 MB) so stream 1
+                            // doesn't falsely report 100% total progress before audio has even begun.
+                            var totalEstimate = carriedBytes + streamTotal;
+                            if (streamIndex <= 1 && expectedStreams >= 2 && carriedBytes == 0)
+                            {
+                                var audioReserve = Math.Max((long)(streamTotal * 0.07), 15L * 1024 * 1024);
+                                totalEstimate += audioReserve;
+                            }
+
+                            row.NoteProgress(carriedBytes + streamBytes, totalEstimate, estimate: true);
                         }
                     }
                 };
@@ -1566,12 +3069,17 @@ public sealed class DownloadManager
 
             // YouTube rotates account cookies server-side; a stale captured set
             // can gate the format list ("Requested format is not available").
-            // Retry once anonymously before surfacing the failure.
-            if (attempt.ExitCode != 0 && cookieFile is not null
+            // Streaming platforms (such as Netflix) also fail when player-session cookies
+            // route requests into DRM-only player views instead of public media representation pages.
+            // Retry once anonymously, with normalized title URL and fallback format if needed.
+            if (attempt.ExitCode != 0
                 && (attempt.Error.Contains("cookies are no longer valid", StringComparison.OrdinalIgnoreCase)
-                    || attempt.Error.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase)))
+                    || attempt.Error.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase)
+                    || attempt.Error.Contains("Unsupported URL", StringComparison.OrdinalIgnoreCase)
+                    || isNetflix))
             {
-                attempt = await RunAttemptAsync(useCookies: false);
+                var fallbackUrl = isNetflix ? NormalizeStreamingUrl(downloadUrl, out _) : downloadUrl;
+                attempt = await RunAttemptAsync(useCookies: false, urlOverride: fallbackUrl, formatOverride: "best/0/b");
                 if (row.RunGeneration != generation) return;
                 if (token.IsCancellationRequested)
                 {
@@ -1583,9 +3091,19 @@ public sealed class DownloadManager
             if (attempt.ExitCode != 0)
             {
                 var errMsg = !string.IsNullOrWhiteSpace(attempt.Error)
-                    ? attempt.Error.Split('\n').LastOrDefault()?.Trim()
+                    ? attempt.Error.Split('\n').Where(s => !string.IsNullOrWhiteSpace(s)).LastOrDefault()?.Trim()
                     : $"Exit code {attempt.ExitCode}";
-                row.SetTerminated(DownloadState.Error, errMsg ?? "YouTube download failed");
+                var cleanErr = errMsg ?? "Streaming download failed";
+                if (cleanErr.Contains("Unsupported URL", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (isNetflix
+                        || (!string.IsNullOrEmpty(row.Url) && row.Url.Contains("netflix.com", StringComparison.OrdinalIgnoreCase))
+                        || (!string.IsNullOrEmpty(row.Referrer) && row.Referrer.Contains("netflix.com", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        cleanErr = "Netflix content is protected by Widevine DRM and cannot be downloaded.";
+                    }
+                }
+                row.SetTerminated(DownloadState.Error, cleanErr);
                 return;
             }
 
@@ -1601,6 +3119,19 @@ public sealed class DownloadManager
             {
                 var found = Directory.GetFiles(targetDir, Path.GetFileNameWithoutExtension(targetFile) + ".*")
                     .FirstOrDefault(f => !f.EndsWith(".part") && !f.EndsWith(".ytdl"));
+                if (found == null)
+                {
+                    var recent = Directory.GetFiles(targetDir, "*.mp4")
+                        .Concat(Directory.GetFiles(targetDir, "*.mkv"))
+                        .Where(f => !f.EndsWith(".part") && !f.EndsWith(".ytdl"))
+                        .Select(f => new FileInfo(f))
+                        .OrderByDescending(f => f.LastWriteTimeUtc)
+                        .FirstOrDefault();
+                    if (recent != null && (DateTime.UtcNow - recent.LastWriteTimeUtc).TotalMinutes < 2)
+                    {
+                        found = recent.FullName;
+                    }
+                }
                 if (found != null && File.Exists(found))
                 {
                     row.TargetPath = found;
@@ -1763,18 +3294,36 @@ public sealed class DownloadManager
             }
 
             var part = row.TargetPath + ".part";
-            File.Copy(produced, part, true);
-            File.Move(part, row.TargetPath, true);
-            var length = new FileInfo(row.TargetPath).Length;
-            if (length == 0)
+            try
             {
-                try { File.Delete(row.TargetPath); } catch { }
-                row.SetTerminated(DownloadState.Error, "YouTube returned an empty subtitle file.");
-                return;
+                File.Copy(produced, part, true);
+                var length = new FileInfo(part).Length;
+                if (length == 0)
+                {
+                    try { File.Delete(part); } catch { }
+                    row.SetTerminated(DownloadState.Error, "YouTube returned an empty subtitle file.");
+                    return;
+                }
+                var finalization = await CompletedFileFinalizer.FinalizeCompletedFileAsync(
+                    Path.GetDirectoryName(row.TargetPath)!, part, row.TargetPath, length,
+                    sourceUrl: new Uri(videoUrl), collisionPolicy: DestinationCollisionPolicy.Overwrite,
+                    ct: token);
+                if (!finalization.Succeeded)
+                {
+                    row.SetTerminated(DownloadState.Error,
+                        finalization.Reason ?? finalization.ErrorCode ?? "Subtitle finalization failed.");
+                    return;
+                }
+                row.TargetPath = finalization.FinalFilePath!;
+                row.NoteProgress(length, length);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
             }
-            row.NoteProgress(length, length);
-            row.SetTerminated(DownloadState.Completed);
-            RegisterQuotaBytes(row);
+            catch
+            {
+                try { File.Delete(part); } catch { }
+                throw;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -1800,13 +3349,26 @@ public sealed class DownloadManager
         }
     }
 
+    private static readonly HttpClient BrowserBridgeHttp = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        ConnectTimeout = TimeSpan.FromSeconds(5)
+    })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
     private async Task RunStreamingDownloadAsync(DownloadRow row)
     {
         var generation = ++row.RunGeneration;
+        var isBrowserStream = string.Equals(row.StreamType, "browser-stream", StringComparison.OrdinalIgnoreCase);
         row.TouchLastAttempt();
         row.SetTerminated(DownloadState.Running);
         row.Cts = new CancellationTokenSource();
         var token = row.Cts.Token;
+        var stagedPath = StagingPath(row);
+        var overwriteDestination = row.AllowOverwrite || row.OverwriteOnPublish;
+        row.OverwriteOnPublish = false;
         _persist();
 
         try
@@ -1814,44 +3376,237 @@ public sealed class DownloadManager
             var dir = Path.GetDirectoryName(row.TargetPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
+            var client = isBrowserStream ? BrowserBridgeHttp : ClientFor(row);
             using var request = new HttpRequestMessage(HttpMethod.Get, row.Url);
-            using var response = await ClientFor(row).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             response.EnsureSuccessStatusCode();
 
-            long totalBytes = response.Content.Headers.ContentLength ?? 0;
+            long totalBytes = response.Content.Headers.ContentLength ?? (row.TotalSize > 0 ? row.TotalSize : 0);
             row.NoteProgress(0, totalBytes);
 
             await using var contentStream = await response.Content.ReadAsStreamAsync(token);
-            await using var fileStream = FileAccessRetry.Open(row.TargetPath, FileMode.Create,
-                FileAccess.Write, FileShare.ReadWrite, 64 << 10, FileOptions.Asynchronous, token);
-
-            var buffer = new byte[64 << 10];
             long totalRead = 0;
-            int read;
-            while ((read = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length), token)) > 0)
+            await using (var fileStream = FileAccessRetry.Open(stagedPath, FileMode.Create,
+                FileAccess.Write, FileShare.ReadWrite, 64 << 10, FileOptions.Asynchronous, token))
             {
-                await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
-                totalRead += read;
-                row.NoteProgress(totalRead, totalBytes > 0 ? totalBytes : totalRead);
+                var buffer = new byte[64 << 10];
+                int read;
+                while ((read = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length), token)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
+                    totalRead += read;
+                    row.NoteProgress(totalRead, totalBytes > 0 ? totalBytes : totalRead);
+                }
+                await fileStream.FlushAsync(token);
             }
 
             if (row.RunGeneration != generation) return;
 
             if (totalRead > 0)
             {
+                if (!DownloadResponseValidator.ValidateDownloadedFile(stagedPath, row.FileNameText, row.Category, out var validationError))
+                {
+                    try { File.Delete(stagedPath); } catch { }
+                    row.SetTerminated(DownloadState.Error, validationError ?? "Downloaded file failed response validation.");
+                    if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+                    return;
+                }
+
+                IntegrityExpectation? expectation = string.IsNullOrWhiteSpace(row.ExpectedSha256)
+                    ? null
+                    : new IntegrityExpectation(HashAlgorithmKind.Sha256, row.ExpectedSha256.Trim());
+                var sourceUrl = !string.IsNullOrWhiteSpace(row.SourceUrl) ? row.SourceUrl : row.Url;
+                var finalization = await CompletedFileFinalizer.FinalizeCompletedFileAsync(
+                    Path.GetDirectoryName(row.TargetPath)!, stagedPath, row.TargetPath, totalRead,
+                    expectation, new Uri(sourceUrl),
+                    overwriteDestination ? DestinationCollisionPolicy.Overwrite : DestinationCollisionPolicy.AutoRename,
+                    token);
+                if (row.RunGeneration != generation) return;
+                if (!finalization.Succeeded)
+                {
+                    row.SetTerminated(DownloadState.Error,
+                        finalization.Reason ?? finalization.ErrorCode ?? "Streaming download finalization failed.");
+                    if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+                    return;
+                }
+
+                row.TargetPath = finalization.FinalFilePath!;
                 row.NoteProgress(totalRead, totalRead);
                 row.SetTerminated(DownloadState.Completed);
                 RegisterQuotaBytes(row);
+                if (isBrowserStream) BrowserStreamServer.Current?.CompleteAndCleanupByDownloadUrl(row.Url);
             }
             else
             {
+                try { File.Delete(stagedPath); } catch { }
                 row.SetTerminated(DownloadState.Error, "Empty response");
+                if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
             }
         }
         catch (OperationCanceledException)
         {
             if (row.RunGeneration != generation) return;
             row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+            if (isBrowserStream && !row.IsPauseRequested)
+            {
+                try { File.Delete(stagedPath); } catch { }
+                BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+            }
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(DownloadState.Error, ex.Message);
+            if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+        }
+        finally
+        {
+            _persist();
+        }
+    }
+
+    private async Task RunMegaDownloadAsync(DownloadRow row)
+    {
+        var generation = ++row.RunGeneration;
+        row.TouchLastAttempt();
+        row.SetTerminated(DownloadState.Running);
+        row.Cts = new CancellationTokenSource();
+        var token = row.Cts.Token;
+        var stagedPath = StagingPath(row);
+        var overwriteDestination = row.AllowOverwrite || row.OverwriteOnPublish;
+        row.OverwriteOnPublish = false;
+        _persist();
+
+        try
+        {
+            if (!Uri.TryCreate(row.Url, UriKind.Absolute, out var uri)
+                || !MegaClient.TryParseMegaUrl(uri, out var link))
+            {
+                throw new InvalidOperationException("URL is not a valid MEGA file or folder link.");
+            }
+
+            var dir = Path.GetDirectoryName(row.TargetPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var stagedDir = Path.GetDirectoryName(stagedPath);
+            if (!string.IsNullOrEmpty(stagedDir)) Directory.CreateDirectory(stagedDir);
+
+            var client = ClientFor(row);
+            long totalRead = 0;
+
+            if (row.StreamType == "mega-zip" || (link.IsFolder && !link.HasSingleNode))
+            {
+                var folder = await MegaClient.ResolveFolderAsync(client, link, token).ConfigureAwait(false);
+                if (folder.Files.Count == 0)
+                    throw new InvalidDataException("MEGA folder does not contain any downloadable files.");
+
+                var expectedTotal = folder.Files.Sum(f => Math.Max(f.Size, 0L));
+                row.NoteProgress(0, expectedTotal);
+
+                long completedBytes = 0;
+                await using (var fileStream = FileAccessRetry.Open(stagedPath, FileMode.Create,
+                    FileAccess.Write, FileShare.ReadWrite, 64 << 10, FileOptions.Asynchronous, token))
+                using (var zip = new ZipArchive(fileStream, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    foreach (var file in folder.Files)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var entryName = string.Join('/', file.RelativePath
+                            .Replace('\\', '/')
+                            .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                            .Where(seg => seg is not ("." or "..")));
+                        if (string.IsNullOrWhiteSpace(entryName)) entryName = file.FileName;
+
+                        var entry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
+                        var gUrl = await MegaClient.GetFolderNodeDownloadUrlAsync(client, link.RootId, file.NodeId, token)
+                            .ConfigureAwait(false);
+
+                        await using var entryStream = entry.Open();
+                        await MegaClient.DownloadAndDecryptStreamAsync(
+                            client,
+                            file with { DownloadUrl = gUrl },
+                            entryStream,
+                            0L,
+                            (done, _) => row.NoteProgress(completedBytes + done, Math.Max(expectedTotal, completedBytes + done)),
+                            token).ConfigureAwait(false);
+
+                        completedBytes += Math.Max(file.Size, 0L);
+                    }
+                    await fileStream.FlushAsync(token).ConfigureAwait(false);
+                }
+
+                totalRead = new FileInfo(stagedPath).Length;
+            }
+            else
+            {
+                var resolved = await MegaClient.ResolveFileAsync(client, link, token).ConfigureAwait(false);
+                long resumeOffset = 0;
+                if (File.Exists(stagedPath))
+                {
+                    var len = new FileInfo(stagedPath).Length;
+                    if (len > 0 && (resolved.Size <= 0 || len < resolved.Size))
+                        resumeOffset = len;
+                }
+
+                row.NoteProgress(resumeOffset, resolved.Size > 0 ? resolved.Size : 0);
+
+                var mode = resumeOffset > 0 ? FileMode.Open : FileMode.Create;
+                await using (var fileStream = FileAccessRetry.Open(stagedPath, mode,
+                    FileAccess.Write, FileShare.ReadWrite, 64 << 10, FileOptions.Asynchronous, token))
+                {
+                    if (resumeOffset > 0) fileStream.Seek(resumeOffset, SeekOrigin.Begin);
+                    totalRead = await MegaClient.DownloadAndDecryptStreamAsync(
+                        client,
+                        resolved,
+                        fileStream,
+                        resumeOffset,
+                        (done, total) => row.NoteProgress(done, total),
+                        token).ConfigureAwait(false);
+                }
+            }
+
+            if (row.RunGeneration != generation) return;
+
+            if (totalRead > 0)
+            {
+                if (!DownloadResponseValidator.ValidateDownloadedFile(stagedPath, row.FileNameText, row.Category, out var validationError))
+                {
+                    try { File.Delete(stagedPath); } catch { }
+                    row.SetTerminated(DownloadState.Error, validationError ?? "Downloaded MEGA file failed validation.");
+                    return;
+                }
+
+                var finalization = await CompletedFileFinalizer.FinalizeCompletedFileAsync(
+                    Path.GetDirectoryName(row.TargetPath)!, stagedPath, row.TargetPath, totalRead,
+                    null, uri,
+                    overwriteDestination ? DestinationCollisionPolicy.Overwrite : DestinationCollisionPolicy.AutoRename,
+                    token).ConfigureAwait(false);
+                if (row.RunGeneration != generation) return;
+                if (!finalization.Succeeded)
+                {
+                    row.SetTerminated(DownloadState.Error,
+                        finalization.Reason ?? finalization.ErrorCode ?? "MEGA download finalization failed.");
+                    return;
+                }
+
+                row.TargetPath = finalization.FinalFilePath!;
+                row.NoteProgress(totalRead, totalRead);
+                row.SetTerminated(DownloadState.Completed);
+                RegisterQuotaBytes(row);
+            }
+            else
+            {
+                try { File.Delete(stagedPath); } catch { }
+                row.SetTerminated(DownloadState.Error, "Empty MEGA download.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (row.RunGeneration != generation) return;
+            row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+            if (!row.IsPauseRequested)
+            {
+                try { File.Delete(stagedPath); } catch { }
+            }
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
         {
@@ -1867,8 +3622,35 @@ public sealed class DownloadManager
     private void EnsureTargetExtension(DownloadRow row, string extension)
     {
         var current = Path.GetExtension(row.TargetPath);
-        if (string.Equals(current, extension, StringComparison.OrdinalIgnoreCase)) return;
         var directory = Path.GetDirectoryName(row.TargetPath) ?? "";
+
+        // If a media stream was misclassified into Code & Data, redirect it to Videos or Audio.
+        if (row.StreamType is "hls" or "dash" or "youtube" or "ytdl" or "music" &&
+            (directory.EndsWith("Code & Data", StringComparison.OrdinalIgnoreCase) || row.Category == "Code & Data"))
+        {
+            var isAudio = string.Equals(row.DashVideoId, "audio", StringComparison.OrdinalIgnoreCase)
+                || row.StreamType == "music"
+                || extension.Equals(".m4a", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".aac", StringComparison.OrdinalIgnoreCase);
+
+            row.Category = isAudio
+                ? ReaDM.Core.Organization.DownloadOrganizer.Audio
+                : ReaDM.Core.Organization.DownloadOrganizer.Videos;
+            var settings = _settings();
+            var root = string.IsNullOrWhiteSpace(settings.OrganizationRoot)
+                ? ReaDM.Core.Organization.DownloadOrganizer.DefaultRoot()
+                : settings.OrganizationRoot;
+            directory = ReaDM.Core.Organization.DownloadOrganizer.ResolveCategoryDirectory(
+                root, row.Category, settings.OrganizationFolderNames, out _);
+        }
+
+        if (string.Equals(current, extension, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Path.GetDirectoryName(row.TargetPath), directory, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         var stem = Path.GetFileNameWithoutExtension(row.TargetPath);
         if (stem.Length == 0) stem = "video";
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
@@ -1921,6 +3703,18 @@ public sealed class DownloadManager
 
     public async Task StartRunAsync(DownloadRow row, DownloadJournalData? probeData)
     {
+        if (row.StreamType is "mega" or "mega-zip" || MegaClient.IsMegaFileUrl(row.Url))
+        {
+            UniquifyTargetForFreshRun(row);
+            await RunMegaDownloadAsync(row);
+            return;
+        }
+        if (row.StreamType == "browser-stream")
+        {
+            UniquifyTargetForFreshRun(row);
+            await RunStreamingDownloadAsync(row);
+            return;
+        }
         if (row.StreamType is "hls" or "dash" or "torrent")
         {
             await RunStreamRowAsync(row);
@@ -1934,11 +3728,20 @@ public sealed class DownloadManager
             return;
         }
         var dataUri = new Uri(data.Url);
-        if (FtpProtocol.IsFtp(dataUri) && !string.IsNullOrWhiteSpace(row.ProxyProfileName))
+        var isFtpData = FtpProtocol.IsFtp(dataUri);
+        FtpProxySettings? ftpProxy = null;
+        if (isFtpData)
         {
-            row.SetTerminated(DownloadState.Error, "FTP through a proxy is not supported yet.");
-            _persist();
-            return;
+            try
+            {
+                ftpProxy = ResolveFtpProxy(_settings(), data.Url, row.ProxyProfileName);
+            }
+            catch (InvalidOperationException ex)
+            {
+                row.SetTerminated(DownloadState.Error, ex.Message);
+                _persist();
+                return;
+            }
         }
         if (!File.Exists(row.JournalPath))
         {
@@ -1962,23 +3765,61 @@ public sealed class DownloadManager
             RateLimiter = ResolveLimiter(_settings()),
             RateLimiters = RowLimiters(row)
         };
-        var downloader = FtpProtocol.IsFtp(dataUri)
+        var downloader = isFtpData
             ? new SegmentedDownloader(
                 FtpProtocol.CreateRangeSource(dataUri,
-                    FtpProtocol.CredentialsFor(dataUri, row.AuthUser, row.AuthPass)),
+                    FtpProtocol.CredentialsFor(dataUri, row.AuthUser, row.AuthPass), ftpProxy),
                 data, row.JournalPath, options)
-            : new SegmentedDownloader(ClientFor(row), data, row.JournalPath, options);
+            : (row.MetalinkMirrors is { Count: > 1 } mirrors
+                ? new SegmentedDownloader(
+                    new MultiMirrorFileRangeSource(ClientFor(row), mirrors, data.TotalSize),
+                    data, row.JournalPath, options)
+                : new SegmentedDownloader(ClientFor(row), data, row.JournalPath, options));
         downloader.Progress += p => row.NoteProgress(p.DownloadedBytes, p.TotalBytes);
         row.ActiveDownloader = downloader;
         row.Cts = new CancellationTokenSource();
         var token = row.Cts.Token;
+        var stagedPath = StagingPath(row);
+        var overwriteDestination = row.AllowOverwrite || row.OverwriteOnPublish;
+        row.OverwriteOnPublish = false;
 
         try
         {
-            var result = await downloader.RunAsync(row.TargetPath, token);
+            var result = await downloader.RunAsync(stagedPath, token);
             if (row.RunGeneration != generation) return;
             if (result.Completed)
             {
+                if (!DownloadResponseValidator.ValidateDownloadedFile(stagedPath, row.FileNameText, row.Category, out var validationError))
+                {
+                    try { File.Delete(stagedPath); } catch { }
+                    row.SetTerminated(DownloadState.Error, validationError ?? "Downloaded file failed response validation.");
+                    return;
+                }
+
+                IntegrityExpectation? expectation = string.IsNullOrWhiteSpace(row.ExpectedSha256)
+                    ? null
+                    : new IntegrityExpectation(HashAlgorithmKind.Sha256, row.ExpectedSha256.Trim());
+                var collisionPolicy = overwriteDestination
+                    ? DestinationCollisionPolicy.Overwrite
+                    : DestinationCollisionPolicy.AutoRename;
+                var finalization = await CompletedFileFinalizer.FinalizeCompletedFileAsync(
+                    Path.GetDirectoryName(row.TargetPath)!,
+                    stagedPath,
+                    row.TargetPath,
+                    data.TotalSize,
+                    expectation,
+                    dataUri,
+                    collisionPolicy,
+                    token);
+                if (!finalization.Succeeded)
+                {
+                    row.SetTerminated(DownloadState.Error,
+                        finalization.Reason ?? finalization.ErrorCode ?? "Download finalization failed.");
+                    return;
+                }
+
+                row.TargetPath = finalization.FinalFilePath!;
+                row.NoteProgress(data.TotalSize, data.TotalSize);
                 row.SetTerminated(DownloadState.Completed);
                 RegisterQuotaBytes(row);
             }
@@ -2041,6 +3882,745 @@ public sealed class DownloadManager
         return new List<RateLimiter> { new RateLimiter((long)row.SpeedLimitKbPerSec.Value * 1024L) };
     }
 
+    // TASK 0.38 (AT-11 / D-044): push the Live apply-scope torrent settings
+    // into the running engine so a settings save takes effect immediately.
+    // Called by MainWindow after every settings save. Never starts the
+    // engine just to apply options: with no engine running, settings are
+    // still persisted and are read fresh at every addTorrent. Engine-wide
+    // globals go through aria2.changeGlobalOption (process-wide, HTTP +
+    // BitTorrent); the Live per-gid knobs are additionally sent to each
+    // running torrent job (aria2.changeOption) so they bite now, not on
+    // the next added torrent. Failures per row are tolerated (the job may
+    // have finished between enumeration and call); a total global-apply
+    // failure falls back to one-key-at-a-time applies so a single rejected
+    // value cannot wedge the whole set. Returns a one-line audit summary.
+    internal async Task<string> ApplyLiveTorrentSettingsAsync(ReaDM.Core.Engine.TorrentSettings torrents)
+    {
+        ArgumentNullException.ThrowIfNull(torrents);
+
+        var engine = SharedAria2Engine.TryGet();
+        if (engine is null)
+        {
+            const string skip = "live apply skipped: aria2 engine is not running yet (settings are read fresh at the next torrent job)";
+            DownloadStore.Audit("live-apply: " + skip);
+            return skip;
+        }
+
+        var notes = new List<string>();
+
+        var global = ReaDM.Core.Engine.TorrentLiveOptions.BuildGlobalOptionMap(torrents);
+        try
+        {
+            await engine.ChangeGlobalOptionAsync(global).ConfigureAwait(false);
+            notes.Add($"globals applied: {string.Join(",", global.Keys)}");
+        }
+        catch (Exception)
+        {
+            // One key at a time so a single rejected value cannot reject the set.
+            var applied = new List<string>();
+            foreach (var (key, value) in global)
+            {
+                try
+                {
+                    await engine.ChangeGlobalOptionAsync(
+                        new Dictionary<string, string>(StringComparer.Ordinal) { [key] = value })
+                        .ConfigureAwait(false);
+                    applied.Add(key);
+                }
+                catch (Exception inner)
+                {
+                    notes.Add($"global '{key}' refused: {inner.Message}");
+                }
+            }
+            notes.Add(applied.Count > 0
+                ? $"globals applied singly: {string.Join(",", applied)}"
+                : "no globals applied");
+        }
+
+        var liveRows = Rows
+            .Where(r => r.Aria2Gid.Length > 0 &&
+                        r.State is DownloadState.Running or DownloadState.Queued
+                            or DownloadState.Paused or DownloadState.Seeding)
+            .ToList();
+        var globalPerGid = ReaDM.Core.Engine.TorrentLiveOptions.BuildPerGidOptionMap(torrents);
+        var appliedRows = 0;
+        foreach (var row in liveRows)
+        {
+            // TASK 0.51 (Feature F10 / B2): a row carrying per-torrent Live
+            // overrides keeps them across Live saves - the row's overrides
+            // win over the globals exactly like they do at submit time.
+            var perGid = new Dictionary<string, string>(globalPerGid, StringComparer.Ordinal);
+            if (row.TorrentOverrides is { } rowOverrides)
+            {
+                if (rowOverrides.UploadLimitBytes is { } up)
+                    perGid["max-upload-limit"] = Math.Max(0, up).ToString();
+                if (rowOverrides.DownloadLimitBytes is { } down)
+                    perGid["max-download-limit"] = Math.Max(0, down).ToString();
+                if (rowOverrides.MaxPeers is { } maxPeers)
+                    perGid["bt-max-peers"] = Math.Max(1, maxPeers).ToString();
+            }
+            try
+            {
+                await engine.ChangeOptionAsync(row.Aria2Gid, perGid).ConfigureAwait(false);
+                appliedRows++;
+            }
+            catch (Exception)
+            {
+                // Job already finished or was removed - not an error.
+            }
+        }
+        notes.Add($"per-gid live options pushed to {appliedRows}/{liveRows.Count} active torrent job(s)");
+
+        var summary = string.Join("; ", notes);
+        DownloadStore.Audit("live-apply: " + summary);
+        return summary;
+    }
+
+    private readonly SemaphoreSlim _engineRestartGate = new(1, 1);
+
+    // TASK 0.42 (Feature F1 / A1): deterministic, single-flight engine-restart
+    // orchestrator. Stops ONLY this instance's managed child aria2c, spawns a
+    // fresh one with the (updated) startup arguments derived from the current
+    // settings, re-attaches exactly the rows that were active beforehand
+    // (fresh GIDs, resumed from progress), and leaves every row that was
+    // already Paused/Queued/Completed/Error untouched. Never kills external
+    // or orphan aria2c processes.
+    internal async Task<string> RestartTorrentEngineAsync(string reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        if (!await _engineRestartGate.WaitAsync(0).ConfigureAwait(false))
+        {
+            return "engine-restart skipped: a restart is already in progress";
+        }
+        try
+        {
+            var oldPid = SharedAria2Engine.TryGet()?.ProcessId;
+            // 1. Detach every torrent row from its engine job. The aria2 session
+            //    file cannot serialize uploaded torrent payload jobs (verified:
+            //    the session is always 0 B for addTorrent jobs), so after the
+            //    swap the GIDs are worthless everywhere. Clear them all so the
+            //    stale values can never poison adoption/reconciliation, and so
+            //    the re-attach below knows exactly which rows to re-create.
+            var torrentRows = Rows
+                .Where(r => r.StreamType == "torrent" && !string.IsNullOrWhiteSpace(r.Aria2Gid))
+                .ToList();
+            foreach (var row in torrentRows)
+            {
+                row.Aria2Gid = string.Empty;
+            }
+            // 2. Snapshot the rows that are active RIGHT NOW and ask them to
+            //    settle to Paused with a USER-INITIATED pause. A synthetic pause
+            //    would be auto-resumed by the idle scheduler racing the engine
+            //    swap (observed 2026-11-15: the scheduler spawned the replacement
+            //    engine with stale boot-time startup settings before the
+            //    orchestrator's own settings were recorded); a user-initiated
+            //    pause is deliberately excluded from the scheduler, and this
+            //    orchestrator resumes exactly these rows below.
+            // Previously-paused rows (user-paused, engine job orphaned): they
+            // are re-created after the swap and settled straight back to Paused
+            // with fresh GIDs, preserving the user's pause intent. Snapshot
+            // BEFORE the pause loop so the just-paused affected rows are not
+            // double-counted here.
+            var pausedOrphans = Rows
+                .Where(r => r.StreamType == "torrent" && r.State == DownloadState.Paused)
+                .ToList();
+            var affected = Rows
+                .Where(r => r.State is DownloadState.Running or DownloadState.Seeding)
+                .ToList();
+            foreach (var row in affected)
+            {
+                try
+                {
+                    Pause(row, userInitiated: true);
+                }
+                catch { }
+            }
+            // Every stale gid has been detached, so anything left referencing a
+            // gid must be re-created; nothing can leak a dead identifier forward.
+            _persist();
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < deadline)
+            {
+                var stillActive = affected.Count(r => r.State is DownloadState.Running or DownloadState.Seeding);
+                if (stillActive == 0) break;
+                await Task.Delay(150).ConfigureAwait(false);
+            }
+            _persist();
+
+            // 3. Record the settings the replacement engine must start with
+            // BEFORE the swap, so anything else that snapshots startup args in
+            // between picks up the new values too.
+            try { DownloadStore.Audit($"engine-restart: recording startup settings disk-cache={_settings().Torrents.DiskCacheMegabytes}M"); } catch { }
+            SharedAria2Engine.RecordStartupSettings(_settings().Torrents);
+
+            // 4. Stop ONLY our managed child (saves session, kills our pid)
+            //    and spawn the replacement in one step, emitting the spec's
+            //    deterministic role-tagged audit line.
+            try
+            {
+                await SharedAria2Engine.RestartTorrentEngineAsync(reason).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var fail = $"engine-restart: role=torrent oldPid={oldPid?.ToString() ?? "none"} newPid=none resumed=0 reason={reason} spawn-failed={ex.Message}";
+                DownloadStore.Audit(fail);
+                return fail;
+            }
+
+            var newPid = SharedAria2Engine.TryGet()?.ProcessId;
+
+            // 5. Re-apply the Live-scope globals on the NEW engine so they are
+            // not silently lost across the swap (this fires the same live-apply
+            // path as a settings Save).
+            try { await ApplyLiveTorrentSettingsAsync(_settings().Torrents).ConfigureAwait(false); }
+            catch { }
+
+            // 6. Re-create the PREVIOUSLY-PAUSED rows first, settled straight
+            // back to Paused. This also populates the new engine with jobs for
+            // them, which opens the startup-recovery gate for the previously
+            // active rows re-submitted below.
+            var reattached = 0;
+            foreach (var row in pausedOrphans)
+            {
+                try
+                {
+                    ReattachEngineRestartPausedRow(row);
+                    reattached++;
+                }
+                catch { }
+            }
+
+            // 7. Resume exactly the rows that were active before the swap.
+            // Their gids were detached pre-swap, so the submission path
+            // re-creates fresh jobs and re-enters the normal resume flow.
+            var resumed = 0;
+            foreach (var row in affected)
+            {
+                try
+                {
+                    if (row.State is not DownloadState.Paused) continue;
+                    row.EngineRestartReattach = true;
+                    Resume(row);
+                    resumed++;
+                }
+                catch { }
+            }
+            _persist();
+
+            var summary = $"engine-restart: oldPid={oldPid?.ToString() ?? "none"} newPid={newPid?.ToString() ?? "none"} resumed={resumed} reattached={reattached} reason={reason}";
+            DownloadStore.Audit(summary);
+            return summary;
+        }
+        finally
+        {
+            _engineRestartGate.Release();
+        }
+    }
+
+    // TASK 0.42 (Feature F1 / A1): re-enqueue a previously-paused torrent row
+    // whose engine job was orphaned by an in-place engine restart. Re-uses the
+    // pump; the submission path settles the row straight back to Paused
+    // (DownloadManager.Reattach pause branch) without entering the run path.
+    // Deliberately does NOT clear ManualPause / IsPauseRequested / RecoveryIntent
+    // (unlike Resume) so the user's pause intent is preserved verbatim.
+    internal void ReattachEngineRestartPausedRow(DownloadRow row)
+    {
+        if (row.State != DownloadState.Paused) return;
+        if (row.StreamType != "torrent") return;
+        row.EngineRestartReattach = true;
+        row.EngineRestartReattachPaused = true;
+        lock (_gate)
+        {
+            if (_queue.Contains(row)) return;
+            _queue.Insert(0, row);
+        }
+        row.SetTerminated(DownloadState.Queued);
+        _persist();
+        Pump();
+    }
+
+    // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): build the
+    // option-map settings for ONE row as clone(current) overlaid with the
+    // row's captured New-torrents snapshot (when any). Live and Engine-restart
+    // scoped values stay current; only New-torrents values are frozen at
+    // capture time, which is exactly the "existing jobs retain theirs"
+    // contract. Legacy rows without a snapshot behave as before (current
+    // globals) until their next submission stamps one.
+    // TASK 0.51 (Feature F10 / B2): when a torrent row is created or its
+    // infohash becomes known, revive the per-torrent overrides saved under
+    // that infohash in the profile store (AT-15 "re-adding offers to
+    // restore" — ReaDM restores automatically and logs it). Never overrides
+    // overrides the row already carries.
+    private static void TryRestoreOverridesFromInfoHash(DownloadRow row)
+    {
+        if (row.TorrentOverrides is { } existing && existing.HasAnySetSlot()) return;
+        try
+        {
+            var key = ReaDM.Core.Engine.TorrentInfoHash.Normalize(row.TorrentInfoHash);
+            if (key is null) return;
+            var map = ReaDM.Core.Engine.TorrentOverridesStore.Load();
+            if (map.TryGetValue(key, out var saved) && saved.HasAnySetSlot())
+            {
+                row.TorrentOverrides = saved;
+                DownloadStore.Audit($"overrides-restored: infohash={key} ts={DateTimeOffset.UtcNow:O}");
+            }
+        }
+        catch { /* best-effort */ }
+    }
+
+    private static ReaDM.Core.Engine.TorrentSettings BuildJobTorrentSettings(
+        DownloadRow row, ReaDM.Core.Engine.TorrentSettings current)
+    {
+        var merged = current.Clone();
+        if (!string.IsNullOrWhiteSpace(row.TorrentJobOptionsSnapshotJson))
+        {
+            try
+            {
+                var snapshot = System.Text.Json.JsonSerializer
+                    .Deserialize<ReaDM.Core.Engine.TorrentJobOptionsSnapshot>(row.TorrentJobOptionsSnapshotJson);
+                snapshot?.ApplyTo(merged);
+            }
+            catch
+            {
+                // Corrupt/legacy snapshot: keep the merged (current) values —
+                // an honest option map beats an exception here.
+            }
+        }
+        return merged;
+    }
+
+    // TASK 0.43 (Feature F2 / A2): the number of torrent rows that are
+    // currently active (Running or Seeding) — i.e. the rows that keep their
+    // own New-torrents option values until the user opts into "Apply to
+    // running torrents".
+    internal int CountRunningTorrentsKeepingValue() =>
+        Rows.Count(r => r.StreamType == "torrent"
+            && (r.State == DownloadState.Running || r.State == DownloadState.Seeding));
+
+    // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): re-attach the
+    // currently-running torrent rows with the updated New-torrents settings.
+    // Unlike the engine restart (F1), the SharedAria2Engine process is NOT
+    // stopped or restarted - the pid stays identical. Each row is:
+    //   1. re-stamped with the new snapshot (updated New-torrents settings),
+    //   2. retired from its live poll loop (RunGeneration bump - old loop
+    //      returns silently, so no transient error/cancel noise is persisted),
+    //   3. removed from the running engine (aria2.remove) keeping .aria2,
+    //   4. re-submitted through the normal Resume -> Pump -> submission path
+    //      (fresh GID, same piece progress, new option map).
+    // Private-torrent tracker guards and per-row TorrentTrackers merges are
+    // re-applied inside the normal submission pipeline. Returns a summary for
+    // the audit log.
+    internal async Task<string> ReconnectRunningTorrentsAsync(
+        ReaDM.Core.Engine.TorrentSettings updatedSettings,
+        IReadOnlyList<string>? changedKeys)
+    {
+        ArgumentNullException.ThrowIfNull(updatedSettings);
+        if (!await _engineRestartGate.WaitAsync(0).ConfigureAwait(false))
+        {
+            return "apply-running-torrents: a swap/restart is already in progress";
+        }
+        try
+        {
+            var engine = SharedAria2Engine.TryGet();
+            if (engine is null)
+            {
+                return "apply-running-torrents: engine not running; nothing to reconnect";
+            }
+            var enginePid = engine.ProcessId;
+            var affected = Rows
+                .Where(r => r.StreamType == "torrent"
+                    && (r.State == DownloadState.Running || r.State == DownloadState.Seeding))
+                .ToList();
+            var reconnected = 0;
+            var removed = 0;
+            foreach (var row in affected)
+            {
+                try
+                {
+                    // 1. Stamp the new snapshot (updated New-torrents globals).
+                    row.TorrentJobOptionsSnapshotJson = System.Text.Json.JsonSerializer
+                        .Serialize(ReaDM.Core.Engine.TorrentJobOptionsSnapshot.From(updatedSettings));
+                    // 2. Retire the live poll loop so its next TellStatus sees a
+                    //    stale generation and exits without touching the row.
+                    ++row.RunGeneration;
+                    // 3. Detach the job. The .aria2 control file persists, piece
+                    //    continuity will be re-established by the new job.
+                    var oldGid = row.Aria2Gid;
+                    row.Aria2Gid = string.Empty;
+                    if (!string.IsNullOrWhiteSpace(oldGid))
+                    {
+                        try { await engine.RemoveAsync(oldGid).ConfigureAwait(false); removed++; }
+                        catch { /* job may already be gone; the row reattaches regardless */ }
+                    }
+                    // 4. Re-submit through the normal resume path with a fresh
+                    //    gid; the built option map comes from the new snapshot.
+                    row.EngineRestartReattach = true;
+                    reconnected++;
+                }
+                catch { }
+            }
+            _persist();
+            foreach (var row in affected)
+            {
+                try
+                {
+                    if (row.State is not (DownloadState.Running or DownloadState.Seeding)) continue;
+                    // Settle into Paused (the old run state was retired above),
+                    // then Resume through the normal path: fresh gid, new option
+                    // map from the re-stamped snapshot, .aria2 piece continuity.
+                    row.SetTerminated(DownloadState.Paused);
+                    Resume(row);
+                }
+                catch { }
+            }
+            _persist();
+            var keys = changedKeys is { Count: > 0 } ? string.Join(",", changedKeys) : "unspecified";
+            var summary = $"apply-running-torrents: reconnected={reconnected} enginePid={enginePid} keys={keys}";
+            DownloadStore.Audit(summary);
+            return summary;
+        }
+        finally
+        {
+            _engineRestartGate.Release();
+        }
+    }
+
+    // TASK 0.52 (Feature F11 / B3): pushes the effective overall limit pair
+    // (only max-overall-download-limit / max-overall-upload-limit) via
+    // aria2.changeGlobalOption. Never touches per-torrent keys. Returns
+    // true when the engine accepted the options.
+    internal async Task<bool> PushGlobalOverallLimitsAsync(long downloadBytes, long uploadBytes, string mode)
+    {
+        var engine = SharedAria2Engine.TryGet();
+        if (engine is null)
+        {
+            DownloadStore.Audit($"speed-schedule: no-engine mode={mode} dl={downloadBytes} ul={uploadBytes}");
+            return false;
+        }
+        var payload = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["max-overall-download-limit"] = Math.Max(0, downloadBytes).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["max-overall-upload-limit"] = Math.Max(0, uploadBytes).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        try
+        {
+            await engine.ChangeGlobalOptionAsync(payload).ConfigureAwait(false);
+            DownloadStore.Audit($"speed-schedule: pushed mode={mode} dl={downloadBytes} ul={uploadBytes}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DownloadStore.Audit($"speed-schedule: refused mode={mode} dl={downloadBytes} ul={uploadBytes} error={ex.Message}");
+            return false;
+        }
+    }
+
+    // TASK 0.51 (Feature F10 / B2): pushes the row's *live* per-torrent
+    // override caps (upload/download/max peers) into the running GID via
+    // aria2.changeOption without touching the GID or its payload progress.
+    // Slots that are not explicitly set fall back to the current globals
+    // (the "Reset to global" semantics).
+    internal async Task<string> ApplyPerTorrentLivePushAsync(DownloadRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (row.StreamType != "torrent" || string.IsNullOrWhiteSpace(row.Aria2Gid))
+            return "per-torrent-live: row is not a live torrent job";
+        var globals = _settings().Torrents;
+        var per = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["max-upload-limit"] = Math.Max(0,
+                row.TorrentOverrides?.UploadLimitBytes ?? globals.PerTorrentUploadLimitBytes).ToString(),
+            ["max-download-limit"] = Math.Max(0,
+                row.TorrentOverrides?.DownloadLimitBytes ?? globals.PerTorrentDownloadLimitBytes).ToString(),
+            ["bt-max-peers"] = Math.Max(1,
+                row.TorrentOverrides?.MaxPeers ?? globals.MaxPeersPerTorrent).ToString()
+        };
+        var engine = SharedAria2Engine.TryGet();
+        if (engine is null) return "per-torrent-live: engine not running; row will pick them up on next start";
+        try
+        {
+            await engine.ChangeOptionAsync(row.Aria2Gid, per).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return $"per-torrent-live: refused ({ex.Message})";
+        }
+        var summary = $"per-torrent-live: pushed max-upload-limit={per["max-upload-limit"]} max-download-limit={per["max-download-limit"]} bt-max-peers={per["bt-max-peers"]} gid={row.Aria2Gid}";
+        DownloadStore.Audit(summary);
+        return summary;
+    }
+
+    // TASK 0.51 (Feature F10 / B2, AT-11 scoped restart): reconnects ONLY the
+    // given torrent rows (Stop -> Resume on the same engine PID). Sibling
+    // torrents are untouched. Used when one or more "Restarts torrent" scope
+    // overrides change (seeding goal / trackers / file selection /
+    // preview priority / delete-unselected). The row is paused, its .aria2
+    // control file persists, and the re-submission runs through the normal
+    // resume path so the new option map is built from the job snapshot +
+    // the row's per-torrent overrides.
+    internal async Task<string> RestartTorrentRowAsync(DownloadRow row, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        ArgumentNullException.ThrowIfNull(reason);
+        if (!await _engineRestartGate.WaitAsync(0).ConfigureAwait(false))
+            return "per-torrent-restart: a swap/restart is already in progress";
+        try
+        {
+            var engine = SharedAria2Engine.TryGet();
+            if (engine is null) { DownloadStore.Audit($"per-torrent-restart: skipped no-engine row={row.FileNameText}"); return "per-torrent-restart: engine not running"; }
+            var enginePid = engine.ProcessId;
+            var oldGid = row.Aria2Gid;
+            if (!string.IsNullOrWhiteSpace(oldGid))
+            {
+                ++row.RunGeneration;
+                row.Aria2Gid = string.Empty;
+                try { await engine.RemoveAsync(oldGid).ConfigureAwait(false); } catch { }
+            }
+            _persist();
+            row.TorrentJobOptionsSnapshotJson = System.Text.Json.JsonSerializer
+                .Serialize(ReaDM.Core.Engine.TorrentJobOptionsSnapshot.From(_settings().Torrents));
+            if (row.State is DownloadState.Running or DownloadState.Seeding)
+            {
+                row.SetTerminated(DownloadState.Paused);
+                Resume(row);
+            }
+            _persist();
+            var summary = $"per-torrent-restart: row={row.FileNameText} reason={reason} enginePid={enginePid} oldGid={oldGid}";
+            DownloadStore.Audit(summary);
+            return summary;
+        }
+        finally
+        {
+            _engineRestartGate.Release();
+        }
+    }
+
+    // TASK 0.87 (F6 / AD-87-01): shipped engine apply for a Gate-approved
+    // piece-priority change. Writes ONLY bt-prioritize-piece via the per-torrent
+    // override value, persists, then reconnects the single row on the same
+    // engine PID (RestartTorrentRowAsync). Never deletes payload. The Gate
+    // decision was already made in PiecePriorityService; this is the attributed
+    // write path, not a second Gate evaluation.
+    // TASK 0.89 (F23 / AD-89-02): execute a Gate-approved VPN action. Pause and
+    // resume act on all torrent rows (the Gate decision was already made in the
+    // service). EngineRestart is a FULL aria2 process restart with a new PID —
+    // the only shipped path that applies global engine options. Never deletes
+    // payload.
+    // TASK 0.91 (F13 / AD-91-06): persist a user's pre-download selection via
+    // the existing DownloadRow.Dash*Id fields. DashTextId is reused for both
+    // DASH and HLS text tracks. No pipeline/engine mutation.
+    // TASK 0.91 (AD-91-05): clear the picker hold and start the deferred row.
+    internal void ReleaseVariantHoldRow(string downloadId)
+    {
+        var row = Rows.FirstOrDefault(r => string.Equals(r.FileNameText, downloadId, StringComparison.Ordinal)
+            || string.Equals(r.Url, downloadId, StringComparison.Ordinal)
+            || string.Equals(r.Aria2Gid, downloadId, StringComparison.Ordinal));
+        if (row is null) return;
+        row.IsHeld = false;
+        row.IsDeferred = false;
+        _persist();
+        // Resume handles both Paused (held) and Queued (deferred) rows, clears
+        // the deferred flag and pumps the lane (DownloadManager.cs:4416+).
+        Resume(row);
+        DownloadStore.Audit($"picker: hold released id={downloadId} state={row.State}");
+    }
+
+    internal void ApplyVariantSelectionToRow(
+        string downloadId, ReaDM.Core.VariantPicker.VariantSelection selection)
+    {
+        var row = Rows.FirstOrDefault(r => string.Equals(r.FileNameText, downloadId, StringComparison.Ordinal)
+            || string.Equals(r.Aria2Gid, downloadId, StringComparison.Ordinal));
+        if (row is null) return;
+        row.DashAudioId = selection.AudioId ?? "";
+        row.DashTextId = selection.TextId ?? "";
+        _persist();
+        DownloadStore.Audit($"picker: selection gid={row.Aria2Gid} audio={selection.AudioId} text={selection.TextId} source={selection.Source}");
+    }
+
+    // TASK 0.90 (F24 / AD-90-04): run the real scanner with ProcessStartInfo
+    // ArgumentList (no shell, no cmd.exe). Timeout kills the process and yields
+    // Unknown — never clean.
+    internal async System.Threading.Tasks.Task<ReaDM.Core.Scanner.ScanObservation> RunScannerProcessAsync(
+        ReaDM.Core.Scanner.ScanRequest request)
+    {
+        var now = DateTimeOffset.UtcNow;
+        try
+        {
+            if (request.Arguments.Count == 0)
+                return new ReaDM.Core.Scanner.ScanObservation(request.TorrentId, request.FilePath,
+                    ReaDM.Core.Scanner.ScanResult.Error, -1, Array.Empty<string>(), now);
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = request.Arguments[0],
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            for (var i = 1; i < request.Arguments.Count; i++) psi.ArgumentList.Add(request.Arguments[i]);
+            using var proc = System.Diagnostics.Process.Start(psi);
+            if (proc is null)
+                return new ReaDM.Core.Scanner.ScanObservation(request.TorrentId, request.FilePath,
+                    ReaDM.Core.Scanner.ScanResult.Error, -1, Array.Empty<string>(), now);
+            var outTask = proc.StandardOutput.ReadToEndAsync();
+            var errTask = proc.StandardError.ReadToEndAsync();
+            using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(300000)))
+            {
+                try { await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException)
+                {
+                    try { proc.Kill(true); } catch { }
+                    return ReaDM.Core.Scanner.ScannerEvaluator.Timeout(request.TorrentId, request.FilePath, now);
+                }
+            }
+            var stdout = await outTask.ConfigureAwait(false);
+            var stderr = await errTask.ConfigureAwait(false);
+            var observation = ReaDM.Core.Scanner.ScannerEvaluator.FromProcess(
+                request.TorrentId, request.FilePath, proc.ExitCode, stdout + "\n" + stderr, now);
+            DownloadStore.Audit($"scanner: gid={request.TorrentId} exit={proc.ExitCode} result={observation.Result}");
+            return observation;
+        }
+        catch (Exception ex)
+        {
+            DownloadStore.Audit($"scanner: process-failed {ex.GetType().Name}");
+            return new ReaDM.Core.Scanner.ScanObservation(request.TorrentId, request.FilePath,
+                ReaDM.Core.Scanner.ScanResult.Error, -1, Array.Empty<string>(), now);
+        }
+    }
+
+    private readonly Dictionary<string, string> _scannerOriginalPaths =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    // TASK 0.90 (F24 / G1): quarantine is a MOVE into the configured directory;
+    // restore moves the file back. Nothing is ever deleted.
+    internal async System.Threading.Tasks.Task<ReaDM.Core.Scanner.FileActionResult> ApplyScannerFileActionAsync(
+        ReaDM.Core.Scanner.FileActionResult result)
+    {
+        await System.Threading.Tasks.Task.CompletedTask.ConfigureAwait(false);
+        try
+        {
+            if (result.Action == ReaDM.Core.Scanner.FileAction.Quarantine)
+            {
+                var dir = ScannerQuarantineDirectory;
+                if (string.IsNullOrWhiteSpace(dir)) return result;
+                System.IO.Directory.CreateDirectory(dir);
+                var name = $"{DateTimeOffset.UtcNow:yyyyMMddHHmmss}_{System.IO.Path.GetFileName(result.SourcePath)}";
+                var dest = System.IO.Path.Combine(dir, name);
+                if (System.IO.File.Exists(result.SourcePath))
+                {
+                    System.IO.File.Move(result.SourcePath, dest); // MOVE, never delete
+                    _scannerOriginalPaths[result.TorrentId] = result.SourcePath;
+                    DownloadStore.Audit($"scanner: quarantine MOVE gid={result.TorrentId} dest={dest}");
+                    return result with { DestinationPath = dest };
+                }
+            }
+            else if (result.Action == ReaDM.Core.Scanner.FileAction.Restore)
+            {
+                if (_scannerOriginalPaths.TryGetValue(result.TorrentId, out var original)
+                    && System.IO.File.Exists(result.SourcePath))
+                {
+                    System.IO.File.Move(result.SourcePath, original); // MOVE back
+                    _scannerOriginalPaths.Remove(result.TorrentId);
+                    DownloadStore.Audit($"scanner: restore MOVE gid={result.TorrentId} dest={original}");
+                    return result with { DestinationPath = original };
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            DownloadStore.Audit($"scanner: file-action-failed {ex.GetType().Name} — no delete performed");
+        }
+        return result;
+    }
+
+    internal async System.Threading.Tasks.Task<string> ApplyVpnGuardActionAsync(
+        ReaDM.Core.VpnGuard.VpnAction action, int oldPid, int newPid)
+    {
+        if (action == ReaDM.Core.VpnGuard.VpnAction.EngineRestart)
+        {
+            var result = await RestartTorrentEngineAsync("vpn-guard: global interface binding").ConfigureAwait(false);
+            DownloadStore.Audit($"vpn-guard: engine-restart oldPid={oldPid} reported={newPid} result={result}");
+            return result;
+        }
+        var affected = 0;
+        foreach (var row in Rows.ToList())
+        {
+            try
+            {
+                if (action == ReaDM.Core.VpnGuard.VpnAction.PauseAll
+                    && row.State is DownloadState.Running or DownloadState.Queued) { Pause(row, userInitiated: false); affected++; }
+                else if (action == ReaDM.Core.VpnGuard.VpnAction.ResumeAll
+                    && row.State is DownloadState.Paused) { Resume(row); affected++; }
+            }
+            catch { /* one row must not fault the guard */ }
+        }
+        var summary = $"vpn-guard: {action} rows={affected}";
+        DownloadStore.Audit(summary);
+        return summary;
+    }
+
+    internal (long? FileSize, bool IsPrivate) GetPiecePriorityInfo(string gid)
+    {
+        var row = Rows.FirstOrDefault(r => string.Equals(r.Aria2Gid, gid, StringComparison.Ordinal));
+        if (row is null || row.StreamType != "torrent") return (null, false);
+        return (row.TotalSize > 0 ? row.TotalSize : null, row.TorrentIsPrivate);
+    }
+
+    // TASK 0.88 (F2): metadata-derived privacy. A torrent row exists only once
+    // the .torrent/magnet metadata has been parsed; absent row/metadata => no
+    // metadata => Unknown (fail-safe private in the F2 domain).
+    internal (bool IsPrivate, bool HasMetadata) GetSwarmPrivacy(string gid)
+    {
+        var row = Rows.FirstOrDefault(r => string.Equals(r.Aria2Gid, gid, StringComparison.Ordinal));
+        if (row is null) return (false, false);
+        return (row.TorrentIsPrivate, true);
+    }
+
+    // TASK 0.88 (F2 / AD-88-02): additive tracker substitution. Replaces
+    // ReaDM's fallback announce list on this single row via the existing
+    // AdditionalTrackers override, persists, and reconnects through the shipped
+    // RestartTorrentRowAsync (same engine PID, payload preserved). aria2 appends
+    // these URIs to the torrent's embedded announce list — embedded URIs remain.
+    internal async System.Threading.Tasks.Task<string> ApplySwarmTrackerRecoveryAsync(
+        string gid, IReadOnlyList<string> trackers, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(gid)) return "swarm-recovery: empty gid";
+        var row = Rows.FirstOrDefault(r => string.Equals(r.Aria2Gid, gid, StringComparison.Ordinal));
+        if (row is null) return "swarm-recovery: row not found";
+        if (row.StreamType != "torrent") return "swarm-recovery: not a torrent job";
+        if (row.TorrentIsPrivate) return "swarm-recovery: private torrent refused";
+
+        row.TorrentOverrides ??= new ReaDM.Core.Engine.TorrentPerTorrentOverrides();
+        row.TorrentOverrides.AdditionalTrackers = trackers.ToList();
+        _persist();
+        DownloadStore.Audit($"swarm-recovery: gid={gid} trackers={trackers.Count} reason={reason} additive=true");
+        return await RestartTorrentRowAsync(row, $"swarm-recovery: {reason}").ConfigureAwait(false);
+    }
+
+    internal async System.Threading.Tasks.Task<string> ApplyPiecePriorityValueAsync(
+        string gid, string value, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(gid))
+            return "piece-priority: empty gid";
+        var row = Rows.FirstOrDefault(r => string.Equals(r.Aria2Gid, gid, StringComparison.Ordinal));
+        if (row is null)
+            return "piece-priority: row not found for gid";
+        if (row.StreamType != "torrent")
+            return "piece-priority: row is not a torrent job";
+
+        row.TorrentOverrides ??= new ReaDM.Core.Engine.TorrentPerTorrentOverrides();
+        row.TorrentOverrides.PiecePriorityValue = string.IsNullOrWhiteSpace(value) ? null : value;
+        _persist();
+        DownloadStore.Audit($"piece-priority: gid={gid} value={value} reason={reason}");
+
+        if (string.IsNullOrWhiteSpace(value))
+            return "piece-priority: RarestFirst (no option written; next start uses aria2 default)";
+
+        // Restart-scope: reconnect ONLY this row (AT-11), same engine PID,
+        // .aria2 control file and payload preserved.
+        return await RestartTorrentRowAsync(row, $"piece-priority: {reason}").ConfigureAwait(false);
+    }
+
     public void Pause(DownloadRow row) => Pause(row, userInitiated: true);
 
     // userInitiated=false marks the pause as synthetic (quota limiter, or a
@@ -2049,9 +4629,10 @@ public sealed class DownloadManager
     // pause stays out of the lane's reach for good.
     public void Pause(DownloadRow row, bool userInitiated)
     {
-        if (row.State != DownloadState.Running) return;
+        if (row.State is not (DownloadState.Running or DownloadState.Seeding)) return;
         row.IsPauseRequested = true;
         row.ManualPause = userInitiated;
+        if (userInitiated && row.StreamType == "torrent") row.RecoveryIntent = TorrentRecoveryIntent.UserPaused;
         row.Cts.Cancel();
     }
 
@@ -2162,8 +4743,41 @@ public sealed class DownloadManager
         return true;
     }
 
+    // TASK 0.53 (Feature F12 / B6): Retry on a Stalled row. Runs through the
+    // same Enqueue pipeline as a manual Resume, so the .aria2 partial file
+    // and the row's captured job options / per-torrent overrides are honored.
+    // Writes the deterministic audit line; RunGeneration increments at
+    // submission time. The row never re-enters the auto-retry budget - a
+    // Stalled row waits for the operator, matching the spec.
+    public bool RetryStalledRow(DownloadRow row)
+    {
+        if (row.State != DownloadState.Stalled) return false;
+        row.IsPauseRequested = false;
+        row.ManualPause = false;
+        if (row.StreamType == "torrent") row.RecoveryIntent = TorrentRecoveryIntent.Active;
+        var timeoutSec = StallTimeoutFor(row);
+        try { DownloadStore.Audit($"stall-retry: id={row.CycleId} infohash={row.TorrentInfoHash} timeoutSec={timeoutSec}"); }
+        catch { /* best-effort */ }
+        PrepareResume(row);
+        Enqueue(row, jumpFront: true);
+        return true;
+    }
+
     // Quota day-roll / settings change: let the existing FIFO continue.
     public void PumpQueued() => Pump();
+
+    // D-031 (TASK 0.36): re-register a row restored from the store as Queued into
+    // the limiter's FIFO without pumping the limiter. Restored rows never
+    // auto-start from this registration: deferred (Add Later) rows stay out of
+    // Pump's reach exactly as they were persisted; an explicit lane start
+    // (StartQueue) or row Resume clears the deferred marker and pumps normally.
+    internal void RestoreQueuedRow(DownloadRow row)
+    {
+        lock (_gate)
+        {
+            if (!_queue.Contains(row)) _queue.Add(row);
+        }
+    }
 
     public void Resume(DownloadRow row)
     {
@@ -2177,8 +4791,18 @@ public sealed class DownloadManager
             lock (_gate)
             {
                 if (_queue.Remove(row)) _queue.Insert(0, row);
+                // Belt-and-braces: a Queued row restored by an older build is
+                // not in the FIFO; an explicit resume must still start it.
+                else if (!_queue.Contains(row)) _queue.Insert(0, row);
             }
             Pump();
+            return;
+        }
+        // TASK 0.53 (Feature F12 / B6): an explicit Resume on a Stalled row
+        // is the Retry path (audited, jump-front), never a raw re-enqueue.
+        if (row.State == DownloadState.Stalled)
+        {
+            RetryStalledRow(row);
             return;
         }
         if (row.State is not (DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)) return;
@@ -2186,6 +4810,17 @@ public sealed class DownloadManager
         // The user chose to resume, so this row is back under the scheduler's
         // reach; a manual-pause marker would keep the lane from draining.
         row.ManualPause = false;
+        if (row.StreamType == "torrent") row.RecoveryIntent = TorrentRecoveryIntent.Active;
+        // TASK 0.42 (Feature F1 / A1): an unclean engine exit (watchdog)
+        // orphan-reattaches the row: the persisted gid is guaranteed dead, so
+        // the stale-job adoption and the startup-recovery gate would only
+        // reject the fresh submission with a misleading diagnostic. The
+        // reattach flag lets the submission path re-create the job; the
+        // unclean-exit latch still forces check-integrity=true on it.
+        if (row.StreamType == "torrent" && ForceVerifyOnNextResume)
+        {
+            row.EngineRestartReattach = true;
+        }
         PrepareResume(row);
         Enqueue(row, jumpFront: true);
     }
@@ -2293,6 +4928,7 @@ public sealed class DownloadManager
         row.ResetTiming();
         row.NeedsFreshProbe = true;
         row.ForceOverwrite = true;
+        row.CycleId = Guid.NewGuid().ToString("N");
         Enqueue(row, jumpFront: true);
     }
 
@@ -2384,13 +5020,13 @@ public sealed class DownloadManager
         return FtpProtocol.WithoutUserInfo(uri).ToString();
     }
 
-    private static string MakeTargetPathNamed(string name, string directory, IEnumerable<string>? taken = null,
+    public static string MakeTargetPathNamed(string name, string directory, IEnumerable<string>? taken = null,
         bool forceUnique = false, bool allowExisting = false)
     {
         Directory.CreateDirectory(directory);
         bool Taken(string candidate) =>
             (taken?.Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase)) ?? false) ||
-            (!allowExisting && File.Exists(candidate));
+            (!allowExisting && (File.Exists(candidate) || Directory.Exists(candidate)));
         var candidate = Path.Combine(directory, name);
         if (!forceUnique && !Taken(candidate)) return candidate;
         var stem = Path.GetFileNameWithoutExtension(name);
@@ -2400,3 +5036,7 @@ public sealed class DownloadManager
         return Path.Combine(directory, $"{stem} ({n}){ext}");
     }
 }
+
+
+
+

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace ReaDM.Shell;
 
@@ -27,8 +28,48 @@ public partial class AppearanceDialog : Window
         _settingsFontSize = settings.AppearanceFontSize;
         _settingsTheme = settings.AppearanceTheme;
         TryPick(FamilyBox, settings.AppearanceFontFamily ?? "Segoe UI");
-        SizeBox.Text = settings.AppearanceFontSize > 0 ? settings.AppearanceFontSize.ToString() : "";
+        SizeBox.Text = settings.AppearanceFontSize > 0 ? settings.AppearanceFontSize.ToString() : "12";
         TryPick(ThemeBox, settings.AppearanceTheme ?? "dark");
+
+        FamilyBox.SelectionChanged += (_, _) => UpdatePreview();
+        SizeBox.TextChanged += (_, _) => UpdatePreview();
+        ThemeBox.SelectionChanged += (_, _) => UpdatePreview();
+
+        UpdatePreview();
+    }
+
+    private void UpdatePreview()
+    {
+        if (PreviewFilenameText is null || PreviewMetricsText is null) return;
+        var familyName = Family;
+        var fontSize = Size > 0 ? Size : 12;
+        try
+        {
+            PreviewFilenameText.FontFamily = new FontFamily(familyName);
+            PreviewFilenameText.FontSize = Math.Clamp(fontSize, 9, 20);
+            PreviewMetricsText.Text = $"{familyName} · {fontSize:0.#} pt";
+        }
+        catch
+        {
+            // Fallback gracefully if font family is unrecognized
+        }
+    }
+
+    private void OnPresetSize(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string val })
+        {
+            SizeBox.Text = val;
+            UpdatePreview();
+        }
+    }
+
+    private void OnResetDefaults(object sender, RoutedEventArgs e)
+    {
+        TryPick(FamilyBox, "Segoe UI");
+        SizeBox.Text = "12";
+        TryPick(ThemeBox, "Dark");
+        UpdatePreview();
     }
 
     private static void TryPick(ComboBox box, string value)
@@ -61,6 +102,7 @@ public partial class AppearanceDialog : Window
         TryPick(FamilyBox, family);
         SizeBox.Text = size.ToString();
         TryPick(ThemeBox, theme);
+        UpdatePreview();
     }
 
     internal string DebugView()

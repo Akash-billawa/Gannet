@@ -16,7 +16,7 @@ internal sealed class DuplicateLinkDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        Background = ThemeBrush("ModalCanvasBrush");
+        Background = ThemeBrush("GlassCanvasGradient");
         Foreground = ThemeBrush("TextPrimaryBrush");
         FontFamily = ThemeFont();
         FontSize = 13;
@@ -30,7 +30,8 @@ internal sealed class DuplicateLinkDialog : Window
         var title = new TextBlock
         {
             Text = "This link is already in the download list.",
-            FontSize = 16,
+            FontSize = 17,
+            FontFamily = Application.Current?.TryFindResource("UiDisplayFontFamily") as FontFamily ?? ThemeFont(),
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeBrush("TextPrimaryBrush")
         };
@@ -41,8 +42,8 @@ internal sealed class DuplicateLinkDialog : Window
             Background = ThemeBrush("InputBrush"),
             BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(10, 8, 10, 8),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 11, 14, 11),
             Margin = new Thickness(0, 12, 0, 0)
         };
         var detailText = new StackPanel();
@@ -83,7 +84,10 @@ internal sealed class DuplicateLinkDialog : Window
         buttons.Children.Add(MakeButton("Skip", DuplicateLinkAction.Skip, primary: false));
         var cancel = MakeButton("Cancel", DuplicateLinkAction.Skip, primary: false);
         cancel.IsCancel = true;
-        cancel.Click += (_, _) => DialogResult = false;
+        // An IsCancel button is closed by WPF itself with DialogResult=false;
+        // setting DialogResult again after WPF closed the dialog throws
+        // InvalidOperationException (crashed the shell on every Cancel click).
+        cancel.Click += (_, _) => Action = DuplicateLinkAction.Skip;
         buttons.Children.Add(cancel);
         Grid.SetRow(buttons, 3);
         root.Children.Add(buttons);
@@ -96,11 +100,12 @@ internal sealed class DuplicateLinkDialog : Window
         var button = new Button
         {
             Content = text,
-            MinWidth = 88,
-            Padding = new Thickness(14, 6, 14, 6),
+            MinWidth = 96,
+            Height = 34,
+            Padding = new Thickness(16, 0, 16, 0),
             Margin = new Thickness(8, 0, 0, 0),
-            Background = primary ? ThemeBrush("AccentBrush") : ThemeBrush("Surface2Brush"),
-            Foreground = primary ? Brushes.White : ThemeBrush("TextPrimaryBrush"),
+            Background = primary ? ThemeBrush("PrimaryCtaBrush") : ThemeBrush("Surface2Brush"),
+            Foreground = primary ? ThemeBrush("PrimaryCtaTextBrush") : ThemeBrush("TextPrimaryBrush"),
             BorderBrush = ThemeBrush("ModalSecondaryBorderBrush"),
             BorderThickness = new Thickness(1),
             IsDefault = primary

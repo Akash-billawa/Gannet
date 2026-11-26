@@ -79,8 +79,8 @@ public partial class ShutdownCountdownDialog : Window
         {
             // The countdown ran out but the shutdown could not be requested;
             // surface it instead of dying silently.
-            MessageBox.Show(this, "Could not schedule the computer shutdown: " + ex.Message,
-                "ReaDM", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, Strings.Format("shutdown-schedule-failed", ex.Message),
+                Strings.Get("readm"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

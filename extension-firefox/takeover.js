@@ -10,13 +10,26 @@
   if (window.__readmTakeoverInstalled) return;
   window.__readmTakeoverInstalled = true;
 
+  const isWhatsAppPage = (() => {
+    try {
+      const loc = typeof location !== "undefined" ? location : (typeof window !== "undefined" ? window.location : null);
+      if (!loc) return false;
+      const h = loc.hostname || (loc.href ? new URL(loc.href).hostname : "") || "";
+      return h.includes("whatsapp.com") || h.includes("whatsapp.net");
+    } catch (_) {
+      return false;
+    }
+  })();
+  if (isWhatsAppPage) return;
+
   const DEFAULT_TYPES = new Set([
     "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "ts", "ogv",
     "mp3", "m4a", "aac", "opus", "ogg", "oga", "wav", "flac", "wma",
     "srt", "vtt", "sub", "ass", "ttml", "dfxp", "lrc",
-    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3",
-    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso",
-    "exe", "msi", "msix", "appx", "apk", "dmg", "pkg", "deb", "rpm", "torrent"
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3", "csv",
+    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "cab", "z",
+    "exe", "msi", "msix", "appx", "apk", "xapk", "apkm", "dmg", "pkg", "deb", "rpm", "torrent",
+    "jar", "bin", "img"
   ]);
   let captureTypes = DEFAULT_TYPES;
   let excludedSites = [];
@@ -386,7 +399,47 @@
     if (!/^https?:/i.test(anchor.href)) return false;
     if (decision === "force") return true; // force any http(s) link
     if (excludedTarget(anchor.href)) return false;
-    return anchor.hasAttribute("download") || isCapturable(anchor.href);
+    if (anchor.hasAttribute("download") || isCapturable(anchor.href)) return true;
+    const extractedName = extractAnchorFileName(anchor, anchor.href);
+    if (extractedName) {
+      const ext = extensionOf("file." + extractedName) || extensionOf(extractedName);
+      if (ext && captureTypes.has(ext)) return true;
+    }
+    return false;
+  }
+
+  function extractAnchorFileName(anchor, rawUrl) {
+    if (!anchor) return "";
+    try {
+      const attr = (typeof anchor.getAttribute === "function" && anchor.getAttribute("download")) || "";
+      if (attr && attr.trim()) return attr.trim();
+
+      const dataName = (typeof anchor.getAttribute === "function" && (anchor.getAttribute("data-filename") || anchor.getAttribute("data-download"))) || "";
+      if (dataName && dataName.trim()) return dataName.trim();
+
+      const titleAttr = (typeof anchor.getAttribute === "function" && (anchor.getAttribute("title") || anchor.getAttribute("aria-label"))) || "";
+      if (titleAttr && titleAttr.trim() && /\.[a-zA-Z0-9]{2,8}$/.test(titleAttr.trim()) && titleAttr.trim().length < 120) {
+        return titleAttr.trim();
+      }
+
+      const rawText = anchor.innerText || anchor.textContent || "";
+      if (rawText && typeof rawText === "string") {
+        const text = rawText.trim()
+          .replace(/^[\s\r\n\t]+|[\s\r\n\t]+$/g, "")
+          .replace(/^download\s+/i, "")
+          .replace(/\s*\([^)]*(?:bytes|kb|mb|gb|tb|b|bit)\)/i, "")
+          .replace(/\s*\([^)]*\)$/i, "")
+          .trim();
+        const dot = text.lastIndexOf(".");
+        if (dot > 0 && dot < text.length - 1 && text.length < 120) {
+          const ext = text.slice(dot + 1).trim();
+          if (/^[a-zA-Z0-9]{2,8}$/.test(ext)) {
+            return text;
+          }
+        }
+      }
+    } catch (_) {}
+    return "";
   }
 
   function fallback(anchor, url) {
@@ -406,21 +459,161 @@
     else window.location.assign(url);
   }
 
+  function isWhatsApp() {
+    try {
+      const h = location.hostname || (location.href ? new URL(location.href).hostname : "") || "";
+      return h.includes("whatsapp.com") || h.includes("whatsapp.net");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---- MEGA public file & folder Download-button takeover ---------------
+  let megaBypassUntil = 0;
+
+  function isPublicMegaShareUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const h = u.hostname.toLowerCase();
+      if (!(h === "mega.nz" || h === "www.mega.nz" || h === "mega.co.nz" || h === "www.mega.co.nz" || h === "mega.io" || h === "www.mega.io")) {
+        return false;
+      }
+      const frag = (u.hash || "").replace(/^#/, "");
+      if (!frag) return false;
+      if (/^F?![A-Za-z0-9_-]{4,}![A-Za-z0-9_-]{10,}/i.test(frag)) return true;
+      return /^\/(?:file|folder|embed)\/[A-Za-z0-9_-]{4,}/i.test(u.pathname);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function buildMegaTargetUrl(pageHref, selectedNodes, isZip) {
+    try {
+      const u = new URL(pageHref);
+      const frag = (u.hash || "").replace(/^#/, "");
+      const pathMatch = /^\/folder\/([A-Za-z0-9_-]{4,16})/i.exec(u.pathname);
+      if (!pathMatch) {
+        return pageHref;
+      }
+      const folderId = pathMatch[1];
+      const fragParts = frag.split("/").filter(Boolean);
+      const folderKey = fragParts[0] || "";
+      if (!folderKey) return pageHref;
+
+      const selectedIds = selectedNodes.map((n) => n && n.id).filter((id) => /^[A-Za-z0-9_-]{4,16}$/.test(id));
+      if (selectedNodes.length === 1 && selectedIds.length === 1) {
+        const single = selectedNodes[0];
+        const isSubFolder = single.classList && single.classList.contains("folder");
+        if (!isSubFolder && !isZip) {
+          return `${u.origin}/folder/${folderId}#${folderKey}/file/${selectedIds[0]}`;
+        }
+        if (isSubFolder) {
+          const q = isZip ? "?mega_mode=zip" : "";
+          return `${u.origin}/folder/${folderId}${q}#${folderKey}/folder/${selectedIds[0]}`;
+        }
+      }
+
+      const qp = new URLSearchParams();
+      if (isZip) qp.set("mega_mode", "zip");
+      if (selectedIds.length > 0) qp.set("mega_sel", selectedIds.join(","));
+      const qStr = qp.toString();
+      const subSuffix = fragParts.length >= 3 && fragParts[1] === "folder" ? `/folder/${fragParts[2]}` : "";
+      return `${u.origin}/folder/${folderId}${qStr ? "?" + qStr : ""}#${folderKey}${subSuffix}`;
+    } catch (_) {
+      return pageHref;
+    }
+  }
+
+  function handleMegaControlClick(event) {
+    if (Date.now() < megaBypassUntil) return false;
+    if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return false;
+    if (!isPublicMegaShareUrl(location.href)) return false;
+    if (keyDecision(event) === "prevent") return false;
+
+    let node = event.target;
+    if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+    if (!node || !node.closest) return false;
+
+    const btn = node.closest("button, a.button, [role='button'], .context-button, .dropdown-item");
+    if (!btn) return false;
+
+    const text = String(btn.innerText || btn.textContent || "").replace(/\s+/g, " ").trim();
+    const label = text || String(btn.getAttribute("aria-label") || btn.getAttribute("title") || btn.getAttribute("data-simpletip") || "").replace(/\s+/g, " ").trim();
+    const isMenuOption = /^(?:Standard download|Download as a ZIP file)$/i.test(label);
+    const isMainDownloadBtn = !isMenuOption
+      && /^Download$/i.test(label)
+      && (btn.matches(".fm-download, .download-file, button.context-button, .js-statusbarbtn.download, [class*='download']") || !!btn.closest(".fm-download-items, .context-menu, .download-actions, .mega-node"));
+
+    if (!isMenuOption && !isMainDownloadBtn) return false;
+
+    let selectedNodes = Array.from(document.querySelectorAll(".mega-node.ui-selected[id], .mega-node.selected[id]"));
+    if (selectedNodes.length === 0) {
+      const cardNode = node.closest(".mega-node[id]");
+      if (cardNode && /^[A-Za-z0-9_-]{4,16}$/.test(cardNode.id)) {
+        selectedNodes = [cardNode];
+      }
+    }
+    const isFolderRoute = /^\/folder\//i.test(location.pathname) || /^#F!/i.test(location.hash || "");
+    const inFilePreview = /\/file\/[A-Za-z0-9_-]{4,}/i.test(location.hash || "") || /^\/file\//i.test(location.pathname) || /^#![A-Za-z0-9_-]+![A-Za-z0-9_-]+/i.test(location.hash || "");
+
+    // On a folder page with no selection, clicking the top "Download" button
+    // opens Mega's dropdown ("Standard download" / "Download as a ZIP file").
+    // Let the dropdown open, then intercept whichever option the user clicks.
+    if (isFolderRoute && !inFilePreview && isMainDownloadBtn) {
+      if (selectedNodes.length === 0) return false;
+      if (selectedNodes.length === 1 && selectedNodes[0].classList && selectedNodes[0].classList.contains("folder") && btn.closest(".submenu-button, .context-menu")) {
+        return false;
+      }
+    }
+
+    const isZip = /zip/i.test(label);
+    const targetUrl = (inFilePreview || !isFolderRoute)
+      ? location.href
+      : buildMegaTargetUrl(location.href, selectedNodes, isZip);
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+
+    try {
+      chrome.runtime.sendMessage({
+        type: "readm-takeover",
+        url: targetUrl,
+        referrer: location.href,
+        name: "",
+        forced: true
+      }, (reply) => {
+        if (chrome.runtime.lastError || !reply || !reply.ok) {
+          megaBypassUntil = Date.now() + 2000;
+          try { btn.click(); } catch (_) {}
+        }
+      });
+    } catch (_) {
+      megaBypassUntil = Date.now() + 2000;
+      try { btn.click(); } catch (_) {}
+    }
+    return true;
+  }
+
   document.addEventListener("click", (event) => {
+    if (isWhatsApp()) return;
     if (keyDecision(event) === "prevent") return;
     if (handleDriveControlClick(event)) return;
+    if (handleMegaControlClick(event)) return;
     const anchor = anchorFrom(event);
     if (!anchor || !shouldCapture(event, anchor)) return;
     const url = anchor.href;
     event.preventDefault();
     event.stopPropagation();
 
+    const name = extractAnchorFileName(anchor, url);
+
     try {
       chrome.runtime.sendMessage({
         type: "readm-takeover",
         url,
         referrer: location.href,
-        name: anchor.getAttribute("download") || "",
+        name,
         forced: anchor.hasAttribute("download") || keyDecision(event) === "force"
       }, (reply) => {
         if (chrome.runtime.lastError || !reply || !reply.ok) {
@@ -443,6 +636,7 @@
   // Keyboard Enter (or a page script calling requestSubmit) skips the click
   // path above but still fires a submit event on the Drive warning form.
   document.addEventListener("submit", (event) => {
+    if (isWhatsApp()) return;
     if (Date.now() < driveBypassUntil) return;
     const form = event.target;
     if (!isDriveDownloadForm(form) || event.defaultPrevented) return;
@@ -453,4 +647,89 @@
     event.stopImmediatePropagation();
     startDriveTakeover(form, url, "");
   }, true);
+
+  // Relay browser-internal stream captures (Telegram ServiceWorker / blob)
+  // from webapp_download_main.js to the extension background worker.
+  if (typeof window !== "undefined"
+      && typeof window.addEventListener === "function"
+      && typeof chrome !== "undefined"
+      && chrome.runtime
+      && typeof chrome.runtime.connect === "function") {
+    let streamPort = null;
+    const activeStreamIds = new Set();
+
+    function uint8ToBase64(bytes) {
+      if (!bytes || bytes.length === 0) return "";
+      const parts = [];
+      const stride = 0x4000;
+      for (let i = 0; i < bytes.length; i += stride) {
+        const sub = bytes.subarray(i, Math.min(i + stride, bytes.length));
+        parts.push(String.fromCharCode.apply(null, sub));
+      }
+      return btoa(parts.join(""));
+    }
+
+    function ensureStreamPort() {
+      if (streamPort) return streamPort;
+      streamPort = chrome.runtime.connect({ name: "readm-stream-port" });
+      streamPort.onMessage.addListener((reply) => {
+        if (!reply || !reply.id) return;
+        if (reply.action === "opened") {
+          if (!reply.ok) activeStreamIds.delete(reply.id);
+          window.postMessage({ __readmStreamCtrl: "opened", id: reply.id, ok: !!reply.ok }, "*");
+        } else if (reply.action === "ack") {
+          if (!reply.ok) activeStreamIds.delete(reply.id);
+          window.postMessage({ __readmStreamCtrl: "ack", id: reply.id, ok: !!reply.ok }, "*");
+        }
+      });
+      streamPort.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        streamPort = null;
+        for (const id of activeStreamIds) {
+          window.postMessage({ __readmStreamCtrl: "opened", id, ok: false }, "*");
+          window.postMessage({ __readmStreamCtrl: "ack", id, ok: false }, "*");
+        }
+        activeStreamIds.clear();
+      });
+      return streamPort;
+    }
+
+    window.addEventListener("message", (event) => {
+      if (event.source !== window || !event.data || !event.data.__readmStream) return;
+      const msg = event.data;
+      if (typeof msg.id !== "string" || !msg.id) return;
+      try {
+        const port = ensureStreamPort();
+        if (msg.__readmStream === "open") {
+          activeStreamIds.add(msg.id);
+          port.postMessage({
+            action: "open",
+            id: msg.id,
+            url: typeof msg.url === "string" ? msg.url : "",
+            name: typeof msg.name === "string" ? msg.name : "",
+            fileSize: typeof msg.fileSize === "number" ? msg.fileSize : 0,
+            mime: typeof msg.mime === "string" ? msg.mime : "",
+            referrer: typeof msg.referrer === "string" ? msg.referrer : location.href
+          });
+        } else if (msg.__readmStream === "chunk") {
+          if (!activeStreamIds.has(msg.id)) return;
+          const isAb = msg.buf && typeof msg.buf.byteLength === "number";
+          const bytes = isAb ? new Uint8Array(msg.buf) : null;
+          const b64 = bytes ? uint8ToBase64(bytes) : "";
+          port.postMessage({ action: "chunk", id: msg.id, b64 });
+        } else if (msg.__readmStream === "finish") {
+          activeStreamIds.delete(msg.id);
+          port.postMessage({
+            action: "finish",
+            id: msg.id,
+            error: typeof msg.error === "string" ? msg.error : null
+          });
+        }
+      } catch (_) {
+        activeStreamIds.delete(msg.id);
+        window.postMessage({ __readmStreamCtrl: "opened", id: msg.id, ok: false }, "*");
+        window.postMessage({ __readmStreamCtrl: "ack", id: msg.id, ok: false }, "*");
+      }
+    });
+  }
 })();

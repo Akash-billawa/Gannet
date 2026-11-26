@@ -9,9 +9,14 @@ public partial class ToolbarCustomizationDialog : Window
     public static readonly string[] DefaultItems =
         { "resume", "stop", "clear-completed", "grabber", "import", "export", "appearance", "settings" };
 
-    public ToolbarCustomizationDialog(AppSettings settings)
+    public ToolbarCustomizationDialog(AppSettings settings, ReaDM.Core.Ui.DownloadUiMode mode = ReaDM.Core.Ui.DownloadUiMode.Normal)
     {
         InitializeComponent();
+        // The Grabber button is a normal-download surface. Its checkbox stays
+        // editable so the saved layout is preserved, but the dialog says why it
+        // is not currently visible.
+        if (mode == ReaDM.Core.Ui.DownloadUiMode.Torrent)
+            ItemGrabber.ToolTip = "Hidden while Torrent mode is active - the setting is kept for Normal and All modes.";
         var items = settings.ToolbarItems ?? new List<string>(DefaultItems);
         ItemResume.IsChecked = items.Contains("resume");
         ItemStop.IsChecked = items.Contains("stop");

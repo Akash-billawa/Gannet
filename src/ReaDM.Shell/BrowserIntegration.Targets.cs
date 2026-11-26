@@ -84,6 +84,11 @@ public static partial class BrowserIntegration
     // key points at the allowed_extensions one. Internet Explorer has no key.
     public static string RegisterTargets(AppSettings settings, IEnumerable<string> enabledIds)
     {
+        if (ReaDM.Core.Networking.BrowserRegistrationService.RegistrationSkipped)
+        {
+            ReaDM.Core.Networking.BrowserRegistrationService.LogSkip();
+            return ReaDM.Core.Networking.BrowserRegistrationService.TestModeSkipDiagnostic;
+        }
         var wanted = new HashSet<string>(enabledIds, StringComparer.Ordinal);
         var manifestResult = WriteManifests();
         if (manifestResult.Length > 0) return manifestResult;

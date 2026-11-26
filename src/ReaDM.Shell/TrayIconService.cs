@@ -60,13 +60,26 @@ internal sealed class TrayIconService : IDisposable
     private void OnLanguageChanged()
     {
         // The tray menu is built in code, so it rebuilds itself on a language
-        // switch instead of keeping the old headers.
+        // switch instead of keeping the old headers. If open, wait for close to avoid flicker.
         if (_menu is null) return;
+        if (_menu.IsOpen)
+        {
+            RoutedEventHandler? onClosed = null;
+            onClosed = (_, _) =>
+            {
+                if (_menu is not null) _menu.Closed -= onClosed;
+                BuildMenu();
+                SetTip(Strings.Get("tray-tip"));
+            };
+            _menu.Closed += onClosed;
+            return;
+        }
         BuildMenu();
         SetTip(Strings.Get("tray-tip"));
     }
 
     public bool Visible => _visible;
+    public bool IsAdded => _added;
 
     public void SetVisible(bool visible)
     {
@@ -152,6 +165,7 @@ internal sealed class TrayIconService : IDisposable
 
         switch ((uint)lParam.ToInt64() & 0xFFFF)
         {
+            case 0x0202: // WM_LBUTTONUP
             case 0x0203: // WM_LBUTTONDBLCLK
                 ShowRequested?.Invoke();
                 handled = true;
@@ -162,6 +176,18 @@ internal sealed class TrayIconService : IDisposable
                 break;
         }
         return IntPtr.Zero;
+    }
+
+    public void ShowBalloon(string title, string text, int timeoutMs = 3000)
+    {
+        if (!_added || _source is null) return;
+        var data = NewIconData();
+        data.uFlags |= 0x0010; // NIF_INFO
+        data.szInfoTitle = title;
+        data.szInfo = text;
+        data.dwInfoFlags = 1; // NIIF_INFO
+        data.uTimeoutOrVersion = (uint)timeoutMs;
+        Shell_NotifyIcon(NimModify, ref data);
     }
 
     private void ShowTrayMenu()
@@ -175,7 +201,11 @@ internal sealed class TrayIconService : IDisposable
 
     private void BuildMenu()
     {
-        var open = new MenuItem { Header = Strings.Get("tray-open") };
+        var open = new MenuItem
+        {
+            Header = Strings.Get("tray-open"),
+            FontWeight = FontWeights.Bold
+        };
         open.Click += (_, _) => ShowRequested?.Invoke();
 
         _dropItem = new MenuItem
@@ -238,6 +268,14 @@ internal sealed class TrayIconService : IDisposable
         public IntPtr hIcon;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string szTip;
+        public int dwState;
+        public int dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string szInfo;
+        public uint uTimeoutOrVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string szInfoTitle;
+        public int dwInfoFlags;
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

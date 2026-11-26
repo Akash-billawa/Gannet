@@ -208,8 +208,9 @@ public partial class MainWindow
                 var progress = new Progress<GrabberProgress>(value =>
                     ShowGrabberStatus(project,
                         $"Scheduled explore… {value.Pages} pages, {value.Files} files · {ShortenUrl(value.CurrentUrl)}"));
-                result = await new GrabberCrawler().CrawlAsync(project, progress,
-                    cts?.Token ?? CancellationToken.None);
+                result = await new GrabberCrawler(
+                    ftpProxy: DownloadManager.ResolveFtpProxyForCrawl(_settings, project.StartUrl))
+                    .CrawlAsync(project, progress, cts?.Token ?? CancellationToken.None);
                 runtime.IsCrawling = false;
 
                 if (runtime.StopRequested || cts?.IsCancellationRequested == true)

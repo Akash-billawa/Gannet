@@ -1,3 +1,4 @@
+using System.Windows.Automation;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -20,10 +21,20 @@ internal enum EagerDiscardReason { Retarget, Cancel }
 
 public partial class FileInfoDialog : Window
 {
+    public sealed record MegaBatchFile(string Url, string RelativePath, long Size, string? ContentType);
+
     public record Result(string Url, string Category, string SaveDir, int Connections, string? Description,
         string FileName, string AuthUser, string AuthPass, bool SaveLogin, string Queue = "General",
         string Referrer = "", IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "",
-        string SourceUrl = "", string? StreamType = null, int? PayloadIndex = null, string? ContentType = null);
+        string SourceUrl = "", string? StreamType = null, int? PayloadIndex = null, string? ContentType = null,
+        int[]? TorrentFileSelection = null, long TorrentExpectedBytes = -1,
+        List<TorrentFileInfo>? TorrentSelectedFiles = null, bool IsPrivateTorrent = false,
+        bool TorrentRemoveUnselectedFiles = false, List<TorrentFileInfo>? TorrentAllFiles = null,
+        string? TorrentRootFolder = null,
+        bool SeedExistingFiles = false, string? SeedExistingTargetPath = null,
+        bool AudioOnly = false,
+        IReadOnlyList<string>? MetalinkMirrors = null, string? ExpectedSha256 = null,
+        IReadOnlyList<MegaBatchFile>? MegaBatchFiles = null);
 
     private readonly AppSettings _settings;
     private readonly HttpClient _http;
@@ -33,6 +44,8 @@ public partial class FileInfoDialog : Window
     private readonly CancellationTokenSource _probeCts = new();
     private readonly List<HttpClient> _probeClients = new();
     private IReadOnlyList<BrowserCookie>? _browserCookies;
+    private IReadOnlyList<string>? _metalinkMirrors;
+    private string? _metalinkSha256;
     private readonly string _browserUserAgent;
     private readonly string _manualUserAgent;
     private string _browserReferrer;
@@ -44,6 +57,19 @@ public partial class FileInfoDialog : Window
     // URL the confirmed download actually transfers when resolution
     // succeeded (landing pages resolve to their real file). Null until
     // the resolver answers; the input combo keeps the pasted URL.
+    // True when this resolution is a magnet: there is no descriptor to
+    // download — aria2 fetches metadata from the swarm on connect. The
+    // payload/descriptor chooser is hidden; the row behaves as payload.
+    private bool _isMegaFolder;
+    private bool _megaFolderZip;
+    private MegaLinkInfo? _megaFolderLink;
+    private string _megaRootName = "";
+    private IReadOnlyList<DownloadCandidate> _megaCandidates = Array.Empty<DownloadCandidate>();
+
+    private bool _isMagnet;
+    private bool _removeUnselectedArmed;
+    private bool _suppressRemoveUnselectedHandler;
+
     private string? _resolvedUrl;
     private string? _probeContentType;
     // "torrent" when a .torrent resolved: routes the row to the aria2c engine
@@ -57,6 +83,139 @@ public partial class FileInfoDialog : Window
     private long _torrentDescriptorSize;
     private long _torrentPayloadSize;
     private int _torrentPayloadIndex = 1;
+    // Magnet metadata (file list) fetched once from the swarm. The operator may
+    // pick any subset; RunMagnetRowAsync passes the 1-based indices to aria2 as
+    // --select-file=N,... . For one picked file aria2 renames via --index-out;
+    // for several it creates the torrent's root folder instead.
+    // D-027: the history dropdown shows redacted URLs; the real (credential
+    // bearing) value stays in this lookup so a picked entry still authenticates.
+    private readonly Dictionary<string, string> _historyLookup = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<TorrentFileInfo> _magnetFiles = Array.Empty<TorrentFileInfo>();
+    private string _magnetRawName = "";
+    private readonly HashSet<int> _magnetSelectedIndices = new();
+    private long _magnetSelectedSize = -1;
+    private string _magnetRootFolder = "";
+    private bool _magnetIsPrivate;
+    private CancellationTokenSource? _magnetProbeCts;
+    private DispatcherTimer? _magnetProbeTimer;
+    private DateTime _magnetProbeStartedAt = DateTime.UtcNow;
+
+    private void StopMagnetProbeTimers()
+    {
+        _magnetProbeTimer?.Stop();
+        _magnetProbeTimer = null;
+    }
+
+    private void StartMagnetProbeTimers(int requestTick)
+    {
+        StopMagnetProbeTimers();
+        _magnetProbeStartedAt = DateTime.UtcNow;
+        if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Visible;
+        if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Collapsed;
+        if (MagnetElapsedText is not null) MagnetElapsedText.Text = "00:00";
+        if (MagnetPeersCount is not null) MagnetPeersCount.Text = "0";
+        if (MagnetSeedersCount is not null) MagnetSeedersCount.Text = "0";
+        if (MagnetStageTitle is not null) MagnetStageTitle.Text = "Connecting to BitTorrent Swarm...";
+        if (MagnetStageDetail is not null) MagnetStageDetail.Text = "Querying DHT distributed routing table and public trackers for peers...";
+        _magnetProbeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _magnetProbeTimer.Tick += (_, _) => CheckMagnetProbeTimeout(requestTick);
+        _magnetProbeTimer.Start();
+    }
+
+    private void CheckMagnetProbeTimeout(int requestTick)
+    {
+        if (requestTick != _probeTick || !_isMagnet)
+        {
+            StopMagnetProbeTimers();
+            return;
+        }
+        var elapsed = DateTime.UtcNow - _magnetProbeStartedAt;
+        if (MagnetElapsedText is not null)
+        {
+            MagnetElapsedText.Text = $"{elapsed.Minutes:D2}:{elapsed.Seconds:D2}";
+        }
+        if (elapsed >= TimeSpan.FromSeconds(300))
+        {
+            // Hard cancel: stop the actual probe process. Retry stays available.
+            ++_probeTick;
+            CancelMagnetProbe();
+            StopMagnetProbeTimers();
+            if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Collapsed;
+            if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Collapsed;
+            _resolutionOk = false;
+            _magnetSelectedIndices.Clear();
+            MagnetFilesPanel.Children.Clear();
+            MagnetLargestButton.IsEnabled = false;
+            MagnetSelectAllButton.IsEnabled = false;
+            MagnetSelectNoneButton.IsEnabled = false;
+            MagnetFilesHint.Text = "Metadata timed out after 5 minutes.";
+            _magnetFiles = Array.Empty<TorrentFileInfo>();
+            _magnetRawName = "";
+            _removeUnselectedArmed = false;
+            MagnetRemoveUnselectedCheck.IsChecked = false;
+            MagnetRemoveUnselectedCheck.Visibility = Visibility.Collapsed;
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+            MagnetPieceNote.Visibility = Visibility.Collapsed;
+            MagnetSelectionSummary.Text = "No file was downloaded. Retry when the swarm has more peers, or cancel.";
+            SetResolutionInfo("Magnet metadata timed out", "No response after 300 seconds from the swarm.", ResolutionOutcome.Blocked);
+            ResolutionActions.Visibility = Visibility.Visible;
+            RetryButton.Visibility = Visibility.Visible;
+            KeepWaitingButton.Visibility = Visibility.Collapsed;
+            FallbackButton.Visibility = Visibility.Collapsed;
+            ProbeText.Text = "magnet · timed out";
+            ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+            UpdateResolutionButtons();
+            return;
+        }
+        if (elapsed >= TimeSpan.FromSeconds(30))
+        {
+            MagnetFilesHint.Text = $"Fetching file list ({elapsed.TotalSeconds:0}s elapsed) — more swarm peers may be needed.";
+            MagnetSelectionSummary.Text = "Waiting for swarm metadata. You can cancel the probe or queue unverified.";
+            ResolutionActions.Visibility = Visibility.Visible;
+            RetryButton.Visibility = Visibility.Visible;
+            KeepWaitingButton.Visibility = Visibility.Visible;
+            CancelProbeButton.Visibility = Visibility.Visible;
+            FallbackButton.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OnKeepWaiting(object sender, RoutedEventArgs e)
+    {
+        ResolutionActions.Visibility = Visibility.Collapsed;
+        KeepWaitingButton.Visibility = Visibility.Collapsed;
+        ProbeText.Text = "magnet · waiting for peers";
+    }
+
+    private void CancelMagnetProbe()
+    {
+        StopMagnetProbeTimers();
+        try { _magnetProbeCts?.Cancel(); } catch { }
+        try { _magnetProbeCts?.Dispose(); } catch { }
+        _magnetProbeCts = null;
+    }
+    // TASK 0.44 (Feature F3 / A3): preview-close cleanup. Deletes the magnet
+    // probe's cached <infohash>.torrent (and .aria2 sidecar) when the
+    // operator did NOT start the download and KeepFetchedMetadata=false.
+    // Best-effort; never throws from a Closed handler.
+    private void TryDeleteProbedCachedMetadata()
+    {
+        try
+        {
+            if (_settings.Torrents.KeepFetchedMetadata) return;
+            if (_probeTarget is null) return;
+            if (!ReaDM.Core.Engine.MagnetLink.TryParse(_probeTarget, out var magnetInfo, out _)) return;
+            var hash = magnetInfo.InfoHash;
+            if (string.IsNullOrWhiteSpace(hash)) return;
+            var cacheDir = ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveMetadataCacheDirectory(
+                _settings.Torrents, ReaDM.Core.Engine.ProfileRoot.Root);
+            foreach (var suffix in new[] { ".torrent", ".torrent.aria2" })
+            {
+                try { System.IO.File.Delete(System.IO.Path.Combine(cacheDir, hash + suffix)); } catch { }
+            }
+        }
+        catch { }
+    }
+
     // True only when the transfer would target a verified downloadable
     // URL (or an explicit operator override). The confirmed download
     // never transfers an unverified landing page silently.
@@ -106,6 +265,16 @@ public partial class FileInfoDialog : Window
     // if Add Later was clicked so automated tests use the same close path.
     public bool StartNow => _startNow;
 
+    private readonly bool _isStaged;
+    private readonly string? _stagedPath;
+    private readonly long _stagedSize;
+    private readonly bool _isBrowserStream;
+    private readonly string? _bridgeUrl;
+    private readonly string? _bridgeStreamId;
+    private readonly string? _presetUrl;
+    private readonly CaptureItem? _capture;
+    public string? StagedPath => _isStaged ? _stagedPath : null;
+
     private string EffectiveUserAgent =>
         _browserUserAgent.Length > 0 ? _browserUserAgent : _manualUserAgent;
 
@@ -115,11 +284,26 @@ public partial class FileInfoDialog : Window
         bool eagerStart = false, int smokeEagerHoldMs = 0, bool smokeCancelEager = false,
         string? smokeEagerMoveDir = null, bool smokePreview = false,
         IReadOnlyList<BrowserCookie>? browserCookies = null, string? browserUserAgent = null,
-        string? browserReferrer = null)
+        string? browserReferrer = null, CaptureItem? capture = null)
     {
         InitializeComponent();
         _settings = settings;
         _http = http;
+        _presetUrl = presetUrl;
+        _capture = capture;
+        if (capture is { StagedFilePath.Length: > 0 } staged && File.Exists(staged.StagedFilePath))
+        {
+            _isStaged = true;
+            _stagedPath = staged.StagedFilePath;
+            _stagedSize = staged.FileSize > 0 ? staged.FileSize : new FileInfo(staged.StagedFilePath).Length;
+        }
+        else if (capture is { StreamBridgeUrl.Length: > 0 })
+        {
+            _isBrowserStream = true;
+            _bridgeUrl = capture.StreamBridgeUrl;
+            _bridgeStreamId = capture.StreamId;
+            _resolvedStreamType = "browser-stream";
+        }
         _browserCookies = browserCookies;
         _browserUserAgent = browserUserAgent?.Trim() ?? "";
         _manualUserAgent = settings.ManualUserAgent?.Trim() ?? "";
@@ -136,18 +320,43 @@ public partial class FileInfoDialog : Window
         _smokePreview = smokePreview;
         Closed += (_, _) =>
         {
+            _urlPoll.Stop();
+            _urlChangeDebounce.Stop();
+            CancelMagnetProbe();
             _probeCts.Cancel();
             EagerBytesAtClose = EagerRow?.Downloaded ?? 0;
             foreach (var client in _probeClients) client.Dispose();
             _probeClients.Clear();
+            // TASK 0.44 (Feature F3 / A3): the preview is closing without a
+            // Start - KeepFetchedMetadata=false means the probe's cached
+            // <infohash>.torrent is not retained. The Start path deletes its
+            // own copy after the payload job is created (DownloadManager).
+            if (DialogResult != true)
+            {
+                TryDeleteProbedCachedMetadata();
+                if (_isStaged && !string.IsNullOrEmpty(_stagedPath))
+                {
+                    try { if (File.Exists(_stagedPath)) File.Delete(_stagedPath); } catch { }
+                }
+                if (_isBrowserStream && !string.IsNullOrEmpty(_bridgeStreamId))
+                {
+                    BrowserStreamServer.Current?.CancelSession(_bridgeStreamId);
+                }
+            }
         };
         if (smokeSaveLogin is { } savelogin) SaveLoginCheck.IsChecked = savelogin;
         // Prior URLs feed the editable URL combo; history is committed by the
         // MainWindow add path after the dialog closes with Start/Later.
-        UrlBox.ItemsSource = settings.UrlHistory
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Take(20)
-            .ToList();
+        var historyItems = new List<string>();
+        foreach (var entry in settings.UrlHistory.Where(u => !string.IsNullOrWhiteSpace(u)).Take(20))
+        {
+            // D-027: the dropdown must not display a tracker credential.
+            var display = ReaDM.Core.Models.TrackerSecret.RedactUrl(entry);
+            if (historyItems.Contains(display, StringComparer.OrdinalIgnoreCase)) continue;
+            historyItems.Add(display);
+            _historyLookup[display] = entry;
+        }
+        UrlBox.ItemsSource = historyItems;
         UrlBox.Text = presetUrl ?? "";
         var lanes = new List<string> { "General" };
         foreach (var lane in settings.NamedQueues)
@@ -161,8 +370,8 @@ public partial class FileInfoDialog : Window
         QueueBox.ItemsSource = lanes;
         QueueBox.SelectedItem = string.IsNullOrWhiteSpace(presetQueue) ? "General" : presetQueue;
         CategoryBox.ItemsSource = _settings.DownloadOrganizationEnabled
-            ? [.. ReaDM.Core.Organization.DownloadOrganizer.Categories]
-            : CategoryTaxonomy.All.Select(c => c.Name).Append(CategoryTaxonomy.General.Name).ToArray();
+            ? (new[] { CategoryTaxonomy.General.Name }).Concat(ReaDM.Core.Organization.DownloadOrganizer.Categories.Where(c => c != "General")).ToArray()
+            : CategoryTaxonomy.All.Select(c => c.Name).Append(CategoryTaxonomy.General.Name).Distinct().ToArray();
         ConnectionsBox.ItemsSource = new[] { 1, 2, 4, 8, 16, 24, 32 };
         ConnectionsBox.SelectedItem = settings.ResolveConnectionsForUrl(presetUrl);
         if (!_settings.AllowCustomSaveLocations)
@@ -171,9 +380,7 @@ public partial class FileInfoDialog : Window
             SaveDirBox.IsReadOnly = true;
             SaveDirBox.ToolTip = "Custom save locations are disabled in Options. Downloads use their category folder.";
         }
-        var initialCategory = _settings.DownloadOrganizationEnabled
-            ? ReaDM.Core.Organization.DownloadOrganizer.Other
-            : CategoryTaxonomy.General.Name;
+        var initialCategory = CategoryTaxonomy.General.Name;
         SaveDirBox.TextChanged += (_, _) =>
         {
             // Programmatic writes during resolution/probes don't count as
@@ -181,6 +388,7 @@ public partial class FileInfoDialog : Window
             // types or browses their own destination.
             if (_programmaticDir) return;
             if (IsLoaded) _dirEdited = true;
+            UpdateTorrentSeedExistingStatus();
         };
         SetSaveDirSilently(CategorySaveDir(initialCategory));
         FileNameBox.TextChanged += (_, _) =>
@@ -189,6 +397,8 @@ public partial class FileInfoDialog : Window
             FileNameBox.ToolTip = string.IsNullOrWhiteSpace(FileNameBox.Text) ? null : FileNameBox.Text;
             _userTouchedName = !_programmaticName;
             UpdatePreviewState();
+            UpdateResolutionButtons();
+            UpdateAudioOnlyVisibility();
         };
         TorrentPayloadOption.Checked += (_, _) => SyncTorrentMode();
         TorrentDescriptorOption.Checked += (_, _) => SyncTorrentMode();
@@ -200,19 +410,46 @@ public partial class FileInfoDialog : Window
             _categoryChanged = true;
             if (!_dirEdited)
             {
-                SetSaveDirSilently(CategorySaveDir((CategoryBox.SelectedItem as string) ?? "General"));
+                SetSaveDirSilently(DefaultDirFor(FileNameBox.Text, (CategoryBox.SelectedItem as string) ?? "General"));
             }
+            UpdateAudioOnlyVisibility();
         };
         _programmaticCategory = true;
-        CategoryBox.SelectedItem = _settings.DownloadOrganizationEnabled
-            ? ReaDM.Core.Organization.DownloadOrganizer.Other
-            : CategoryTaxonomy.General.Name;
+        CategoryBox.SelectedItem = CategoryTaxonomy.General.Name;
         _programmaticCategory = false;
-        if (!string.IsNullOrWhiteSpace(presetUrl) && TryDeriveFromUrl(presetUrl))
+        if (_isStaged && capture is not null)
+        {
+            ApplyStagedCapture(capture, presetUrl);
+        }
+        else if (_isBrowserStream && capture is not null)
+        {
+            ApplyBrowserStreamCapture(capture, presetUrl);
+        }
+        else if (!string.IsNullOrWhiteSpace(presetUrl) && TryDeriveFromUrl(presetUrl))
         {
             _pendingProbe = true;
         }
+        UrlBox.Loaded += (_, _) =>
+        {
+            _editableUrlTextBox = UrlBox.Template.FindName("PART_EditableTextBox", UrlBox) as TextBox;
+            if (_editableUrlTextBox is not null)
+            {
+                _editableUrlTextBox.TextChanged += OnUrlBoxTextChanged;
+            }
+        };
+        UrlBox.AddHandler(TextBox.TextChangedEvent,
+            new TextChangedEventHandler(OnUrlBoxTextChanged), handledEventsToo: true);
+        _urlChangeDebounce.Tick += OnUrlChangeDebounce;
+        _urlPoll.Tick += OnUrlPoll;
+        _lastUrlText = GetUrlBoxText() ?? "";
     }
+
+    // Resolve a long-enough URL automatically after the user pauses typing or
+    // pasting. Focus-out and Refresh still work exactly as before.
+    private readonly DispatcherTimer _urlChangeDebounce = new() { Interval = TimeSpan.FromMilliseconds(800) };
+    private readonly DispatcherTimer _urlPoll = new() { Interval = TimeSpan.FromMilliseconds(750) };
+    private string _lastUrlText = "";
+    private TextBox? _editableUrlTextBox;
 
     private string CategorySaveDir(string categoryName)
     {
@@ -227,6 +464,27 @@ public partial class FileInfoDialog : Window
         }
         return CategoryTaxonomy.All.FirstOrDefault(c => c.Name == categoryName)
             ?.ResolveDir(_settings.DefaultDirectory) ?? _settings.DefaultDirectory;
+    }
+
+    // TASK 0.44 (Feature F3 / A3): the default save dir for the dialog.
+    // Saving a .torrent descriptor file (the ".torrent only" mode, or a URL
+    // whose file name is a .torrent descriptor) defaults to the configured
+    // TorrentFileFolder (or <downloads>\Torrents); everything else to the
+    // detected/picked category folder. Used at every point the dialog resets
+    // the Save-to box while the user has not typed a custom folder.
+    private string DefaultDirFor(string? fileName, string? category = null)
+    {
+        var isDescriptor = !string.IsNullOrWhiteSpace(fileName)
+            && fileName.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)
+            && (TorrentDescriptorOption is null
+                || TorrentDescriptorOption.IsChecked == true
+                || _torrentDescriptorFileName is null);
+        if (isDescriptor)
+        {
+            return ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveTorrentFileDirectory(
+                _settings.Torrents, _settings.DefaultDirectory);
+        }
+        return CategorySaveDir(category ?? (CategoryBox.SelectedItem as string) ?? "General");
     }
 
     private void SetSaveDirSilently(string dir)
@@ -251,7 +509,14 @@ public partial class FileInfoDialog : Window
         _programmaticCategory = true;
         CategoryBox.SelectedItem = detected;
         _programmaticCategory = false;
-        SetSaveDirSilently(CategorySaveDir(detected));
+        // TASK 0.44 (Feature F3 / A3): a .torrent descriptor save defaults to
+        // the configured TorrentFileFolder (or <downloads>\Torrents), not the
+        // category folder. Explicit user edits still win (the guard above).
+        SetSaveDirSilently(
+            fileName.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)
+                ? ReaDM.Core.Engine.TorrentStoragePathResolver.ResolveTorrentFileDirectory(
+                    _settings.Torrents, _settings.DefaultDirectory)
+                : CategorySaveDir(detected));
     }
 
     // Probe client: carries site credentials and browser-capture cookies/UA/
@@ -287,6 +552,8 @@ public partial class FileInfoDialog : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        UpdateAudioOnlyVisibility();
+        _urlPoll.Start();
         if (_pendingProbe)
         {
             _pendingProbe = false;
@@ -315,10 +582,135 @@ public partial class FileInfoDialog : Window
 
     private void OnUrlLostFocus(object sender, RoutedEventArgs e)
     {
-        if (TryDeriveFromUrl(UrlBox.Text))
+        if (TryDeriveFromUrl(GetUrlBoxText()))
         {
             BeginProbe();
         }
+    }
+
+    // The visible URL can come from WPF's ComboBox Text DP *or* the editable
+    // TextBlock's inner TextBox DP depending on which paste/automation path
+    // was used. Always read from the inner TextBox once it exists; fall back to
+    // UrlBox.Text before the template is materialized.
+    private string GetUrlBoxText()
+    {
+        var text = (_editableUrlTextBox?.Text ?? UrlBox.Text ?? "").Trim();
+        // A picked history entry is displayed redacted; the engine still needs
+        // the real credential, so map it back here (in memory only).
+        if (_historyLookup.TryGetValue(text, out var real)) return real;
+        return text;
+    }
+
+    // Typing, pasting or programmatic edits all end at the same place: the
+    // dialog's URL differs from the URL the verification belongs to. Mark the
+    // stale result immediately and restart the auto-resolve debounce.
+    private void OnUrlBoxTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (string.Equals(raw, _lastUrlText, StringComparison.Ordinal)) return;
+        _lastUrlText = raw;
+        InvalidateUrlState();
+    }
+
+    // Belt and braces for paste paths that bypass routed TextChanged events
+    // (UIA ValuePattern, IME composition, some combo-box virtualization): poll
+    // the visible text at a cheap interval and invalidate exactly the same
+    // way. This is what makes "pasted link looks stale" impossible to start.
+    private void OnUrlPoll(object? sender, EventArgs e)
+    {
+        if (!IsVisible) return;
+        var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (string.Equals(raw, _lastUrlText, StringComparison.Ordinal)) return;
+        _lastUrlText = raw;
+        InvalidateUrlState();
+    }
+
+    private bool IsPresetBrowserHandledUrl(string? raw) =>
+        (_isStaged || _isBrowserStream) && !string.IsNullOrEmpty(_presetUrl)
+        && string.Equals(raw?.Trim(), _presetUrl.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private void InvalidateUrlState()
+    {
+        var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (IsPresetBrowserHandledUrl(raw))
+        {
+            _urlChangeDebounce.Stop();
+            return;
+        }
+        if (Uri.TryCreate(raw, UriKind.Absolute, out var uri)
+            && IsSupportedUrl(uri)
+            && string.Equals(_probeTarget, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+        {
+            _urlChangeDebounce.Stop(); // same URL that is already verified
+            return;
+        }
+
+        ++_probeTick; // invalidate any in-flight probe started for the old URL
+        _resolutionOk = false;
+        UpdateResolutionButtons();
+        SetResolutionPending();
+        _urlChangeDebounce.Stop();
+        _urlChangeDebounce.Start();
+    }
+
+    private void OnUrlChangeDebounce(object? sender, EventArgs e)
+    {
+        _urlChangeDebounce.Stop();
+        if (!IsVisible) return; // dialog was closed while the timer ran
+        var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (TryDeriveFromUrl(raw))
+        {
+            BeginProbe();
+        }
+    }
+
+    // Shared freshness check for the Start/Add Later path and for the final
+    // result hand-off: a row must never be produced for a URL that is not the
+    // one the resolver and magnet file list belong to.
+    private bool TryGetFreshUrl(out Uri uri)
+    {
+        uri = null!;
+        var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var parsed) || !IsSupportedUrl(parsed)) return false;
+        uri = parsed;
+        if (IsPresetBrowserHandledUrl(raw)) return true;
+        return string.Equals(_probeTarget, parsed.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? MagnetPreflightError()
+    {
+        if (!_isMagnet || _magnetFiles.Count == 0) return null;
+        var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index))
+            .OrderBy(f => f.Index)
+            .ToList();
+        if (selected.Count == 0) return "Select at least one file before starting.";
+        var dir = SaveDirBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(dir)) return "Choose a save folder before starting.";
+        var fileName = FileNameBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = _derivedName;
+        if (string.IsNullOrWhiteSpace(fileName)) return "Choose a file name before starting.";
+        // D-034: the duplicate-infohash diagnostic is evaluated BEFORE the
+        // member-name filesystem check, not after it. The deep per-member
+        // name check (e.g. reserved `CON.txt`) no longer masks an identical
+        // infohash already in the store — the operator always sees the
+        // duplicate twin's name and status first, per the AT-06 bar.
+        if (MagnetLink.TryParse(_probeTarget, out var magnetInfo, out var magnetError))
+        {
+            var duplicate = DownloadStore.Load().FirstOrDefault(saved =>
+                !string.IsNullOrEmpty(saved.TorrentInfoHash)
+                && string.Equals(saved.TorrentInfoHash, magnetInfo.InfoHash, StringComparison.OrdinalIgnoreCase)
+                && saved.State is not (DownloadState.Cancelled));
+            if (duplicate is not null)
+            {
+                return $"Duplicate torrent: {duplicate.FileName} is already in the list ({duplicate.State}). ReaDM will not create a second payload.";
+            }
+        }
+        var target = Path.Combine(dir, fileName);
+        var preflight = ReaDM.Core.Engine.TorrentPreflight.CheckFileSystem(
+            target, selected, selected.Sum(f => Math.Max(f.Length, 0)),
+            _settings.Torrents.FreeSpaceReserveBytes);
+        if (preflight is not null) return preflight;
+        return null;
     }
 
     // Refresh re-resolves the URL exactly as tabbing away from the field
@@ -332,7 +724,17 @@ public partial class FileInfoDialog : Window
             // Refresh re-probes the descriptor URL exactly the same; the
             // picker setting persists, so we don't need a special re-route.
         }
-        var url = UrlBox.Text?.Trim() ?? "";
+        var url = GetUrlBoxText()?.Trim() ?? "";
+        if (_isStaged && string.Equals(url, _presetUrl, StringComparison.OrdinalIgnoreCase) && _capture is not null)
+        {
+            ApplyStagedCapture(_capture, _presetUrl);
+            return;
+        }
+        if (_isBrowserStream && string.Equals(url, _presetUrl, StringComparison.OrdinalIgnoreCase) && _capture is not null)
+        {
+            ApplyBrowserStreamCapture(_capture, _presetUrl);
+            return;
+        }
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsSupportedUrl(uri))
         {
             SetInlineHint("Enter a valid http(s) or ftp URL before refreshing.");
@@ -361,12 +763,574 @@ public partial class FileInfoDialog : Window
 
     private void OnTorrentModeChanged(object sender, RoutedEventArgs e) => SyncTorrentMode();
 
+    // Magnet metadata probe: runs once a magnet resolution lands. It fetches
+    // ONLY the metadata dictionary (a few KB) so the operator can pick the
+    // files they actually want before committing to the payload download.
+    private async Task ProbeMagnetMetadataAsync(int tick, CancellationTokenSource probeCts)
+    {
+        MagnetMetadataProbeResult result;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_probeCts.Token, probeCts.Token);
+        try
+        {
+            if (_probeTarget is null)
+            {
+                result = new MagnetMetadataProbeResult(false, "The magnet URL was lost before the metadata probe started.", null);
+            }
+            else if (ReaDM.Core.Engine.BitTorrentV2Detector.IsV2OnlyMagnet(_probeTarget))
+            {
+                // TASK 0.45 (Feature F4 / A4): never start a metadata probe for
+                // a v2-only magnet - refuse with the exact spec message.
+                result = new MagnetMetadataProbeResult(false, ReaDM.Core.Engine.BitTorrentV2Detector.NotSupportedMessage, null);
+            }
+            else
+            {
+                // D-030: the probe reaches the authenticated tracker with a
+                // credential-bearing magnet. It runs on a dedicated ephemeral
+                // engine with no session persistence at all; the shared
+                // engine's session only ever carries credential-free jobs.
+                // The probe GID is a metadata-only operation; it is force-removed
+                // after parsing and never requests payload pieces.
+                var probeEngine = await SharedAria2Engine.GetProbeEngineAsync(linked.Token);
+                try
+                {
+                    var progress = new Progress<MagnetProbeProgress>(p =>
+                    {
+                        if (tick != _probeTick || !_isMagnet) return;
+                        if (MagnetPeersCount is not null) MagnetPeersCount.Text = p.Connections.ToString();
+                        if (MagnetSeedersCount is not null) MagnetSeedersCount.Text = p.Seeders.ToString();
+                        if (p.Connections > 0)
+                        {
+                            if (MagnetStageTitle is not null)
+                                MagnetStageTitle.Text = $"Receiving metadata ({p.Connections} peer{(p.Connections == 1 ? "" : "s")})...";
+                            if (MagnetStageDetail is not null)
+                                MagnetStageDetail.Text = p.DownloadSpeed > 0
+                                    ? $"Transferring metadata dictionary at {DescribeSize(p.DownloadSpeed)}/s..."
+                                    : $"Connected to {p.Connections} peer{(p.Connections == 1 ? "" : "s")}. Requesting metadata manifest...";
+                        }
+                    });
+
+                    result = await MagnetMetadataProbe.ScanWithEngineAsync(probeEngine, _probeTarget, linked.Token, settings: _settings.Torrents, progress: progress);
+                }
+                finally
+                {
+                    await SharedAria2Engine.ReleaseProbeEngineAsync(probeEngine);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            result = new MagnetMetadataProbeResult(false, ex.Message, null);
+        }
+        if (tick != _probeTick || !_isMagnet) return; // a new take reset the UI already
+        StopMagnetProbeTimers();
+        KeepWaitingButton.Visibility = Visibility.Collapsed;
+        ResolutionActions.Visibility = Visibility.Collapsed;
+
+        if (result.Available && result.Preview is { Files.Count: > 0 } preview)
+        {
+            if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Collapsed;
+            if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Visible;
+            var files = preview.Files.OrderBy(f => f.Index).ToList();
+            _magnetFiles = files;
+            _magnetRawName = preview.Name ?? "torrent";
+            _magnetIsPrivate = preview.Private;
+            SyncPrivateNotes();
+            _magnetRootFolder = ReaDM.Core.Organization.DownloadOrganizer.SanitizeFileName(preview.Name ?? "torrent", "torrent");
+            var totalBytes = files.Sum(f => Math.Max(f.Length, 0));
+            MagnetFilesPanel.Children.Clear();
+            foreach (var file in files)
+            {
+                var fileText = new TextBlock
+                {
+                    Text = $"{DescribeSize(file.Length)}   {file.Path}",
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = file.Path,
+                    FontSize = 11.5
+                };
+                fileText.SetResourceReference(TextBlock.ForegroundProperty, "InvertedTextPrimaryBrush");
+                var checkBox = new CheckBox
+                {
+                    Tag = file.Index,
+                    Margin = new Thickness(4, 2, 4, 2),
+                    ToolTip = file.Path,
+                    Content = fileText
+                };
+                checkBox.SetResourceReference(Control.ForegroundProperty, "InvertedTextPrimaryBrush");
+                AutomationProperties.SetName(checkBox, file.Path);
+                checkBox.Checked += OnMagnetFileSelectionChanged;
+                checkBox.Unchecked += OnMagnetFileSelectionChanged;
+                MagnetFilesPanel.Children.Add(checkBox);
+            }
+            var largest = files.OrderByDescending(f => f.Length).ThenBy(f => f.Index).First();
+            SetMagnetSelection(files.Select(f => f.Index).Where(i => i == largest.Index));
+            MagnetLargestButton.IsEnabled = files.Count > 1;
+            MagnetSelectAllButton.IsEnabled = true;
+            MagnetSelectNoneButton.IsEnabled = true;
+            var countLabel = files.Count == 1 ? "1 file" : $"{files.Count:N0} files";
+            MagnetFilesHint.Text = files.Count == 1
+                ? $"1 file · {DescribeSize(totalBytes)}"
+                : $"{countLabel} · {DescribeSize(totalBytes)} · pick any";
+            MagnetFilesHint.ToolTip = files.Count == 1
+                ? "Checked files are downloaded; unchecked files are never requested."
+                : "Checked files are downloaded; unchecked files are never requested. The largest file is checked by default.";
+            UpdateMagnetResolutionDetail();
+            var selectedSummary = SelectedMagnetSummary();
+            ProbeText.Text = $"magnet · {selectedSummary} · aria2c";
+            ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+            // Start stays enabled because SetMagnetSelection checked one file.
+        }
+        else
+        {
+            if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Collapsed;
+            if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Collapsed;
+            // Metadata is REQUIRED for a magnet row: without it ReaDM cannot
+            // pass --select-file, cannot learn the payload size, and cannot
+            // verify the finished file. Do not enable Start; the operator can
+            // retry the metadata probe instead of downloading an
+            // unverifiable file to disk and calling it complete.
+            var reason = string.IsNullOrWhiteSpace(result.Error)
+                ? "the swarm did not deliver the metadata dictionary"
+                : result.Error.Trim();
+            var isV2Refusal = ReaDM.Core.Engine.BitTorrentV2Detector.IsNotSupportedMessage(reason);
+            _magnetFiles = Array.Empty<TorrentFileInfo>();
+            _magnetRawName = "";
+            _removeUnselectedArmed = false;
+            MagnetRemoveUnselectedCheck.IsChecked = false;
+            MagnetRemoveUnselectedCheck.Visibility = Visibility.Collapsed;
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+            MagnetPieceNote.Visibility = Visibility.Collapsed;
+            _magnetIsPrivate = false;
+            MagnetPrivateNote.Visibility = Visibility.Collapsed;
+            TorrentPrivateNote.Visibility = Visibility.Collapsed;
+            _magnetSelectedIndices.Clear();
+            _magnetSelectedSize = -1;
+            _magnetRootFolder = "";
+            MagnetFilesPanel.Children.Clear();
+            MagnetFilesHint.Text = isV2Refusal ? reason : $"File list unavailable: {reason}";
+            MagnetFilesHint.ToolTip = reason;
+            MagnetSelectionSummary.Text = isV2Refusal
+                ? "BitTorrent v2-only torrents and magnets cannot be downloaded by this engine."
+                : "Retry - the finished file cannot be verified without the file list.";
+            MagnetLargestButton.IsEnabled = false;
+            MagnetSelectAllButton.IsEnabled = false;
+            MagnetSelectNoneButton.IsEnabled = false;
+            SetResolutionInfo(isV2Refusal ? "Torrent not supported" : "Magnet metadata unavailable", reason, ResolutionOutcome.Blocked);
+            ResolutionDetailText.ToolTip = isV2Refusal
+                ? reason + "\n\nOnly BitTorrent v1 (and BEP 52 hybrid v1+v2) torrents are supported."
+                : $"The metadata dictionary could not be fetched:\n{reason}\n\nRetry - or wait for more peers/seeders to appear. Without the list, ReaDM cannot select the payload file or verify what aria2 writes to disk.";
+            ResolutionActions.Visibility = isV2Refusal ? Visibility.Collapsed : Visibility.Visible;
+            FallbackButton.Visibility = Visibility.Collapsed;
+            RetryButton.Visibility = isV2Refusal ? Visibility.Collapsed : Visibility.Visible;
+            ProbeText.Text = isV2Refusal ? "magnet - not supported by the download engine" : "magnet - metadata unavailable - retry";
+            _resolutionOk = false;
+        }
+        UpdateResolutionButtons();
+        UpdatePreviewState();
+        if (result.Available && result.Preview is { Files.Count: > 0 })
+        {
+            TryAutoStartAfterSelection();
+        }
+    }
+
+    private void TryAutoStartAfterSelection()
+    {
+        if (_settings.Torrents.AutoStartAfterSelection != true) return;
+        if (!_resolutionOk || MagnetPreflightError() is not null) return;
+        var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index)).ToList();
+        if (selected.Count == 0) return;
+        var bytes = selected.Sum(f => Math.Max(f.Length, 0));
+        if (bytes <= 0 || bytes > _settings.Torrents.AutoStartSizeLimitBytes) return;
+        _startNow = true;
+        DialogResult = true;
+    }
+
+    private void OnMagnetDownloadAnyway(object sender, RoutedEventArgs e)
+    {
+        _resolutionOk = true;
+        _startNow = true;
+        if (string.IsNullOrWhiteSpace(FileNameBox.Text) || FileNameBox.Text == "download")
+        {
+            FileNameBox.Text = !string.IsNullOrWhiteSpace(_magnetRawName) ? _magnetRawName : "torrent";
+        }
+        CloseWithMode(true);
+    }
+
+    private void OnMagnetFileSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateMagnetSelectionFromCheckBoxes();
+    }
+
+    private void OnMagnetSelectAll(object sender, RoutedEventArgs e) =>
+        SetMagnetSelection(_magnetFiles.Select(f => f.Index));
+
+    private void OnMagnetSelectNone(object sender, RoutedEventArgs e) =>
+        SetMagnetSelection(Enumerable.Empty<int>());
+
+    private void OnMagnetSelectLargest(object sender, RoutedEventArgs e)
+    {
+        if (_magnetFiles.Count == 0) return;
+        var largest = _magnetFiles.OrderByDescending(f => f.Length).ThenBy(f => f.Index).First();
+        SetMagnetSelection(new[] { largest.Index });
+    }
+
+    private void SetMagnetSelection(IEnumerable<int> indices)
+    {
+        var wanted = indices.Where(i => _magnetFiles.Any(f => f.Index == i)).ToHashSet();
+        var updating = MagnetFilesPanel.Tag as string == "updating";
+        if (updating) return;
+        MagnetFilesPanel.Tag = "updating";
+        try
+        {
+            foreach (var child in MagnetFilesPanel.Children)
+            {
+                if (child is CheckBox checkBox && checkBox.Tag is int tag)
+                {
+                    checkBox.IsChecked = wanted.Contains(tag);
+                }
+            }
+        }
+        finally
+        {
+            MagnetFilesPanel.Tag = null;
+        }
+        _magnetSelectedIndices.Clear();
+        foreach (var i in wanted) _magnetSelectedIndices.Add(i);
+        ApplyMagnetSelection();
+    }
+
+    private void ApplyMegaFolderResolution(DownloadResolution resolution, MegaLinkInfo megaLink)
+    {
+        _isMegaFolder = true;
+        _megaFolderZip = megaLink.AsZip;
+        _megaFolderLink = megaLink;
+        _megaCandidates = resolution.Candidates;
+
+        var rawRoot = megaLink.AsZip
+            ? Path.GetFileNameWithoutExtension(resolution.FileName ?? "")
+            : resolution.FileName;
+        _megaRootName = ReaDM.Core.Organization.DownloadOrganizer.SanitizeFileName(
+            string.IsNullOrWhiteSpace(rawRoot) ? megaLink.RootId : rawRoot, "mega");
+
+        _magnetFiles = resolution.Candidates
+            .Select((c, idx) => new TorrentFileInfo
+            {
+                Index = idx + 1,
+                Path = string.IsNullOrWhiteSpace(c.AnchorText) ? $"file_{idx + 1}" : c.AnchorText,
+                Length = Math.Max(c.ContentLength, 0)
+            })
+            .ToList();
+
+        if (FilesListTitle is not null)
+            FilesListTitle.Text = _megaFolderZip ? "Files to include in MEGA ZIP" : "Files in this MEGA folder";
+        if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Collapsed;
+        if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Visible;
+        if (MagnetPieceNote is not null) MagnetPieceNote.Visibility = Visibility.Collapsed;
+        if (MagnetPrivateNote is not null) MagnetPrivateNote.Visibility = Visibility.Collapsed;
+        if (TorrentPrivateNote is not null) TorrentPrivateNote.Visibility = Visibility.Collapsed;
+        if (MagnetRemoveUnselectedCheck is not null) MagnetRemoveUnselectedCheck.Visibility = Visibility.Collapsed;
+        if (MagnetRemoveUnselectedStatus is not null) MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+
+        MagnetFilesPanel.Children.Clear();
+        foreach (var file in _magnetFiles)
+        {
+            var fileText = new TextBlock
+            {
+                Text = $"{DescribeSize(file.Length)}   {file.Path}",
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = file.Path,
+                FontSize = 11.5
+            };
+            fileText.SetResourceReference(TextBlock.ForegroundProperty, "InvertedTextPrimaryBrush");
+            var checkBox = new CheckBox
+            {
+                Tag = file.Index,
+                Margin = new Thickness(4, 2, 4, 2),
+                ToolTip = file.Path,
+                Content = fileText
+            };
+            checkBox.SetResourceReference(Control.ForegroundProperty, "InvertedTextPrimaryBrush");
+            AutomationProperties.SetName(checkBox, file.Path);
+            checkBox.Checked += OnMagnetFileSelectionChanged;
+            checkBox.Unchecked += OnMagnetFileSelectionChanged;
+            MagnetFilesPanel.Children.Add(checkBox);
+        }
+
+        MagnetFilesBorder.Visibility = Visibility.Visible;
+        MagnetLargestButton.IsEnabled = _magnetFiles.Count > 1;
+        MagnetSelectAllButton.IsEnabled = true;
+        MagnetSelectNoneButton.IsEnabled = true;
+
+        var totalBytes = _magnetFiles.Sum(f => Math.Max(f.Length, 0));
+        MagnetFilesHint.Text = $"{_magnetFiles.Count:N0} files · {DescribeSize(totalBytes)} · pick any";
+        MagnetFilesHint.ToolTip = "Checked files will be downloaded and decrypted directly from MEGA.";
+
+        SetMagnetSelection(_magnetFiles.Select(f => f.Index));
+    }
+
+    private void ApplyMegaFolderSelection()
+    {
+        var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index))
+            .OrderBy(f => f.Index).ToList();
+        _magnetSelectedSize = selected.Sum(f => Math.Max(f.Length, 0));
+
+        if (selected.Count == 0)
+        {
+            _resolutionOk = false;
+            _resolvedUrl = null;
+            _resolvedStreamType = null;
+            MagnetSelectionSummary.Text = "Select at least one file to download.";
+            MagnetSelectionSummary.Foreground = (Brush)FindResource("AmberBrush");
+            ProbeText.Text = "MEGA · no files selected";
+            ProbeText.Foreground = (Brush)FindResource("AmberBrush");
+            FileNameBox.IsReadOnly = true;
+            UpdateResolutionButtons();
+            UpdatePreviewState();
+            return;
+        }
+
+        _resolutionOk = true;
+        if (selected.Count == 1 && !_megaFolderZip && _megaCandidates.Count >= selected[0].Index)
+        {
+            var chosen = _megaCandidates[selected[0].Index - 1];
+            _resolvedUrl = chosen.Url;
+            _resolvedStreamType = "mega";
+            _probeContentType = chosen.ContentType;
+            var singleName = Path.GetFileName(selected[0].Path);
+            _derivedName = singleName;
+            _programmaticName = true;
+            FileNameBox.Text = singleName;
+            _programmaticName = false;
+            FileNameBox.IsReadOnly = false;
+            if (!_categoryChanged)
+            {
+                var cat = DetectOrganizerCategory(singleName);
+                _programmaticCategory = true;
+                CategoryBox.SelectedItem = cat;
+                _programmaticCategory = false;
+                if (!_dirEdited) SetSaveDirSilently(DefaultDirFor(singleName, cat));
+            }
+            MagnetSelectionSummary.Text = $"Selected: {selected[0].Path} · {DescribeSize(selected[0].Length)}";
+        }
+        else if (_megaFolderZip && _megaFolderLink is not null)
+        {
+            List<string>? selectedIds = null;
+            if (selected.Count < _megaCandidates.Count || _megaFolderLink.SelectedNodeIds is { Count: > 0 })
+            {
+                selectedIds = selected
+                    .Select(s => _megaCandidates[s.Index - 1].Url.Split('/').LastOrDefault())
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Cast<string>()
+                    .ToList();
+            }
+            _resolvedUrl = (_megaFolderLink with { AsZip = true, SelectedNodeIds = selectedIds }).CanonicalUrl;
+            _resolvedStreamType = "mega-zip";
+            _probeContentType = "application/zip";
+            var zipName = _megaRootName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                ? _megaRootName
+                : _megaRootName + ".zip";
+            _derivedName = zipName;
+            _programmaticName = true;
+            FileNameBox.Text = zipName;
+            _programmaticName = false;
+            FileNameBox.IsReadOnly = false;
+            if (!_categoryChanged)
+            {
+                var cat = DetectOrganizerCategory(zipName);
+                _programmaticCategory = true;
+                CategoryBox.SelectedItem = cat;
+                _programmaticCategory = false;
+                if (!_dirEdited) SetSaveDirSilently(DefaultDirFor(zipName, cat));
+            }
+            MagnetSelectionSummary.Text = $"ZIP archive: {selected.Count:N0} files · {DescribeSize(_magnetSelectedSize)}";
+        }
+        else
+        {
+            _resolvedUrl = _megaFolderLink?.CanonicalUrl ?? _probeTarget;
+            _resolvedStreamType = "mega-folder";
+            _probeContentType = "inode/directory";
+            var folderLabel = $"{_megaRootName} ({selected.Count:N0} files)";
+            _derivedName = _megaRootName;
+            _programmaticName = true;
+            FileNameBox.Text = folderLabel;
+            _programmaticName = false;
+            FileNameBox.IsReadOnly = true;
+            if (!_categoryChanged && !_dirEdited)
+            {
+                SetSaveDirSilently(_settings.DefaultDirectory);
+            }
+            MagnetSelectionSummary.Text = $"Selected: {selected.Count:N0} files · {DescribeSize(_magnetSelectedSize)}";
+        }
+
+        MagnetSelectionSummary.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        MagnetSelectionSummary.ToolTip = null;
+        SetResolutionInfo($"MEGA folder · {_megaRootName}",
+            $"{selected.Count:N0} of {_magnetFiles.Count:N0} files · {DescribeSize(_magnetSelectedSize)}",
+            ResolutionOutcome.Direct);
+        ProbeText.Text = $"MEGA · {selected.Count:N0} {(selected.Count == 1 ? "file" : "files")} · {DescribeSize(_magnetSelectedSize)}";
+        ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+        UpdateResolutionButtons();
+        UpdatePreviewState();
+    }
+
+    private void UpdateMagnetSelectionFromCheckBoxes()
+    {
+        _magnetSelectedIndices.Clear();
+        foreach (var child in MagnetFilesPanel.Children)
+        {
+            if (child is CheckBox checkBox && checkBox.Tag is int index && checkBox.IsChecked == true)
+            {
+                _magnetSelectedIndices.Add(index);
+            }
+        }
+        ApplyMagnetSelection();
+    }
+
+    private void ApplyMagnetSelection()
+    {
+        if (_isMegaFolder)
+        {
+            ApplyMegaFolderSelection();
+            return;
+        }
+        var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index))
+            .OrderBy(f => f.Index).ToList();
+        _magnetSelectedSize = selected.Sum(f => Math.Max(f.Length, 0));
+        if (selected.Count == 0)
+        {
+            _torrentPayloadIndex = 0;
+            _torrentPayloadFileName = null;
+            _torrentPayloadSize = -1;
+            _resolutionOk = false;
+            MagnetSelectionSummary.Text = "Select at least one file to download.";
+            ProbeText.Text = "magnet · no files selected";
+            ProbeText.Foreground = (Brush)FindResource("AmberBrush");
+            FileNameBox.IsReadOnly = true;
+            UpdateMagnetResolutionDetail();
+            UpdateResolutionButtons();
+            UpdatePreviewState();
+            return;
+        }
+
+        _resolutionOk = true;
+        _torrentPayloadSize = _magnetSelectedSize;
+        var selectedSummary = SelectedMagnetSummary(selected);
+        ProbeText.Text = $"magnet · {selectedSummary} · aria2c";
+        ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+
+        if (selected.Count == 1)
+        {
+            var file = selected[0];
+            _torrentPayloadIndex = file.Index;
+            _torrentPayloadFileName = SanitizeMagnetFileName(file, $"magnet-{file.Index}");
+            FileNameBox.IsReadOnly = false;
+            if (!_userTouchedName)
+            {
+                SetFileNameFromMagnet(_torrentPayloadFileName);
+            }
+            else
+            {
+                _derivedName = _torrentPayloadFileName;
+            }
+            SetMagnetCategoryAndDir(_torrentPayloadFileName);
+            MagnetSelectionSummary.Text = $"Selected: {file.Path} · {DescribeSize(file.Length)}";
+        }
+        else
+        {
+            // aria2 creates the torrent root folder; the File name box shows
+            // that folder name and is read-only while several files are picked.
+            _torrentPayloadIndex = 0;
+            _torrentPayloadFileName = string.IsNullOrWhiteSpace(_magnetRootFolder) ? "torrent" : _magnetRootFolder;
+            FileNameBox.IsReadOnly = true;
+            SetFileNameFromMagnet(_torrentPayloadFileName);
+            var largestSelected = selected.OrderByDescending(f => f.Length).ThenBy(f => f.Index).First();
+            SetMagnetCategoryAndDir(SanitizeMagnetFileName(largestSelected, "torrent-payload"));
+            MagnetSelectionSummary.Text =
+                $"Selected: {selected.Count:N0} files · {DescribeSize(_magnetSelectedSize)}";
+        }
+        UpdateMagnetResolutionDetail();
+        UpdateResolutionButtons();
+        UpdatePreviewState();
+        RefreshDeleteUnselectedState();
+    }
+
+    private void UpdateMagnetResolutionDetail()
+    {
+        if (_magnetFiles.Count == 0) return;
+
+        var totalBytes = _magnetFiles.Sum(f => Math.Max(f.Length, 0));
+        var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index)).ToList();
+        var selectedBytes = selected.Sum(f => Math.Max(f.Length, 0));
+        var largest = _magnetFiles.OrderByDescending(f => f.Length).ThenBy(f => f.Index).First();
+        var isLargestSelected = selected.Count == 1 && selected[0].Index == largest.Index;
+
+        var detail = ReaDM.Core.Engine.TorrentSelectionSummaryHelper.FormatResolutionDetail(
+            _magnetFiles.Count,
+            totalBytes,
+            selected.Count,
+            selectedBytes,
+            largest.Length,
+            isLargestSelected);
+
+        SetResolutionInfo("Magnet link", detail, selected.Count > 0 ? ResolutionOutcome.Direct : ResolutionOutcome.Ambiguous);
+        ResolutionDetailText.ToolTip = _magnetFiles.Count == 1
+            ? $"1 file ({DescribeSize(totalBytes)}) found in the torrent metadata."
+            : $"{_magnetFiles.Count:N0} files ({DescribeSize(totalBytes)}) found in the torrent metadata.\n\nChecked files are downloaded through aria2c with --select-file. Unchecked files are never requested.";
+    }
+
+    private string SelectedMagnetSummary(IReadOnlyList<TorrentFileInfo>? selected = null)
+    {
+        var files = selected ?? _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index)).OrderBy(f => f.Index).ToList();
+        if (files.Count == 0) return "no files selected";
+        var bytes = files.Sum(f => Math.Max(f.Length, 0));
+        return files.Count == 1 ? DescribeSize(bytes) : $"{files.Count:N0} files · {DescribeSize(bytes)}";
+    }
+
+    private static string SanitizeMagnetFileName(TorrentFileInfo file, string fallback)
+    {
+        var name = file.Path.Replace('/', '\\');
+        name = System.IO.Path.GetFileName(name);
+        if (string.IsNullOrWhiteSpace(name)) return fallback;
+        var sanitized = ReaDM.Core.Organization.DownloadOrganizer.SanitizeFileName(name, fallback);
+        return string.IsNullOrWhiteSpace(sanitized) ? fallback : sanitized;
+    }
+
+    private void SetFileNameFromMagnet(string name)
+    {
+        _programmaticName = true;
+        FileNameBox.Text = name;
+        _programmaticName = false;
+        _derivedName = name;
+        _torrentPayloadFileName = name;
+    }
+
+    private void SetMagnetCategoryAndDir(string fileName)
+    {
+        if (_categoryChanged) return;
+        var detected = DetectOrganizerCategory(fileName);
+        _programmaticCategory = true;
+        CategoryBox.SelectedItem = detected;
+        _programmaticCategory = false;
+        if (!_dirEdited)
+        {
+            SetSaveDirSilently(DefaultDirFor(fileName, detected));
+        }
+    }
     private void SyncTorrentMode()
     {
         var payload = TorrentPayloadOption.IsChecked == true;
         // Only act when the dialog actually has a torrent pending; otherwise
-        // this is a no-op (non-torrent URLs).
-        if (_torrentDescriptorFileName is null) return;
+        // this is a no-op (non-torrent URLs). Magnet links always behave as
+        // payload: the picker is hidden because there is no descriptor.
+        if (_torrentDescriptorFileName is null && !_isMagnet) return;
+        if (_isMagnet)
+        {
+            payload = true;
+            _resolvedStreamType = "torrent";
+        }
         // Persist the preference immediately; the window might close before
         // Start is pressed — we want the choice to survive.
         _settings.TorrentPayloadAsDefault = payload;
@@ -383,6 +1347,7 @@ public partial class FileInfoDialog : Window
         }
         _resolvedStreamType = payload ? "torrent" : null;
         var size = payload ? _torrentPayloadSize : _torrentDescriptorSize;
+        SyncPrivateNotes();
         // Keep category and save-to in step with the picked mode. Payload
         // files classify by payload name (an .iso is Disk Images, never
         // Torrents); a descriptor file is Torrents. Only while the user
@@ -395,7 +1360,7 @@ public partial class FileInfoDialog : Window
             _programmaticCategory = false;
             if (!_dirEdited)
             {
-                SetSaveDirSilently(CategorySaveDir(detected));
+                SetSaveDirSilently(DefaultDirFor(name, detected));
             }
         }
         ProbeText.Text = payload
@@ -407,6 +1372,7 @@ public partial class FileInfoDialog : Window
             : "Saved as the .torrent descriptor file only. No payload is downloaded.";
         UpdatePreviewState();
         UpdateResolutionButtons();
+        UpdateTorrentSeedExistingStatus();
     }
 
     private void PrefillSavedLogin(Uri uri)
@@ -455,12 +1421,19 @@ public partial class FileInfoDialog : Window
     private bool TryDeriveFromUrl(string? urlText)
     {
         var url = urlText?.Trim() ?? "";
+        if (IsPresetBrowserHandledUrl(url))
+        {
+            return false;
+        }
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || !IsSupportedUrl(uri))
         {
             return false;
         }
-        if (string.Equals(_probeTarget, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+        var canonicalTarget = uri.Scheme is "ipfs" or "ipns"
+            ? url
+            : uri.AbsoluteUri;
+        if (string.Equals(_probeTarget, canonicalTarget, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -473,7 +1446,7 @@ public partial class FileInfoDialog : Window
             _browserReferrer = "";
             _captureHost = "";
         }
-        _probeTarget = uri.AbsoluteUri;
+        _probeTarget = canonicalTarget;
         _probe = null;
         _resolvedUrl = null;
         // A new URL invalidates any torrent marking: the next probe answers.
@@ -484,9 +1457,17 @@ public partial class FileInfoDialog : Window
         // A new URL invalidates the provisional eager transfer: discard it (and
         // its partial file) before the next probe can start a fresh one.
         DiscardEager();
-        _derivedName = DownloadManager.ExtractFileName(uri.AbsoluteUri);
+        var extractedFromUrl = DownloadManager.ExtractFileName(canonicalTarget);
+        if (_capture is { Name.Length: > 0 } && string.Equals(url, _presetUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            _derivedName = _capture.Name;
+        }
+        else
+        {
+            _derivedName = extractedFromUrl;
+        }
         PrefillSavedLogin(uri);
-        ConnectionsBox.SelectedItem = _settings.ResolveConnectionsForUrl(uri.AbsoluteUri);
+        ConnectionsBox.SelectedItem = _settings.ResolveConnectionsForUrl(canonicalTarget);
         if (string.IsNullOrWhiteSpace(FileNameBox.Text) || !_userTouchedName)
         {
             _programmaticName = true;
@@ -501,8 +1482,13 @@ public partial class FileInfoDialog : Window
             _programmaticCategory = false;
             if (!_dirEdited)
             {
-                SetSaveDirSilently(CategorySaveDir(detected));
+                SetSaveDirSilently(DefaultDirFor(_derivedName, detected));
             }
+        }
+        if (_capture is { FileSize: > 0 } && string.Equals(url, _presetUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            _probe = new DownloadJournalData { TotalSize = _capture.FileSize };
+            ProbeText.Text = DescribeSize(_capture.FileSize);
         }
         SetResolutionPending();
         return true;
@@ -512,7 +1498,7 @@ public partial class FileInfoDialog : Window
     // with a General lane and no description (both finalized on adoption).
     private Result? ComposeProvisional()
     {
-        var urlText = UrlBox.Text.Trim();
+        var urlText = GetUrlBoxText().Trim();
         if (!Uri.TryCreate(urlText, UriKind.Absolute, out var uri)
             || !IsSupportedUrl(uri))
         {
@@ -534,7 +1520,7 @@ public partial class FileInfoDialog : Window
             UseAuth ? AuthPassBox.Password : "",
             false, "General",
             _browserReferrer, _browserCookies, EffectiveUserAgent,
-            "", null, null, _probeContentType);
+            "", _resolvedStreamType, null, _probeContentType);
     }
 
     private void TryStartEager()
@@ -542,7 +1528,7 @@ public partial class FileInfoDialog : Window
         // No eager transfer before the resolver verified what this URL
         // downloads. An eager row for an unverified landing page would
         // download the 86 KB HTML, not the resource the user wants.
-        if (!_resolutionOk) return;
+        if (!_resolutionOk || _isMegaFolder) return;
         if (!_eagerEnabled || EagerStartHook is null || EagerRow is not null) return;
         if (ComposeProvisional() is not { } provisional) return;
         var row = EagerStartHook(provisional);
@@ -663,6 +1649,13 @@ public partial class FileInfoDialog : Window
 
     private void SetResolutionPending()
     {
+        CancelMagnetProbe();
+        _isMegaFolder = false;
+        _megaFolderZip = false;
+        _megaFolderLink = null;
+        _megaRootName = "";
+        _megaCandidates = Array.Empty<DownloadCandidate>();
+        FilesListTitle?.SetResourceReference(TextBlock.TextProperty, "loc.files-in-this-torrent");
         ResolutionStateText.Text = "Identifying the actual downloadable file…";
         ResolutionStateText.Foreground = (Brush)FindResource("TextSecondaryBrush");
         ResolutionDetailText.Text = "";
@@ -670,11 +1663,99 @@ public partial class FileInfoDialog : Window
         ResolutionTextPanel.Visibility = Visibility.Visible;
         CandidatesBox.Visibility = Visibility.Collapsed;
         TorrentPickerBorder.Visibility = Visibility.Collapsed;
-        ResolutionActions.Visibility = Visibility.Collapsed;
+        MagnetFilesBorder.Visibility = Visibility.Collapsed;
+        ResolutionActions.Visibility = Visibility.Visible;
+        CancelProbeButton.Visibility = Visibility.Visible;
+        FallbackButton.Visibility = Visibility.Visible;
+        RetryButton.Visibility = Visibility.Collapsed;
+        KeepWaitingButton.Visibility = Visibility.Collapsed;
         ProbeText.Text = "resolving…";
         ProbeText.ToolTip = null;
         ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
         UpdateResolutionButtons();
+    }
+
+    private void ApplyStagedCapture(CaptureItem capture, string? presetUrl)
+    {
+        var rawUrl = presetUrl?.Trim() ?? "";
+        var fallbackName = Path.GetFileName(_stagedPath) ?? "download";
+        ApplyPreResolvedCapture(
+            capture,
+            rawUrl,
+            resolvedUrl: rawUrl,
+            fallbackName: fallbackName,
+            probeLabel: $"{DescribeSize(_stagedSize)} (ready)",
+            detailText: $"File ready to save ({DescribeSize(_stagedSize)})",
+            streamLabel: "Telegram Web download");
+    }
+
+    private void ApplyBrowserStreamCapture(CaptureItem capture, string? presetUrl)
+    {
+        var rawUrl = presetUrl?.Trim() ?? "";
+        _resolvedStreamType = "browser-stream";
+        _probeContentType = string.IsNullOrWhiteSpace(capture.Mime) ? null : capture.Mime;
+        _probe = capture.FileSize > 0 ? new DownloadJournalData { TotalSize = capture.FileSize } : null;
+        ConnectionsBox.SelectedItem = 1;
+        var sizeLabel = capture.FileSize > 0 ? DescribeSize(capture.FileSize) : "streaming";
+        var detail = capture.FileSize > 0
+            ? $"Browser stream ready ({DescribeSize(capture.FileSize)})"
+            : "Browser stream ready to download";
+        ApplyPreResolvedCapture(
+            capture,
+            rawUrl,
+            resolvedUrl: _bridgeUrl ?? rawUrl,
+            fallbackName: DownloadManager.ExtractFileName(rawUrl),
+            probeLabel: sizeLabel,
+            detailText: detail,
+            streamLabel: "Telegram Web stream");
+    }
+
+    private void ApplyPreResolvedCapture(
+        CaptureItem capture,
+        string rawUrl,
+        string resolvedUrl,
+        string fallbackName,
+        string probeLabel,
+        string detailText,
+        string streamLabel)
+    {
+        _probeTarget = rawUrl;
+        _resolvedUrl = resolvedUrl;
+        _resolutionOk = true;
+        _pendingProbe = false;
+        _derivedName = !string.IsNullOrWhiteSpace(capture.Name)
+            ? capture.Name
+            : fallbackName;
+
+        _programmaticName = true;
+        FileNameBox.Text = _derivedName;
+        _programmaticName = false;
+
+        var detected = DetectOrganizerCategory(_derivedName);
+        _programmaticCategory = true;
+        CategoryBox.SelectedItem = detected;
+        _programmaticCategory = false;
+        SetSaveDirSilently(DefaultDirFor(_derivedName, detected));
+
+        ProbeText.Text = probeLabel;
+        ProbeText.Foreground = (Brush)FindResource("AccentBrush");
+
+        ResolutionActions.Visibility = Visibility.Collapsed;
+        TorrentPickerBorder.Visibility = Visibility.Collapsed;
+        MagnetFilesBorder.Visibility = Visibility.Collapsed;
+        var sourceTitle = string.Equals(capture.Source, "whatsapp", StringComparison.OrdinalIgnoreCase)
+            || capture.Url.Contains("whatsapp", StringComparison.OrdinalIgnoreCase)
+            || capture.Referrer.Contains("whatsapp", StringComparison.OrdinalIgnoreCase)
+            ? "WhatsApp Web media"
+            : (string.Equals(capture.Source, "telegram", StringComparison.OrdinalIgnoreCase)
+                || capture.Url.Contains("telegram", StringComparison.OrdinalIgnoreCase)
+                || capture.Referrer.Contains("telegram", StringComparison.OrdinalIgnoreCase)
+                ? streamLabel
+                : "Browser download");
+        SetResolutionInfo(sourceTitle, detailText, ResolutionOutcome.Direct);
+        UpdateResolutionButtons();
+        UpdatePreviewState();
+        UpdateAudioOnlyVisibility();
     }
 
     private void SetResolutionInfo(string state, string detail, ResolutionOutcome outcome)
@@ -703,6 +1784,22 @@ public partial class FileInfoDialog : Window
 
     private void ApplyResolution(DownloadResolution resolution)
     {
+        // A new resolution supersedes any stale torrent/magnet/mega state. Branches
+        // below re-enable what they need.
+        _isMagnet = false;
+        _magnetIsPrivate = false;
+        _isMegaFolder = false;
+        _megaFolderZip = false;
+        _megaFolderLink = null;
+        _megaRootName = "";
+        _megaCandidates = Array.Empty<DownloadCandidate>();
+        FilesListTitle?.SetResourceReference(TextBlock.TextProperty, "loc.files-in-this-torrent");
+        _metalinkMirrors = resolution.MetalinkMirrors;
+        _metalinkSha256 = resolution.MetalinkHashSha256;
+            MagnetPrivateNote.Visibility = Visibility.Collapsed;
+            TorrentPrivateNote.Visibility = Visibility.Collapsed;
+        MagnetFilesBorder.Visibility = Visibility.Collapsed;
+        FileNameBox.IsReadOnly = false;
         switch (resolution.Kind)
         {
             case DownloadResolutionKind.Direct:
@@ -716,10 +1813,66 @@ public partial class FileInfoDialog : Window
                 ResolutionActions.Visibility = Visibility.Collapsed;
                 if (resolution.IsTorrent)
                 {
-                    // A .torrent URL can legitimately be downloaded two ways:
-                    // the payload via aria2c (the default), or the descriptor
-                    // itself as a small plain-HTTP file. Persist the choice
-                    // so the user's pick survives across torrent links.
+                    // A .torrent URL (or a magnet) carries torrent payload
+                    // metadata. A magnet also carries a magnet URI as the URL —
+                    // there is no separate descriptor artifact, so the
+                    // payload/descriptor chooser is hidden and payload mode
+                    // is forced.
+                    _isMagnet = resolution.IsMagnet;
+                    if (_isMagnet)
+                    {
+                        _torrentDescriptorFileName = null;
+                        _resolvedStreamType = "torrent"; // no .torrent fallback; route through BitTorrent
+                        _torrentPayloadFileName = resolution.PayloadName
+                            ?? DownloadManager.ExtractFileName(resolution.FinalUrl);
+                        _torrentDescriptorSize = -1; // no descriptor artifact
+                        _torrentPayloadSize = resolution.PayloadSize;
+                        _torrentPayloadIndex = resolution.PayloadIndex > 0 ? resolution.PayloadIndex : 1;
+                        TorrentPickerBorder.Visibility = Visibility.Collapsed;
+                        // Reset the per-magnet selection state and ask the swarm
+                        // for the file list. The row is not startable until at
+                        // least one file is checked.
+                        _magnetFiles = Array.Empty<TorrentFileInfo>();
+                        _magnetRawName = "";
+                        _removeUnselectedArmed = false;
+                        MagnetRemoveUnselectedCheck.IsChecked = false;
+                        MagnetRemoveUnselectedCheck.Visibility = Visibility.Collapsed;
+                        MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+            _magnetIsPrivate = false;
+            MagnetPrivateNote.Visibility = Visibility.Collapsed;
+            TorrentPrivateNote.Visibility = Visibility.Collapsed;
+                        _magnetSelectedIndices.Clear();
+                        _magnetSelectedSize = -1;
+                        _magnetRootFolder = "";
+                        MagnetFilesPanel.Children.Clear();
+                        MagnetFilesHint.Text = "Fetching the file list from peers…";
+                        MagnetFilesHint.ToolTip = "aria2 fetches only the metadata dictionary (a few KB), not the payload.";
+                        MagnetSelectionSummary.Text = "";
+                        MagnetLargestButton.IsEnabled = false;
+                        MagnetSelectAllButton.IsEnabled = false;
+                        MagnetSelectNoneButton.IsEnabled = false;
+                        MagnetFilesBorder.Visibility = Visibility.Visible;
+                        _resolutionOk = false;
+                        var magnetDetail = string.IsNullOrWhiteSpace(_torrentPayloadFileName)
+                            ? "Magnet link"
+                            : _torrentPayloadFileName;
+                        SetResolutionInfo("Magnet link", magnetDetail + " · fetching file list…", ResolutionOutcome.Direct);
+                        ResolutionDetailText.ToolTip =
+                            magnetDetail + "\n\nMetadata (file list, sizes, checksums) is fetched from the swarm — direct HTTP probing does not work for magnet links.";
+                        ProbeText.ToolTip = null;
+                        ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+                        ProbeText.Text = "magnet · fetching file list · aria2c";
+                        CancelMagnetProbe();
+                        _magnetProbeCts = new CancellationTokenSource();
+                        StartMagnetProbeTimers(_probeTick);
+                        _ = ProbeMagnetMetadataAsync(_probeTick, _magnetProbeCts);
+                        break;
+                    }
+                    // .torrent preview from the resolution path may reveal
+                    // Private=i1e; thread it so the payload row is blocked
+                    // from DHT/PEX/LPD and injected trackers too.
+                    _magnetIsPrivate = resolution.IsPrivateTorrent;
+                    SyncPrivateNotes();
                     _torrentDescriptorFileName = resolution.FileName
                         ?? DownloadManager.ExtractFileName(resolution.FinalUrl);
                     _torrentPayloadFileName = resolution.PayloadName is { Length: > 0 } pName
@@ -753,9 +1906,20 @@ public partial class FileInfoDialog : Window
                     SyncTorrentMode();
                     break;
                 }
+                if (MegaClient.IsMegaFileUrl(resolution.FinalUrl))
+                {
+                    _resolvedStreamType = "mega";
+                }
                 if (resolution.Kind == DownloadResolutionKind.LandingResolved)
                 {
-                    SetResolutionInfo("Landing page resolved", $"→ {resolution.FinalUrl}", ResolutionOutcome.Direct);
+                    var label = resolution.IsMetalink
+                        ? (resolution.Diagnostic ?? "Metalink swarm resolved")
+                        : (resolution.IsIpfs
+                            ? (resolution.Diagnostic ?? "IPFS content resolved")
+                            : (resolution.Diagnostic?.StartsWith("Cloud storage", StringComparison.OrdinalIgnoreCase) == true
+                                ? resolution.Diagnostic
+                                : "Landing page resolved"));
+                    SetResolutionInfo(label, $"→ {resolution.FinalUrl}", ResolutionOutcome.Direct);
                 }
                 else if (!string.Equals(resolution.FinalUrl, _probeTarget, StringComparison.OrdinalIgnoreCase))
                 {
@@ -770,6 +1934,14 @@ public partial class FileInfoDialog : Window
             }
             case DownloadResolutionKind.Ambiguous:
             {
+                if (Uri.TryCreate(_probeTarget, UriKind.Absolute, out var megaUri)
+                    && MegaClient.TryParseMegaUrl(megaUri, out var megaLink)
+                    && megaLink.IsFolder
+                    && (resolution.Candidates.Count > 1 || (megaLink.AsZip && resolution.Candidates.Count == 1)))
+                {
+                    ApplyMegaFolderResolution(resolution, megaLink);
+                    break;
+                }
                 _probe = null;
                 _resolvedUrl = null;
                 _resolutionOk = false;
@@ -804,15 +1976,39 @@ public partial class FileInfoDialog : Window
                 return;
             case DownloadResolutionKind.Failed:
             default:
-                _probe = null;
-                _resolvedUrl = null;
-                _resolutionOk = false;
-                SetResolutionError("Resolution failed", resolution.Diagnostic);
-                ProbeText.Text = "not resolved";
-                ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+                if (_capture is { Name.Length: > 0 }
+                    && !string.IsNullOrWhiteSpace(Path.GetExtension(_capture.Name))
+                    && string.Equals(_probeTarget, _presetUrl, StringComparison.OrdinalIgnoreCase))
+                {
+                    _resolvedUrl = _probeTarget;
+                    _resolutionOk = true;
+                    if (_capture.FileSize > 0)
+                    {
+                        _probe = new DownloadJournalData { TotalSize = _capture.FileSize };
+                        ProbeText.Text = DescribeSize(_capture.FileSize);
+                        ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+                        SetResolutionInfo("Browser download", $"File ready to download ({DescribeSize(_capture.FileSize)})", ResolutionOutcome.Direct);
+                    }
+                    else
+                    {
+                        ProbeText.Text = "ready";
+                        ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+                        SetResolutionInfo("Browser download", "Link captured from browser", ResolutionOutcome.Direct);
+                    }
+                }
+                else
+                {
+                    _probe = null;
+                    _resolvedUrl = null;
+                    _resolutionOk = false;
+                    SetResolutionError("Resolution failed", resolution.Diagnostic);
+                    ProbeText.Text = "not resolved";
+                    ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+                }
                 break;
         }
         UpdateResolutionButtons();
+        UpdateAudioOnlyVisibility();
     }
 
     private static string DirectDetail(DownloadResolution resolution)
@@ -869,7 +2065,7 @@ public partial class FileInfoDialog : Window
             _programmaticCategory = false;
             if (!_dirEdited)
             {
-                SetSaveDirSilently(CategorySaveDir(detected));
+                SetSaveDirSilently(DefaultDirFor(name, detected));
             }
         }
     }
@@ -883,10 +2079,322 @@ public partial class FileInfoDialog : Window
         CandidatesBox.Visibility = Visibility.Visible;
     }
 
+    private string CurrentSaveDir()
+        => string.IsNullOrWhiteSpace(SaveDirBox.Text)
+            ? CategorySaveDir((CategoryBox.SelectedItem as string) ?? "General")
+            : SaveDirBox.Text.Trim();
+
+    private void SyncPrivateNotes()
+    {
+        MagnetPrivateNote.Visibility = _isMagnet && _magnetIsPrivate ? Visibility.Visible : Visibility.Collapsed;
+        TorrentPrivateNote.Visibility = !_isMagnet && _magnetIsPrivate && _resolvedStreamType == "torrent" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshDeleteUnselectedState()
+    {
+        _suppressRemoveUnselectedHandler = true;
+        try {
+        var unselected = _magnetFiles
+            .Where(f => !_magnetSelectedIndices.Contains(f.Index))
+            .OrderBy(f => f.Index)
+            .ToList();
+
+        var torrentVisible = _isMagnet && _magnetFiles.Count > 0;
+        if (_magnetIsPrivate)
+        {
+            MagnetPrivateNote.Visibility = torrentVisible ? Visibility.Visible : Visibility.Collapsed;
+            TorrentPrivateNote.Visibility = !_isMagnet && _resolvedStreamType == "torrent" ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else
+        {
+            MagnetPrivateNote.Visibility = Visibility.Collapsed;
+            TorrentPrivateNote.Visibility = Visibility.Collapsed;
+        }
+        MagnetPieceNote.Visibility = torrentVisible ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!torrentVisible || unselected.Count == 0)
+        {
+            MagnetRemoveUnselectedCheck.IsChecked = false;
+            MagnetRemoveUnselectedCheck.IsEnabled = false;
+            MagnetRemoveUnselectedCheck.Visibility = Visibility.Collapsed;
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+            _removeUnselectedArmed = false;
+            return;
+        }
+
+        // aria2 names the torrent's root folder from the metadata's `name`.
+        // If that name needs filesystem sanitization the ReaDM effective root
+        // and aria2's actual layout diverge — the guard cannot cover it, so
+        // the option is not offered.
+        var sanitized = _magnetRootFolder;
+        var rawSafe = _magnetRawName.Length > 0 && _magnetRawName == sanitized;
+        MagnetRemoveUnselectedCheck.Visibility = Visibility.Visible;
+        MagnetRemoveUnselectedCheck.Content =
+            $"Delete {unselected.Count} unselected file{(unselected.Count == 1 ? "" : "s")} ({DescribeSize(unselected.Sum(f => Math.Max(f.Length, 0)))}) when this torrent finishes";
+        MagnetRemoveUnselectedCheck.IsEnabled = rawSafe;
+        if (!rawSafe)
+        {
+            MagnetRemoveUnselectedCheck.IsChecked = false;
+            _removeUnselectedArmed = false;
+            MagnetRemoveUnselectedStatus.Text = "Not offered: this torrent's metadata name is not filesystem-safe.";
+            MagnetRemoveUnselectedStatus.Foreground = (Brush)FindResource("AmberBrush");
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (_removeUnselectedArmed)
+        {
+            var count = unselected.Count;
+            MagnetRemoveUnselectedStatus.Text =
+                $"Enabled for this torrent: when it finishes, ReaDM will delete {count} unselected file{(count == 1 ? "" : "s")}.";
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            MagnetRemoveUnselectedCheck.IsChecked = false;
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+        }
+        }
+        finally { _suppressRemoveUnselectedHandler = false; }
+    }
+
+    private void OnMagnetRemoveUnselectedUnchecked(object sender, RoutedEventArgs e)
+    {
+        if (_suppressRemoveUnselectedHandler) return;
+        _removeUnselectedArmed = false;
+        MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnMagnetRemoveUnselectedChecked(object sender, RoutedEventArgs e)
+    {
+        if (_suppressRemoveUnselectedHandler) return;
+        var checkBox = (CheckBox)sender;
+
+        // Guard before even offering the confirmation.
+        var isMulti = _magnetFiles.Count > 1;
+        var effectiveRoot = isMulti
+            ? Path.Combine(CurrentSaveDir(), _magnetRootFolder)
+            : CurrentSaveDir();
+        var result = ReaDM.Core.Engine.TorrentUnselectedFileGuard.Evaluate(
+            effectiveRoot, _magnetFiles, _magnetSelectedIndices);
+        if (!result.Ok)
+        {
+            _suppressRemoveUnselectedHandler = true;
+            checkBox.IsChecked = false;
+            _suppressRemoveUnselectedHandler = false;
+            _removeUnselectedArmed = false;
+            MagnetRemoveUnselectedStatus.Text = result.Diagnostic;
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var count = result.UnselectedCount;
+        var sizeText = DescribeSize(result.UnselectedBytes);
+        var answer = MessageBox.Show(this,
+            Strings.Format("delete-unselected-files-confirm",
+                ReaDM.Core.Engine.TorrentWarningCopyHelper.FormatDeleteUnselectedFilesWarning(count, sizeText)),
+            Strings.Get("delete-unselected-files-title"),
+            MessageBoxButton.OKCancel,
+            MessageBoxImage.Warning,
+            MessageBoxResult.Cancel);
+        if (answer != MessageBoxResult.OK)
+        {
+            _suppressRemoveUnselectedHandler = true;
+            checkBox.IsChecked = false;
+            _suppressRemoveUnselectedHandler = false;
+            _removeUnselectedArmed = false;
+            MagnetRemoveUnselectedStatus.Text = "Destructive option not enabled.";
+            MagnetRemoveUnselectedStatus.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _removeUnselectedArmed = true;
+        MagnetRemoveUnselectedStatus.Text = $"Enabled for this torrent: {count} file{(count == 1 ? "" : "s")} ({sizeText}) will be deleted when it completes.";
+        MagnetRemoveUnselectedStatus.Visibility = Visibility.Visible;
+    }
+
+    private bool _magnetPreflightBlockShown;
+
+    private ReaDM.Core.Engine.SeedExistingValidationResult? _seedExistingValidation;
+    private bool _seedExistingPreviewLoading;
+
+    // ---- TASK 0.60 (Feature F19 / C4): seed existing files -----------------
+    private TorrentPreviewResult? _seedExistingPreview;
+
+    // Current payload preview for the seed-existing validation. Magnets
+    // synthesize it from the resolved file list; .torrent HTTP links re-read
+    // the descriptor once (cheap, cached) on demand.
+    private TorrentPreviewResult? CurrentTorrentPayloadPreview()
+    {
+        if (_isMagnet)
+        {
+            if (_magnetFiles.Count == 0)
+            {
+                return null;
+            }
+
+            return new TorrentPreviewResult
+            {
+                Available = true,
+                Name = _magnetRawName ?? "torrent",
+                Files = _magnetFiles,
+                TotalSize = _magnetFiles.Sum(f => Math.Max(0, f.Length)),
+                MultiFile = _magnetFiles.Count > 1,
+                Private = _magnetIsPrivate
+            };
+        }
+
+        return _seedExistingPreview;
+    }
+
+    private void OnTorrentSeedExistingChanged(object sender, RoutedEventArgs e) => UpdateTorrentSeedExistingStatus();
+
+    private async Task LoadSeedExistingPreviewAsync(string url)
+    {
+        try
+        {
+            _seedExistingPreview = await TorrentPreview.FetchAsync(ProbeClient(), url, TorrentPreview.MaxTorrentBytes).ConfigureAwait(false);
+        }
+        catch
+        {
+            _seedExistingPreview = new TorrentPreviewResult { Available = false, Error = "could not read the torrent metadata" };
+        }
+        finally
+        {
+            _seedExistingPreviewLoading = false;
+        }
+
+        _ = Dispatcher.BeginInvoke(new Action(UpdateTorrentSeedExistingStatus));
+    }
+
+    // Chat-faithful seed-existing status rendering. The panel only shows
+    // for payload torrents (.torrent payload mode or resolved magnets).
+    private void UpdateTorrentSeedExistingStatus()
+    {
+        if (TorrentSeedExistingPanel is null || TorrentSeedExistingFilesCheck is null || TorrentSeedExistingStatusText is null) return;
+        if (_seedExistingUpdating) { UpdateResolutionButtons(); return; }
+        _seedExistingUpdating = true;
+        try
+        {
+            var isPayloadTorrent = string.Equals(_resolvedStreamType, "torrent", StringComparison.OrdinalIgnoreCase);
+            TorrentSeedExistingPanel.Visibility = isPayloadTorrent ? Visibility.Visible : Visibility.Collapsed;
+            if (!isPayloadTorrent)
+            {
+                if (TorrentSeedExistingFilesCheck.IsChecked == true)
+                {
+                    TorrentSeedExistingFilesCheck.IsChecked = false;
+                }
+
+                TorrentSeedExistingStatusText.Text = "";
+                AutomationProperties.SetName(TorrentSeedExistingStatusText, "Seed existing files status");
+                _seedExistingValidation = null;
+                return;
+            }
+
+            var isChecked = TorrentSeedExistingFilesCheck.IsChecked == true;
+            if (!isChecked)
+            {
+                TorrentSeedExistingStatusText.Text = "";
+                AutomationProperties.SetName(TorrentSeedExistingStatusText, "Seed existing files status");
+                TorrentSeedExistingStatusText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+                _seedExistingValidation = null;
+                return;
+            }
+
+            var saveDir = (SaveDirBox.Text ?? "").Trim();
+            var preview = CurrentTorrentPayloadPreview();
+            if (preview is null)
+            {
+                if (!_isMagnet && _probeTarget is string url && !_seedExistingPreviewLoading)
+                {
+                    _seedExistingPreviewLoading = true;
+                    TorrentSeedExistingStatusText.Text = "Reading the torrent metadata...";
+                    AutomationProperties.SetName(TorrentSeedExistingStatusText, TorrentSeedExistingStatusText.Text);
+                    _seedExistingValidation = null;
+                    UpdateResolutionButtons();
+                    _ = LoadSeedExistingPreviewAsync(url);
+                    return;
+                }
+
+                TorrentSeedExistingStatusText.Text = "Fetching the torrent metadata...";
+                AutomationProperties.SetName(TorrentSeedExistingStatusText, TorrentSeedExistingStatusText.Text);
+                _seedExistingValidation = null;
+                return;
+            }
+
+            IReadOnlyList<int>? selected = _isMagnet && _magnetSelectedIndices.Count > 0 ? _magnetSelectedIndices.ToList() : null;
+            var result = ReaDM.Core.Engine.TorrentSeedExistingService.ValidateExistingPayload(preview, saveDir, selected);
+            _seedExistingValidation = result;
+            string text;
+            if (result.IsValid)
+            {
+                text = $"Found {result.MatchedFileCount}/{result.TotalFileCount} existing file(s) ({DescribeSize(result.MatchedBytes)}). ReaDM will run check-integrity=true hash verification before seeding (bt-seed-unverified is never used).";
+                TorrentSeedExistingStatusText.Foreground = (Brush)FindResource("EmeraldBrush");
+            }
+            else
+            {
+                text = result.ErrorMessage ?? "No matching payload files found.";
+                TorrentSeedExistingStatusText.Foreground = (Brush)FindResource("ErrorTextBrush");
+            }
+
+            TorrentSeedExistingStatusText.Text = text;
+            AutomationProperties.SetName(TorrentSeedExistingStatusText, text);
+        }
+        finally
+        {
+            _seedExistingUpdating = false;
+        }
+
+        UpdateResolutionButtons();
+    }
+
+    private bool _seedExistingUpdating;
+
     private void UpdateResolutionButtons()
     {
-        StartButton.IsEnabled = _resolutionOk;
-        LaterButton.IsEnabled = _resolutionOk;
+        var preflightError = _isMagnet ? MagnetPreflightError() : null;
+        var magnetOk = !_isMagnet || preflightError is null;
+        // TASK 0.60 (Feature F19 / C4): seed-existing validation blocks
+        // Start (and Add Later) whenever the operator armed the flow but
+        // the Save-to folder does not hold the expected bytes.
+        var seedExistingBlock = TorrentSeedExistingFilesCheck?.IsChecked == true
+            && string.Equals(_resolvedStreamType, "torrent", StringComparison.OrdinalIgnoreCase)
+            && _seedExistingValidation is not { IsValid: true };
+        StartButton.IsEnabled = _resolutionOk && magnetOk && !seedExistingBlock;
+        LaterButton.IsEnabled = _resolutionOk && magnetOk && !seedExistingBlock;
+        if (!_isMagnet || !_resolutionOk)
+        {
+            _magnetPreflightBlockShown = false;
+            return;
+        }
+        if (preflightError is { } reason)
+        {
+            // D-024: a disabled Start must always explain itself. Surface the
+            // preflight diagnostic in the summary, its tooltip and the inline
+            // hint whenever it becomes non-null.
+            MagnetSelectionSummary.Text = reason;
+            MagnetSelectionSummary.ToolTip = reason;
+            MagnetSelectionSummary.Foreground = (Brush)FindResource("ErrorTextBrush");
+            SetInlineHint(reason);
+            _magnetPreflightBlockShown = true;
+            return;
+        }
+        if (_magnetPreflightBlockShown && _magnetFiles.Count > 0)
+        {
+            // The block cleared: put the truthful success surface back instead
+            // of leaving a stale "Cannot start yet" message in place.
+            _magnetPreflightBlockShown = false;
+            var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index))
+                .OrderBy(f => f.Index).ToList();
+            if (selected.Count == 0) return;
+            var total = selected.Sum(f => Math.Max(f.Length, 0));
+            UpdateMagnetResolutionDetail();
+            MagnetSelectionSummary.Text = selected.Count == 1
+                ? $"Selected: {selected[0].Path} · {DescribeSize(selected[0].Length)}"
+                : $"Selected: {selected.Count:N0} files · {DescribeSize(total)}";
+            MagnetSelectionSummary.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            MagnetSelectionSummary.ToolTip = null;
+        }
     }
 
     private void OnCandidateSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -925,7 +2433,7 @@ public partial class FileInfoDialog : Window
 
     private void OnRetryResolution(object sender, RoutedEventArgs e)
     {
-        if (Uri.TryCreate(UrlBox.Text, UriKind.Absolute, out var uri) && IsSupportedUrl(uri))
+        if (Uri.TryCreate(GetUrlBoxText(), UriKind.Absolute, out var uri) && IsSupportedUrl(uri))
         {
             if (string.Equals(_probeTarget, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
             {
@@ -934,7 +2442,7 @@ public partial class FileInfoDialog : Window
                 BeginProbe();
                 return;
             }
-            if (TryDeriveFromUrl(UrlBox.Text))
+            if (TryDeriveFromUrl(GetUrlBoxText()))
             {
                 BeginProbe();
             }
@@ -943,7 +2451,7 @@ public partial class FileInfoDialog : Window
 
     private void OnDownloadPageAnyway(object sender, RoutedEventArgs e)
     {
-        var raw = UrlBox.Text?.Trim() ?? "";
+        var raw = GetUrlBoxText()?.Trim() ?? "";
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) || !IsSupportedUrl(uri))
         {
             SetResolutionError("Cannot queue the page", "Enter a valid http(s) or ftp URL.");
@@ -964,11 +2472,58 @@ public partial class FileInfoDialog : Window
         TryStartEager();
     }
 
+    private void OnCancelProbe(object sender, RoutedEventArgs e)
+    {
+        ++_probeTick;
+        try { _magnetProbeCts?.Cancel(); } catch { }
+        try { _probeCts.Cancel(); } catch { }
+        SetResolutionError("Probe cancelled", "Probe was cancelled by user. Click 'Queue unverified' to download anyway, or Retry.");
+        ResolutionActions.Visibility = Visibility.Visible;
+        FallbackButton.Visibility = Visibility.Visible;
+        RetryButton.Visibility = Visibility.Visible;
+        CancelProbeButton.Visibility = Visibility.Collapsed;
+        UpdateResolutionButtons();
+    }
+
+    private void OnPasteUrl(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Clipboard.ContainsText())
+            {
+                var text = Clipboard.GetText()?.Trim();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    UrlBox.Text = text;
+                    if (_editableUrlTextBox is not null) _editableUrlTextBox.Text = text;
+                    if (TryDeriveFromUrl(text))
+                    {
+                        BeginProbe();
+                    }
+                }
+            }
+        }
+        catch { }
+    }
+
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
+        // The body scrolls, so the window can keep a stable, resizable height
+        // instead of growing until a tall magnet form runs off a short monitor.
+        // Cap the initial height to the current monitor's work area; the user
+        // can still resize down to MinHeight and scroll the body.
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            var work = WindowWorkArea.WorkAreaDips(hwnd);
+            var maxHeight = Math.Max(MinHeight, work.Height - 20);
+            if (Height > maxHeight) Height = maxHeight;
+        }
+        RootLayout.UpdateLayout();
         // Clamp before first paint: the dialog must never appear partially
-        // off-screen on a monitor edge or taskbar.
-        WindowWorkArea.ClampIntoView(this, RootLayout, 520);
+        // off-screen on a monitor edge or taskbar. Use the real window width;
+        // a narrower value mis-centres the 620px dialog near a monitor edge.
+        WindowWorkArea.ClampIntoView(this, RootLayout, double.IsNaN(Width) ? 620 : Width);
     }
 
     private void DescribeProbe(DownloadJournalData probe)
@@ -997,7 +2552,8 @@ public partial class FileInfoDialog : Window
 
     private const string TorrentExtension = ".torrent";
 
-    private static bool IsSupportedUrl(Uri uri) => uri.Scheme is "http" or "https" or "ftp";
+    private static bool IsSupportedUrl(Uri uri)
+        => uri.Scheme is "http" or "https" or "ftp" or "magnet" or "ipfs" or "ipns" or "metalink" or "metalink4" or "blob";
 
     // Trailing '/' marks an FTP directory URL. A query or fragment does not
     // make the directory request different, and no guess is made for URLs
@@ -1021,17 +2577,20 @@ public partial class FileInfoDialog : Window
             // metadata size cap.
             PreviewButton.IsEnabled = TorrentPreview.IsPreviewable(
                 previewableTarget, _probe?.TotalSize ?? -1);
+            PreviewButton.Visibility = PreviewButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             return;
         }
         if (TarLikeExtensions.Contains(ext))
         {
             PreviewButton.IsEnabled = previewableTarget && _probe is not null
                                       && TarPreview.IsPreviewable(true, _probe.AcceptRanges, _probe.TotalSize);
+            PreviewButton.Visibility = PreviewButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             return;
         }
         PreviewButton.IsEnabled = previewableTarget
                                   && _probe is { AcceptRanges: true, TotalSize: >= 22 }
                                   && ZipLikeExtensions.Contains(ext);
+        PreviewButton.Visibility = PreviewButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string CurrentName()
@@ -1186,16 +2745,66 @@ public partial class FileInfoDialog : Window
 
     private void CloseWithMode(bool startNow)
     {
-        var rawUrl = UrlBox.Text?.Trim() ?? "";
+        // TASK 0.60 (Feature F19 / C4): defense in depth. When the operator
+        // armed the seed-existing flow, Start/Add Later are refused unless
+        // the Save-to folder provably holds the expected payload bytes.
+        if (TorrentSeedExistingFilesCheck?.IsChecked == true
+            && string.Equals(_resolvedStreamType, "torrent", StringComparison.OrdinalIgnoreCase))
+        {
+            var preview = CurrentTorrentPayloadPreview();
+            var saveDir = (SaveDirBox.Text ?? "").Trim();
+            var selected = _isMagnet && _magnetSelectedIndices.Count > 0 ? _magnetSelectedIndices.ToList() : null;
+            var result = preview is null
+                ? null
+                : ReaDM.Core.Engine.TorrentSeedExistingService.ValidateExistingPayload(preview, saveDir, selected);
+            if (result is not { IsValid: true })
+            {
+                var text = result?.ErrorMessage ?? "Fetching the torrent metadata...";
+                TorrentSeedExistingStatusText.Text = text;
+                AutomationProperties.SetName(TorrentSeedExistingStatusText, text);
+                TorrentSeedExistingStatusText.Foreground = (Brush)FindResource("ErrorTextBrush");
+                SetInlineHint(text);
+                UpdateResolutionButtons();
+                return;
+            }
+
+            _seedExistingValidation = result;
+        }
+
+        var rawUrl = GetUrlBoxText()?.Trim() ?? "";
         if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri)
             || !IsSupportedUrl(uri))
         {
             SetInlineHint("Enter a valid http(s) or ftp URL before starting.");
             return;
         }
+        if (!TryGetFreshUrl(out _))
+        {
+            // The user pasted/typed a different URL without tabbing away or
+            // pressing Refresh. Never act on the stale probe: resolve the new
+            // URL now and require one more Start click.
+            var started = TryDeriveFromUrl(rawUrl);
+            if (started) BeginProbe();
+            SetInlineHint(started
+                ? "URL changed — ReaDM is re-resolving the new link. Review the refreshed file list, then press Start again."
+                : "URL changed — enter a valid link or press Refresh before starting.");
+            return;
+        }
         if (!_resolutionOk)
         {
             SetInlineHint("ReaDM has not verified this URL yet — resolve it (or pick a candidate / “Page anyway”) first.");
+            return;
+        }
+        if (_isMagnet && MagnetPreflightError() is { } preflightError)
+        {
+            MagnetSelectionSummary.Text = preflightError;
+            MagnetSelectionSummary.ToolTip = preflightError;
+            MagnetSelectionSummary.Foreground = (Brush)FindResource("ErrorTextBrush");
+            ProbeText.Text = "preflight blocked";
+            ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+            StartButton.IsEnabled = false;
+            LaterButton.IsEnabled = false;
+            SetInlineHint(preflightError);
             return;
         }
         var finalUrl = _resolvedUrl ?? uri.AbsoluteUri;
@@ -1225,16 +2834,17 @@ public partial class FileInfoDialog : Window
 
     public bool TryGetResult(out Result result)
     {
-        var original = UrlBox.Text.Trim();
+        var original = GetUrlBoxText().Trim();
         if (DialogResult != true
             || !_resolutionOk
-            || !Uri.TryCreate(original, UriKind.Absolute, out var uri)
-            || !IsSupportedUrl(uri))
+            || _isMagnet && MagnetPreflightError() is not null
+            || !TryGetFreshUrl(out var uri))
         {
             result = null!;
             return false;
         }
-        var finalUrl = _resolvedUrl ?? original;
+        var isBrowserStreamPreset = _isBrowserStream && IsPresetBrowserHandledUrl(original);
+        var finalUrl = isBrowserStreamPreset ? (_bridgeUrl ?? _resolvedUrl ?? original) : (_resolvedUrl ?? original);
         var name = FileNameBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(name)) name = _derivedName;
         var category = (CategoryBox.SelectedItem as string) ?? "General";
@@ -1248,13 +2858,199 @@ public partial class FileInfoDialog : Window
             ? _settings.ResolveLoginForUrl(uri.AbsoluteUri, AuthUserBox.Text.Trim(), AuthPassBox.Password)
             : ("", "");
         var sourceUrl = string.Equals(finalUrl, original, StringComparison.OrdinalIgnoreCase) ? "" : original;
+        int? payloadIndex = null;
+        int[]? torrentFileSelection = null;
+        List<TorrentFileInfo>? torrentSelectedFiles = null;
+        List<TorrentFileInfo>? torrentAllFiles = null;
+        long torrentExpectedBytes = isBrowserStreamPreset && _capture is { FileSize: > 0 } ? _capture.FileSize : -1;
+        // Both the magnet path (_magnetIsPrivate = preview.Private) and the
+        // direct .torrent path (_magnetIsPrivate = resolution.IsPrivateTorrent,
+        // threaded from the parsed metainfo private=i1e) set this flag. The
+        // previous _isMagnet && _magnetIsPrivate gate silently dropped the
+        // flag for direct .torrent rows, leaving private payloads without the
+        // DHT/PEX/LPD and injected-tracker protections at engine time.
+        bool isPrivateTorrent = _magnetIsPrivate;
+        bool removeUnselectedFiles = false;
+        if (_resolvedStreamType == "torrent")
+        {
+            if (_isMagnet)
+            {
+                var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index))
+                    .OrderBy(f => f.Index).ToList();
+                if (selected.Count > 0)
+                {
+                    // aria2 gets the exact 1-based indices. One picked file
+                    // also gets PayloadIndex so --index-out can rename it to
+                    // the file name field; several picked files are laid out
+                    // under the torrent root folder by aria2.
+                    payloadIndex = selected.Count == 1 ? selected[0].Index : null;
+                    torrentFileSelection = selected.Select(f => f.Index).ToArray();
+                    torrentExpectedBytes = selected.Sum(f => Math.Max(f.Length, 0));
+                    torrentSelectedFiles = selected.Select(f => new TorrentFileInfo
+                    {
+                        Index = f.Index,
+                        Path = f.Path,
+                        Length = f.Length
+                    }).ToList();
+                    torrentAllFiles = _magnetFiles.OrderBy(f => f.Index)
+                        .Select(f => new TorrentFileInfo { Index = f.Index, Path = f.Path, Length = f.Length })
+                        .ToList();
+                    removeUnselectedFiles = _removeUnselectedArmed;
+                }
+            }
+            else
+            {
+                payloadIndex = _torrentPayloadIndex > 0 ? _torrentPayloadIndex : null;
+            }
+        }
+        IReadOnlyList<MegaBatchFile>? megaBatchFiles = null;
+        if (_isMegaFolder && _megaCandidates.Count > 0)
+        {
+            var picked = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index))
+                .OrderBy(f => f.Index)
+                .Select(f => _megaCandidates[f.Index - 1])
+                .ToList();
+            if (picked.Count > 0)
+            {
+                torrentExpectedBytes = picked.Sum(c => Math.Max(c.ContentLength, 0L));
+                if (_resolvedStreamType == "mega-folder")
+                {
+                    name = string.IsNullOrWhiteSpace(_megaRootName) ? "MEGA" : _megaRootName;
+                    megaBatchFiles = picked.Select(c => new MegaBatchFile(c.Url, c.AnchorText, c.ContentLength, c.ContentType)).ToList();
+                }
+            }
+        }
         result = new Result(finalUrl, category, dir, connections, description, name,
             finalUser, finalPass, UseAuth && SaveLoginCheck.IsChecked == true, queue,
             _browserReferrer, _browserCookies, EffectiveUserAgent, sourceUrl,
             _resolvedStreamType,
-            _resolvedStreamType == "torrent" ? _torrentPayloadIndex : null,
-            _probeContentType);
+            payloadIndex,
+            _probeContentType,
+            torrentFileSelection,
+            torrentExpectedBytes,
+            torrentSelectedFiles,
+            isPrivateTorrent,
+            removeUnselectedFiles,
+            torrentAllFiles,
+            _isMagnet && _magnetRootFolder.Length > 0 ? _magnetRootFolder : null,
+            TorrentSeedExistingFilesCheck?.IsChecked == true,
+            _seedExistingValidation is { IsValid: true } ? _seedExistingValidation.TargetPath : null,
+            AudioOnlyCheck?.IsChecked == true,
+            _metalinkMirrors,
+            _metalinkSha256,
+            megaBatchFiles);
         return true;
     }
+
+    private string _previousExtensionBeforeAudioOnly = "";
+    private string _previousCategoryBeforeAudioOnly = "";
+    private string _previousSaveDirBeforeAudioOnly = "";
+
+    private void OnAudioOnlyChecked(object sender, RoutedEventArgs e)
+    {
+        var fn = FileNameBox.Text?.Trim() ?? "";
+        if (!string.IsNullOrEmpty(fn))
+        {
+            var ext = Path.GetExtension(fn);
+            if (string.Equals(ext, ".mp4", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".mkv", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".webm", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".ts", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".avi", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".mov", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".flv", StringComparison.OrdinalIgnoreCase))
+            {
+                _previousExtensionBeforeAudioOnly = ext;
+                FileNameBox.Text = Path.ChangeExtension(fn, ".m4a");
+            }
+        }
+
+        _previousCategoryBeforeAudioOnly = (CategoryBox.SelectedItem as string) ?? "General";
+        _previousSaveDirBeforeAudioOnly = SaveDirBox.Text?.Trim() ?? "";
+
+        _programmaticCategory = true;
+        CategoryBox.SelectedItem = ReaDM.Core.Organization.DownloadOrganizer.Audio;
+        _programmaticCategory = false;
+
+        var audioDir = CategorySaveDir(ReaDM.Core.Organization.DownloadOrganizer.Audio);
+        SetSaveDirSilently(audioDir);
+    }
+
+    private void OnAudioOnlyUnchecked(object sender, RoutedEventArgs e)
+    {
+        var fn = FileNameBox.Text?.Trim() ?? "";
+        if (!string.IsNullOrEmpty(fn) && !string.IsNullOrEmpty(_previousExtensionBeforeAudioOnly))
+        {
+            var ext = Path.GetExtension(fn);
+            if (string.Equals(ext, ".m4a", StringComparison.OrdinalIgnoreCase) || string.Equals(ext, ".mp3", StringComparison.OrdinalIgnoreCase))
+            {
+                FileNameBox.Text = Path.ChangeExtension(fn, _previousExtensionBeforeAudioOnly);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(_previousCategoryBeforeAudioOnly))
+        {
+            _programmaticCategory = true;
+            CategoryBox.SelectedItem = _previousCategoryBeforeAudioOnly;
+            _programmaticCategory = false;
+        }
+
+        if (!string.IsNullOrEmpty(_previousSaveDirBeforeAudioOnly))
+        {
+            SetSaveDirSilently(_previousSaveDirBeforeAudioOnly);
+        }
+        else
+        {
+            var cat = (CategoryBox.SelectedItem as string) ?? "General";
+            SetSaveDirSilently(CategorySaveDir(cat));
+        }
+    }
+
+    private void UpdateAudioOnlyVisibility()
+    {
+        if (AudioOnlyBorder is null) return;
+
+        var url = _probeTarget ?? _resolvedUrl ?? "";
+        var isStreaming = ReaDM.Core.Engine.StreamingUrlHelper.IsStreamingPlatformUrl(url)
+            || ReaDM.Core.Engine.StreamingUrlHelper.IsYouTubeWatchUrl(url)
+            || string.Equals(_resolvedStreamType, "dash", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_resolvedStreamType, "hls", StringComparison.OrdinalIgnoreCase);
+
+        var fileName = FileNameBox?.Text?.Trim();
+        if (string.IsNullOrEmpty(fileName)) fileName = _derivedName;
+        var ext = Path.GetExtension(fileName).ToLowerInvariant();
+
+        var isVideoExtension = ext is ".mp4" or ".mkv" or ".webm" or ".ts" or ".avi" or ".mov" or ".flv" or ".wmv" or ".m4v" or ".3gp";
+        var isAudioExtension = ext is ".m4a" or ".mp3" or ".aac" or ".flac" or ".wav" or ".ogg" or ".opus";
+
+        var isVideoContentType = _probeContentType?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true;
+
+        var isVideoCategory = string.Equals(CategoryBox?.SelectedItem as string, "Videos", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(CategoryBox?.SelectedItem as string, "Video", StringComparison.OrdinalIgnoreCase);
+
+        // Explicitly exclude non-media documents, images, and archives from audio conversion
+        var isKnownNonMedia = ext is ".pdf" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".txt"
+            or ".zip" or ".rar" or ".7z" or ".tar" or ".gz" or ".iso" or ".exe" or ".msi" or ".apk"
+            or ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".svg";
+
+        // Show only for media that can actually be converted or extracted to MP3/audio
+        var canConvertToMp3 = !isKnownNonMedia && (isVideoExtension || isVideoContentType || (isStreaming && (string.IsNullOrEmpty(ext) || isVideoExtension || isAudioExtension)) || (isVideoCategory && isVideoExtension));
+
+        if (canConvertToMp3)
+        {
+            AudioOnlyBorder.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            if (AudioOnlyCheck?.IsChecked == true)
+            {
+                AudioOnlyCheck.IsChecked = false;
+            }
+            AudioOnlyBorder.Visibility = Visibility.Collapsed;
+        }
+    }
 }
+
+
+
 

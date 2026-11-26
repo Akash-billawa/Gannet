@@ -28,6 +28,8 @@ $ErrorActionPreference = "Stop"
 # passes a single literal string (no array splitting with -File).
 $ExtensionId = @($ExtensionId | ForEach-Object { $_ -split "," } | Where-Object { $_ } | ForEach-Object { $_.Trim() })
 $Browsers = @($Browsers | ForEach-Object { $_ -split "," } | Where-Object { $_ } | ForEach-Object { $_.Trim() })
+# WP-M1: the canonical ID derived from manifest.json's pinned key.
+$CanonicalChromiumId = "haeddpbbkachpmpefgcpcpifedljcicm"
 foreach ($b in $Browsers) {
     if ($b -notin @("Chrome", "Edge", "Opera", "Firefox")) {
         throw "Unknown browser '$b' (valid: Chrome, Edge, Opera, Firefox)"
@@ -35,10 +37,26 @@ foreach ($b in $Browsers) {
 }
 $chromiumBrowsers = @($Browsers | Where-Object { $_ -ne "Firefox" })
 if ($chromiumBrowsers.Count -gt 0 -and $ExtensionId.Count -eq 0) {
-    throw "Pass -ExtensionId for the Chromium browser(s): $($chromiumBrowsers -join ', ')"
+    $ExtensionId = @($CanonicalChromiumId)
 }
-if ($Browsers -contains "Firefox" -and (-not $FirefoxId -or $FirefoxId -notmatch "@")) {
-    throw "FirefoxId must be the add-on id with an '@' (got '$FirefoxId')."
+
+# Strict validation: reject wildcards, placeholders and any non-canonical ID
+# BEFORE touching the registry or writing a manifest.
+$validatedIds = @()
+foreach ($candidate in $ExtensionId) {
+    if ([string]::IsNullOrWhiteSpace($candidate) -or $candidate.Contains("EXTENSION_ID_HERE") -or $candidate.Contains("*")) {
+        throw "Invalid Chromium extension ID '$candidate' (wildcards and placeholders are rejected)."
+    }
+    $match = [regex]::Match($candidate, '^chrome-extension://([a-p]{32})/$')
+    $bare = if ($match.Success) { $match.Groups[1].Value } else { $candidate }
+    if ($bare -notmatch '^[a-p]{32}$') {
+        throw "Invalid Chromium extension ID '$candidate' (expected 32 lowercase a-p characters)."
+    }
+    $validatedIds += $bare
+}
+$ExtensionId = $validatedIds
+if ($Browsers -contains "Firefox" -and $FirefoxId -notmatch '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$') {
+    throw "FirefoxId must be a pinned add-on id like 'readm-connector@example.com' (got '$FirefoxId')."
 }
 
 if (-not $HostExe) {

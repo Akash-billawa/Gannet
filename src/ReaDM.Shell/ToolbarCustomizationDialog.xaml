@@ -1,33 +1,94 @@
 <Window x:Class="ReaDM.Shell.ToolbarCustomizationDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Customize toolbar" Width="340" SizeToContent="Height" ResizeMode="NoResize"
+        Title="{DynamicResource loc.customize-toolbar-2}" Width="400" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
-    <StackPanel Margin="16">
-        <TextBlock Text="Toolbar style:" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6" />
-        <RadioButton x:Name="StyleIcons" GroupName="ToolbarStyle" Tag="0" Content="Icons only" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2" />
-        <RadioButton x:Name="StyleMedium" GroupName="ToolbarStyle" Tag="1" Content="Small buttons and text" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2" />
-        <RadioButton x:Name="StyleLargeText" GroupName="ToolbarStyle" Tag="2" Content="Large buttons and text" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2" />
-        <RadioButton x:Name="StyleLarge" GroupName="ToolbarStyle" Tag="3" Content="Large buttons" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2" />
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Customize Toolbar">
 
-        <TextBlock Text="Buttons (checked = shown on the toolbar):" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,14,0,6" />
-        <CheckBox x:Name="ItemResume" Tag="resume" Content="Resume all" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemStop" Tag="stop" Content="Stop all" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemClearCompleted" Tag="clear-completed" Content="Clear completed" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemGrabber" Tag="grabber" Content="Grabber" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemImport" Tag="import" Content="Import URL list…" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemExport" Tag="export" Content="Export URL list…" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemAppearance" Tag="appearance" Content="Appearance…" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
-        <CheckBox x:Name="ItemSettings" Tag="settings" Content="Settings" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0" />
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-        <TextBlock Text="Applies immediately to the main window toolbar."
-                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,12,0,16" />
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.customize-toolbar-2}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Reset to defaults" Width="120" Margin="0,0,8,0" Padding="6,4" Click="OnReset" />
-            <Button Content="OK" Width="76" Margin="0,0,8,0" Padding="8,4" Click="OnOk" IsDefault="True" />
-            <Button Content="Cancel" Width="76" Padding="8,4" IsCancel="True" />
-        </StackPanel>
-    </StackPanel>
+            <!-- Inverted Dark Block for Options -->
+            <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Margin="16,4,16,12">
+                <StackPanel>
+                    <TextBlock Text="{DynamicResource loc.toolbar-style}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,6" />
+                    <Border Style="{StaticResource InvertedSectionStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <RadioButton x:Name="StyleIcons" GroupName="ToolbarStyle" Tag="0" Content="{DynamicResource loc.icons-only}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,2" />
+                            <RadioButton x:Name="StyleMedium" GroupName="ToolbarStyle" Tag="1" Content="{DynamicResource loc.small-buttons-and-text}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,4" />
+                            <RadioButton x:Name="StyleLargeText" GroupName="ToolbarStyle" Tag="2" Content="{DynamicResource loc.large-buttons-and-text}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,4" />
+                            <RadioButton x:Name="StyleLarge" GroupName="ToolbarStyle" Tag="3" Content="{DynamicResource loc.large-buttons}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,2" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="{DynamicResource loc.visible-action-buttons}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,4,0,6" />
+                    <Border Style="{StaticResource InvertedSectionStyle}">
+                        <UniformGrid Columns="2">
+                            <CheckBox x:Name="ItemResume" Tag="resume" Content="{DynamicResource loc.resume-all}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemStop" Tag="stop" Content="{DynamicResource loc.stop-all}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemClearCompleted" Tag="clear-completed" Content="{DynamicResource loc.clear-completed}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemGrabber" Tag="grabber" Content="{DynamicResource loc.grabber}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemImport" Tag="import" Content="{DynamicResource loc.import-url}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemExport" Tag="export" Content="{DynamicResource loc.export-url}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemAppearance" Tag="appearance" Content="{DynamicResource loc.appearance}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                            <CheckBox x:Name="ItemSettings" Tag="settings" Content="{DynamicResource loc.settings}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,3" />
+                        </UniformGrid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <Grid>
+                    <Button Content="{DynamicResource loc.reset-defaults}" Style="{StaticResource DialogGhostButtonStyle}"
+                            HorizontalAlignment="Left" Padding="12,0" Height="30" Click="OnReset" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Width="84" Margin="0,0,8,0" IsCancel="True" />
+                        <Button Content="{DynamicResource loc.Apply}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Width="84" IsDefault="True" Click="OnOk" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
 </Window>

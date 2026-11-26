@@ -1,0 +1,53 @@
+<Window x:Class="ReaDM.Shell.Views.SwarmPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.swarm-recovery}" Height="560" Width="860"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Surface0Brush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="16">
+            <TextBlock Text="{DynamicResource loc.swarm-recovery-readm-stall-heuristic-gate-routed-actuation}"
+                       FontWeight="SemiBold" FontSize="14" Margin="0,0,0,10"
+                       AutomationProperties.AutomationId="SwarmTitle"/>
+
+            <StackPanel Orientation="Horizontal" Margin="0,4">
+                <TextBlock Text="{DynamicResource loc.stall-indicator}" VerticalAlignment="Center" Width="110"/>
+                <TextBlock x:Name="StallIndicatorText" Text="{DynamicResource loc.cannot-determine}"
+                           VerticalAlignment="Center" AutomationProperties.AutomationId="SwarmStallIndicator"/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,4">
+                <TextBlock Text="{DynamicResource loc.recovery-status}" VerticalAlignment="Center" Width="110"/>
+                <TextBlock x:Name="RecoveryStatusText" Text="{DynamicResource loc.no-recovery}"
+                           VerticalAlignment="Center" AutomationProperties.AutomationId="SwarmRecoveryStatus"/>
+                <Button x:Name="RefreshButton" Content="{DynamicResource loc.re-evaluate-now}" Click="OnRefresh"
+                        Margin="16,0,0,0" AutomationProperties.AutomationId="SwarmRefresh"/>
+            </StackPanel>
+
+            <TextBlock x:Name="PrivacyRestrictionText"
+                       Text="{DynamicResource loc.private-and-unknown-privacy-torrents-are-never-auto-recovere}"
+                       Margin="0,8,0,0" Foreground="{DynamicResource TextMutedBrush}"
+                       AutomationProperties.AutomationId="SwarmPrivacyRestriction"/>
+
+            <TextBlock Text="{DynamicResource loc.recovery-history-change-only}" Margin="0,12,0,4" FontWeight="SemiBold"/>
+            <DataGrid x:Name="HistoryGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                      Height="150" AutomationProperties.AutomationId="SwarmRecoveryHistory">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{DynamicResource loc.time}" Binding="{Binding When}" Width="160"/>
+                    <DataGridTextColumn Header="{DynamicResource loc.Action}" Binding="{Binding Action}" Width="160"/>
+                    <DataGridTextColumn Header="{DynamicResource loc.verdict}" Binding="{Binding Verdict}" Width="160"/>
+                    <DataGridTextColumn Header="{DynamicResource loc.Reason}" Binding="{Binding Reason}" Width="220"/>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,12">
+                <Button x:Name="MasterToggleButton" Content="{DynamicResource loc.disable-swarm-recovery}" Click="OnToggleMaster"
+                        AutomationProperties.AutomationId="SwarmMasterToggle"/>
+            </StackPanel>
+
+            <TextBlock x:Name="HonestLimitsText" TextWrapping="Wrap" Margin="0,12,0,0"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       AutomationProperties.AutomationId="SwarmHonestLimits"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

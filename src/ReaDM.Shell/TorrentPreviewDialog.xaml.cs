@@ -21,6 +21,7 @@ public partial class TorrentPreviewDialog : Window
         Grid.ItemsSource = result.Files
             .Select(file => new TorrentRow(file.Path, Human(file.Length)))
             .ToList();
+        Loaded += (_, _) => Grid.Focus();
     }
 
     private static string BuildMeta(TorrentPreviewResult result)

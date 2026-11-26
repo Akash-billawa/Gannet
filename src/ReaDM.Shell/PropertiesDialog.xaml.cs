@@ -221,7 +221,7 @@ public partial class PropertiesDialog : Window
                 && !FtpProtocol.IsFtp(uri))
             || uri.Host.Length == 0)
         {
-            MessageBox.Show(this, "Enter a valid http(s) or ftp address.", "Properties",
+            MessageBox.Show(this, Strings.Get("enter-valid-url-or-ftp"), Strings.Get("properties"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -229,7 +229,7 @@ public partial class PropertiesDialog : Window
         var savePath = SavePathBox.Text.Trim();
         if (!Path.IsPathFullyQualified(savePath))
         {
-            MessageBox.Show(this, "Enter a full save path, including the file name.", "Properties",
+            MessageBox.Show(this, Strings.Get("enter-full-save-path"), Strings.Get("properties"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -240,7 +240,7 @@ public partial class PropertiesDialog : Window
         }
         catch (Exception)
         {
-            MessageBox.Show(this, "Enter a valid save path.", "Properties",
+            MessageBox.Show(this, Strings.Get("enter-valid-save-path"), Strings.Get("properties"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -248,7 +248,7 @@ public partial class PropertiesDialog : Window
         var fileName = Path.GetFileName(savePath);
         if (fileName.Length == 0 || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
-            MessageBox.Show(this, "Enter a valid file name in the save path.", "Properties",
+            MessageBox.Show(this, Strings.Get("enter-valid-file-name-in-save-path"), Strings.Get("properties"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

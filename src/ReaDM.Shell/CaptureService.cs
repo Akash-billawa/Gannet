@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
+using ReaDM.Core.Networking;
 using System.Windows.Threading;
 
 namespace ReaDM.Shell;
@@ -26,7 +27,9 @@ public sealed class BrowserCookie
 // representation ids so they remain distinct through the pipe.
 public sealed record CaptureItem(string Url, string Referrer, string Name, string Kind,
     string Stream = "", string DashVideoId = "", string DashAudioId = "", string DashTextId = "",
-    IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "");
+    IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "",
+    string StagedFilePath = "", long FileSize = 0, string Mime = "", string Source = "",
+    string StreamBridgeUrl = "", string StreamId = "");
 
 // A capture request: a single link (legacy: opens the File Info dialog) or a
 // media-panel batch. AutoStart is true only when the panel explicitly
@@ -38,14 +41,18 @@ public sealed record CaptureRequest(IReadOnlyList<CaptureItem> Items, bool IsBat
     string Source = "", DateTimeOffset? BrowserStartedAt = null, long? BrowserDownloadId = null);
 
 // Browser-capture intake: the native messaging host (spawned by the browser)
-// hands capture requests to the running shell over a named pipe. One request
-// per connection: either {"url": "..."} (legacy link capture) or
-// {"items": [{"url", "referrer", "name", "kind"}, ...]} (media panel). The
-// loop validates schemes and hands valid items to the callback on the UI
-// dispatcher. Any failure just drops the connection and keeps listening.
+// hands one versioned, length-prefixed envelope per connection to the running
+// shell over a SID-scoped named pipe. The loop validates the envelope and URL
+// schemes, acknowledges accepted work, and hands items to the UI dispatcher.
 public sealed class CaptureService : IDisposable
 {
-    public const string PipeName = "ReaDM.Capture";
+    // TASK 0.6: test runs use a profile-specific pipe name so a test instance
+    // never competes with (or leaks capture data into/from) a production one.
+    public static string PipeName => ReaDM.Core.Engine.ProfileRoot.TestModeEnabled
+        ? CaptureIpcProtocol.CurrentPipeName + ".Test." + Convert.ToHexString(
+              System.Security.Cryptography.SHA256.HashData(
+                  System.Text.Encoding.UTF8.GetBytes(ReaDM.Core.Engine.ProfileRoot.Root ?? "test")))[..12]
+        : CaptureIpcProtocol.CurrentPipeName;
     private const int MaxItems = 64;
     // Browser-side senders (the NM host, and any external tool) emit camelCase
     // JSON; parse loosely so casing never silently drops a capture request.
@@ -63,7 +70,6 @@ public sealed class CaptureService : IDisposable
     private const int LegacyRateMax = 6;
     private static readonly TimeSpan LegacySuppression = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan BrowserCaptureMaxAge = TimeSpan.FromSeconds(120);
-    private static readonly object GuardLogSync = new();
     private readonly object _legacySync = new();
     private readonly List<CaptureRequest> _legacyPending = new();
     private readonly List<DateTime> _legacyArrivals = new();
@@ -83,13 +89,29 @@ public sealed class CaptureService : IDisposable
         bool startQueue,
         bool exitOnComplete);
 
+    private readonly ReaDM.Core.Security.IEphemeralSessionHeaderStore _sessionHeaders;
+    private readonly ReaDM.Core.BrowserBridge.BrowserHeaderSanitizerAndHandoff _headerHandoff;
+    private readonly Guid _sessionDownloadId = Guid.NewGuid();
+
+    public ReaDM.Core.Security.IEphemeralSessionHeaderStore SessionHeaders => _sessionHeaders;
+    /// <summary>WP-M3b: the only cookie handoff path; no plaintext cache fallback exists.</summary>
+    public ReaDM.Core.BrowserBridge.BrowserHeaderSanitizerAndHandoff HeaderHandoff => _headerHandoff;
+
     public CaptureService(Dispatcher dispatcher, Func<CaptureRequest, Task> onCapture,
-        CliCommandHandler? onCli = null, Action<int>? onReplaySuppressed = null)
+        CliCommandHandler? onCli = null, Action<int>? onReplaySuppressed = null,
+        ReaDM.Core.BrowserBridge.BrowserHeaderSanitizerAndHandoff? headerHandoff = null)
     {
         _dispatcher = dispatcher;
         _onCapture = onCapture;
         _onCli = onCli;
         _onReplaySuppressed = onReplaySuppressed;
+        // WP-M3b: never allow a plaintext cookie cache. Standalone/smoke hosts
+        // get their own RAM-only store when no full composition root is supplied.
+        _sessionHeaders = headerHandoff is null
+            ? new ReaDM.Core.Security.EphemeralSessionHeaderStore(TimeProvider.System)
+            : headerHandoff.Headers;
+        _headerHandoff = headerHandoff
+            ?? new ReaDM.Core.BrowserBridge.BrowserHeaderSanitizerAndHandoff(_sessionHeaders);
     }
 
     public void Start()
@@ -104,58 +126,41 @@ public sealed class CaptureService : IDisposable
             NamedPipeServerStream? server = null;
             try
             {
-                server = new NamedPipeServerStream(PipeName, PipeDirection.In,
-                    maxNumberOfServerInstances: 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                server = CaptureIpcProtocol.CreateServer(PipeName);
                 await server.WaitForConnectionAsync(ct);
                 using (server)
                 {
-                    using var reader = new StreamReader(server);
-                    var line = await reader.ReadLineAsync(ct);
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    var message = JsonSerializer.Deserialize<CaptureMessage>(line, JsonOpts);
-                    if (message is null) continue;
-                    if (string.Equals(message.Action, "show", StringComparison.OrdinalIgnoreCase))
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                    try
                     {
-                        _ = _dispatcher.InvokeAsync(() =>
+                        var frame = await CaptureIpcProtocol.ReadFrameAsync(server, timeout.Token);
+                        if (frame is null) continue;
+                        CaptureEnvelope envelope;
+                        try
                         {
-                            if (System.Windows.Application.Current.MainWindow is MainWindow window)
-                            {
-                                window.ShowFromTray();
-                            }
-                        });
-                        continue;
+                            envelope = CaptureIpcProtocol.ParseEnvelope(frame);
+                        }
+                        catch (CaptureProtocolException ex)
+                        {
+                            await WriteResponseAsync(server, Guid.Empty, "Rejected", ex.ReasonCode, ct);
+                            continue;
+                        }
+
+                        var (status, reason) = ProcessEnvelope(envelope);
+                        await WriteResponseAsync(server, envelope.MessageId, status, reason, ct);
                     }
-                    if (string.Equals(message.Action, "cli", StringComparison.OrdinalIgnoreCase))
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
-                        _ = _dispatcher.InvokeAsync(() =>
-                        {
-                            if (_onCli is not null)
-                            {
-                                _onCli(
-                                    message.Url,
-                                    message.SavePath,
-                                    message.Name,
-                                    message.Silent ?? false,
-                                    message.AddToQueue ?? false,
-                                    message.StartQueue ?? false,
-                                    message.ExitOnComplete ?? false);
-                            }
-                            else if (System.Windows.Application.Current.MainWindow is MainWindow window)
-                            {
-                                window.HandleCliCommand(
-                                    message.Url,
-                                    message.SavePath,
-                                    message.Name,
-                                    message.Silent ?? false,
-                                    message.AddToQueue ?? false,
-                                    message.StartQueue ?? false,
-                                    message.ExitOnComplete ?? false);
-                            }
-                        });
-                        continue;
+                        await WriteResponseAsync(server, Guid.Empty, "Rejected", "ERR_TIMEOUT", ct);
                     }
-                    if (!TryBuildRequest(message, out var request) || request is null) continue;
-                    Accept(request);
+                    catch (CaptureProtocolException ex)
+                    {
+                        await WriteResponseAsync(server, Guid.Empty, "Rejected", ex.ReasonCode, ct);
+                    }
+                    catch (IOException)
+                    {
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -172,21 +177,167 @@ public sealed class CaptureService : IDisposable
         }
     }
 
+    private (string Status, string? ReasonCode) ProcessEnvelope(CaptureEnvelope envelope)
+    {
+        CaptureMessage? message = null;
+        if (envelope.Type != "BatchCaptureRequest")
+        {
+            try
+            {
+                message = envelope.Payload.Deserialize<CaptureMessage>(JsonOpts);
+            }
+            catch (JsonException)
+            {
+                return ("Rejected", "ERR_INVALID_PAYLOAD");
+            }
+        }
+
+        if (string.Equals(message?.Action, "show", StringComparison.OrdinalIgnoreCase)
+            && envelope.Type == "Ping")
+        {
+            _ = _dispatcher.InvokeAsync(() =>
+            {
+                if (System.Windows.Application.Current.MainWindow is MainWindow window)
+                    window.ShowFromTray();
+            });
+            return ("Accepted", null);
+        }
+
+        if (message is not null
+            && string.Equals(message.Action, "cli", StringComparison.OrdinalIgnoreCase)
+            && envelope.Type == "CaptureDownloadRequest")
+        {
+            var cli = message;
+            _ = _dispatcher.InvokeAsync(() =>
+            {
+                if (_onCli is not null)
+                {
+                    _onCli(
+                        cli.Url,
+                        cli.SavePath,
+                        cli.Name,
+                        cli.Silent ?? false,
+                        cli.AddToQueue ?? false,
+                        cli.StartQueue ?? false,
+                        cli.ExitOnComplete ?? false);
+                }
+                else if (System.Windows.Application.Current.MainWindow is MainWindow window)
+                {
+                    window.HandleCliCommand(
+                        cli.Url,
+                        cli.SavePath,
+                        cli.Name,
+                        cli.Silent ?? false,
+                        cli.AddToQueue ?? false,
+                        cli.StartQueue ?? false,
+                        cli.ExitOnComplete ?? false);
+                }
+            });
+            return ("Accepted", null);
+        }
+
+        if (envelope.Type == "GetStatus") return ("Accepted", null);
+        if (envelope.Type == "Ping" && string.IsNullOrWhiteSpace(message?.Action)) return ("Accepted", null);
+        if (envelope.Type == "CaptureSiteGrabRequest") return ("Rejected", "ERR_UNSUPPORTED_MESSAGE_TYPE");
+        if (envelope.Type is not ("CaptureDownloadRequest" or "CaptureMediaStreamRequest" or "BatchCaptureRequest"))
+            return ("Rejected", "ERR_UNKNOWN_MESSAGE_TYPE");
+
+        if (!TryBuildEnvelopeRequest(envelope, out var request) || request is null)
+            return ("Rejected", "ERR_INVALID_PAYLOAD");
+        return Accept(request) ? ("Accepted", null) : ("Rejected", "ERR_CAPTURE_REJECTED");
+    }
+
+    private bool TryBuildEnvelopeRequest(CaptureEnvelope envelope, out CaptureRequest? request)
+    {
+        request = null;
+        CaptureMessage? message;
+        try
+        {
+            if (envelope.Type == "BatchCaptureRequest")
+            {
+                var batch = envelope.Payload.Deserialize<List<CaptureMessage>>(JsonOpts)?
+                    .OfType<CaptureMessage>().ToList();
+                if (batch is not { Count: > 0 }) return false;
+                message = new CaptureMessage
+                {
+                    Items = batch.SelectMany(ToItem).Take(MaxItems).ToList(),
+                    AutoStart = batch.Any(item => item.AutoStart == true),
+                    Source = batch.Select(item => item.Source).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)),
+                    BrowserStartedAt = batch.Select(item => item.BrowserStartedAt).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)),
+                    BrowserDownloadId = batch.Select(item => item.BrowserDownloadId).FirstOrDefault(value => value is > 0)
+                };
+            }
+            else
+            {
+                message = envelope.Payload.Deserialize<CaptureMessage>(JsonOpts);
+            }
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+        return message is not null && TryBuildRequest(message, out request);
+    }
+
+    private static IEnumerable<CaptureMessageItem> ToItem(CaptureMessage message)
+    {
+        if (message.Items is { Count: > 0 }) return message.Items;
+        return
+        [
+            new CaptureMessageItem
+            {
+                Url = message.Url,
+                Referrer = message.Referrer,
+                Name = message.Name,
+                Kind = message.Kind,
+                Stream = message.Stream,
+                DashVideoId = message.DashVideoId,
+                DashAudioId = message.DashAudioId,
+                DashTextId = message.DashTextId,
+                UserAgent = message.UserAgent,
+                Cookies = message.Cookies
+            }
+        ];
+    }
+
+    private static async Task WriteResponseAsync(NamedPipeServerStream server, Guid messageId,
+        string status, string? reasonCode, CancellationToken ct)
+    {
+        try
+        {
+            await CaptureIpcProtocol.WriteFrameAsync(server,
+                CaptureIpcProtocol.CreateResponse(messageId, status, reasonCode), ct);
+            await server.FlushAsync(ct);
+        }
+        catch (IOException)
+        {
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
     // A fresh browser takeover is acted on immediately; an explicit link or
     // action capture is always trusted; an unlabelled single capture is held
     // for one short window so a history replay can be recognised as a burst.
-    private void Accept(CaptureRequest request)
+    private bool Accept(CaptureRequest request)
     {
         if (request.IsBatch)
         {
             Dispatch(request);
-            return;
+            return true;
+        }
+        if (request.Source == "whatsapp" || (request.Items.Count > 0 && !string.IsNullOrEmpty(request.Items[0].StagedFilePath)))
+        {
+            LogDecision("staged-accepted", request);
+            Dispatch(request);
+            return true;
         }
         if (request.Source.Length > 0 && request.Source != "browser")
         {
             LogDecision("explicit-accepted", request);
             Dispatch(request);
-            return;
+            return true;
         }
         if (request.Source == "browser")
         {
@@ -194,16 +345,16 @@ public sealed class CaptureService : IDisposable
             if (started is null || DateTimeOffset.UtcNow - started.Value > BrowserCaptureMaxAge)
             {
                 LogDecision("browser-stale", request, started);
-                return;
+                return false;
             }
             LogDecision("browser-accepted", request, started);
             Dispatch(request);
-            return;
+            return true;
         }
-        BufferLegacy(request);
+        return BufferLegacy(request);
     }
 
-    private void BufferLegacy(CaptureRequest request)
+    private bool BufferLegacy(CaptureRequest request)
     {
         var now = DateTime.UtcNow;
         int suppressed = 0;
@@ -214,7 +365,7 @@ public sealed class CaptureService : IDisposable
             if (now < _legacySuppressedUntilUtc)
             {
                 LogDecision("legacy-suppressed", request);
-                return;
+                return false;
             }
             _legacyArrivals.RemoveAll(arrival => now - arrival > LegacyRateWindow);
             _legacyArrivals.Add(now);
@@ -244,9 +395,10 @@ public sealed class CaptureService : IDisposable
         {
             var dropped = suppressed;
             _ = _dispatcher.InvokeAsync(() => _onReplaySuppressed?.Invoke(dropped));
-            return;
+            return false;
         }
         if (startFlush) _ = FlushLegacyAsync();
+        return true;
     }
 
     private async Task FlushLegacyAsync()
@@ -316,15 +468,8 @@ public sealed class CaptureService : IDisposable
             var line = $"{DateTime.UtcNow:O} pid={Environment.ProcessId} {outcome}" +
                 $" source={request.Source} host={host} name={name}" +
                 (started is { } value ? $" started={value:O}" : "");
-            var path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ReaDM", "capture-guard.log");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            lock (GuardLogSync)
-            {
-                if (File.Exists(path) && new FileInfo(path).Length > 256 * 1024) File.Delete(path);
-                File.AppendAllText(path, line + Environment.NewLine);
-            }
+            ShellDiagnosticLog.Default.Append(
+                ReaDM.Core.Engine.ProfileRoot.CaptureGuardLog, line + Environment.NewLine);
         }
         catch
         {
@@ -332,9 +477,57 @@ public sealed class CaptureService : IDisposable
         }
     }
 
-    private static bool TryBuildRequest(CaptureMessage message, out CaptureRequest? request)
+    private bool TryBuildRequest(CaptureMessage message, out CaptureRequest? request)
     {
         request = null;
+        if (!string.IsNullOrWhiteSpace(message.StagedFilePath))
+        {
+            var targetFile = message.StagedFilePath;
+            if (!File.Exists(targetFile))
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    Thread.Sleep(100);
+                    if (File.Exists(targetFile)) break;
+                }
+            }
+            if (File.Exists(targetFile))
+            {
+                var stagedSource = !string.IsNullOrWhiteSpace(message.Source) ? message.Source.Trim().ToLowerInvariant() : "browser";
+                var defaultUrl = stagedSource switch
+                {
+                    "whatsapp" => "https://web.whatsapp.com/",
+                    "telegram" => "https://web.telegram.org/",
+                    _ => "https://browser.download/"
+                };
+                var cleanName = !string.IsNullOrWhiteSpace(message.Name)
+                    ? message.Name.Trim()
+                    : Path.GetFileName(targetFile);
+                var stagedUrl = !string.IsNullOrWhiteSpace(message.Url) ? message.Url.Trim() : defaultUrl;
+                var kind = !string.IsNullOrWhiteSpace(message.Kind) ? message.Kind.Trim().ToLowerInvariant() : "";
+                var referrer = message.Referrer?.Trim() ?? defaultUrl;
+                long fileSize = 0;
+                try { fileSize = message.FileSize ?? new FileInfo(targetFile).Length; } catch { }
+                var stagedItem = new CaptureItem(
+                    stagedUrl,
+                    referrer,
+                    cleanName,
+                    kind,
+                    "", "", "", "",
+                    null,
+                    message.UserAgent ?? "",
+                    targetFile,
+                    fileSize,
+                    message.Mime ?? "",
+                    NormalizeSource(stagedSource));
+                request = new CaptureRequest(new[] { stagedItem }, false, message.AutoStart ?? false,
+                    NormalizeSource(stagedSource),
+                    ParseBrowserStartedAt(message.BrowserStartedAt),
+                    message.BrowserDownloadId is > 0 ? message.BrowserDownloadId : null);
+                return true;
+            }
+        }
+
         var isBatch = message.Items is { Count: > 0 };
         var source = isBatch
             ? message.Items!
@@ -344,14 +537,15 @@ public sealed class CaptureService : IDisposable
                     Url = url, Referrer = message.Referrer, Name = message.Name, Kind = message.Kind,
                     Stream = message.Stream, DashVideoId = message.DashVideoId, DashAudioId = message.DashAudioId,
                     DashTextId = message.DashTextId,
-                    Cookies = message.Cookies, UserAgent = message.UserAgent
+                    Cookies = message.Cookies, UserAgent = message.UserAgent,
+                    FileSize = message.FileSize, Mime = message.Mime
                 }]
                 : [];
         var items = new List<CaptureItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in source.Take(MaxItems))
         {
-            if (raw.Url is not { Length: > 0 } candidate) continue;
+            if (raw is null || raw.Url is not { Length: > 0 } candidate) continue;
             var text = candidate.Trim();
             if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)
                 || uri.Scheme is not ("http" or "https")) continue;
@@ -368,11 +562,26 @@ public sealed class CaptureService : IDisposable
                 && (!Uri.TryCreate(referrer, UriKind.Absolute, out var referrerUri)
                     || referrerUri.Scheme is not ("http" or "https"))) referrer = "";
             var cookies = SanitizeCookies(raw.Cookies ?? message.Cookies);
+            if (cookies.Count > 0 && Uri.TryCreate(absolute, UriKind.Absolute, out var captureOrigin))
+            {
+                // WP-M3b: RAM-only origin-bound handoff. The legacy plaintext
+                // BrowserCookieStore cache is intentionally never written.
+                var rawHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Cookie"] = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"))
+                };
+                if (!string.IsNullOrWhiteSpace(referrer)) rawHeaders["Referer"] = referrer;
+                _ = _headerHandoff.Sanitize(_sessionDownloadId, captureOrigin, rawHeaders);
+            }
             var userAgent = SanitizeUserAgent(raw.UserAgent ?? message.UserAgent);
+            var itemFileSize = raw.FileSize ?? message.FileSize ?? 0;
+            var itemMime = raw.Mime ?? message.Mime ?? "";
+            var itemSource = NormalizeSource(message.Source);
             items.Add(new CaptureItem(absolute, referrer,
                 raw.Name?.Trim() ?? "", raw.Kind?.Trim().ToLowerInvariant() ?? "",
                 stream, dashVideoId, dashAudioId, dashTextId,
-                cookies.Count > 0 ? cookies : null, userAgent));
+                cookies.Count > 0 ? cookies : null, userAgent,
+                "", itemFileSize, itemMime, itemSource));
         }
         if (items.Count == 0) return false;
         request = new CaptureRequest(items, isBatch, message.AutoStart ?? false,
@@ -389,6 +598,7 @@ public sealed class CaptureService : IDisposable
         var total = 0;
         foreach (var cookie in raw)
         {
+            if (cookie is null) continue;
             if (result.Count >= 64 || total >= 64 * 1024) break;
             var name = cookie.Name?.Trim() ?? "";
             var value = cookie.Value ?? "";
@@ -453,6 +663,10 @@ public sealed class CaptureService : IDisposable
         public string? Source { get; set; }
         public string? BrowserStartedAt { get; set; }
         public long? BrowserDownloadId { get; set; }
+        public string? StagedFilePath { get; set; }
+        public long? FileSize { get; set; }
+        public string? Mime { get; set; }
+        public string? Type { get; set; }
         public List<CaptureMessageCookie>? Cookies { get; set; }
         public List<CaptureMessageItem>? Items { get; set; }
     }
@@ -473,6 +687,9 @@ public sealed class CaptureService : IDisposable
         public bool? AddToQueue { get; set; }
         public bool? StartQueue { get; set; }
         public bool? ExitOnComplete { get; set; }
+        public string? StagedFilePath { get; set; }
+        public long? FileSize { get; set; }
+        public string? Mime { get; set; }
         public List<CaptureMessageCookie>? Cookies { get; set; }
     }
 

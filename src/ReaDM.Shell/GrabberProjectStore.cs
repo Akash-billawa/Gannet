@@ -19,8 +19,7 @@ public static class GrabberProjectStore
     };
 
     public static string Root => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ReaDM", "grabber");
+        ReaDM.Core.Engine.ProfileRoot.Root, "grabber");
 
     public static string ResultPath(string id) => Path.Combine(Root, id + ".json");
 
@@ -32,8 +31,19 @@ public static class GrabberProjectStore
         {
             var path = SyncPath(id);
             if (!File.Exists(path)) return new GrabberSyncManifest();
-            return JsonSerializer.Deserialize<GrabberSyncManifest>(
+            var manifest = JsonSerializer.Deserialize<GrabberSyncManifest>(
                 File.ReadAllText(path), JsonOptions) ?? new GrabberSyncManifest();
+            // D-027: restore the runtime URLs of a protected sync manifest.
+            if (manifest.Files is not null)
+            {
+                var restored = new Dictionary<string, GrabberFileStamp>(StringComparer.Ordinal);
+                foreach (var (key, stamp) in manifest.Files)
+                {
+                    restored[ReaDM.Core.Models.TrackerSecret.UnprotectUrl(key)] = stamp;
+                }
+                manifest.Files = restored;
+            }
+            return manifest;
         }
         catch
         {
@@ -46,7 +56,19 @@ public static class GrabberProjectStore
         Directory.CreateDirectory(Root);
         var path = SyncPath(id);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(manifest, JsonOptions));
+        // D-027: tracker credentials in the crawl URLs are encrypted before the
+        // manifest is written; the in-memory manifest keeps the clear values.
+        var protectedManifest = new GrabberSyncManifest
+        {
+            Version = manifest.Version,
+            Files = manifest.Files is null
+                ? new Dictionary<string, GrabberFileStamp>()
+                : manifest.Files.ToDictionary(
+                    kv => ReaDM.Core.Models.TrackerSecret.ProtectUrl(kv.Key),
+                    kv => kv.Value,
+                    StringComparer.Ordinal)
+        };
+        File.WriteAllText(temp, JsonSerializer.Serialize(protectedManifest, JsonOptions));
         try
         {
             File.Move(temp, path, overwrite: true);
@@ -76,12 +98,36 @@ public static class GrabberProjectStore
         {
             var path = ResultPath(id);
             if (!File.Exists(path)) return null;
-            return JsonSerializer.Deserialize<GrabberCrawlResult>(
+            var result = JsonSerializer.Deserialize<GrabberCrawlResult>(
                 File.ReadAllText(path), JsonOptions);
+            if (result is not null) RestoreRuntimeUrls(result);
+            return result;
         }
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// D-027: restore the runtime (decrypted) URLs of a stored crawl result.
+    /// </summary>
+    private static void RestoreRuntimeUrls(GrabberCrawlResult result)
+    {
+        result.StartUrl = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(result.StartUrl);
+        foreach (var page in result.Pages ?? new List<GrabberPage>())
+        {
+            page.Url = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(page.Url);
+            page.ParentUrl = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(page.ParentUrl);
+        }
+        foreach (var file in result.Files ?? new List<GrabberFile>())
+        {
+            file.Url = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(file.Url);
+            file.Referrer = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(file.Referrer);
+        }
+        foreach (var issue in result.Issues ?? new List<GrabberIssue>())
+        {
+            issue.Url = ReaDM.Core.Models.TrackerSecret.UnprotectUrl(issue.Url);
         }
     }
 
@@ -90,7 +136,46 @@ public static class GrabberProjectStore
         Directory.CreateDirectory(Root);
         var path = ResultPath(id);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(result, JsonOptions));
+        // D-027: tracker credentials in the crawl URLs are encrypted before the
+        // result is written; the in-memory result keeps the clear values.
+        var protectedResult = new GrabberCrawlResult
+        {
+            StartUrl = ReaDM.Core.Models.TrackerSecret.ProtectUrl(result.StartUrl),
+            ListingMode = result.ListingMode,
+            Truncated = result.Truncated,
+            CrawledAt = result.CrawledAt,
+            Pages = (result.Pages ?? new List<GrabberPage>()).Select(p => new GrabberPage
+            {
+                Url = ReaDM.Core.Models.TrackerSecret.ProtectUrl(p.Url),
+                ParentUrl = ReaDM.Core.Models.TrackerSecret.ProtectUrl(p.ParentUrl),
+                Title = p.Title,
+                Depth = p.Depth,
+                IsExternal = p.IsExternal,
+                LinkCount = p.LinkCount,
+                LocalPath = p.LocalPath
+            }).ToList(),
+            Files = (result.Files ?? new List<GrabberFile>()).Select(f => new GrabberFile
+            {
+                Url = ReaDM.Core.Models.TrackerSecret.ProtectUrl(f.Url),
+                FileName = f.FileName,
+                Referrer = ReaDM.Core.Models.TrackerSecret.ProtectUrl(f.Referrer),
+                Description = f.Description,
+                Size = f.Size,
+                ContentType = f.ContentType,
+                LastModified = f.LastModified,
+                ETag = f.ETag,
+                IsPage = f.IsPage,
+                IsDuplicate = f.IsDuplicate,
+                IsChecked = f.IsChecked,
+                LocalPath = f.LocalPath
+            }).ToList(),
+            Issues = (result.Issues ?? new List<GrabberIssue>()).Select(i => new GrabberIssue
+            {
+                Url = ReaDM.Core.Models.TrackerSecret.ProtectUrl(i.Url),
+                Message = i.Message
+            }).ToList()
+        };
+        File.WriteAllText(temp, JsonSerializer.Serialize(protectedResult, JsonOptions));
         try
         {
             File.Move(temp, path, overwrite: true);

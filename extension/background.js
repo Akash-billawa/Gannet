@@ -1,7 +1,7 @@
 // ReaDM connector (MV3 service worker) - adds a context-menu entry on links,
 // a toolbar action for the current page, and the media-panel bridge. All
 // captures travel to the ReaDM native messaging host, which hands them to the
-// running ReaDM shell over its ReaDM.Capture pipe.
+// running ReaDM shell over its SID-scoped ReaDM.Capture pipe.
 //
 // Stream detection: the panel cannot see MSE traffic from page JS, so the
 // worker observes HLS/DASH manifests per tab (URL shape) and by response
@@ -48,9 +48,10 @@ const DEFAULT_CAPTURE_TYPES = [
   "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "ts", "ogv",
   "mp3", "m4a", "aac", "opus", "ogg", "oga", "wav", "flac", "wma",
   "srt", "vtt", "sub", "ass", "ttml", "dfxp", "lrc",
-  "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3",
-  "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso",
-  "exe", "msi", "msix", "appx", "apk", "dmg", "pkg", "deb", "rpm", "torrent"
+  "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3", "csv",
+  "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "cab", "z",
+  "exe", "msi", "msix", "appx", "apk", "xapk", "apkm", "dmg", "pkg", "deb", "rpm", "torrent",
+  "jar", "bin", "img"
 ];
 const CAPTURE_MIME_MAP = {
   "application/zip": "zip",
@@ -103,7 +104,12 @@ const CAPTURE_MIME_MAP = {
   "audio/wav": "wav",
   "audio/x-wav": "wav",
   "audio/flac": "flac",
-  "audio/x-ms-wma": "wma"
+  "audio/x-ms-wma": "wma",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg"
 };
 const CAPTURE_RULES_KEY = "captureRules";
 const CAPTURE_RULES_TTL_MS = 60000;
@@ -169,8 +175,18 @@ const COOKIE_CACHE_MS = 30000;
 const attachmentUrlCache = new Map();
 const ATTACHMENT_CACHE_CAP = 256;
 const ATTACHMENT_CACHE_TTL_MS = 2 * 60 * 1000;
-function noteAttachment(url) {
+function isWhatsAppTraffic(url, initiator) {
+  const u = String(url || "").toLowerCase();
+  const init = String(initiator || "").toLowerCase();
+  if (u.includes("whatsapp.net") || u.includes("whatsapp.com")) return true;
+  if (init.includes("whatsapp.net") || init.includes("whatsapp.com")) return true;
+  if (/\.enc(?:$|[?#/&=])/i.test(u)) return true;
+  return false;
+}
+
+function noteAttachment(url, initiator) {
   if (typeof url !== "string" || !/^https?:/i.test(url)) return;
+  if (isWhatsAppTraffic(url, initiator)) return;
   const now = Date.now();
   attachmentUrlCache.set(url, now);
   try { console.info("[ReaDM] attachment noted", redactUrlForLog(url)); } catch (_) {}
@@ -300,10 +316,128 @@ async function seedHandledDownloadIds() {
 
 const handledDownloadSeed = seedHandledDownloadIds().catch(() => {});
 
-function downloadName(rawUrl) {
+function sanitizeFileName(name, defaultExt) {
+  if (!name) return defaultExt ? `download.${defaultExt}` : "download";
+  let clean = String(name)
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "(")
+    .replace(/&gt;/g, ")")
+    .replace(/&nbsp;/g, " ")
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s.\-_]+|[\s.\-_]+$/g, "")
+    .trim();
+
+  if (clean.length > 150) {
+    const dot = clean.lastIndexOf(".");
+    if (dot > 0 && dot >= clean.length - 8) {
+      const ext = clean.slice(dot);
+      const base = clean.slice(0, 150 - ext.length).trim();
+      clean = base + ext;
+    } else {
+      clean = clean.slice(0, 150).trim();
+    }
+  }
+
+  const rootName = clean.split(".")[0].toUpperCase();
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(rootName)) {
+    clean = "file_" + clean;
+  }
+
+  if (defaultExt) {
+    const ext = defaultExt.replace(/^\./, "").toLowerCase();
+    if (!clean.toLowerCase().endsWith("." + ext)) {
+      clean = `${clean}.${ext}`;
+    }
+  }
+
+  return clean || "download";
+}
+
+function downloadName(rawUrl, hintText) {
   try {
-    const base = decodeURIComponent(new URL(rawUrl).pathname.split("/").pop() || "");
-    return base || "download";
+    // 1. If explicit hintText is passed (e.g. from context menu linkText or anchor text)
+    if (typeof hintText === "string" && hintText.trim()) {
+      let candidate = hintText.trim()
+        .replace(/^[\s\r\n\t]+|[\s\r\n\t]+$/g, "")
+        .replace(/^download\s+/i, "")
+        .replace(/\s*\([^)]*(?:bytes|kb|mb|gb|tb|b|bit)\)/i, "")
+        .replace(/\s*\([^)]*\)$/i, "")
+        .trim();
+      const dot = candidate.lastIndexOf(".");
+      if (dot > 0 && dot < candidate.length - 1) {
+        const ext = candidate.slice(dot + 1).trim();
+        if (/^[a-zA-Z0-9]{2,8}$/.test(ext)) {
+          return sanitizeFileName(candidate);
+        }
+      }
+    }
+
+    const parsed = new URL(rawUrl);
+
+    // 2. Query parameters inspection (Content-Disposition, filename, file, name, fn, f, doc, title)
+    const params = parsed.searchParams;
+    const rcd = params.get("response-content-disposition") || params.get("content-disposition");
+    if (rcd) {
+      const matchStar = rcd.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;]+)/i);
+      if (matchStar && matchStar[1]) {
+        try {
+          const decoded = decodeURIComponent(matchStar[1].replace(/^["']|["']$/g, "").trim());
+          if (decoded) return sanitizeFileName(decoded);
+        } catch (_) {}
+      }
+      const matchPlain = rcd.match(/filename\s*=\s*"?([^";]+)"?/i);
+      if (matchPlain && matchPlain[1]) {
+        try {
+          const decoded = decodeURIComponent(matchPlain[1].trim());
+          if (decoded) return sanitizeFileName(decoded);
+        } catch (_) {}
+      }
+    }
+
+    const queryKeys = ["filename", "file_name", "file", "name", "fn", "f", "doc", "title"];
+    for (const key of queryKeys) {
+      const val = params.get(key);
+      if (val && val.length > 2) {
+        try {
+          const decoded = decodeURIComponent(val.trim());
+          const clean = decoded.split(/[\\/]/).pop() || "";
+          if (clean && /\.[a-zA-Z0-9]{2,8}$/.test(clean)) {
+            return sanitizeFileName(clean);
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 3. Pathname segments inspection
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (segments.length > 0) {
+      for (let i = segments.length - 1; i >= 0; i--) {
+        let seg = segments[i];
+        try { seg = decodeURIComponent(seg); } catch (_) {}
+        seg = seg.trim();
+        if (/\.[a-zA-Z0-9]{2,8}$/i.test(seg) && !/^(php|asp|aspx|jsp|cgi|htm|html|do|action)$/i.test(seg.split(".").pop())) {
+          return sanitizeFileName(seg);
+        }
+      }
+
+      // If no segment has an extension, take the last non-generic segment
+      const genericNames = new Set(["download", "file", "get", "export", "media", "uc", "stream", "attachment", "raw", "latest", "view", "index"]);
+      for (let i = segments.length - 1; i >= 0; i--) {
+        let seg = segments[i];
+        try { seg = decodeURIComponent(seg); } catch (_) {}
+        seg = seg.trim();
+        if (!genericNames.has(seg.toLowerCase()) && seg.length > 0) {
+          return sanitizeFileName(seg);
+        }
+      }
+    }
+
+    return "download";
   } catch (_) {
     return "download";
   }
@@ -411,7 +545,7 @@ function defaultCaptureRules() {
     excludedSites: [],
     excludedAddresses: [],
     mediaPanelMinSizeMb: DEFAULT_MEDIA_MIN_SIZE_MB,
-    mediaPanelAllowTs: true,
+    mediaPanelAllowTs: false,
     forceKey: DEFAULT_FORCE_KEY,
     preventKey: DEFAULT_PREVENT_KEY,
     fetchedAt: 0
@@ -618,6 +752,7 @@ function isCapturableUrl(rawUrl, mime, suggestedName, rules, forceAttachment) {
     return false;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (isWhatsAppTraffic(rawUrl, parsed.hostname)) return false;
   const active = rules || defaultCaptureRules();
   if (excludedFromCapture(parsed, active)) return false;
   if (forceAttachment === true) return true;
@@ -694,8 +829,28 @@ function originOf(url) {
 // The browser's own cookie jar, filtered to the exact URL, is the only way an
 // authenticated download can survive the handoff to ReaDM. Never send a whole
 // profile jar: scope, count, field sizes, and total bytes are all bounded.
+// WP-M1: cookies/tabs are optional MV3 permissions. Feature-detect and degrade
+// to a public-URL capture when the user has not granted them (never persist
+// cookies to browser storage).
+async function hasOptionalPermission(name) {
+  try {
+    if (!chrome.permissions || typeof chrome.permissions.contains !== "function") return true;
+    return await chrome.permissions.contains({ permissions: [name] });
+  } catch (_) { return false; }
+}
+
+async function requestAuthCapturePermission() {
+  try {
+    if (!chrome.permissions || typeof chrome.permissions.request !== "function") return false;
+    return await chrome.permissions.request({ permissions: ["cookies"] });
+  } catch (_) { return false; }
+}
+
 async function captureAuth(url) {
   const cacheKey = String(url || "");
+  if (!(await hasOptionalPermission("cookies"))) {
+    return { userAgent: navigator.userAgent, cookies: [] };
+  }
   const now = Date.now();
   const cached = cacheKey ? cookieCache.get(cacheKey) : null;
   if (cached && now - cached.at < COOKIE_CACHE_MS) {
@@ -806,6 +961,8 @@ function observeStream(details) {
     return;
   }
   const url = details.url;
+  const initiator = details.initiator || details.documentUrl || "";
+  if (!url || isWhatsAppTraffic(url, initiator)) return;
   const kind = streamKind(url);
   if (kind) {
     const isStream = kind === "dash" || kind === "hls";
@@ -825,6 +982,9 @@ function observeStream(details) {
 
 function observeManifestResponse(details) {
   if (details.statusCode && (details.statusCode < 200 || details.statusCode >= 300)) return;
+  const url = details.url;
+  const initiator = details.initiator || details.documentUrl || "";
+  if (!url || isWhatsAppTraffic(url, initiator)) return;
   const headers = details.responseHeaders || [];
   const getHeader = (name) => {
     const h = headers.find((x) => (x.name || "").toLowerCase() === name.toLowerCase());
@@ -848,7 +1008,6 @@ function observeManifestResponse(details) {
     if (clenMatch) size = parseInt(clenMatch[1], 10) || 0;
   }
 
-  const url = details.url;
   if (isMediaFragment(url.toLowerCase())) return;
   let stream = "";
   let kind = "";
@@ -907,10 +1066,12 @@ chrome.webRequest.onHeadersReceived.addListener(observeManifestResponse, {
 // cover the download case and must not grow one either.
 chrome.webRequest.onHeadersReceived.addListener((details) => {
   if (!details || typeof details.url !== "string") return;
+  const initiator = details.initiator || details.documentUrl || "";
+  if (isWhatsAppTraffic(details.url, initiator)) return;
   const headers = Array.isArray(details.responseHeaders) ? details.responseHeaders : [];
   for (const h of headers) {
     if (h && /content-disposition/i.test(String(h.name || "")) && /attachment/i.test(String(h.value || ""))) {
-      noteAttachment(details.url);
+      noteAttachment(details.url, initiator);
       return;
     }
   }
@@ -930,28 +1091,119 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   persistStreams();
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: "readm-download-link",
-      title: "Download with ReaDM",
-      contexts: ["link"]
+function isNonWhatsAppHttpTab(url) {
+  if (typeof url !== "string" || !/^https?:/i.test(url)) return false;
+  return !isWhatsAppTraffic(url, "");
+}
+
+async function injectConnectorsIntoOpenTabs() {
+  if (typeof chrome === "undefined" || !chrome.tabs || !chrome.scripting || typeof chrome.scripting.executeScript !== "function") {
+    return;
+  }
+  try {
+    // Without the optional "tabs" permission, a URL-filtered query is not
+    // guaranteed; fall back to an unfiltered query so injection still works.
+    let tabs;
+    try { tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }); }
+    catch (_) { tabs = await chrome.tabs.query({}); }
+    for (const tab of tabs || []) {
+      if (!tab || typeof tab.id !== "number" || tab.id < 0 || !isNonWhatsAppHttpTab(tab.url)) continue;
+      // Inject cleanly into active non-WhatsApp tabs so existing pages (e.g. open Telegram Web tabs)
+      // work immediately after extension install/reload without requiring a manual page refresh.
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        world: "MAIN",
+        files: ["webapp_download_main.js"]
+      }).catch(() => {});
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        world: "ISOLATED",
+        files: ["special-keys.js", "takeover.js"]
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function ensureDownloadContextMenu() {
+  if (typeof chrome === "undefined" || !chrome.contextMenus) return;
+  try {
+    chrome.contextMenus.remove("readm-download-link", () => {
+      void chrome.runtime.lastError;
+      chrome.contextMenus.create({
+        id: "readm-download-link",
+        title: "Download with ReaDM",
+        contexts: ["link"]
+      }, () => {
+        if (chrome.runtime.lastError) {
+          chrome.contextMenus.update("readm-download-link", {
+            title: "Download with ReaDM",
+            contexts: ["link"]
+          }, () => {
+            void chrome.runtime.lastError;
+          });
+        }
+      });
     });
-  });
+  } catch (_) {}
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureDownloadContextMenu();
+  void injectConnectorsIntoOpenTabs();
 });
+
+if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    ensureDownloadContextMenu();
+    void injectConnectorsIntoOpenTabs();
+  });
+}
 
 // Dev diagnostics: report outcome to debug console without mutating real tab titles
 async function report(tabId, outcome) {
   console.debug("[ReaDM background]", { tabId, outcome });
 }
 
+function captureSourceBrowser() {
+  try {
+    return chrome.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
+  } catch (_) {
+    return "native";
+  }
+}
+
+function captureEnvelope(type, payload) {
+  const messageId = globalThis.crypto && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
+      const value = Math.floor(Math.random() * 16);
+      return (ch === "x" ? value : (value & 3) | 8).toString(16);
+    });
+  return {
+    protocolVersion: 1,
+    messageId,
+    timestampUtc: new Date().toISOString(),
+    type,
+    sourceBrowser: captureSourceBrowser(),
+    payload
+  };
+}
+
+async function sendNativeCapture(envelope) {
+  const bytes = new TextEncoder().encode(JSON.stringify(envelope));
+  if (bytes.length > 256 * 1024) return { ok: false, error: "ERR_FRAME_TOO_LARGE" };
+  const reply = await chrome.runtime.sendNativeMessage("com.readm.host", envelope);
+  return reply || { ok: false, error: "empty host reply" };
+}
+
 async function sendCapture(item, tabId, source) {
   const auth = await captureAuth(item.url);
+  const name = item.name ? sanitizeFileName(item.name) : downloadName(item.url);
   const payload = {
     url: item.url,
     referrer: item.referrer || "",
-    name: item.name || downloadName(item.url),
-    kind: item.kind || downloadKind(item.url, ""),
+    name,
+    kind: item.kind || captureKind(name, item.url, ""),
     userAgent: auth.userAgent,
     cookies: auth.cookies
   };
@@ -961,16 +1213,44 @@ async function sendCapture(item, tabId, source) {
   if (source) payload.source = source;
   if (item.browserStartedAt) payload.browserStartedAt = item.browserStartedAt;
   if (Number.isInteger(item.browserDownloadId)) payload.browserDownloadId = item.browserDownloadId;
-  const reply = await chrome.runtime.sendNativeMessage("com.readm.host", payload);
-  return reply || { ok: false, error: "empty host reply" };
+  if (typeof item.fileSize === "number" && item.fileSize > 0) payload.fileSize = item.fileSize;
+  if (item.mime) payload.mime = item.mime;
+  if (typeof item.stream === "string" && /^(hls|dash|youtube|ytdl)$/i.test(item.stream)) {
+    payload.stream = item.stream.toLowerCase();
+    if (typeof item.dashVideoId === "string") payload.dashVideoId = item.dashVideoId;
+    if (typeof item.dashAudioId === "string") payload.dashAudioId = item.dashAudioId;
+    if (typeof item.dashTextId === "string") payload.dashTextId = item.dashTextId;
+  }
+  const type = payload.stream ? "CaptureMediaStreamRequest" : "CaptureDownloadRequest";
+  return sendNativeCapture(captureEnvelope(type, payload));
 }
 
-async function onCapture(tabId, url, referrer, source) {
+async function sendStagedCapture(item) {
+  const name = item.name ? sanitizeFileName(item.name) : "file";
+  const defaultReferrer = item.source === "whatsapp"
+    ? "https://web.whatsapp.com/"
+    : (item.source === "telegram" ? "https://web.telegram.org/" : "https://browser.download/");
+  const payload = {
+    type: "readm-staged",
+    url: item.url,
+    referrer: item.referrer || defaultReferrer,
+    name,
+    kind: item.kind || captureKind(name, item.url, item.mime || ""),
+    stagedFilePath: item.stagedFilePath,
+    fileSize: item.fileSize || 0,
+    mime: item.mime || "",
+    source: item.source || "browser"
+  };
+  return sendNativeCapture(captureEnvelope("CaptureDownloadRequest", payload));
+}
+
+async function onCapture(tabId, url, referrer, source, linkHint) {
   // Explicit action/link menus may send any http(s) URL; the host rejects
   // non-absolute values, so this path does not apply the automatic filter.
   if (!url) return { ok: false, error: "no url" };
   try {
-    const reply = await sendCapture({ url, referrer: referrer || "", name: downloadName(url), kind: downloadKind(url, "") }, tabId, source || "link");
+    const name = downloadName(url, linkHint);
+    const reply = await sendCapture({ url, referrer: referrer || "", name, kind: captureKind(name, url, "") }, tabId, source || "link");
     await report(tabId, "sent " + !!reply.ok);
     return reply;
   } catch (err) {
@@ -1047,14 +1327,95 @@ chrome.action.onClicked.addListener((tab) => onCapture(tab && tab.id, tab && tab
 
 chrome.contextMenus.onClicked.addListener((info) => {
   if (info.menuItemId !== "readm-download-link" || !info.linkUrl) return;
-  onCapture(info.tabId, info.linkUrl, info.frameUrl || info.pageUrl || "", "link");
+  onCapture(info.tabId, info.linkUrl, info.frameUrl || info.pageUrl || "", "link", info.linkText || info.selectionText || "");
 });
+
+function isWhatsAppBlob(item) {
+  if (!item || typeof item.url !== "string") return false;
+  if (!item.url.startsWith("blob:")) return false;
+  const urlLower = item.url.toLowerCase();
+  if (urlLower.includes("web.whatsapp.com") || urlLower.includes("whatsapp.com") || urlLower.includes("whatsapp.net")) return true;
+  const referrerLower = String(item.referrer || "").toLowerCase();
+  if (referrerLower.includes("web.whatsapp.com") || referrerLower.includes("whatsapp.com")) return true;
+  return false;
+}
+
+function isTelegramDownload(item) {
+  if (!item) return false;
+  const url = String(item.finalUrl || item.url || "").toLowerCase();
+  const ref = String(item.referrer || "").toLowerCase();
+  const isTg = url.includes("telegram.org") || url.includes("telesco.pe") || ref.includes("telegram.org") || ref.includes("telesco.pe");
+  if (!isTg) return false;
+  if (url.startsWith("blob:")) return true;
+  if (/\/k\/d\//i.test(url) || /\/a\/d\//i.test(url) || /\/d\/\d+/i.test(url) || /\/stream\//i.test(url)) return true;
+  return false;
+}
+
+function isTelegramBlob(item) {
+  if (!item || typeof item.url !== "string") return false;
+  if (!item.url.startsWith("blob:")) return false;
+  const urlLower = item.url.toLowerCase();
+  if (urlLower.includes("telegram.org") || urlLower.includes("telesco.pe")) return true;
+  const referrerLower = String(item.referrer || "").toLowerCase();
+  if (referrerLower.includes("telegram.org") || referrerLower.includes("telesco.pe")) return true;
+  return false;
+}
+
+function isCapturableBlob(item) {
+  if (!item || typeof item.url !== "string") return false;
+  if (!item.url.startsWith("blob:")) return false;
+  const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
+  const ext = extensionFromName(rawName) || (item.mime ? mimeExtension(item.mime) : "");
+  if (!ext) return false;
+  if (rawName && (/^[0-9a-fA-F-]{30,}$/.test(rawName) || /^[0-9a-fA-F]{24,}$/.test(rawName))) {
+    if (!item.mime || !mimeExtension(item.mime)) return false;
+  }
+  return true;
+}
+
+function getBlobCleanName(item) {
+  const rawName = (item && item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
+  let defaultPrefix = isWhatsAppBlob(item)
+    ? "whatsapp_media_"
+    : (isTelegramBlob(item) ? "telegram_file_" : "download_");
+  let nameToUse = rawName;
+  if (!nameToUse || /^[0-9a-fA-F-]{24,}$/.test(nameToUse)) {
+    nameToUse = defaultPrefix + (item ? item.id : "file");
+  }
+  let cleanName = sanitizeFileName(nameToUse);
+  let ext = extensionFromName(cleanName);
+  if (!ext && item && item.mime) {
+    const guessed = mimeExtension(item.mime);
+    if (guessed) {
+      cleanName += "." + guessed;
+      ext = guessed;
+    }
+  }
+  cleanName = cleanName.replace(/[\\/:*?"<>|\r\n\t]+/g, "-").replace(/^[\s.\-_]+|[\s.\-_]+$/g, "").trim();
+  if (cleanName.length > 120) {
+    const extWithDot = ext ? ("." + ext) : "";
+    cleanName = cleanName.slice(0, 120 - extWithDot.length) + extWithDot;
+  }
+  return cleanName || (defaultPrefix + (item ? item.id : "file") + (ext ? ("." + ext) : ""));
+}
 
 // Browser-native download start (Content-Disposition / download attribute or a
 // missed link click). Hand it to ReaDM first; only cancel the browser copy once
 // the native host acknowledges. If ReaDM is down the browser download survives.
 async function onBrowserDownload(item) {
   if (!item || typeof item.id !== "number" || item.byExtensionId) return;
+  if (item.url && item.url.startsWith("blob:")) {
+    // Staged blob download (e.g. decrypted media from WhatsApp Web).
+    // Let the browser write the blob to disk. When completed,
+    // chrome.downloads.onChanged forwards it to ReaDM shell.
+    return;
+  }
+  if (isWhatsAppTraffic(item.url || item.finalUrl, item.referrer)) {
+    return;
+  }
+  if (isTelegramDownload(item)) {
+    return;
+  }
   // Wait for the browser-session seed so replayed historical items are known
   // before the first one is examined. The promise resolves immediately when
   // this browser session was already seeded.
@@ -1109,7 +1470,6 @@ async function onBrowserDownload(item) {
       host: originOf(url),
       attachment
     }));
-    await rememberDownloadId(item.id);
     return;
   }
 
@@ -1147,7 +1507,8 @@ async function onBrowserDownload(item) {
   if (!(await rememberDownloadId(item.id))) {
     return;
   }
-  const name = current.filename ? current.filename.split(/[\\/]/).pop() : downloadName(url);
+  const rawName = current.filename ? current.filename.split(/[\\/]/).pop() : downloadName(url);
+  const name = sanitizeFileName(rawName);
   let reply;
   try {
     reply = await sendCapture({
@@ -1156,7 +1517,9 @@ async function onBrowserDownload(item) {
       name,
       kind: captureKind(name, url, current.mime),
       browserStartedAt: current.startTime || item.startTime,
-      browserDownloadId: item.id
+      browserDownloadId: item.id,
+      fileSize: (current.fileSize && current.fileSize > 0) ? current.fileSize : (current.totalBytes || 0),
+      mime: current.mime || ""
     }, tabId, "browser");
   } catch (err) {
     console.info("[ReaDM] download decision", JSON.stringify({
@@ -1183,20 +1546,201 @@ async function onBrowserDownload(item) {
     attachment
   }));
   downloadTakeovers.add(item.id);
-  try {
-    await chrome.downloads.cancel(item.id);
-  } catch (_) {
-    downloadTakeovers.delete(item.id);
-  }
+  chrome.downloads.cancel(item.id, () => {
+    const err = chrome.runtime.lastError;
+    if (err) {
+      downloadTakeovers.delete(item.id);
+    }
+  });
 }
 
 chrome.downloads.onCreated.addListener((item) => { onBrowserDownload(item); });
 
+if (typeof chrome !== "undefined" && chrome.downloads && chrome.downloads.onDeterminingFilename) {
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    let suggested = false;
+    const safeSuggest = (opts) => {
+      if (suggested) return;
+      suggested = true;
+      try {
+        if (opts && typeof opts.filename === "string" && opts.filename.trim()) {
+          suggest(opts);
+        } else {
+          suggest();
+        }
+      } catch (_) {
+        try { suggest(); } catch (_) {}
+      }
+    };
+
+    try {
+      if (!item || item.byExtensionId) {
+        safeSuggest();
+        return false;
+      }
+
+      // If already captured by ReaDM onCreated or earlier:
+      if (downloadTakeovers.has(item.id)) {
+        safeSuggest();
+        return false;
+      }
+
+      const rawUrl = item.finalUrl || item.url || "";
+
+      // WhatsApp Web traffic exclusion (chunks)
+      if (isWhatsAppTraffic(rawUrl, item.referrer)) {
+        safeSuggest();
+        return false;
+      }
+
+      // Telegram Web downloads (Service Worker / StreamSaver / blob)
+      if (isTelegramDownload(item)) {
+        const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
+        const cleanName = sanitizeFileName(rawName || getBlobCleanName(item));
+        if (cleanName && extensionFromName(cleanName)) {
+          safeSuggest({ filename: cleanName, conflictAction: "uniquify" });
+          return false;
+        }
+        safeSuggest();
+        return false;
+      }
+
+      // 1. Blob downloads (e.g. WhatsApp Web, Telegram Web):
+      if (rawUrl.startsWith("blob:")) {
+        if (isCapturableBlob(item)) {
+          const cleanName = getBlobCleanName(item);
+          if (cleanName && extensionFromName(cleanName)) {
+            safeSuggest({ filename: cleanName, conflictAction: "uniquify" });
+            return false;
+          }
+        }
+        safeSuggest();
+        return false;
+      }
+
+      // 2. HTTP/HTTPS downloads on ANY website:
+      if (/^https?:/i.test(rawUrl)) {
+        (async () => {
+          try {
+            const rules = await getCaptureRules();
+            const attachment = attachmentNoted(rawUrl) || attachmentNoted(item.url || "");
+            const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
+            let capturable = isCapturableUrl(rawUrl, item.mime, rawName, rules, attachment);
+            if (!capturable && rawName) {
+              const ext = extensionFromName(rawName);
+              if (ext && rules.types.has(ext)) {
+                let urlObj;
+                try { urlObj = new URL(rawUrl); } catch (_) {}
+                if (urlObj && !excludedFromCapture(urlObj, rules)) {
+                  capturable = true;
+                }
+              }
+            }
+            if (!capturable && isDriveDownloadUrl(rawUrl)) {
+              try {
+                capturable = !excludedFromCapture(new URL(rawUrl), rules);
+              } catch (_) {}
+            }
+
+            if (capturable) {
+              const name = sanitizeFileName(rawName || downloadName(rawUrl));
+              const reply = await sendCapture({
+                url: rawUrl,
+                referrer: item.referrer || "",
+                name,
+                kind: captureKind(name, rawUrl, item.mime || ""),
+                browserStartedAt: item.startTime,
+                browserDownloadId: item.id,
+                fileSize: (item.fileSize && item.fileSize > 0) ? item.fileSize : (item.totalBytes || 0),
+                mime: item.mime || ""
+              }, item.tabId, "browser");
+
+              if (reply && reply.ok) {
+                downloadTakeovers.add(item.id);
+                await rememberDownloadId(item.id);
+                try {
+                  chrome.downloads.cancel(item.id, () => {
+                    void chrome.runtime.lastError;
+                  });
+                } catch (_) {}
+                return;
+              }
+            }
+          } catch (_) {}
+
+          safeSuggest();
+        })();
+        return true;
+      }
+    } catch (_) {}
+
+    safeSuggest();
+    return false;
+  });
+}
+
+const completedBlobCaptures = new Set();
+
 chrome.downloads.onChanged.addListener((delta) => {
-  if (!delta || !downloadTakeovers.has(delta.id)) return;
+  if (!delta) return;
+
+  // Staged blob/stream download completion (e.g. decrypted media from WhatsApp Web or Telegram Web).
+  // Stateless lookup via chrome.downloads.search prevents MV3 service-worker
+  // memory loss when worker sleeps during longer downloads.
+  if (delta.state && delta.state.current === "complete") {
+    if (completedBlobCaptures.has(delta.id)) return;
+    chrome.downloads.search({ id: delta.id }).then(async (found) => {
+      const item = found && found[0];
+      if (item && !item.byExtensionId && (isCapturableBlob(item) || isTelegramDownload(item))) {
+        if (completedBlobCaptures.has(delta.id)) return;
+        completedBlobCaptures.add(delta.id);
+        if (completedBlobCaptures.size > 200) {
+          completedBlobCaptures.delete(completedBlobCaptures.keys().next().value);
+        }
+        const fullDiskPath = item.filename || "";
+        const finalSize = (item.fileSize && item.fileSize > 0) ? item.fileSize : (item.totalBytes || 0);
+        const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
+        const cleanName = sanitizeFileName(rawName || getBlobCleanName(item));
+        if (fullDiskPath) {
+          const source = isWhatsAppBlob(item) ? "whatsapp" : (isTelegramDownload(item) ? "telegram" : "browser");
+          const defaultRef = source === "whatsapp"
+            ? "https://web.whatsapp.com/"
+            : (source === "telegram" ? "https://web.telegram.org/" : "https://browser.download/");
+          try {
+            const reply = await sendStagedCapture({
+              url: item.url,
+              referrer: item.referrer || defaultRef,
+              name: cleanName,
+              stagedFilePath: fullDiskPath,
+              fileSize: finalSize,
+              mime: item.mime || "",
+              source
+            });
+            if (reply && reply.ok) {
+              try {
+                chrome.downloads.erase({ id: delta.id }, () => {
+                  void chrome.runtime.lastError;
+                });
+              } catch (_) {}
+            }
+          } catch (err) {
+            console.warn("[ReaDM] Failed to forward staged download to host", err);
+          }
+        }
+      }
+    }).catch((err) => {
+      console.warn("[ReaDM] Failed to search completed download item", err);
+    });
+  }
+
+  if (!downloadTakeovers.has(delta.id)) return;
   if (!delta.state || delta.state.current !== "interrupted") return;
   downloadTakeovers.delete(delta.id);
-  chrome.downloads.erase({ id: delta.id }).catch(() => {});
+  try {
+    chrome.downloads.erase({ id: delta.id }, () => {
+      const _ = chrome.runtime.lastError;
+    });
+  } catch (_) {}
 });
 
 // Media panel batch: the panel already validated and filtered the candidates;
@@ -1242,8 +1786,8 @@ async function onMediaBatch(sender, items) {
     // This path is only reached from the panel's explicit Download actions;
     // the flag tells the shell it may start the rows immediately. Any batch
     // without it is held paused by the shell.
-    const reply = await chrome.runtime.sendNativeMessage("com.readm.host", { items: withAuth, autoStart: true, source: "panel" });
-    return reply || { ok: false, error: "empty host reply" };
+    const payload = withAuth.map((item) => ({ ...item, autoStart: true, source: "panel" }));
+    return sendNativeCapture(captureEnvelope("BatchCaptureRequest", payload));
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
@@ -1302,7 +1846,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({
         items,
         mediaPanelMinSizeMb: DEFAULT_MEDIA_MIN_SIZE_MB,
-        mediaPanelAllowTs: true
+        mediaPanelAllowTs: false
       }));
     return true;
   }
@@ -1340,7 +1884,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     const referrer = message.referrer || (sender.tab && sender.tab.url) || "";
     const forced = message.forced === true;
-    const name = typeof message.name === "string" && message.name ? message.name : downloadName(url);
+    const isMegaShare = /^https?:\/\/(?:www\.)?mega\.(?:nz|co\.nz|io)\/(?:file|folder|embed)\//i.test(url)
+      || /^https?:\/\/(?:www\.)?mega\.(?:nz|co\.nz|io)\/#F?!/i.test(url);
+    const name = typeof message.name === "string" && message.name
+      ? sanitizeFileName(message.name)
+      : (isMegaShare ? "" : downloadName(url));
     getCaptureRules().then((rules) => {
       if (!forced && !isCapturableUrl(url, "", name, rules)) {
         // The page listener already cancelled the click; it will navigate so
@@ -1371,3 +1919,145 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   onMediaBatch(sender, message.items).then(sendResponse);
   return true; // async response
 });
+
+function base64ToUint8(b64) {
+  if (!b64) return new Uint8Array(0);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function handleStreamPort(port) {
+  const sessions = new Map();
+
+  function safePost(msg) {
+    try { port.postMessage(msg); } catch (_) {}
+  }
+
+  port.onMessage.addListener(async (msg) => {
+    if (!msg || typeof msg.id !== "string") return;
+    const id = msg.id;
+
+    if (msg.action === "open") {
+      try {
+        const url = typeof msg.url === "string" ? msg.url : "";
+        const ref = typeof msg.referrer === "string" ? msg.referrer : "";
+        const isTg = url.toLowerCase().includes("telegram.org")
+          || url.toLowerCase().includes("telesco.pe")
+          || ref.toLowerCase().includes("telegram.org")
+          || ref.toLowerCase().includes("telesco.pe");
+        const cleanName = sanitizeFileName(msg.name || downloadName(url));
+        const reply = await chrome.runtime.sendNativeMessage("com.readm.host", {
+          type: "readm-stream-open",
+          url,
+          name: cleanName,
+          fileSize: typeof msg.fileSize === "number" && msg.fileSize > 0 ? msg.fileSize : 0,
+          mime: typeof msg.mime === "string" ? msg.mime : "",
+          referrer: ref,
+          source: isTg ? "telegram" : "browser",
+          userAgent: typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : ""
+        });
+
+        if (reply && reply.ok && reply.pushUrl && reply.token) {
+          sessions.set(id, {
+            pushUrl: reply.pushUrl,
+            finishUrl: reply.finishUrl,
+            cancelUrl: reply.cancelUrl,
+            token: reply.token,
+            cancelled: false,
+            finished: false,
+            queue: Promise.resolve()
+          });
+          safePost({ action: "opened", id, ok: true });
+        } else {
+          safePost({ action: "opened", id, ok: false });
+        }
+      } catch (_) {
+        safePost({ action: "opened", id, ok: false });
+      }
+      return;
+    }
+
+    const session = sessions.get(id);
+    if (!session) {
+      if (msg.action === "chunk") safePost({ action: "ack", id, ok: false });
+      return;
+    }
+
+    if (msg.action === "chunk") {
+      session.queue = session.queue.then(async () => {
+        if (session.cancelled || session.finished) {
+          safePost({ action: "ack", id, ok: false });
+          return;
+        }
+        try {
+          const bytes = base64ToUint8(msg.b64);
+          const res = await fetch(session.pushUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "X-Readm-Stream-Token": session.token
+            },
+            body: bytes
+          });
+          if (!res.ok) {
+            session.cancelled = true;
+            safePost({ action: "ack", id, ok: false });
+          } else {
+            safePost({ action: "ack", id, ok: true });
+          }
+        } catch (_) {
+          session.cancelled = true;
+          safePost({ action: "ack", id, ok: false });
+        }
+      });
+      return;
+    }
+
+    if (msg.action === "finish") {
+      session.queue = session.queue.then(async () => {
+        if (session.cancelled || session.finished) {
+          sessions.delete(id);
+          return;
+        }
+        session.finished = true;
+        try {
+          await fetch(session.finishUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Readm-Stream-Token": session.token
+            },
+            body: JSON.stringify({ error: msg.error || null })
+          });
+        } catch (_) {}
+        sessions.delete(id);
+      });
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    for (const [, session] of sessions) {
+      if (!session.finished && !session.cancelled && session.cancelUrl) {
+        session.cancelled = true;
+        fetch(session.cancelUrl, {
+          method: "POST",
+          headers: { "X-Readm-Stream-Token": session.token }
+        }).catch(() => {});
+      }
+    }
+    sessions.clear();
+  });
+}
+
+if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onConnect) {
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port && port.name === "readm-stream-port") {
+      handleStreamPort(port);
+    }
+  });
+}

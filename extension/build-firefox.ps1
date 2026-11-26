@@ -36,6 +36,7 @@ $runtimeFiles = @(
     "background.js",
     "takeover.js",
     "yt_main.js",
+    "webapp_download_main.js",
     "media-policy.js",
     "media.js"
 )

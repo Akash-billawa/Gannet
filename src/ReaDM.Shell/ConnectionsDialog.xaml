@@ -1,33 +1,67 @@
 <Window x:Class="ReaDM.Shell.ConnectionsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Connections" Height="430" Width="700" ResizeMode="CanResize"
+        Title="{DynamicResource loc.connections}" Height="480" Width="740" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{DynamicResource ModalCanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
-    <Grid Margin="12">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <TextBlock x:Name="HeaderText" Grid.Row="0" Foreground="{DynamicResource TextPrimaryBrush}"
-                   FontWeight="SemiBold" Margin="0,0,0,8" Text="Connections" />
-        <DataGrid x:Name="Grid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
-                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="None"
-                  Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextPrimaryBrush}" RowBackground="{DynamicResource InputBrush}"
-                  AlternatingRowBackground="{DynamicResource ModalCanvasBrush}" BorderBrush="{DynamicResource ModalSecondaryBorderBrush}"
-                  HorizontalGridLinesBrush="{DynamicResource Surface2Brush}" VerticalGridLinesBrush="{DynamicResource Surface2Brush}">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Connection" Binding="{Binding Connection}" Width="90" />
-                <DataGridTextColumn Header="Segment" Binding="{Binding Segment}" Width="70" />
-                <DataGridTextColumn Header="Range" Binding="{Binding Range}" Width="170" />
-                <DataGridTextColumn Header="Downloaded" Binding="{Binding Downloaded}" Width="110" />
-                <DataGridTextColumn Header="Remaining" Binding="{Binding Remaining}" Width="110" />
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="*" />
-            </DataGrid.Columns>
-        </DataGrid>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Content="Close" Width="76" Padding="8,4" IsCancel="True" Click="OnClose" />
-        </StackPanel>
-    </Grid>
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Connections">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Path Data="M2,8 H14 M8,2 V14 M4,4 C8,6.5 8,9.5 4,12 M12,4 C8,6.5 8,9.5 12,12"
+                          Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2"
+                          Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" />
+                    <TextBlock x:Name="HeaderText" Text="{DynamicResource loc.active-engine-connections}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="620" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Inverted Dark Block for DataGrid -->
+            <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Margin="16,4,16,12" Padding="8">
+                <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          Background="Transparent" HorizontalGridLinesBrush="{DynamicResource InvertedSectionBorderBrush}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="{DynamicResource loc.connection}" Binding="{Binding Connection}" Width="100" />
+                        <DataGridTextColumn Header="{DynamicResource loc.segment}" Binding="{Binding Segment}" Width="80" />
+                        <DataGridTextColumn Header="{DynamicResource loc.byte-range}" Binding="{Binding Range}" Width="180" />
+                        <DataGridTextColumn Header="{DynamicResource loc.Downloaded}" Binding="{Binding Downloaded}" Width="110" />
+                        <DataGridTextColumn Header="{DynamicResource loc.remaining}" Binding="{Binding Remaining}" Width="110" />
+                        <DataGridTextColumn Header="{DynamicResource loc.status}" Binding="{Binding Status}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.close}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="84" IsCancel="True" Click="OnClose" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
 </Window>

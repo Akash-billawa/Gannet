@@ -10,6 +10,18 @@
   if (window.__readmMediaInstalled) return;
   window.__readmMediaInstalled = true;
 
+  const isWhatsAppPage = (() => {
+    try {
+      const loc = typeof location !== "undefined" ? location : (typeof window !== "undefined" ? window.location : null);
+      if (!loc) return false;
+      const h = loc.hostname || (loc.href ? new URL(loc.href).hostname : "") || "";
+      return h.includes("whatsapp.com") || h.includes("whatsapp.net");
+    } catch (_) {
+      return false;
+    }
+  })();
+  if (isWhatsAppPage) return;
+
   const VIDEO_EXT = new Set(["mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "mpg", "mpeg", "ts", "ogv"]);
   const AUDIO_EXT = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "wma", "mid", "midi"]);
   const SUB_EXT = new Set(["srt", "vtt", "sub", "ass", "ttml", "dfxp", "lrc"]);
@@ -60,17 +72,36 @@
     return false;
   }
 
+  function decodeHtmlEntities(str) {
+    if (!str || typeof str !== "string" || !str.includes("&")) return str || "";
+    return str
+      .replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&apos;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
+  }
+
   function cleanTitle(raw) {
-    let t = (raw || document.title || "video").trim();
+    let t = decodeHtmlEntities(raw || document.title || "video").trim();
     // Strip leading notification counters like "(140) ", "(1) ", "(99+) "
     t = t.replace(/^\([0-9+]+\)\s*/, "").trim();
     // Strip site branding suffixes
-    t = t.replace(/\s*[-–|•]\s*(Hotstar|Disney\+?\s*Hotstar|YouTube|Netflix|Watch Free Online|Twitter|X|Bing|Google(?:\s*Search)?|Yahoo(?:\s*Search)?|DuckDuckGo|Baidu|Reddit|Facebook|Instagram|Vimeo|Dailymotion|Twitch).*$/i, "").trim();
+    t = t.replace(/\s*[-–|•:\/]\s*(YouTube(?:\s*Music)?|Netflix|Disney\+?\s*(?:Hotstar)?|Hotstar|Amazon(?:\s*Prime\s*Video)?|Prime\s*Video|Twitter|X|Reddit|TikTok|Instagram|Threads|Facebook|Twitch|Vimeo|Dailymotion|Bilibili|Crunchyroll|Hulu|HBO(?:\s*Max)?|Max|SoundCloud|Spotify|Coursera|Udemy|Khan\s*Academy|Internet\s*Archive|Watch\s*Free\s*Online|Watch\s*Online|Watch\s*HD|Free\s*Movies?|Stream(?:ing)?|Google(?:\s*Search)?|Bing(?:\s*Search)?|Yahoo(?:\s*Search)?|DuckDuckGo|Baidu).*$/i, "").trim();
+    // Strip trailing media container extensions from titles (e.g. "Movie.mp4" -> "Movie")
+    t = t.replace(/\.(mp4|webm|mkv|mov|m4v|avi|flv|wmv|ts|mp3|m4a|aac|opus|ogg|wav|flac)$/i, "").trim();
     // Strip trailing " / X" e.g. "Home / X" or "Profile / X"
     t = t.replace(/\s*[\/|\-]\s*X$/i, "").trim();
     t = t.replace(/\s+/g, " ");
-    if (t.length > 65) {
-      t = t.slice(0, 64).trim();
+    // Expand truncation limit from 65 to 140 chars, breaking cleanly on word boundary if possible
+    if (t.length > 140) {
+      const truncated = t.slice(0, 140);
+      const lastSpace = truncated.lastIndexOf(" ");
+      t = (lastSpace > 80 ? truncated.slice(0, lastSpace) : truncated).trim();
     }
     return t || "video";
   }
@@ -120,9 +151,31 @@
     try {
       const host = location.hostname.toLowerCase();
 
-      // YouTube / YouTube Shorts
+      // YouTube / YouTube Shorts / YouTube Music
       if (host.endsWith("youtube.com") || host === "youtu.be") {
+        if (host.includes("music.youtube.com")) {
+          const song = document.querySelector("ytmusic-player-bar .title")?.innerText?.trim();
+          const artist = document.querySelector("ytmusic-player-bar .byline")?.innerText?.trim();
+          if (song && artist) return cleanTitle(`${artist} - ${song}`);
+          if (song) return cleanTitle(song);
+        }
         return getYouTubeTitle();
+      }
+
+      // Netflix: extract both show and episode info or title page metadata
+      if (host.includes("netflix.com")) {
+        const titleContainer = document.querySelector(".video-title, [data-uia='video-title']");
+        if (titleContainer) {
+          const show = titleContainer.querySelector("h4")?.innerText?.trim();
+          const ep = titleContainer.querySelector("span, .ellipsize-text")?.innerText?.trim();
+          if (show && ep) return cleanTitle(`${show} - ${ep}`);
+          if (show) return cleanTitle(show);
+          if (ep) return cleanTitle(ep);
+        }
+        const netflixTitleEl = document.querySelector(".video-title h4, .ellipsize-text, [data-uia='video-title'], .title-title, [data-uia='title-info-title']");
+        if (netflixTitleEl && netflixTitleEl.innerText && netflixTitleEl.innerText.trim()) {
+          return cleanTitle(netflixTitleEl.innerText.trim());
+        }
       }
 
       // Twitter / X: extract tweet text and author
@@ -143,11 +196,20 @@
             if (authorText) author = authorText;
           }
           if (textEl && textEl.innerText.trim()) {
-            const text = textEl.innerText.trim().replace(/\s+/g, " ");
-            return cleanTitle(author ? `${author} - ${text}` : text);
+            const text = textEl.innerText.trim().replace(/https?:\/\/t\.co\/\S+/g, "").replace(/\s+/g, " ").trim();
+            if (text) return cleanTitle(author ? `${author} - ${text}` : text);
           }
           if (author) return cleanTitle(`${author} Tweet Video`);
         }
+      }
+
+      // Twitch: channel name + stream title
+      if (host.includes("twitch.tv")) {
+        const streamTitle = document.querySelector("[data-a-target='stream-title'], h2[data-a-target='stream-title']")?.innerText?.trim();
+        const channelName = document.querySelector("h1[data-a-target='channel-header-title'], a[data-a-target='user-channel-link']")?.innerText?.trim();
+        if (channelName && streamTitle) return cleanTitle(`${channelName} - ${streamTitle}`);
+        if (streamTitle) return cleanTitle(streamTitle);
+        if (channelName) return cleanTitle(`${channelName} Stream`);
       }
 
       // Reddit: extract post title
@@ -165,6 +227,24 @@
         if (desc && desc.innerText.trim()) return cleanTitle(desc.innerText.trim());
       }
 
+      // Instagram / Threads: extract caption
+      if (host.includes("instagram.com") || host.includes("threads.net")) {
+        const caption = document.querySelector("article h1, h1")?.innerText?.trim();
+        if (caption && caption.length > 3) return cleanTitle(caption);
+      }
+
+      // Bilibili
+      if (host.includes("bilibili.com")) {
+        const bTitle = document.querySelector("h1.video-title, h1.bpx-player-video-info-title, [data-title]")?.innerText?.trim();
+        if (bTitle) return cleanTitle(bTitle);
+      }
+
+      // Vimeo
+      if (host.includes("vimeo.com")) {
+        const vTitle = document.querySelector(".vp-title-header h1, h1.vp-video-header-title, h1")?.innerText?.trim();
+        if (vTitle) return cleanTitle(vTitle);
+      }
+
       // OpenGraph / Twitter card metadata
       const ogTitle = document.querySelector('meta[property="og:title"]')?.getAttribute("content");
       if (ogTitle && ogTitle.trim() && !/^(x|twitter|home)$/i.test(ogTitle.trim())) {
@@ -177,8 +257,27 @@
 
       // Main h1
       const h1 = document.querySelector("h1");
-      if (h1 && h1.innerText.trim() && h1.innerText.trim().length > 3 && h1.innerText.trim().length < 100) {
+      if (h1 && h1.innerText.trim() && h1.innerText.trim().length > 3 && h1.innerText.trim().length < 120) {
         return cleanTitle(h1.innerText.trim());
+      }
+
+      // Inspect video element attributes or filename if document title is generic
+      if (videoEl) {
+        const vTitle = videoEl.getAttribute("title") || videoEl.getAttribute("aria-label");
+        if (vTitle && vTitle.trim()) return cleanTitle(vTitle.trim());
+        const vSrc = videoEl.currentSrc || videoEl.src || videoEl.querySelector("source")?.getAttribute("src");
+        if (vSrc && !vSrc.startsWith("blob:") && !vSrc.startsWith("data:")) {
+          try {
+            const rawFileName = decodeURIComponent(new URL(vSrc, location.href).pathname.split("/").pop() || "");
+            const baseName = rawFileName.replace(/\.[a-zA-Z0-9]{2,8}$/, "").replace(/[_\-]+/g, " ").trim();
+            if (baseName && baseName.length > 3 && !/^(video|media|play|stream|chunk|seg)/i.test(baseName)) {
+              const docTitle = (document.title || "").toLowerCase();
+              if (/^(video player|player|watch|home|dashboard|media|index)$/i.test(docTitle) || !docTitle) {
+                return cleanTitle(baseName);
+              }
+            }
+          } catch (_) {}
+        }
       }
     } catch (_) {}
 
@@ -299,26 +398,45 @@
   }
 
   function formatDownloadFileName(rep, pageTitle) {
-    const clean = cleanTitle(pageTitle)
-      .replace(/[\\/:*?"<>|]+/g, "_")
-      .trim()
-      .slice(0, 60);
-    const q = Math.min(rep.width || rep.height, rep.height || rep.width) || rep.height || 0;
+    const q = Math.min(rep.width || rep.height, rep.height || rep.width) || rep.height || rep.width || 0;
     const isHd = q >= 720;
-    const qual = q > 0 ? `${q}p${isHd ? " HD" : ""}` : "video";
-    return `${clean} - ${qual}.mp4`;
+    const qual = q >= 4320 ? "4320p 8K"
+      : q >= 2160 ? "2160p 4K"
+      : q >= 1440 ? "1440p 2K"
+      : q > 0 ? `${q}p${isHd ? " HD" : ""}` : "video";
+    return safeFileName(`${cleanTitle(pageTitle)} - ${qual}`, "mp4");
   }
 
   function safeFileName(title, ext) {
-    const clean = (title || "video")
-      .replace(/[\\/:*?"<>|]+/g, "_")
+    const raw = decodeHtmlEntities(title || "video").trim();
+    const extension = (ext || "mp4").replace(/^\./, "").toLowerCase();
+
+    // Strip existing container/media extensions from the title so we never create double extensions
+    let base = raw
+      .replace(/\.(mp4|webm|mkv|mov|m4v|avi|flv|wmv|ts|mp3|m4a|aac|opus|ogg|wav|flac|srt|vtt|pdf|zip|rar|7z|exe)$/i, "")
+      .replace(/[\\/:*?"<>|]+/g, "-")
       .replace(/[\x00-\x1f\x7f]/g, "")
       .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 75)
+      .replace(/^[\s.\-_]+|[\s.\-_]+$/g, "")
       .trim();
-    const extension = (ext || "mp4").replace(/^\./, "").toLowerCase();
-    return `${clean}.${extension}`;
+
+    if (base.length > 140) {
+      const truncated = base.slice(0, 140);
+      const lastSpace = truncated.lastIndexOf(" ");
+      base = (lastSpace > 80 ? truncated.slice(0, lastSpace) : truncated).trim();
+    }
+
+    if (!base) base = "video";
+
+    const rootName = base.split(".")[0].toUpperCase();
+    if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(rootName)) {
+      base = "file_" + base;
+    }
+
+    if (base.toLowerCase().endsWith("." + extension)) {
+      return base;
+    }
+    return `${base}.${extension}`;
   }
 
   const YOUTUBE_ITAGS = {
@@ -970,6 +1088,35 @@
 
   function collect() {
     const found = new Map();
+
+    if (isWhatsAppPage) {
+      document.querySelectorAll("video").forEach((el) => {
+        const src = el.currentSrc || el.getAttribute("src");
+        if (src && src.startsWith("blob:")) {
+          const directKey = "whatsapp-blob:" + src;
+          if (!found.has(directKey)) {
+            const dur = formatSecondsDuration(el.duration);
+            const height = el.videoHeight || 0;
+            const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
+            const details = [dur, qual].filter(Boolean).join(", ");
+            const name = `WhatsApp Video MP4 [Decrypted]${details ? ", " + details : ""}`;
+            found.set(directKey, {
+              url: src,
+              kind: "video",
+              stream: "",
+              key: directKey,
+              targetVideo: el,
+              name,
+              mediaType: "both",
+              downloadFileName: "WhatsApp Video.mp4",
+              autoCheck: true
+            });
+          }
+        }
+      });
+      return [...found.values()];
+    }
+
     // The longest DASH manifest owns the default selection (see requestMeasurements).
     const longestDash = longestDashManifestUrl();
 
@@ -1015,7 +1162,31 @@
       }
       const hint = el.tagName === "AUDIO" ? "audio" : "video";
       const src = el.currentSrc || el.getAttribute("src");
-      if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
+      const isWhatsApp = location.hostname.includes("whatsapp.com") || location.hostname.includes("whatsapp.net");
+      if (src && isWhatsApp && src.startsWith("blob:")) {
+        const directKey = "whatsapp-blob:" + src;
+        if (!found.has(directKey)) {
+          const title = getMediaTitle(el) || (hint === "audio" ? "WhatsApp Audio" : "WhatsApp Video");
+          const ext = hint === "audio" ? "ogg" : "mp4";
+          const formatExt = ext.toUpperCase();
+          const dur = formatSecondsDuration(el.duration);
+          const height = el.videoHeight || 0;
+          const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
+          const details = [dur, qual].filter(Boolean).join(", ");
+          const name = `${title} ${formatExt} [Decrypted]${details ? ", " + details : ""}`;
+          found.set(directKey, {
+            url: src,
+            kind: hint === "audio" ? "audio" : "video",
+            stream: "",
+            key: directKey,
+            targetVideo: el,
+            name,
+            mediaType: hint === "audio" ? "audio" : "both",
+            downloadFileName: safeFileName(title, ext),
+            autoCheck: true
+          });
+        }
+      } else if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
         const item = normalize(src, hint);
         const directKey = item ? mediaKey(item.url, item.stream || "") : "";
         if (item && !found.has(directKey)) {
@@ -1104,7 +1275,23 @@
             const kind = isSub ? "sub" : isDoc ? "doc" : isArchive ? "archive" : isProgram ? "file" : isMedia ? kindOf(absUrl, "") : "file";
             const mediaType = isSub ? "sub" : isDoc ? "doc" : isArchive ? "archive" : isProgram ? "file" : isMedia ? (kind === "music" ? "audio" : "both") : "file";
             const rawText = (a.innerText || a.getAttribute("download") || a.getAttribute("title") || "").trim();
-            const urlFileName = decodeURIComponent(absUrl.split("/").pop()?.split(/[?#]/)[0] || "file");
+            let urlFileName = "";
+            try {
+              const p = new URL(absUrl);
+              const qKeys = ["filename", "file_name", "file", "name", "fn", "f", "doc"];
+              for (const k of qKeys) {
+                const v = p.searchParams.get(k);
+                if (v && v.length > 2) {
+                  urlFileName = decodeURIComponent(v.split(/[\\/]/).pop() || "");
+                  break;
+                }
+              }
+              if (!urlFileName) {
+                urlFileName = decodeURIComponent(p.pathname.split("/").filter(Boolean).pop() || "");
+              }
+            } catch (_) {
+              urlFileName = "file";
+            }
             const cleanBase = cleanTitle(rawText || urlFileName.replace(/\.[a-z0-9]+$/i, "")) || "file";
             const tag = isSub ? (ext === "srt" ? "[Subtitle/SRT]" : "[Subtitle]") : isDoc ? "[Document]" : isArchive ? "[Archive]" : isProgram ? "[Program]" : isMedia ? (kind === "music" ? "[Audio only]" : "[Video + Audio]") : "[File]";
             const key = `link:${absUrl}`;
@@ -1133,19 +1320,28 @@
       const pKey = `platform:${location.href}`;
       if (!found.has(pKey)) {
         const title = getMediaTitle(document.querySelector("video"));
+        let targetUrl = location.href;
+        if (location.hostname.toLowerCase().includes("netflix.com")) {
+          const match = location.pathname.match(/\/(?:watch|title)\/(\d+)/);
+          if (match) {
+            targetUrl = `https://www.netflix.com/title/${match[1]}`;
+          }
+        }
+        const isDrm = location.hostname.toLowerCase().includes("netflix.com");
         found.set(pKey, {
-          url: location.href,
-          stream: "ytdl",
+          url: targetUrl,
+          stream: isDrm ? "drm" : "ytdl",
           kind: "video",
           mediaType: "both",
           size: 0,
-          quality: "Best",
+          quality: isDrm ? "DRM" : "Best",
           format: "MP4",
-          name: `${title} - Best Quality (MP4) [Video + Audio]`,
+          name: isDrm ? `🔒 ${title} (Protected DRM Stream)` : `${title} - Best Quality (MP4) [Video + Audio]`,
           downloadFileName: safeFileName(title, "mp4"),
           dashVideoId: "best",
           key: pKey,
-          autoCheck: true
+          isDrmProtected: isDrm,
+          autoCheck: !isDrm
         });
       }
     }
@@ -1711,18 +1907,20 @@
       display: inline-flex;
       align-items: stretch;
       height: 32px;
-      border-radius: 8px;
-      background: rgba(15, 17, 21, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-      -webkit-backdrop-filter: blur(12px);
-      backdrop-filter: blur(12px);
+      border-radius: 10px;
+      background: linear-gradient(180deg, rgba(48, 49, 53, 0.92), rgba(19, 19, 21, 0.88));
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 8px 26px rgba(0, 0, 0, 0.38);
+      -webkit-backdrop-filter: blur(24px) saturate(155%);
+      backdrop-filter: blur(24px) saturate(155%);
       overflow: hidden;
       user-select: none;
       -webkit-user-select: none;
       cursor: grab;
       touch-action: none;
+      transition: border-color 160ms ease, box-shadow 180ms ease, background 180ms ease;
     }
+    .rea-pill:hover { border-color: rgba(255, 255, 255, 0.38); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 10px 30px rgba(0, 0, 0, 0.4); }
 
     .rea-trigger {
       display: inline-flex;
@@ -1739,16 +1937,17 @@
       -webkit-appearance: none;
       appearance: none;
       white-space: nowrap;
+      transition: background 150ms ease, color 150ms ease, transform 150ms ease;
     }
     .rea-trigger:hover { background: rgba(255, 255, 255, 0.04); }
     .rea-trigger:active { background: rgba(255, 255, 255, 0.07); }
-    .rea-trigger:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+    .rea-trigger:focus-visible { box-shadow: inset 0 0 0 1px rgba(221, 225, 231, 0.78); }
 
     .rea-badge {
       width: 18px;
       height: 18px;
       border-radius: 4px;
-      background: #3B82F6;
+      background: linear-gradient(145deg, #9298A1, #555A62);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -1809,7 +2008,7 @@
       appearance: none;
     }
     .rea-dismiss:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
-    .rea-dismiss:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+    .rea-dismiss:focus-visible { box-shadow: inset 0 0 0 1px rgba(221, 225, 231, 0.78); }
 
     .rea-helpbtn {
       width: 24px;
@@ -1834,7 +2033,7 @@
     }
     .rea-helpbtn:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
     .rea-helpbtn:active { background: rgba(255, 255, 255, 0.09); }
-    .rea-helpbtn:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+    .rea-helpbtn:focus-visible { box-shadow: inset 0 0 0 1px rgba(221, 225, 231, 0.78); }
 
     .rea-popover {
       pointer-events: auto;
@@ -1846,14 +2045,14 @@
       display: flex;
       flex-direction: column;
       border-radius: 10px;
-      background: rgba(15, 17, 21, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), 0 16px 48px rgba(0, 0, 0, 0.45);
-      -webkit-backdrop-filter: blur(12px);
-      backdrop-filter: blur(12px);
+      background: linear-gradient(155deg, rgba(48, 49, 53, 0.94), rgba(18, 18, 20, 0.92));
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 10px 32px rgba(0, 0, 0, 0.38), 0 24px 60px rgba(0, 0, 0, 0.34);
+      -webkit-backdrop-filter: blur(28px) saturate(160%);
+      backdrop-filter: blur(28px) saturate(160%);
       overflow: hidden;
       transform-origin: top left;
-      animation: rea-pop 120ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: rea-pop 190ms cubic-bezier(0.2, 0.85, 0.25, 1);
       z-index: 2;
     }
     .rea-popover.rea-up {
@@ -1894,10 +2093,10 @@
       height: 22px;
       margin: 0;
       padding: 0 8px;
-      border: 1px solid rgba(59, 130, 246, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.24);
       border-radius: 4px;
-      background: rgba(59, 130, 246, 0.1);
-      color: #3B82F6;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
+      color: #F3F4F6;
       font-family: inherit;
       font-size: 11px;
       font-weight: 600;
@@ -1908,9 +2107,12 @@
       outline: none;
       -webkit-appearance: none;
       appearance: none;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.16) inset;
+      transition: background 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
     }
-    .rea-all:hover { background: rgba(59, 130, 246, 0.18); color: #60A5FA; border-color: rgba(59, 130, 246, 0.45); }
-    .rea-all:focus-visible { box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.7); }
+    .rea-all:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.14)); color: #FFFFFF; border-color: rgba(255, 255, 255, 0.42); transform: translateY(-1px); }
+    .rea-all:active { transform: translateY(0); }
+    .rea-all:focus-visible { box-shadow: 0 0 0 1px rgba(221, 225, 231, 0.82); }
 
     .rea-list {
       flex: 1 1 auto;
@@ -1939,8 +2141,10 @@
       cursor: pointer;
       outline: none;
     }
-    .rea-row:hover, .rea-row:focus-visible { background: #1E222B; }
-    .rea-row:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.55); }
+    .rea-row:hover, .rea-row:focus-visible { background: rgba(255, 255, 255, 0.08); }
+    .rea-row { transition: background 150ms ease, transform 150ms ease; }
+    .rea-row:hover, .rea-row:focus-visible { transform: translateX(1px); }
+    .rea-row:focus-visible { box-shadow: inset 0 0 0 1px rgba(221, 225, 231, 0.58); }
 
     .rea-num {
       grid-column: 1;
@@ -2017,14 +2221,14 @@
       text-overflow: ellipsis;
     }
     .rea-mux.av {
-      background: rgba(16, 185, 129, 0.08);
-      border-color: rgba(16, 185, 129, 0.16);
-      color: #34D399;
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #D7DBE1;
     }
     .rea-mux.audio {
-      background: rgba(139, 92, 246, 0.1);
-      border-color: rgba(139, 92, 246, 0.2);
-      color: #A78BFA;
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.13);
+      color: #C3C8D0;
     }
     .rea-mux.neutral {
       background: rgba(156, 163, 175, 0.08);
@@ -2051,7 +2255,7 @@
       transition: color 120ms ease, transform 120ms ease;
     }
     .rea-row:hover .rea-arrow, .rea-row:focus-visible .rea-arrow {
-      color: #3B82F6;
+      color: #E2E5EA;
       transform: translateY(1px);
     }
 
@@ -2063,29 +2267,43 @@
     .rea-toast {
       pointer-events: none;
       width: max-content;
-      max-width: 300px;
+      max-width: min(320px, calc(100vw - 32px));
       margin-top: 8px;
-      padding: 8px 10px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 8px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 6px;
-      background: #1E222B;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      background: linear-gradient(155deg, rgba(48, 49, 53, 0.96), rgba(18, 18, 20, 0.94));
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 8px 24px rgba(0, 0, 0, 0.36);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      backdrop-filter: blur(20px) saturate(150%);
       color: #F3F4F6;
       font-size: 11px;
       font-weight: 500;
       line-height: 1.35;
+      animation: rea-pop 160ms cubic-bezier(0.2, 0.85, 0.25, 1);
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      box-sizing: border-box;
+      white-space: normal;
+      overflow: hidden;
     }
     .rea-toast.rea-toast-inline {
       width: auto;
+      max-width: 100%;
       margin: 6px 6px 0;
       background: rgba(239, 68, 68, 0.08);
       border-color: rgba(239, 68, 68, 0.24);
       color: #FCA5A5;
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      box-sizing: border-box;
+      white-space: normal;
+      overflow: hidden;
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .rea-root { transition: none; }
-      .rea-popover { animation: none; }
+      .rea-root, .rea-pill, .rea-trigger, .rea-all, .rea-row, .rea-help-ok { transition: none; animation: none; }
+      .rea-popover, .rea-toast, .rea-help-dialog { animation: none; }
       .rea-arrow { transition: none; }
     }
   `;
@@ -2117,13 +2335,13 @@
       width: min(360px, calc(100vw - 32px));
       max-height: calc(100vh - 32px);
       border-radius: 12px;
-      background: rgba(15, 17, 21, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
-      -webkit-backdrop-filter: blur(12px);
-      backdrop-filter: blur(12px);
+      background: linear-gradient(155deg, rgba(50, 51, 55, 0.96), rgba(19, 19, 21, 0.94));
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 12px 36px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.42);
+      -webkit-backdrop-filter: blur(28px) saturate(160%);
+      backdrop-filter: blur(28px) saturate(160%);
       overflow: hidden;
-      animation: rea-help-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: rea-help-in 210ms cubic-bezier(0.2, 0.85, 0.25, 1);
     }
     @keyframes rea-help-in {
       from { opacity: 0; transform: scale(0.96) translateY(2px); }
@@ -2137,7 +2355,7 @@
       flex: 0 0 auto;
       padding: 10px 10px 10px 14px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.025);
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.025));
     }
     .rea-help-title {
       flex: 1 1 auto;
@@ -2172,7 +2390,7 @@
       appearance: none;
     }
     .rea-help-close:hover { color: #F3F4F6; background: rgba(255, 255, 255, 0.06); }
-    .rea-help-close:focus-visible { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+    .rea-help-close:focus-visible { box-shadow: inset 0 0 0 1px rgba(221, 225, 231, 0.78); }
 
     .rea-help-body {
       display: flex;
@@ -2187,12 +2405,12 @@
       width: 30px;
       height: 30px;
       border-radius: 50%;
-      background: #3B82F6;
+      background: linear-gradient(145deg, #9AA0A9, #565B64);
       color: #FFFFFF;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
     .rea-help-icon svg { display: block; width: 16px; height: 16px; }
     .rea-help-copy {
@@ -2213,16 +2431,16 @@
       flex: 0 0 auto;
       padding: 10px 14px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.02);
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.08));
     }
     .rea-help-ok {
       height: 28px;
       min-width: 64px;
       margin: 0;
       padding: 0 16px;
-      border: 1px solid #3B82F6;
-      border-radius: 5px;
-      background: #3B82F6;
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      border-radius: 7px;
+      background: linear-gradient(180deg, #777D87, #41454C);
       color: #FFFFFF;
       font-family: inherit;
       font-size: 11.5px;
@@ -2232,12 +2450,12 @@
       outline: none;
       -webkit-appearance: none;
       appearance: none;
-      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-      transition: background 120ms ease, border-color 120ms ease;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+      transition: background 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
     }
-    .rea-help-ok:hover { background: #2F74E8; border-color: #2F74E8; }
-    .rea-help-ok:active { background: #2563EB; border-color: #2563EB; }
-    .rea-help-ok:focus-visible { box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+    .rea-help-ok:hover { background: linear-gradient(180deg, #9097A1, #565B64); border-color: rgba(255, 255, 255, 0.56); transform: translateY(-1px); }
+    .rea-help-ok:active { background: linear-gradient(180deg, #626870, #3A3E45); border-color: rgba(255, 255, 255, 0.3); transform: translateY(0); }
+    .rea-help-ok:focus-visible { box-shadow: 0 0 0 2px rgba(221, 225, 231, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
 
     @media (prefers-reduced-motion: reduce) {
       .rea-help-dialog { animation: none; }
@@ -2280,6 +2498,37 @@
     if (isContextInvalidated()) {
       showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
       return;
+    }
+
+    // In-memory decrypted blob (e.g. WhatsApp Web media): trigger browser download
+    // so browser downloads the decrypted in-memory stream to disk, which ReaDM stages and captures.
+    const isWhatsApp = location.hostname.includes("whatsapp.com") || location.hostname.includes("whatsapp.net");
+    const hasBlob = items.some((it) => it && (it.url.startsWith("blob:") || isWhatsApp));
+    if (hasBlob) {
+      let triggered = false;
+      for (const it of items) {
+        let blobUrl = it.url && it.url.startsWith("blob:") ? it.url : "";
+        if (!blobUrl && isWhatsApp) {
+          const v = it.targetVideo || hoveredVideo || pickActiveVideo() || document.querySelector("video");
+          if (v && (v.currentSrc || v.src)) {
+            const s = v.currentSrc || v.src;
+            if (s.startsWith("blob:")) blobUrl = s;
+          }
+        }
+        if (blobUrl) {
+          let baseName = (it.downloadFileName || it.name || "WhatsApp Video").replace(/\.enc$/i, "");
+          if (!/\.[a-zA-Z0-9]{2,5}$/i.test(baseName)) baseName += ".mp4";
+          const a = document.createElement("a");
+          a.href = blobUrl;
+          a.download = baseName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          showToast(`Started download: ${baseName}`);
+          triggered = true;
+        }
+      }
+      if (triggered) return;
     }
     const payload = {
       type: "readm-media",
@@ -3677,7 +3926,28 @@
     }, 700);
   };
 
-  new MutationObserver(schedule).observe(document.documentElement, {
+  new MutationObserver((mutations) => {
+    if (isWhatsAppPage) {
+      let hasVideo = false;
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        if (m.target && m.target.tagName === "VIDEO") { hasVideo = true; break; }
+        const added = m.addedNodes;
+        if (added) {
+          for (let j = 0; j < added.length; j++) {
+            const n = added[j];
+            if (n.nodeType === 1 && (n.tagName === "VIDEO" || (n.querySelector && n.querySelector("video")))) {
+              hasVideo = true;
+              break;
+            }
+          }
+        }
+        if (hasVideo) break;
+      }
+      if (!hasVideo) return;
+    }
+    schedule();
+  }).observe(document.documentElement, {
     childList: true,
     subtree: true,
     attributes: true,
@@ -3690,6 +3960,7 @@
   // Dim the pill when the pointer is idle or resting on the host player's
   // native controls; restore it when the pointer approaches the overlay.
   document.addEventListener("pointermove", (event) => {
+    if (isWhatsAppPage) return;
     lastPointerAt = Date.now();
     overNativeControls = isNativeControlsTarget(event.target);
     updateDim();
@@ -3707,7 +3978,10 @@
       updateDim();
     }
   });
-  setInterval(updateDim, 700);
+  setInterval(() => {
+    if (isWhatsAppPage) return;
+    updateDim();
+  }, 700);
 
   // Track hover over video elements and containers
   document.addEventListener("mouseover", (e) => {
@@ -3789,22 +4063,31 @@
   window.addEventListener("popstate", handleUrlChange);
   window.addEventListener("yt-navigate-finish", handleUrlChange);
   window.addEventListener("yt-page-data-updated", handleUrlChange);
-  setInterval(handleUrlChange, 250);
-  setInterval(refreshStreams, 2500);
+  setInterval(() => {
+    if (isWhatsAppPage) return;
+    handleUrlChange();
+  }, 250);
+  setInterval(() => {
+    if (isWhatsAppPage) return;
+    refreshStreams();
+  }, 2500);
 
   // Instantly poll captured media when video playback starts
   document.addEventListener("play", () => {
+    if (isWhatsAppPage) return;
     handleUrlChange();
     refreshStreams();
     setTimeout(refreshStreams, 400);
     setTimeout(refreshStreams, 1200);
   }, true);
   document.addEventListener("playing", () => {
+    if (isWhatsAppPage) return;
     handleUrlChange();
     refreshStreams();
     setTimeout(refreshStreams, 500);
   }, true);
   document.addEventListener("timeupdate", () => {
+    if (isWhatsAppPage) return;
     if (!candidates.length) refreshStreams();
   }, true);
 
@@ -3898,5 +4181,8 @@
     document.addEventListener("DOMContentLoaded", attach, { once: true });
   } else {
     attach();
+  }
+  if (typeof globalThis !== "undefined") {
+    globalThis.__readmMediaTest = { cleanTitle, safeFileName, formatDownloadFileName, decodeHtmlEntities };
   }
 })();

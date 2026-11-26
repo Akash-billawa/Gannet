@@ -2,7 +2,7 @@
 // the native-messaging stdio protocol - each message is 4-byte little-endian
 // length + UTF-8 JSON. Every capture request {"url": ...} (legacy link capture)
 // or {"items": [...]} (media panel batch) is forwarded to the running ReaDM
-// shell over its ReaDM.Capture named pipe, and the result is acked back to the
+// shell over its SID-scoped ReaDM.Capture named pipe, and the result is acked back to the
 // browser in the same framing. Chrome passes the extension origin as argv[1]
 // (and the parent window handle as argv[2] on Windows); neither is needed.
 using System.Globalization;
@@ -11,23 +11,49 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using ReaDM.Core.Engine;
+using ReaDM.Core.Networking;
+using ReaDM.Core.Security;
+
+// WP-M6 / REQ-SEC-013: lock the DLL search order before any optional DLL is
+// loaded or a native-messaging frame is handled. Kept allocation-free so the
+// host keeps its < 80 ms cold-start profile.
+ProcessHardening.ApplySafeDllSearchOrder();
 
 using var stdin = Console.OpenStandardInput();
 using var stdout = Console.OpenStandardOutput();
+var sourceBrowser = ResolveSourceBrowser(args);
 
 while (true)
 {
-    var message = await ReadMessageAsync(stdin);
-    if (message is null) break; // stdin closed: browser shut us down
-
-    NmCapture? parsed = null;
+    byte[]? message;
     try
     {
-        parsed = JsonSerializer.Deserialize<NmCapture>(message, NmJson.Insensitive);
+        message = await ReadMessageAsync(stdin);
+    }
+    catch (CaptureProtocolException ex)
+    {
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(
+            new HostReply { Ok = false, Error = ex.ReasonCode }, NmJson.CamelCase));
+        break;
+    }
+    if (message is null) break; // stdin closed: browser shut us down
+
+    NmCapture? parsed;
+    try
+    {
+        parsed = ParseNativeRequest(message);
+    }
+    catch (CaptureProtocolException ex)
+    {
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(
+            new HostReply { Ok = false, Error = ex.ReasonCode }, NmJson.CamelCase));
+        continue;
     }
     catch (JsonException)
     {
-        // fall through to the bad-request ack below
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(
+            new HostReply { Ok = false, Error = "ERR_INVALID_ENVELOPE" }, NmJson.CamelCase));
+        continue;
     }
 
     // Connector policy refresh: the extension asks the host for the current
@@ -50,6 +76,35 @@ while (true)
         continue;
     }
 
+    // Staged browser download (e.g. decrypted media from WhatsApp Web).
+    // The browser has already downloaded the in-memory blob to disk in .readm_staging.
+    // Forward the staged metadata directly to the shell.
+    if (string.Equals(parsed?.Type, "readm-staged", StringComparison.OrdinalIgnoreCase))
+    {
+        var stagedForwarded = await ForwardStagedToShellAsync(parsed, sourceBrowser);
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
+        {
+            Ok = stagedForwarded,
+            Count = stagedForwarded ? 1 : 0,
+            Error = stagedForwarded ? null : "ReaDM is not running (or its capture pipe is busy)"
+        }, NmJson.CamelCase));
+        continue;
+    }
+
+    if (string.Equals(parsed?.Type, "readm-stream-open", StringComparison.OrdinalIgnoreCase))
+    {
+        var streamReply = await OpenBrowserStreamAsync(parsed, sourceBrowser);
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(streamReply, NmJson.CamelCase));
+        continue;
+    }
+
+    if (!string.IsNullOrWhiteSpace(parsed?.Type))
+    {
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(
+            new HostReply { Ok = false, Error = "ERR_UNKNOWN_MESSAGE_TYPE" }, NmJson.CamelCase));
+        continue;
+    }
+
     var items = BuildItems(parsed);
     if (items.Count == 0)
     {
@@ -59,7 +114,7 @@ while (true)
     }
 
     var isBatch = parsed?.Items is { Count: > 0 };
-    var forwarded = await ForwardToShellAsync(items, isBatch, parsed?.AutoStart == true);
+    var forwarded = await ForwardToShellAsync(items, isBatch, parsed?.AutoStart == true, sourceBrowser);
     await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
     {
         Ok = forwarded,
@@ -69,6 +124,48 @@ while (true)
 }
 
 return 0;
+
+static string ResolveSourceBrowser(string[] args)
+{
+    var origin = args.FirstOrDefault() ?? "";
+    if (origin.Contains("chrome-extension://", StringComparison.OrdinalIgnoreCase)
+        || origin.Contains("msedge-extension://", StringComparison.OrdinalIgnoreCase))
+        return "chromium";
+    if (origin.Contains('@')) return "firefox";
+    return "native";
+}
+
+static NmCapture? ParseNativeRequest(byte[] frame)
+{
+    using var document = JsonDocument.Parse(frame, new JsonDocumentOptions { MaxDepth = 64 });
+    var root = document.RootElement;
+    if (root.ValueKind != JsonValueKind.Object) throw new JsonException("Native request must be an object.");
+    if (!root.TryGetProperty("protocolVersion", out _))
+        return root.Deserialize<NmCapture>(NmJson.Insensitive) ?? throw new JsonException("Native request is null.");
+
+    var envelope = CaptureIpcProtocol.ParseEnvelope(frame);
+    return envelope.Type switch
+    {
+        "CaptureDownloadRequest" or "CaptureMediaStreamRequest" =>
+            envelope.Payload.Deserialize<NmCapture>(NmJson.Insensitive)
+            ?? throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Capture payload is null."),
+        "BatchCaptureRequest" => ParseBatchEnvelope(envelope),
+        _ => throw new CaptureProtocolException("ERR_UNKNOWN_MESSAGE_TYPE", "This native message type is not supported.")
+    };
+}
+
+static NmCapture ParseBatchEnvelope(CaptureEnvelope envelope)
+{
+    var items = envelope.Payload.Deserialize<List<NmItem>>(NmJson.Insensitive);
+    if (items is not { Count: > 0 })
+        throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Batch payload must contain capture items.");
+    return new NmCapture
+    {
+        Items = items,
+        AutoStart = items.Any(item => item?.AutoStart == true),
+        Source = items.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item?.Source))?.Source
+    };
+}
 
 // The browser may send one legacy URL or a media-panel item list; normalize to
 // absolute http(s) items, dedupe by URL, and cap so a hostile page cannot
@@ -85,17 +182,18 @@ static List<CaptureItemMessage> BuildItems(NmCapture? message)
                 Url = url, Referrer = message.Referrer, Name = message.Name, Kind = message.Kind,
                 Stream = message.Stream, DashVideoId = message.DashVideoId, DashAudioId = message.DashAudioId,
                 DashTextId = message.DashTextId,
+                FileSize = message.FileSize, Mime = message.Mime,
                 Cookies = message.Cookies, UserAgent = message.UserAgent
             }]
             : [];
     var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     foreach (var item in raw.Take(64))
     {
-        if (item.Url is not { Length: > 0 } candidate) continue;
+        if (item is null || item.Url is not { Length: > 0 } candidate) continue;
         if (!Uri.TryCreate(candidate.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https")) continue;
         var absolute = uri.AbsoluteUri;
-        var stream = item.Stream?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl"
+        var stream = item.Stream?.Trim().ToLowerInvariant() is "hls" or "dash" or "youtube" or "ytdl" or "mega" or "mega-zip"
             ? item.Stream!.Trim().ToLowerInvariant()
             : "";
         var dashVideoId = stream is "dash" or "youtube" or "ytdl" ? item.DashVideoId?.Trim() ?? "" : "";
@@ -120,6 +218,8 @@ static List<CaptureItemMessage> BuildItems(NmCapture? message)
             BrowserStartedAt = SanitizeStartedAt(item.BrowserStartedAt ?? message.BrowserStartedAt),
             BrowserDownloadId = item.BrowserDownloadId is > 0 ? item.BrowserDownloadId
                 : message.BrowserDownloadId is > 0 ? message.BrowserDownloadId : null,
+            FileSize = item.FileSize ?? message.FileSize,
+            Mime = item.Mime ?? message.Mime,
             Cookies = SanitizeCookies(item.Cookies ?? message.Cookies),
             UserAgent = SanitizeUserAgent(item.UserAgent ?? message.UserAgent)
         });
@@ -134,6 +234,7 @@ static List<NmCookie> SanitizeCookies(IEnumerable<NmCookie>? raw)
     var total = 0;
     foreach (var cookie in raw)
     {
+        if (cookie is null) continue;
         if (result.Count >= 64 || total >= 64 * 1024) break;
         var name = cookie.Name?.Trim() ?? "";
         var value = cookie.Value ?? "";
@@ -397,75 +498,193 @@ static string BuildCookieHeader(IReadOnlyList<NmCookie> cookies)
     return string.Join("; ", parts);
 }
 
-static async Task<string?> ReadMessageAsync(Stream stream)
-{
-    var header = new byte[4];
-    if (!await ReadExactlyAsync(stream, header)) return null;
-    var length = BitConverter.ToUInt32(header, 0);
-    if (length == 0 || length > 1 << 20) return null; // refuse absurd sizes
-    var payload = new byte[length];
-    if (!await ReadExactlyAsync(stream, payload)) return null;
-    return Encoding.UTF8.GetString(payload);
-}
-
-static async Task<bool> ReadExactlyAsync(Stream stream, byte[] buffer)
-{
-    var offset = 0;
-    while (offset < buffer.Length)
-    {
-        var read = await stream.ReadAsync(buffer.AsMemory(offset));
-        if (read <= 0) return false;
-        offset += read;
-    }
-    return true;
-}
+static async Task<byte[]?> ReadMessageAsync(Stream stream)
+    => await CaptureIpcProtocol.ReadFrameAsync(stream);
 
 static async Task WriteMessageAsync(Stream stream, string json)
 {
     var payload = Encoding.UTF8.GetBytes(json);
-    var header = BitConverter.GetBytes((uint)payload.Length); // little-endian on x86/x64
-    await stream.WriteAsync(header);
-    await stream.WriteAsync(payload);
+    if (payload.Length > CaptureIpcProtocol.MaxFrameBytes)
+    {
+        payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
+            new HostReply { Ok = false, Error = "ERR_FRAME_TOO_LARGE" }, NmJson.CamelCase));
+    }
+    await CaptureIpcProtocol.WriteFrameAsync(stream, payload);
     await stream.FlushAsync();
 }
 
-static async Task<bool> ForwardToShellAsync(IReadOnlyList<CaptureItemMessage> items, bool isBatch, bool autoStart)
+static async Task<bool> ForwardToShellAsync(IReadOnlyList<CaptureItemMessage> items, bool isBatch, bool autoStart, string sourceBrowser)
 {
     // Single legacy captures must stay single: the shell opens the File Info
     // dialog for them. Only a media-panel list becomes a batch, and only an
     // explicit panel confirmation carries autoStart=true.
-    var payload = isBatch
-        ? new CaptureBatch
+    CaptureEnvelope envelope;
+    if (isBatch)
+    {
+        var batch = items.Select(item => new CaptureBatch
         {
-            Items = items.ToList(),
-            AutoStart = autoStart,
-            Source = items[0].Source
-        }
-        : new CaptureBatch
+            Url = item.Url,
+            Referrer = item.Referrer,
+            Name = item.Name,
+            Kind = item.Kind,
+            Stream = item.Stream,
+            DashVideoId = item.DashVideoId,
+            DashAudioId = item.DashAudioId,
+            DashTextId = item.DashTextId,
+            UserAgent = item.UserAgent,
+            Source = item.Source,
+            BrowserStartedAt = item.BrowserStartedAt,
+            BrowserDownloadId = item.BrowserDownloadId,
+            Cookies = item.Cookies,
+            AutoStart = autoStart
+        }).ToList();
+        envelope = CaptureIpcProtocol.CreateEnvelope("BatchCaptureRequest", sourceBrowser, batch);
+    }
+    else
+    {
+        var item = items[0];
+        var payload = new CaptureBatch
         {
-            Url = items[0].Url,
-            Referrer = items[0].Referrer,
-            Name = items[0].Name,
-            Kind = items[0].Kind,
-            Stream = items[0].Stream,
-            DashVideoId = items[0].DashVideoId,
-            DashAudioId = items[0].DashAudioId,
-            DashTextId = items[0].DashTextId,
-            UserAgent = items[0].UserAgent,
-            Source = items[0].Source,
-            BrowserStartedAt = items[0].BrowserStartedAt,
-            BrowserDownloadId = items[0].BrowserDownloadId,
-            Cookies = items[0].Cookies
+            Url = item.Url,
+            Referrer = item.Referrer,
+            Name = item.Name,
+            Kind = item.Kind,
+            Stream = item.Stream,
+            DashVideoId = item.DashVideoId,
+            DashAudioId = item.DashAudioId,
+            DashTextId = item.DashTextId,
+            UserAgent = item.UserAgent,
+            Source = item.Source,
+            BrowserStartedAt = item.BrowserStartedAt,
+            BrowserDownloadId = item.BrowserDownloadId,
+            FileSize = item.FileSize,
+            Mime = item.Mime,
+            Cookies = item.Cookies
         };
+        var type = !string.IsNullOrWhiteSpace(payload.Stream) ? "CaptureMediaStreamRequest" : "CaptureDownloadRequest";
+        envelope = CaptureIpcProtocol.CreateEnvelope(type, sourceBrowser, payload);
+    }
+    return await SendToShellPipeAsync(envelope);
+}
+
+static async Task<HostReply> OpenBrowserStreamAsync(NmCapture? message, string sourceBrowser)
+{
+    if (message is null)
+    {
+        return new HostReply { Ok = false, Error = "invalid stream request" };
+    }
+
+    // Ensure ReaDM.Shell is running (auto-launches it if closed)
+    var pingEnvelope = CaptureIpcProtocol.CreateEnvelope("Ping", sourceBrowser, new { });
+    if (!await SendToShellPipeAsync(pingEnvelope))
+    {
+        return new HostReply { Ok = false, Error = "ReaDM is not running (or its capture pipe is busy)" };
+    }
+
+    var bridgePath = ProfileRoot.UnderRoot("stream-bridge.json");
+    int port = 0;
+    string? token = null;
+    for (int i = 0; i < 20; i++)
+    {
+        try
+        {
+            if (File.Exists(bridgePath))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(bridgePath));
+                if (doc.RootElement.TryGetProperty("port", out var pEl) && pEl.TryGetInt32(out port) && port > 0
+                    && doc.RootElement.TryGetProperty("token", out var tEl) && tEl.ValueKind == JsonValueKind.String)
+                {
+                    token = tEl.GetString();
+                    if (!string.IsNullOrWhiteSpace(token)) break;
+                }
+            }
+        }
+        catch { }
+        await Task.Delay(100);
+    }
+
+    if (port <= 0 || string.IsNullOrWhiteSpace(token))
+    {
+        return new HostReply { Ok = false, Error = "ReaDM stream bridge is unavailable" };
+    }
+
+    try
+    {
+        using var handler = new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5) };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/open");
+        req.Headers.TryAddWithoutValidation("X-Readm-Bridge-Token", token);
+        var openBody = JsonSerializer.Serialize(new
+        {
+            url = message.Url ?? "",
+            name = message.Name ?? "",
+            fileSize = message.FileSize ?? -1,
+            mime = message.Mime ?? "",
+            referrer = message.Referrer ?? "",
+            source = NormalizeSource(message.Source),
+            userAgent = SanitizeUserAgent(message.UserAgent)
+        }, NmJson.CamelCase);
+        req.Content = new StringContent(openBody, Encoding.UTF8, "application/json");
+        using var resp = await http.SendAsync(req);
+        var respJson = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+        {
+            return new HostReply { Ok = false, Error = $"stream bridge HTTP {(int)resp.StatusCode}" };
+        }
+        var reply = JsonSerializer.Deserialize<HostReply>(respJson, NmJson.Insensitive);
+        return reply ?? new HostReply { Ok = false, Error = "empty stream bridge reply" };
+    }
+    catch (Exception ex)
+    {
+        return new HostReply { Ok = false, Error = ex.Message };
+    }
+}
+
+static async Task<bool> ForwardStagedToShellAsync(NmCapture? message, string sourceBrowser)
+{
+    if (message is null || string.IsNullOrWhiteSpace(message.StagedFilePath)) return false;
+    var source = !string.IsNullOrWhiteSpace(message.Source) ? message.Source.Trim().ToLowerInvariant() : "browser";
+    var defaultUrl = source switch
+    {
+        "whatsapp" => "https://web.whatsapp.com/",
+        "telegram" => "https://web.telegram.org/",
+        _ => "https://browser.download/"
+    };
+    var payload = new CaptureBatch
+    {
+        Url = !string.IsNullOrWhiteSpace(message.Url) ? message.Url : defaultUrl,
+        Referrer = message.Referrer ?? defaultUrl,
+        Name = !string.IsNullOrWhiteSpace(message.Name) ? message.Name : Path.GetFileName(message.StagedFilePath),
+        Kind = message.Kind ?? "",
+        Source = source,
+        StagedFilePath = message.StagedFilePath,
+        FileSize = message.FileSize,
+        Mime = message.Mime,
+        UserAgent = SanitizeUserAgent(message.UserAgent)
+    };
+    return await SendToShellPipeAsync(CaptureIpcProtocol.CreateEnvelope("CaptureDownloadRequest", sourceBrowser, payload));
+}
+
+static async Task<bool> SendToShellPipeAsync(CaptureEnvelope envelope)
+{
     for (var attempt = 0; attempt < 2; attempt++)
     {
         try
         {
-            using var pipe = new NamedPipeClientStream(".", "ReaDM.Capture", PipeDirection.Out);
-            await pipe.ConnectAsync(attempt == 0 ? 1000 : 3000);
-            await using var writer = new StreamWriter(pipe) { AutoFlush = true };
-            await writer.WriteLineAsync(JsonSerializer.Serialize(payload, NmJson.CamelCase));
-            return true;
+            using var client = CaptureIpcProtocol.CreateClient(PipeDirection.InOut);
+            await client.ConnectAsync(attempt == 0 ? 1000 : 5000);
+            CaptureIpcProtocol.ValidateConnectedOwner(client);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+            await CaptureIpcProtocol.WriteFrameAsync(client, CaptureIpcProtocol.Serialize(envelope), cts.Token);
+            var responseFrame = await CaptureIpcProtocol.ReadFrameAsync(client, cts.Token);
+            if (responseFrame is null) return false;
+            var response = CaptureIpcProtocol.ParseResponse(responseFrame);
+            return response.InReplyTo == envelope.MessageId && response.Status == "Accepted";
+        }
+        catch (CaptureProtocolException)
+        {
+            return false;
         }
         catch (Exception)
         {
@@ -483,7 +702,7 @@ static async Task<bool> ForwardToShellAsync(IReadOnlyList<CaptureItemMessage> it
                             UseShellExecute = true
                         };
                         System.Diagnostics.Process.Start(psi);
-                        await Task.Delay(1500);
+                        await Task.Delay(1200);
                         continue;
                     }
                 }
@@ -512,6 +731,9 @@ internal sealed class NmCapture
     public string? BrowserStartedAt { get; set; }
     public long? BrowserDownloadId { get; set; }
     public bool AutoStart { get; set; }
+    public string? StagedFilePath { get; set; }
+    public long? FileSize { get; set; }
+    public string? Mime { get; set; }
     public List<NmCookie>? Cookies { get; set; }
     public List<NmItem>? Items { get; set; }
 }
@@ -528,8 +750,11 @@ internal sealed class NmItem
     public string? DashTextId { get; set; }
     public string? UserAgent { get; set; }
     public string? Source { get; set; }
+    public bool? AutoStart { get; set; }
     public string? BrowserStartedAt { get; set; }
     public long? BrowserDownloadId { get; set; }
+    public long? FileSize { get; set; }
+    public string? Mime { get; set; }
     public List<NmCookie>? Cookies { get; set; }
 }
 
@@ -558,6 +783,8 @@ internal sealed class CaptureItemMessage
     public string Source { get; set; } = "";
     public string? BrowserStartedAt { get; set; }
     public long? BrowserDownloadId { get; set; }
+    public long? FileSize { get; set; }
+    public string? Mime { get; set; }
     public List<NmCookie> Cookies { get; set; } = [];
 }
 
@@ -575,6 +802,9 @@ internal sealed class CaptureBatch
     public string? Source { get; set; }
     public string? BrowserStartedAt { get; set; }
     public long? BrowserDownloadId { get; set; }
+    public string? StagedFilePath { get; set; }
+    public long? FileSize { get; set; }
+    public string? Mime { get; set; }
     public List<NmCookie>? Cookies { get; set; }
     public List<CaptureItemMessage>? Items { get; set; }
     public bool AutoStart { get; set; }
@@ -585,6 +815,11 @@ internal sealed class HostReply
     public bool Ok { get; set; }
     public int Count { get; set; }
     public string? Error { get; set; }
+    public string? StreamId { get; set; }
+    public string? Token { get; set; }
+    public string? PushUrl { get; set; }
+    public string? FinishUrl { get; set; }
+    public string? CancelUrl { get; set; }
 }
 
 internal sealed class MeasureReply
@@ -605,7 +840,7 @@ internal sealed class CaptureConfigReply
     public List<string> ExcludedSites { get; set; } = new();
     public List<string> ExcludedAddresses { get; set; } = new();
     public int MediaPanelMinSizeMb { get; set; } = 1;
-    public bool MediaPanelAllowTs { get; set; } = true;
+    public bool MediaPanelAllowTs { get; set; } = false;
     public string ForceCaptureKey { get; set; } = SpecialKeyPolicy.DefaultForce;
     public string PreventCaptureKey { get; set; } = SpecialKeyPolicy.DefaultPrevent;
 }

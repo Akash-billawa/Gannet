@@ -138,37 +138,37 @@ public partial class SchedulerDialog : Window
         var def = item.Def;
         if (!TryReadClock(StartBox.Text, out var start))
         {
-            if (showErrors) MessageBox.Show(this, "Start time must be HH:mm or empty.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("scheduler-start-time-empty"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         if (!TryReadClock(StopBox.Text, out var stop))
         {
-            if (showErrors) MessageBox.Show(this, "Stop time must be HH:mm or empty.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("scheduler-stop-time-empty"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         if (start is { } s && stop is { } t && s == t)
         {
-            if (showErrors) MessageBox.Show(this, "Start and stop time must differ.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("gs-err-times-differ"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         if (!int.TryParse(PeriodBox.Text.Trim(), out var period) || period < 1 || period > 1440)
         {
-            if (showErrors) MessageBox.Show(this, "Repeat interval must be 1-1440 minutes.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("gs-err-repeat-range"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         if (!int.TryParse(RetryBox.Text.Trim(), out var retry) || retry < 0)
         {
-            if (showErrors) MessageBox.Show(this, "Retry count must be 0 or more.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("scheduler-retry-count"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         if (PeriodicBox.IsChecked == true && def.Name == "General")
         {
-            if (showErrors) MessageBox.Show(this, "The main download queue cannot synchronize periodically.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("scheduler-main-queue-periodic"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
         if (PeriodicBox.IsChecked == true && string.IsNullOrWhiteSpace(StartBox.Text))
         {
-            if (showErrors) MessageBox.Show(this, "A periodic queue needs a start time.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (showErrors) MessageBox.Show(this, Strings.Get("scheduler-periodic-needs-start"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
 
@@ -283,7 +283,7 @@ public partial class SchedulerDialog : Window
         if (name.Length == 0) return;
         if (_working.Any(q => string.Equals(q.Name, name, StringComparison.Ordinal)))
         {
-            MessageBox.Show(this, "A queue with that name already exists.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, Strings.Get("scheduler-queue-name-exists"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var def = new QueueDefinition { Name = name };
@@ -325,13 +325,13 @@ public partial class SchedulerDialog : Window
         if (Selected is not { } item) return;
         if (item.Def.Name == "General")
         {
-            MessageBox.Show(this, "The main download queue cannot be deleted.", "Scheduler", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, Strings.Get("scheduler-main-queue-cannot-delete"), Strings.Get("scheduler"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var rows = _manager.Rows.Where(r => string.Equals(r.Queue, item.Def.Name, StringComparison.Ordinal)).ToList();
         if (rows.Count > 0 && MessageBox.Show(this,
-                $"Move {rows.Count} file(s) to the main download queue and delete '{item.DisplayName}'?",
-                "Scheduler", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                Strings.Format("scheduler-delete-queue-confirm", rows.Count, item.DisplayName),
+                Strings.Get("scheduler"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
         }

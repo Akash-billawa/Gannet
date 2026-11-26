@@ -1,0 +1,37 @@
+<Window x:Class="ReaDM.Shell.Views.DvrPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.dvr-snapshot-recorder}" Height="480" Width="640"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Surface0Brush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        AutomationProperties.AutomationId="DvrDialog">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="16">
+            <TextBlock Text="{DynamicResource loc.live-hls-stream-url-m3u8}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <TextBox x:Name="UrlBox" Height="26"
+                     AutomationProperties.AutomationId="DvrUrlInput"
+                     ToolTip="{DynamicResource loc.paste-a-live-hls-m3u8-playlist-url-live-dash-is-not-supporte}"/>
+
+            <TextBlock x:Name="VariantHint" TextWrapping="Wrap" Margin="0,10,0,0"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       AutomationProperties.AutomationId="DvrVariantHint"/>
+
+            <CheckBox x:Name="MasterToggle" Content="{DynamicResource loc.enable-dvr-snapshot-recorder}"
+                      Margin="0,14,0,0" Click="OnMasterToggleChanged"
+                      AutomationProperties.AutomationId="DvrMasterToggle"/>
+
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button x:Name="RecordStopButton" Content="{DynamicResource loc.record-snapshot}" Click="OnRecordStop"
+                        AutomationProperties.AutomationId="DvrRecordStopButton"/>
+            </StackPanel>
+
+            <TextBlock x:Name="StatusDisplay" Text="{DynamicResource loc.ready-paste-a-live-hls-url-then-record-snapshot-press-stop-t}"
+                       TextWrapping="Wrap" Margin="0,14,0,0"
+                       AutomationProperties.AutomationId="DvrStatusDisplay"/>
+
+            <TextBlock x:Name="HonestLimitsText" TextWrapping="Wrap" Margin="0,16,0,0"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       AutomationProperties.AutomationId="DvrHonestLimits"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

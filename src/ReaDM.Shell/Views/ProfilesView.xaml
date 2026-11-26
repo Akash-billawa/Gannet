@@ -1,0 +1,124 @@
+<Window x:Class="ReaDM.Shell.Views.ProfilesView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.configuration-profiles-f15}" Height="620" Width="920"
+        WindowStartupLocation="CenterOwner" Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Configuration Profiles">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Path Data="M 19,3 H 5 C 3.9,3 3,3.9 3,5 V 19 C 3,20.1 3.9,21 5,21 H 19 C 20.1,21 21,20.1 21,19 V 5 C 21,3.9 20.1,3 19,3 M 19,19 H 5 V 5 H 19 V 19 M 17,12 H 7 V 10 H 17 V 12 M 13,16 H 7 V 14 H 13 V 16 M 17,8 H 7 V 6 H 17 V 8 Z"
+                          Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="0.6" Fill="{DynamicResource TextSecondaryBrush}"
+                          Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" />
+                    <TextBlock Text="{DynamicResource loc.configuration-profiles-f15}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Main Body -->
+            <Grid Grid.Row="1" Margin="16,4,16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Inverted Header Banner -->
+                <Border Grid.Row="0" Style="{StaticResource InvertedSectionStyle}" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="{DynamicResource loc.configuration-profiles-bandwidth-limits-and-engine-presets}"
+                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="{DynamicResource loc.switching-profiles-immediately-updates-global-limits-and-pee}"
+                                       Foreground="{DynamicResource InvertedTextSecondaryBrush}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Grid.Column="1" HorizontalAlignment="Right" Background="{DynamicResource InvertedCardBrush}"
+                                BorderBrush="{DynamicResource InvertedCardBorderBrush}" BorderThickness="1"
+                                CornerRadius="4" Padding="8,2">
+                            <TextBlock x:Name="StatusText" Text="Ready." Foreground="{DynamicResource TextPrimaryBrush}"
+                                       FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                       AutomationProperties.AutomationId="ProfilesStatus" />
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- Inverted DataGrid Card -->
+                <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Padding="6">
+                    <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="Transparent"
+                              RowBackground="{DynamicResource InvertedSectionBrush}"
+                              AlternatingRowBackground="{DynamicResource InvertedCardBrush}"
+                              Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                              GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="{DynamicResource InvertedSectionBorderBrush}"
+                              HeadersVisibility="Column"
+                              FontFamily="{DynamicResource MonoFontFamily}" FontSize="11.5"
+                              BorderThickness="0"
+                              AutomationProperties.AutomationId="ProfilesGrid">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="{DynamicResource loc.active}" Binding="{Binding IsActive}" Width="60" />
+                            <DataGridTextColumn Header="{DynamicResource loc.name-2}" Binding="{Binding Name}" Width="180" />
+                            <DataGridTextColumn Header="{DynamicResource loc.description}" Binding="{Binding Description}" Width="280" />
+                            <DataGridTextColumn Header="{DynamicResource loc.source}" Binding="{Binding Source}" Width="100" />
+                            <DataGridTextColumn Header="{DynamicResource loc.options}" Binding="{Binding OptionsCount}" Width="70" />
+                            <DataGridTextColumn Header="{DynamicResource loc.read-only}" Binding="{Binding ReadOnly}" Width="90" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <!-- Preview Status Box -->
+                <Border Grid.Row="2" Style="{StaticResource InvertedSectionStyle}" Margin="0,10,0,0" Padding="10,6">
+                    <TextBlock x:Name="PreviewText" Text="{DynamicResource loc.select-a-profile-to-preview-the-switch}"
+                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" FontSize="11.5"
+                               FontFamily="{DynamicResource MonoFontFamily}"
+                               AutomationProperties.AutomationId="ProfilePreview" />
+                </Border>
+            </Grid>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.refresh}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="14,0" Click="OnRefresh" />
+                    <Button Content="{DynamicResource loc.preview-switch}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnPreview"
+                            ToolTip="{DynamicResource loc.inspect-what-settings-would-change-without-applying-them-yet}"
+                            AutomationProperties.AutomationId="ProfilePreviewBtn" />
+                    <Button Content="{DynamicResource loc.switch-to-selected}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnSwitch"
+                            ToolTip="{DynamicResource loc.activate-this-profile-and-apply-its-limits-and-settings-imme}"
+                            AutomationProperties.AutomationId="ProfileSwitchBtn" />
+                    <Button Content="{DynamicResource loc.close}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="14,0" Margin="8,0,0,0" Click="OnClose" IsCancel="True" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

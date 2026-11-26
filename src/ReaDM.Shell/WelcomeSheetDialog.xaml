@@ -1,0 +1,123 @@
+<Window x:Class="ReaDM.Shell.WelcomeSheetDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.welcome-to-readm}" Icon="app.ico" Width="480" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Welcome to ReaDM">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid Margin="0,0,0,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.welcome-to-readm}" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="18,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,8,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}" IsCancel="True"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Onboarding Sheet Body -->
+            <StackPanel Grid.Row="1" Margin="16,0,16,12">
+                <Border Style="{StaticResource InvertedCardStyle}" Padding="18">
+                    <StackPanel>
+                        <!-- Header banner -->
+                        <Grid Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="48" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="10"
+                                    Background="{DynamicResource InvertedSectionBrush}"
+                                    BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                    BorderThickness="1" SnapsToDevicePixels="True" VerticalAlignment="Center">
+                                <Image Source="app.ico" Width="32" Height="32"
+                                       VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource loc.your-download-manager-is-ready}" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.here-is-how-readm-works-with-your-system}" FontSize="12"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Separator Background="{DynamicResource InvertedSectionBorderBrush}" Margin="0,0,0,14" />
+
+                        <!-- Point 1: Downloads Destination -->
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{DynamicResource loc.str-9}" FontSize="16" VerticalAlignment="Top" HorizontalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                <TextBlock Text="{DynamicResource loc.where-files-go}" FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock x:Name="DefaultDirNotice" Text="{DynamicResource loc.downloads-land-directly-in-your-downloads-folder-organized-b}"
+                                           FontSize="11.5" Foreground="{DynamicResource InvertedTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Point 2: Clipboard monitoring -->
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{DynamicResource loc.str-2}" FontSize="16" VerticalAlignment="Top" HorizontalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                <TextBlock Text="{DynamicResource loc.instant-clipboard-capture}" FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.whenever-you-copy-a-media-or-file-link-readm-detects-it-and}"
+                                           FontSize="11.5" Foreground="{DynamicResource InvertedTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Point 3: System tray -->
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{DynamicResource loc.str-10}" FontSize="16" VerticalAlignment="Top" HorizontalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                <TextBlock Text="{DynamicResource loc.running-in-the-background}" FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.closing-the-main-window-minimizes-to-your-system-tray-in-the}"
+                                           FontSize="11.5" Foreground="{DynamicResource InvertedTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Bottom Action Row -->
+            <Grid Grid.Row="2" Margin="18,4,18,0">
+                <CheckBox x:Name="ShowTipsCheck" Content="{DynamicResource loc.show-tips-on-startup}"
+                          VerticalAlignment="Center" HorizontalAlignment="Left"
+                          FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <Button Style="{StaticResource GlassPrimaryButtonStyle}"
+                        Content="{DynamicResource loc.get-started}" Width="110" Height="32"
+                        HorizontalAlignment="Right" Click="OnGetStarted" IsDefault="True" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
