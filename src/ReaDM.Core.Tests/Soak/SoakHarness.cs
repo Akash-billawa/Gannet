@@ -138,6 +138,17 @@ public sealed class SoakHarness
             {
                 var workerRoot = Path.Combine(root, "worker" + index);
                 Directory.CreateDirectory(workerRoot);
+                // Build the router/journal stack ONCE per worker. Recreating a
+                // full router stack per transfer caused unbounded GC pressure
+                // over a 12-hour run.
+                await using var journal = new CheckpointJournal(options);
+                var guard = new SafeFileGuard();
+                var motw = new MotwWriter();
+                var router = new HybridDownloadRouter(new UrlGuard(),
+                    new RedirectPolicy(new UrlGuard(), ResourceLimitsPolicy.Default,
+                        new UrlValidationContext(UrlSourceKind.UserTypedDirect)),
+                    headers, new FilenameSanitizer(), guard, journal, motw);
+                var logSample = 0;
                 while (!stop.IsCancellationRequested)
                 {
                     try
@@ -146,12 +157,6 @@ public sealed class SoakHarness
                         var id = Guid.NewGuid();
                         using var secret = EphemeralSecretBuffer.FromUtf8Chars("sid=soaksecret");
                         headers.SetHeaders(id, server.Url, secret);
-                        var guard = new SafeFileGuard();
-                        var router = new HybridDownloadRouter(new UrlGuard(),
-                            new RedirectPolicy(new UrlGuard(), ResourceLimitsPolicy.Default,
-                                new UrlValidationContext(UrlSourceKind.UserTypedDirect)),
-                            headers, new FilenameSanitizer(), guard,
-                            new CheckpointJournal(options), new MotwWriter());
                         var result = await router.ExecuteAsync(new DownloadTransferRequest(id, server.Url,
                             workerRoot, "soak.bin", payload.Length), null, stop.Token).ConfigureAwait(false);
                         headers.PurgeDownload(id);
@@ -159,7 +164,7 @@ public sealed class SoakHarness
                         {
                             var hash = Convert.ToHexString(SHA256.HashData(
                                 await File.ReadAllBytesAsync(result.FinalFilePath, stop.Token)));
-                            var zone = await new MotwWriter().ReadZoneIdAsync(result.FinalFilePath, stop.Token);
+                            var zone = await motw.ReadZoneIdAsync(result.FinalFilePath, stop.Token);
                             if (hash == expected && zone == 3)
                             {
                                 // WP-M7: remove each verified file so a 10-hour
@@ -180,9 +185,12 @@ public sealed class SoakHarness
                             Interlocked.Increment(ref failed);
                             errors.AddOrUpdate(result.ErrorCode ?? result.State.ToString(), 1, (_, n) => n + 1);
                         }
-                        await logger.WriteAsync(DiagnosticLogLevel.Info,
-                            "Cookie: sid=soaksecret completed=" + result.State,
-                            ct: stop.Token).ConfigureAwait(false);
+                        // Sample the redaction probe instead of writing a file
+                        // (open + flush + cap check) for every single transfer.
+                        if (Interlocked.Increment(ref logSample) % 500 == 0)
+                            await logger.WriteAsync(DiagnosticLogLevel.Info,
+                                "Cookie: sid=soaksecret completed=" + result.State,
+                                ct: stop.Token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) { }
                     catch (Exception ex)
