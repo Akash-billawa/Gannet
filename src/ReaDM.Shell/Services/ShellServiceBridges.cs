@@ -60,9 +60,9 @@ public static class ShellRecoveryBanner
     {
         if (report is null) return null;
         if (report.WasUncleanShutdown && report.InterruptedDownloadsPausedCount > 0)
-            return $"ReaDM paused {report.InterruptedDownloadsPausedCount} interrupted downloads safely after an unexpected shutdown.";
+            return $"Gannet paused {report.InterruptedDownloadsPausedCount} interrupted downloads safely after an unexpected shutdown.";
         if (report.CorruptStoresRecovered.Count > 0)
-            return "ReaDM restored your saved settings after an unexpected shutdown.";
+            return "Gannet restored your saved settings after an unexpected shutdown.";
         return null;
     }
 }

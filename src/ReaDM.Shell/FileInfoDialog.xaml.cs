@@ -702,7 +702,7 @@ public partial class FileInfoDialog : Window
                 && saved.State is not (DownloadState.Cancelled));
             if (duplicate is not null)
             {
-                return $"Duplicate torrent: {duplicate.FileName} is already in the list ({duplicate.State}). ReaDM will not create a second payload.";
+                return $"Duplicate torrent: {duplicate.FileName} is already in the list ({duplicate.State}). Gannet will not create a second payload.";
             }
         }
         var target = Path.Combine(dir, fileName);
@@ -921,7 +921,7 @@ public partial class FileInfoDialog : Window
             SetResolutionInfo(isV2Refusal ? "Torrent not supported" : "Magnet metadata unavailable", reason, ResolutionOutcome.Blocked);
             ResolutionDetailText.ToolTip = isV2Refusal
                 ? reason + "\n\nOnly BitTorrent v1 (and BEP 52 hybrid v1+v2) torrents are supported."
-                : $"The metadata dictionary could not be fetched:\n{reason}\n\nRetry - or wait for more peers/seeders to appear. Without the list, ReaDM cannot select the payload file or verify what aria2 writes to disk.";
+                : $"The metadata dictionary could not be fetched:\n{reason}\n\nRetry - or wait for more peers/seeders to appear. Without the list, Gannet cannot select the payload file or verify what aria2 writes to disk.";
             ResolutionActions.Visibility = isV2Refusal ? Visibility.Collapsed : Visibility.Visible;
             FallbackButton.Visibility = Visibility.Collapsed;
             RetryButton.Visibility = isV2Refusal ? Visibility.Collapsed : Visibility.Visible;
@@ -1947,7 +1947,7 @@ public partial class FileInfoDialog : Window
                 _resolutionOk = false;
                 ResolutionActions.Visibility = Visibility.Collapsed;
                 SetResolutionInfo("Multiple downloads found",
-                    "Choose the intended file — ReaDM will not pick one.",
+                    "Choose the intended file — Gannet will not pick one.",
                     ResolutionOutcome.Ambiguous);
                 // The candidate list is the user's explicit choice — never a
                 // silent pick of the first plausible link.
@@ -2146,7 +2146,7 @@ public partial class FileInfoDialog : Window
         {
             var count = unselected.Count;
             MagnetRemoveUnselectedStatus.Text =
-                $"Enabled for this torrent: when it finishes, ReaDM will delete {count} unselected file{(count == 1 ? "" : "s")}.";
+                $"Enabled for this torrent: when it finishes, Gannet will delete {count} unselected file{(count == 1 ? "" : "s")}.";
             MagnetRemoveUnselectedStatus.Visibility = Visibility.Visible;
         }
         else
@@ -2328,7 +2328,7 @@ public partial class FileInfoDialog : Window
             string text;
             if (result.IsValid)
             {
-                text = $"Found {result.MatchedFileCount}/{result.TotalFileCount} existing file(s) ({DescribeSize(result.MatchedBytes)}). ReaDM will run check-integrity=true hash verification before seeding (bt-seed-unverified is never used).";
+                text = $"Found {result.MatchedFileCount}/{result.TotalFileCount} existing file(s) ({DescribeSize(result.MatchedBytes)}). Gannet will run check-integrity=true hash verification before seeding (bt-seed-unverified is never used).";
                 TorrentSeedExistingStatusText.Foreground = (Brush)FindResource("EmeraldBrush");
             }
             else
@@ -2786,13 +2786,13 @@ public partial class FileInfoDialog : Window
             var started = TryDeriveFromUrl(rawUrl);
             if (started) BeginProbe();
             SetInlineHint(started
-                ? "URL changed — ReaDM is re-resolving the new link. Review the refreshed file list, then press Start again."
+                ? "URL changed — Gannet is re-resolving the new link. Review the refreshed file list, then press Start again."
                 : "URL changed — enter a valid link or press Refresh before starting.");
             return;
         }
         if (!_resolutionOk)
         {
-            SetInlineHint("ReaDM has not verified this URL yet — resolve it (or pick a candidate / “Page anyway”) first.");
+            SetInlineHint("Gannet has not verified this URL yet — resolve it (or pick a candidate / “Page anyway”) first.");
             return;
         }
         if (_isMagnet && MagnetPreflightError() is { } preflightError)

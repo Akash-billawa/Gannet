@@ -174,8 +174,8 @@ public partial class App : Application
             try
             {
                 System.Windows.MessageBox.Show(
-                    "ReaDM could not initialize its protected local stores. The application will now close.",
-                    "ReaDM", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    "Gannet could not initialize its protected local stores. The application will now close.",
+                    "Gannet", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
             catch
             {

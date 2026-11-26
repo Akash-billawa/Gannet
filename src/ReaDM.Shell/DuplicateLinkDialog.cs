@@ -66,7 +66,7 @@ internal sealed class DuplicateLinkDialog : Window
 
         var prompt = new TextBlock
         {
-            Text = "What should ReaDM do with the new link?",
+            Text = "What should Gannet do with the new link?",
             Foreground = ThemeBrush("TextPrimaryBrush"),
             Margin = new Thickness(0, 14, 0, 0)
         };

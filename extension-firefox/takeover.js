@@ -34,6 +34,7 @@
   let captureTypes = DEFAULT_TYPES;
   let excludedSites = [];
   let excludedAddresses = [];
+  let capturePaused = false;
   // Options -> General -> Keys: the modifiers that force a capture or pass
   // the click to the browser. Fetched from the background worker; the compiled
   // defaults match the shell's defaults.
@@ -174,6 +175,9 @@
     excludedAddresses = Array.isArray(reply.excludedAddresses)
       ? reply.excludedAddresses.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean)
       : [];
+    if (typeof reply.paused === "boolean") {
+      capturePaused = reply.paused;
+    }
     if (SpecialKeys
         && (reply.forceCaptureKey !== undefined || reply.preventCaptureKey !== undefined)) {
       const resolved = SpecialKeys.resolve(
@@ -191,6 +195,21 @@
     });
   } catch (_) {
     // Background unavailable; defaults keep ordinary link takeover working.
+  }
+
+  if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage && typeof chrome.runtime.onMessage.addListener === "function") {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message && message.type === "readm-paused-changed") {
+        capturePaused = message.paused === true;
+      }
+    });
+  }
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === "function") {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === "local" && changes && changes.capturePaused) {
+        capturePaused = changes.capturePaused.newValue === true;
+      }
+    });
   }
 
   function isCapturable(rawUrl) {
@@ -357,6 +376,7 @@
 
   function handleDriveControlClick(event) {
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return false;
+    if (capturePaused && keyDecision(event) !== "force") return false;
     let node = event.target;
     if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
     if (!node || !node.closest) return false;
@@ -398,6 +418,7 @@
     if (decision === "prevent") return false;
     if (!/^https?:/i.test(anchor.href)) return false;
     if (decision === "force") return true; // force any http(s) link
+    if (capturePaused) return false;
     if (excludedTarget(anchor.href)) return false;
     if (anchor.hasAttribute("download") || isCapturable(anchor.href)) return true;
     const extractedName = extractAnchorFileName(anchor, anchor.href);
@@ -529,6 +550,7 @@
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return false;
     if (!isPublicMegaShareUrl(location.href)) return false;
     if (keyDecision(event) === "prevent") return false;
+    if (capturePaused && keyDecision(event) !== "force") return false;
 
     let node = event.target;
     if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
@@ -638,6 +660,7 @@
   document.addEventListener("submit", (event) => {
     if (isWhatsApp()) return;
     if (Date.now() < driveBypassUntil) return;
+    if (capturePaused && keyDecision(event) !== "force") return;
     const form = event.target;
     if (!isDriveDownloadForm(form) || event.defaultPrevented) return;
     const url = canonicalDriveUrl(form);

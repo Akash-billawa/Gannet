@@ -18,8 +18,8 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" FontSize="16" FontWeight="SemiBold"
-                   AutomationProperties.Name="ReaDM updates">
-            <Run Text="ReaDM " /><Run x:Name="CurrentVersionRun" Text="1.0.0" />
+                   AutomationProperties.Name="Gannet updates">
+            <Run Text="Gannet " /><Run x:Name="CurrentVersionRun" Text="1.0.0" />
         </TextBlock>
         <TextBlock Grid.Row="1" Margin="0,6,0,0" TextWrapping="Wrap"
                    Foreground="{DynamicResource TextSecondaryBrush}"

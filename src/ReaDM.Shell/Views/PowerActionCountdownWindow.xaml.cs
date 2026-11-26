@@ -24,7 +24,7 @@ public sealed partial class PowerActionCountdownWindow : Window
             PostQueueActionKind.ShutdownSystem => "Shutting down",
             PostQueueActionKind.SleepSystem => "Putting the PC to sleep",
             PostQueueActionKind.HibernateSystem => "Hibernating",
-            _ => "Closing ReaDM"
+            _ => "Closing Gannet"
         };
         ActionText.Text = $"{verb} in {Math.Max(0, remainingSeconds)} seconds…";
         CountdownBar.Value = Math.Clamp(remainingSeconds, 0, 60);

@@ -1,10 +1,10 @@
 <Window x:Class="ReaDM.Shell.WelcomeSheetDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{DynamicResource loc.welcome-to-readm}" Icon="app.ico" Width="480" SizeToContent="Height"
+        Title="{DynamicResource loc.welcome-to-readm}" Icon="gannet-logo.png" Width="480" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Style="{StaticResource DialogWindowStyle}"
-        AutomationProperties.Name="Welcome to ReaDM">
+        AutomationProperties.Name="Welcome to Gannet">
 
     <Border Background="{DynamicResource GlassCanvasGradient}"
             BorderBrush="{DynamicResource GlassBorderBrush}"
@@ -43,16 +43,11 @@
                                 <ColumnDefinition Width="48" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="10"
-                                    Background="{DynamicResource InvertedSectionBrush}"
-                                    BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
-                                    BorderThickness="1" SnapsToDevicePixels="True" VerticalAlignment="Center">
-                                <Image Source="app.ico" Width="32" Height="32"
-                                       VerticalAlignment="Center" HorizontalAlignment="Center"
-                                       Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                            </Border>
+                            <Image Grid.Column="0" Source="{StaticResource GannetLogoImage}" Width="44" Height="44"
+                                   VerticalAlignment="Center" HorizontalAlignment="Center"
+                                   Stretch="Uniform" UseLayoutRounding="True" SnapsToDevicePixels="True" />
                             <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{DynamicResource loc.your-download-manager-is-ready}" FontSize="15" FontWeight="SemiBold"
+                                <TextBlock Text="Gannet — Dives fast. Brings it back." FontSize="15" FontWeight="SemiBold"
                                            Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
                                 <TextBlock Text="{DynamicResource loc.here-is-how-readm-works-with-your-system}" FontSize="12"
                                            Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,2,0,0" />

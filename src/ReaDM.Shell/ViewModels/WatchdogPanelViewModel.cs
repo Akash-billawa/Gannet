@@ -30,7 +30,7 @@ public sealed class WatchdogPanelViewModel
         + "The watchdog is reactive, not preventive (the leecher branch can add peers with no cap check). "
         + "Connection pressure lowers only the active-download cap (-j); speed caps are not throttled. "
         + "Worst case to engage Brake: ~21s (poll + dwell + C1 debounce + driver + apply). "
-        + "Torrent engine slot only. The connection budget is a ReaDM policy, not an aria2 setting.";
+        + "Torrent engine slot only. The connection budget is a Gannet policy, not an aria2 setting.";
 
     public void Update(WatchdogStatus status, BrakeLevel level, string coverage,
         IEnumerable<SignalRow> signals, bool overSubscribed, string advisory)

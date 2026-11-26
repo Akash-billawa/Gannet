@@ -24,10 +24,10 @@ public sealed class BalancePanelViewModel
     public string Advisory { get; private set; } = "";
 
     public string HonestLimits =>
-        "ReaDM-side inference only; no individual peer control. aria2 exposes no RPC to ban, disconnect, " +
+        "Gannet-side inference only; no individual peer control. aria2 exposes no RPC to ban, disconnect, " +
         "or force-choke a specific peer, and no peer RTT. Signals are the Observer's narrow keys only " +
         "(numSeeders, connections, uploadSpeed, downloadSpeed, active count) — no getPeers, no bitfield, " +
-        "no new polling. Seed ratio and balance are ReaDM derivations, not swarm truth. Unknown signals " +
+        "no new polling. Seed ratio and balance are Gannet derivations, not swarm truth. Unknown signals " +
         "mean reduced or no monitoring, never Healthy. Torrent engine slot only.";
 
     public void Update(string status, string coverage, string level,

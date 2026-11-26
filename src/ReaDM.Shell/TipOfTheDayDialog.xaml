@@ -1,7 +1,7 @@
 <Window x:Class="ReaDM.Shell.TipOfTheDayDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{DynamicResource loc.tip-of-the-day}" Icon="app.ico" Width="420" SizeToContent="Height"
+        Title="{DynamicResource loc.tip-of-the-day}" Icon="gannet-logo.png" Width="420" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Style="{StaticResource DialogWindowStyle}"
         AutomationProperties.Name="Tip of the Day">

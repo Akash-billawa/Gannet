@@ -2496,7 +2496,7 @@
   function sendItems(items) {
     if (!items || !items.length) return;
     if (isContextInvalidated()) {
-      showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
+      showToast("Gannet was updated. Please refresh this page (F5) to reconnect.");
       return;
     }
 
@@ -2548,24 +2548,24 @@
         const lastErr = chrome.runtime.lastError;
         if (lastErr) {
           if (isContextInvalidated(lastErr)) {
-            showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
+            showToast("Gannet was updated. Please refresh this page (F5) to reconnect.");
             return;
           }
-          showToast("ReaDM: " + (lastErr.message || "Native host not reachable"));
+          showToast("Gannet: " + (lastErr.message || "Native host not reachable"));
           return;
         }
         if (resp && resp.ok) {
           showToast(`Started download: ${items[0].downloadFileName || "media"}`);
         } else {
-          showToast("ReaDM: " + ((resp && resp.error) || "Triggering download..."));
+          showToast("Gannet: " + ((resp && resp.error) || "Triggering download..."));
         }
       });
     } catch (err) {
       if (isContextInvalidated(err)) {
-        showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.");
+        showToast("Gannet was updated. Please refresh this page (F5) to reconnect.");
         return;
       }
-      showToast("ReaDM: " + (err && err.message ? err.message : "send failed"));
+      showToast("Gannet: " + (err && err.message ? err.message : "send failed"));
     }
   }
 
@@ -3542,7 +3542,7 @@
     const title = document.createElement("div");
     title.className = "rea-help-title";
     title.id = "rea-help-title";
-    title.textContent = "ReaDM Download Panel";
+    title.textContent = "Gannet Download Panel";
     const close = document.createElement("button");
     close.type = "button";
     close.className = "rea-help-close";
@@ -3564,7 +3564,7 @@
     const copy = document.createElement("div");
     copy.className = "rea-help-copy";
     [
-      "This is the ReaDM download panel. It appears automatically when the page exposes video or audio streams.",
+      "This is the Gannet download panel. It appears automatically when the page exposes video or audio streams.",
       "Click <strong>Download</strong> to list every captured stream: video qualities, audio tracks, subtitles, and other files, each with its type and quality or language. Choose a row to queue it; <strong>Download all</strong> grabs the best video with its audio, every subtitle track, and the other listed files.",
       "Drag the panel anywhere with the mouse pointer. Double-click its surface to restore the initial position.",
       "The panel stays clear of the native controls and dims while you use them. Press <strong>\u00D7</strong> to hide it for this page; it returns after a reload."
@@ -3667,9 +3667,9 @@
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = "rea-trigger";
-    trigger.title = expanded ? "Hide ReaDM streams" : "Show ReaDM streams";
+    trigger.title = expanded ? "Hide Gannet streams" : "Show Gannet streams";
     trigger.setAttribute("aria-expanded", expanded ? "true" : "false");
-    trigger.setAttribute("aria-label", "Download with ReaDM");
+    trigger.setAttribute("aria-label", "Download with Gannet");
 
     const badge = document.createElement("span");
     badge.className = "rea-badge";
@@ -3705,7 +3705,7 @@
         return;
       }
       if (isContextInvalidated()) {
-        showToast("ReaDM was updated. Please refresh this page (F5) to reconnect.", 4000);
+        showToast("Gannet was updated. Please refresh this page (F5) to reconnect.", 4000);
         return;
       }
       if (!activeCandidates.length) {
@@ -3728,8 +3728,8 @@
     const helpButton = document.createElement("button");
     helpButton.type = "button";
     helpButton.className = "rea-helpbtn";
-    helpButton.title = "About the ReaDM download panel";
-    helpButton.setAttribute("aria-label", "About the ReaDM download panel");
+    helpButton.title = "About the Gannet download panel";
+    helpButton.setAttribute("aria-label", "About the Gannet download panel");
     helpButton.setAttribute("aria-haspopup", "dialog");
     helpButton.textContent = "?";
     helpButton.addEventListener("click", (event) => {
@@ -3741,8 +3741,8 @@
     const dismiss = document.createElement("button");
     dismiss.type = "button";
     dismiss.className = "rea-dismiss";
-    dismiss.title = "Hide ReaDM";
-    dismiss.setAttribute("aria-label", "Hide ReaDM");
+    dismiss.title = "Hide Gannet";
+    dismiss.setAttribute("aria-label", "Hide Gannet");
     dismiss.textContent = "\u00D7";
     dismiss.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -3765,7 +3765,7 @@
       const popover = document.createElement("div");
       popover.className = "rea-popover";
       popover.setAttribute("role", "dialog");
-      popover.setAttribute("aria-label", "ReaDM streams");
+      popover.setAttribute("aria-label", "Gannet streams");
       attachPanelDrag(popover, ".rea-all, .rea-row, .rea-list, button");
       popover.addEventListener("dblclick", (event) => {
         if (event.target.closest(".rea-row, .rea-all, .rea-list, button")) return;

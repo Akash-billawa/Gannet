@@ -98,6 +98,32 @@ while (true)
         continue;
     }
 
+    if (string.Equals(parsed?.Type, "readm-status", StringComparison.OrdinalIgnoreCase))
+    {
+        var pingEnvelope = CaptureIpcProtocol.CreateEnvelope("Ping", sourceBrowser, new { });
+        var connected = await TrySendShellPipeOnceAsync(pingEnvelope, 400);
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
+        {
+            Ok = true,
+            Connected = connected,
+            Error = connected ? null : "ReaDM desktop app is not running"
+        }, NmJson.CamelCase));
+        continue;
+    }
+
+    if (string.Equals(parsed?.Type, "readm-show", StringComparison.OrdinalIgnoreCase))
+    {
+        var showEnvelope = CaptureIpcProtocol.CreateEnvelope("Ping", sourceBrowser, new { action = "show" });
+        var shown = await SendToShellPipeAsync(showEnvelope);
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
+        {
+            Ok = shown,
+            Connected = shown,
+            Error = shown ? null : "ReaDM is not running (or its capture pipe is busy)"
+        }, NmJson.CamelCase));
+        continue;
+    }
+
     if (!string.IsNullOrWhiteSpace(parsed?.Type))
     {
         await WriteMessageAsync(stdout, JsonSerializer.Serialize(
@@ -665,50 +691,58 @@ static async Task<bool> ForwardStagedToShellAsync(NmCapture? message, string sou
     return await SendToShellPipeAsync(CaptureIpcProtocol.CreateEnvelope("CaptureDownloadRequest", sourceBrowser, payload));
 }
 
+static async Task<bool> TrySendShellPipeOnceAsync(CaptureEnvelope envelope, int connectTimeoutMs)
+{
+    try
+    {
+        using var client = CaptureIpcProtocol.CreateClient(PipeDirection.InOut);
+        await client.ConnectAsync(connectTimeoutMs);
+        CaptureIpcProtocol.ValidateConnectedOwner(client);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+        await CaptureIpcProtocol.WriteFrameAsync(client, CaptureIpcProtocol.Serialize(envelope), cts.Token);
+        var responseFrame = await CaptureIpcProtocol.ReadFrameAsync(client, cts.Token);
+        if (responseFrame is null) return false;
+        var response = CaptureIpcProtocol.ParseResponse(responseFrame);
+        return response.InReplyTo == envelope.MessageId && response.Status == "Accepted";
+    }
+    catch (CaptureProtocolException)
+    {
+        return false;
+    }
+    catch (Exception)
+    {
+        return false;
+    }
+}
+
 static async Task<bool> SendToShellPipeAsync(CaptureEnvelope envelope)
 {
     for (var attempt = 0; attempt < 2; attempt++)
     {
-        try
+        if (await TrySendShellPipeOnceAsync(envelope, attempt == 0 ? 1000 : 5000))
         {
-            using var client = CaptureIpcProtocol.CreateClient(PipeDirection.InOut);
-            await client.ConnectAsync(attempt == 0 ? 1000 : 5000);
-            CaptureIpcProtocol.ValidateConnectedOwner(client);
-
-            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
-            await CaptureIpcProtocol.WriteFrameAsync(client, CaptureIpcProtocol.Serialize(envelope), cts.Token);
-            var responseFrame = await CaptureIpcProtocol.ReadFrameAsync(client, cts.Token);
-            if (responseFrame is null) return false;
-            var response = CaptureIpcProtocol.ParseResponse(responseFrame);
-            return response.InReplyTo == envelope.MessageId && response.Status == "Accepted";
+            return true;
         }
-        catch (CaptureProtocolException)
+        if (attempt == 0)
         {
-            return false;
-        }
-        catch (Exception)
-        {
-            if (attempt == 0)
+            try
             {
-                try
+                var baseDir = AppContext.BaseDirectory;
+                var shellPath = Path.GetFullPath(Path.Combine(baseDir, "..", "app", "ReaDM.Shell.exe"));
+                if (File.Exists(shellPath))
                 {
-                    var baseDir = AppContext.BaseDirectory;
-                    var shellPath = Path.GetFullPath(Path.Combine(baseDir, "..", "app", "ReaDM.Shell.exe"));
-                    if (File.Exists(shellPath))
+                    var psi = new System.Diagnostics.ProcessStartInfo(shellPath)
                     {
-                        var psi = new System.Diagnostics.ProcessStartInfo(shellPath)
-                        {
-                            WorkingDirectory = Path.GetDirectoryName(shellPath)!,
-                            UseShellExecute = true
-                        };
-                        System.Diagnostics.Process.Start(psi);
-                        await Task.Delay(1200);
-                        continue;
-                    }
+                        WorkingDirectory = Path.GetDirectoryName(shellPath)!,
+                        UseShellExecute = true
+                    };
+                    System.Diagnostics.Process.Start(psi);
+                    await Task.Delay(1200);
                 }
-                catch
-                {
-                }
+            }
+            catch
+            {
             }
         }
     }
@@ -813,6 +847,7 @@ internal sealed class CaptureBatch
 internal sealed class HostReply
 {
     public bool Ok { get; set; }
+    public bool Connected { get; set; }
     public int Count { get; set; }
     public string? Error { get; set; }
     public string? StreamId { get; set; }

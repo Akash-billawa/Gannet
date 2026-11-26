@@ -296,6 +296,10 @@ internal sealed class TrayIconService : IDisposable
         {
             const int size = 32;
             var px = new byte[size * size * 4]; // top-down BGRA
+            if (TryLoadEmbeddedIconPixels(px, size))
+            {
+                return CreateIconFromResourceEx(BuildIcoBytes(px, size), 40 + (uint)(size * size * 4) + 128, true, 0x00030000);
+            }
 
             foreach (var (x0, y0, x1, y1, color, kind) in new (int, int, int, int, (byte, byte, byte), string)[]
             {
@@ -310,6 +314,42 @@ internal sealed class TrayIconService : IDisposable
             }
 
             return CreateIconFromResourceEx(BuildIcoBytes(px, size), 40 + (uint)(size * size * 4) + 128, true, 0x00030000);
+        }
+
+        private static bool TryLoadEmbeddedIconPixels(byte[] px, int size)
+        {
+            try
+            {
+                var info = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico"));
+                if (info?.Stream is null) return false;
+                using var stream = info.Stream;
+                var decoder = new System.Windows.Media.Imaging.IconBitmapDecoder(
+                    stream,
+                    System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                    System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                var frame = decoder.Frames
+                    .OrderBy(f => Math.Abs(f.PixelWidth - size))
+                    .FirstOrDefault();
+                if (frame is null) return false;
+                System.Windows.Media.Imaging.BitmapSource source = frame;
+                if (frame.PixelWidth != size || frame.PixelHeight != size)
+                {
+                    source = new System.Windows.Media.Imaging.TransformedBitmap(
+                        frame,
+                        new System.Windows.Media.ScaleTransform((double)size / frame.PixelWidth, (double)size / frame.PixelHeight));
+                }
+                if (source.Format != System.Windows.Media.PixelFormats.Bgra32)
+                {
+                    source = new System.Windows.Media.Imaging.FormatConvertedBitmap(
+                        source, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                }
+                source.CopyPixels(px, size * 4, 0);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static void Paint(byte[] px, int size, int x0, int y0, int x1, int y1, (byte b, byte g, byte r) c, string kind)

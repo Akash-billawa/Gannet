@@ -1834,7 +1834,7 @@ public partial class MainWindow : Window
             Hide();
             if (!_settings.HasSeenCloseToTrayNotification)
             {
-                _tray.ShowBalloon("ReaDM is still running", "ReaDM has minimized to the system tray. Click the tray icon to restore.");
+                _tray.ShowBalloon("Gannet is still running", "Gannet has minimized to the system tray. Click the tray icon to restore.");
                 _settings.HasSeenCloseToTrayNotification = true;
                 _settings.Save();
             }
@@ -4912,7 +4912,7 @@ public partial class MainWindow : Window
                 _torrentRecovery = null;
                 if (!await WaitForTorrentRecoveryAsync(TimeSpan.FromSeconds(15)))
                 {
-                    StatusLine.Text = "Torrent recovery is incomplete; ReaDM will not start a new torrent job until recovery succeeds.";
+                    StatusLine.Text = "Torrent recovery is incomplete; Gannet will not start a new torrent job until recovery succeeds.";
                     if (MagnetSubmissionAudit.Describe(request.Url, MagnetSubmissionAudit.AddUrlBlockedTorrentRecoveryMode) is { } blocked)
                     {
                         try { DownloadStore.Audit(blocked); } catch { }
@@ -7771,7 +7771,7 @@ public partial class MainWindow : Window
             var result = await UpdateChecker.CheckAsync(_settings.UpdateFeedUrl, version);
             StatusLine.Text = result.Kind switch
             {
-                UpdateCheckKind.Available => $"ReaDM v{result.Version} is available (About > Check for updates).",
+                UpdateCheckKind.Available => $"Gannet v{result.Version} is available (About > Check for updates).",
                 UpdateCheckKind.UpToDate => "You're on the latest version.",
                 _ => ""
             };
@@ -8335,8 +8335,8 @@ public partial class MainWindow : Window
     {
         var prompt = new ConfirmPromptDialog(
             "Tell a Friend",
-            "Share ReaDM with friends and colleagues",
-            "ReaDM is a modern, high-speed, and open-source download manager designed for maximum performance, smart queueing, and multi-stream acceleration.\n\nProject link: https://github.com/readm",
+            "Share Gannet with friends and colleagues",
+            "Gannet — Dives fast. Brings it back. A modern, high-speed, and open-source download manager designed for maximum performance, smart queueing, and multi-stream acceleration.\n\nProject link: https://github.com/readm",
             confirmText: "Copy Link",
             cancelText: "Close",
             icon: "info"
@@ -8344,7 +8344,7 @@ public partial class MainWindow : Window
 
         if (prompt.ShowDialog() == true)
         {
-            try { Clipboard.SetText("https://github.com/readm"); ShowToast("Copied ReaDM link to clipboard", "📋"); } catch { }
+            try { Clipboard.SetText("https://github.com/readm"); ShowToast("Copied Gannet link to clipboard", "📋"); } catch { }
         }
     }
 
@@ -8363,8 +8363,8 @@ public partial class MainWindow : Window
     {
         var prompt = new ConfirmPromptDialog(
             "Registration Status",
-            "ReaDM 1.0 — Free and Open-Source Software",
-            "License: MIT / Apache 2.0\nStatus: Registered, Unrestricted & Active\nNo license key or serial code required.",
+            "Gannet 1.0 — Free and Open-Source Software",
+            "Dives fast. Brings it back.\nLicense: MIT / Apache 2.0\nStatus: Registered, Unrestricted & Active\nNo license key or serial code required.",
             confirmText: "OK",
             cancelText: null,
             icon: "info"
@@ -8904,7 +8904,7 @@ public partial class MainWindow : Window
     private void OnOpenVideoCapture(object sender, RoutedEventArgs e)
     {
         var core = App.Core;
-        if (core is null) { ShowNotice("ReaDM is still starting up. Please try again.", "ℹ"); return; }
+        if (core is null) { ShowNotice("Gannet is still starting up. Please try again.", "ℹ"); return; }
         var dialog = new Views.VideoCaptureDialog(core.Media, core.Categories,
             core.Formatting, core.Localization, dataRoot: core.Options.DataRootPath)
         { Owner = this };
@@ -8914,7 +8914,7 @@ public partial class MainWindow : Window
     private void OnOpenUpdates(object sender, RoutedEventArgs e)
     {
         var core = App.Core;
-        if (core is null) { ShowNotice("ReaDM is still starting up. Please try again.", "ℹ"); return; }
+        if (core is null) { ShowNotice("Gannet is still starting up. Please try again.", "ℹ"); return; }
         var dialog = new Views.UpdateDialog(core.Updates, core.Store, core.Localization,
             new ReaDM.Core.Updates.SemanticVersion(1, 0, 0),
             new Uri("https://updates.readm.app/stable/manifest.json"),
@@ -10844,7 +10844,7 @@ public partial class MainWindow : Window
                 Hide();
                 if (!_settings.HasSeenCloseToTrayNotification)
                 {
-                    _tray.ShowBalloon("ReaDM is still running", "ReaDM has minimized to the system tray. Click the tray icon to restore.");
+                    _tray.ShowBalloon("Gannet is still running", "Gannet has minimized to the system tray. Click the tray icon to restore.");
                     _settings.HasSeenCloseToTrayNotification = true;
                     _settings.Save();
                 }
@@ -10865,7 +10865,7 @@ public partial class MainWindow : Window
             var prompt = new ConfirmPromptDialog(
                 "Active Downloads Running",
                 $"You have {runningCount} download(s) currently in progress.",
-                "Exiting will pause your active downloads. They can be resumed when you launch ReaDM again.",
+                "Exiting will pause your active downloads. They can be resumed when you launch Gannet again.",
                 confirmText: "Pause & Exit",
                 cancelText: "Keep Running",
                 isDestructive: false

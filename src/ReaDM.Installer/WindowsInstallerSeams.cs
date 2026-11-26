@@ -90,8 +90,9 @@ public sealed class WindowsInstallerSystemIntegrator : IInstallerSystemIntegrato
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(InstallerOps.UninstallKeyName);
-            key.SetValue("DisplayName", "ReaDM");
+            key.SetValue("DisplayName", "Gannet");
             key.SetValue("DisplayVersion", "0.5.11");
+            key.SetValue("Publisher", "Gannet");
             key.SetValue("InstallLocation", spec.InstallDir);
             key.SetValue("UninstallString", Path.Combine(spec.InstallDir, "ReaDM.Installer.exe") + " --uninstall");
         }

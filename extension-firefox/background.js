@@ -158,6 +158,9 @@ let captureRules = null;
 let captureRulesLoad = null;
 let captureRulesFetch = null;
 let captureRulesRetryAt = 0;
+const CAPTURE_PAUSED_KEY = "capturePaused";
+let capturePausedState = null;
+let capturePausedLoad = null;
 const FALLBACK_TTL_MS = 15000;
 const fallbackUntil = new Map();
 const fallbackTabs = new Map();
@@ -651,7 +654,48 @@ async function getCaptureRules() {
   return captureRulesFetch;
 }
 
-function captureRulesReply(rules) {
+function isCapturePaused() {
+  if (capturePausedState !== null) return Promise.resolve(capturePausedState);
+  if (!capturePausedLoad) {
+    capturePausedLoad = (chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === "function"
+      ? chrome.storage.local.get(CAPTURE_PAUSED_KEY)
+      : Promise.resolve({}))
+      .then((data) => {
+        capturePausedState = !!(data && data[CAPTURE_PAUSED_KEY] === true);
+        return capturePausedState;
+      })
+      .catch(() => {
+        capturePausedState = false;
+        return false;
+      });
+  }
+  return capturePausedLoad;
+}
+
+async function setCapturePaused(paused) {
+  capturePausedState = !!paused;
+  capturePausedLoad = Promise.resolve(capturePausedState);
+  try {
+    if (chrome.storage && chrome.storage.local && typeof chrome.storage.local.set === "function") {
+      await chrome.storage.local.set({ [CAPTURE_PAUSED_KEY]: capturePausedState });
+    }
+  } catch (_) {}
+  try {
+    if (chrome.tabs && typeof chrome.tabs.query === "function") {
+      const tabs = await chrome.tabs.query({});
+      for (const tab of tabs || []) {
+        if (!tab || typeof tab.id !== "number" || tab.id < 0) continue;
+        refreshBadge(tab.id);
+        if (chrome.tabs.sendMessage) {
+          chrome.tabs.sendMessage(tab.id, { type: "readm-paused-changed", paused: capturePausedState }).catch(() => {});
+        }
+      }
+    }
+  } catch (_) {}
+  return capturePausedState;
+}
+
+function captureRulesReply(rules, paused = capturePausedState === true) {
   return {
     ok: true,
     fileTypes: Array.from(rules.types),
@@ -660,7 +704,8 @@ function captureRulesReply(rules) {
     mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
     mediaPanelAllowTs: rules.mediaPanelAllowTs,
     forceCaptureKey: rules.forceKey,
-    preventCaptureKey: rules.preventKey
+    preventCaptureKey: rules.preventKey,
+    paused: !!paused
   };
 }
 
@@ -933,11 +978,28 @@ function recordStream(key, store, item) {
   console.info("[ReaDM] capture", item.kind, item.stream || "progressive", targetKey);
 }
 
+function getStreamsForTab(tabId, tabUrl) {
+  const origin = originOf(tabUrl || "");
+  const items = [];
+  const seen = new Set();
+  const tabStreams = (typeof tabId === "number" && tabId >= 0 ? streamsByTab.get(tabId) : null) || [];
+  const pool = tabStreams.length > 0 ? tabStreams : (origin ? streamsByOrigin.get(origin) || [] : []);
+  for (const item of pool) {
+    if (!item || !item.url || seen.has(item.url)) continue;
+    seen.add(item.url);
+    items.push(item);
+  }
+  return items;
+}
+
 function refreshBadge(tabId) {
   if (tabId < 0) return;
   const count = (streamsByTab.get(tabId) || []).length;
-  chrome.action.setBadgeText({ tabId, text: count ? String(count) : "" }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ color: "#0f766e" }).catch(() => {});
+  const paused = capturePausedState === true;
+  const text = paused ? (count ? String(count) : "OFF") : (count ? String(count) : "");
+  const color = paused ? "#d97706" : "#0f766e";
+  chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
 }
 
 function record(details, item) {
@@ -1131,12 +1193,12 @@ function ensureDownloadContextMenu() {
       void chrome.runtime.lastError;
       chrome.contextMenus.create({
         id: "readm-download-link",
-        title: "Download with ReaDM",
+        title: "Download with Gannet",
         contexts: ["link"]
       }, () => {
         if (chrome.runtime.lastError) {
           chrome.contextMenus.update("readm-download-link", {
-            title: "Download with ReaDM",
+            title: "Download with Gannet",
             contexts: ["link"]
           }, () => {
             void chrome.runtime.lastError;
@@ -1148,12 +1210,14 @@ function ensureDownloadContextMenu() {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
+  void isCapturePaused();
   ensureDownloadContextMenu();
   void injectConnectorsIntoOpenTabs();
 });
 
 if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onStartup) {
   chrome.runtime.onStartup.addListener(() => {
+    void isCapturePaused();
     ensureDownloadContextMenu();
     void injectConnectorsIntoOpenTabs();
   });
@@ -1442,6 +1506,16 @@ async function onBrowserDownload(item) {
 
   let current = item;
   let url = current.finalUrl || current.url || "";
+  if (await isCapturePaused()) {
+    console.info("[ReaDM] download decision", JSON.stringify({
+      decision: "ignored",
+      reason: "capture-paused",
+      host: originOf(url),
+      attachment: false
+    }));
+    await rememberDownloadId(item.id);
+    return;
+  }
   const rules = await getCaptureRules();
   const attachmentFor = (u) => attachmentNoted(u);
   let attachment = attachmentFor(url) || attachmentFor(current.finalUrl || "");
@@ -1622,6 +1696,10 @@ if (typeof chrome !== "undefined" && chrome.downloads && chrome.downloads.onDete
       if (/^https?:/i.test(rawUrl)) {
         (async () => {
           try {
+            if (await isCapturePaused()) {
+              safeSuggest();
+              return;
+            }
             const rules = await getCaptureRules();
             const attachment = attachmentNoted(rawUrl) || attachmentNoted(item.url || "");
             const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
@@ -1821,20 +1899,99 @@ async function fetchDashManifest(url, referrer) {
   }
 }
 
+async function probeHostStatus() {
+  try {
+    const reply = await Promise.race([
+      chrome.runtime.sendNativeMessage("com.readm.host", { type: "readm-status" }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 1200))
+    ]);
+    return !!(reply && reply.ok && reply.connected === true);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function openDesktopApp() {
+  try {
+    const reply = await chrome.runtime.sendNativeMessage("com.readm.host", { type: "readm-show" });
+    return {
+      ok: !!(reply && reply.ok),
+      connected: !!(reply && (reply.connected || reply.ok)),
+      error: (reply && reply.error) || ""
+    };
+  } catch (err) {
+    return { ok: false, connected: false, error: err && err.message ? err.message : String(err) };
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) return;
+  if (message.type === "readm-popup-state") {
+    const tabId = typeof message.tabId === "number" ? message.tabId : -1;
+    const tabUrl = typeof message.url === "string" ? message.url : "";
+    const manifestVersion = chrome.runtime && typeof chrome.runtime.getManifest === "function"
+      ? (chrome.runtime.getManifest().version || "")
+      : "";
+    Promise.all([
+      probeHostStatus(),
+      isCapturePaused(),
+      getCaptureRules(),
+      hasOptionalPermission("cookies")
+    ]).then(([connected, paused, rules, hasCookiesPermission]) => {
+      sendResponse({
+        ok: true,
+        connected,
+        paused,
+        version: manifestVersion,
+        streams: getStreamsForTab(tabId, tabUrl),
+        mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
+        mediaPanelAllowTs: rules.mediaPanelAllowTs,
+        hasCookiesPermission
+      });
+    }).catch(() => sendResponse({ ok: false, connected: false, paused: capturePausedState === true, streams: [] }));
+    return true;
+  }
+  if (message.type === "readm-set-paused") {
+    setCapturePaused(message.paused === true)
+      .then((paused) => sendResponse({ ok: true, paused }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message.type === "readm-show-app") {
+    openDesktopApp().then(sendResponse);
+    return true;
+  }
+  if (message.type === "readm-capture-tab") {
+    const url = typeof message.url === "string" ? message.url : "";
+    const tabId = typeof message.tabId === "number" ? message.tabId : -1;
+    const title = typeof message.title === "string" ? message.title : "";
+    if (!/^https?:/i.test(url)) {
+      sendResponse({ ok: false, error: "Only http/https pages can be sent to Gannet." });
+      return false;
+    }
+    onCapture(tabId, url, url, "action", title)
+      .then((reply) => sendResponse(reply || { ok: false, error: "empty host reply" }))
+      .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
+    return true;
+  }
+  if (message.type === "readm-request-auth-permission") {
+    requestAuthCapturePermission()
+      .then((granted) => sendResponse({ ok: true, granted: !!granted }))
+      .catch(() => sendResponse({ ok: false, granted: false }));
+    return true;
+  }
+  if (message.type === "readm-refresh-config") {
+    if (captureRules) captureRules.fetchedAt = 0;
+    captureRulesRetryAt = 0;
+    Promise.all([getCaptureRules(), isCapturePaused()])
+      .then(([rules, paused]) => sendResponse(captureRulesReply(rules, paused)))
+      .catch(() => sendResponse({ ok: false, error: "config unavailable" }));
+    return true;
+  }
   if (message.type === "readm-streams") {
     const tabId = sender.tab && sender.tab.id;
-    const origin = originOf((sender.tab && sender.tab.url) || sender.url || "");
-    const items = [];
-    const seen = new Set();
-    const tabStreams = (typeof tabId === "number" && tabId >= 0 ? streamsByTab.get(tabId) : null) || [];
-    const pool = tabStreams.length > 0 ? tabStreams : (origin ? streamsByOrigin.get(origin) || [] : []);
-    for (const item of pool) {
-      if (seen.has(item.url)) continue;
-      seen.add(item.url);
-      items.push(item);
-    }
+    const tabUrl = (sender.tab && sender.tab.url) || sender.url || "";
+    const items = getStreamsForTab(tabId, tabUrl);
     // The panel needs the policy on every refresh so a settings change lands
     // without a page reload; getCaptureRules keeps the existing 60 s TTL.
     getCaptureRules()
@@ -1851,8 +2008,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message.type === "readm-streams-clear") {
-    const tabId = sender.tab && sender.tab.id;
-    if (typeof tabId === "number" && tabId >= 0) {
+    const tabId = (sender.tab && typeof sender.tab.id === "number")
+      ? sender.tab.id
+      : (typeof message.tabId === "number" ? message.tabId : -1);
+    if (tabId >= 0) {
       streamsByTab.delete(tabId);
       persistStreams();
       refreshBadge(tabId);
@@ -1871,8 +2030,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // async response
   }
   if (message.type === "readm-config-request") {
-    getCaptureRules()
-      .then((rules) => sendResponse(captureRulesReply(rules)))
+    Promise.all([getCaptureRules(), isCapturePaused()])
+      .then(([rules, paused]) => sendResponse(captureRulesReply(rules, paused)))
       .catch(() => sendResponse({ ok: false, error: "config unavailable" }));
     return true; // async response
   }

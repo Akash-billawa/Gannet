@@ -25,10 +25,12 @@ namespace ReaDM.Installer
         public static string ShellExe { get { return Path.Combine(ShellDir, "ReaDM.Shell.exe"); } }
         public static string HostExe { get { return Path.Combine(HostDir, "ReaDM.Host.exe"); } }
         public static string InstallerExe { get { return Path.Combine(InstallRoot, "ReaDM.Installer.exe"); } }
-        public static string StartMenuDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "ReaDM"); } }
-        public static string AppLnk { get { return Path.Combine(StartMenuDir, "ReaDM.lnk"); } }
-        public static string DesktopLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ReaDM.lnk"); } }
-        public static string UninstallLnk { get { return Path.Combine(StartMenuDir, "Uninstall ReaDM.lnk"); } }
+        public static string StartMenuDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Gannet"); } }
+        public static string LegacyStartMenuDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "ReaDM"); } }
+        public static string AppLnk { get { return Path.Combine(StartMenuDir, "Gannet.lnk"); } }
+        public static string DesktopLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Gannet.lnk"); } }
+        public static string LegacyDesktopLnk { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ReaDM.lnk"); } }
+        public static string UninstallLnk { get { return Path.Combine(StartMenuDir, "Uninstall Gannet.lnk"); } }
         public static string RecoveryDoc { get { return Path.Combine(InstallRoot, "README-recovery.md"); } }
         public static string IdsFile { get { return Path.Combine(DataRoot, "extension-ids.json"); } }
         public const string RunKeyName = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -177,9 +179,9 @@ namespace ReaDM.Installer
             var hostExe = Path.Combine(hostDir, "ReaDM.Host.exe");
             var startMenuDir = options?.InstallRoot is null ? StartMenuDir : Path.Combine(installRoot, "StartMenu");
             var desktopDir = options?.InstallRoot is null ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) : Path.Combine(installRoot, "Desktop");
-            var appLnk = Path.Combine(startMenuDir, "ReaDM.lnk");
-            var uninstallLnk = Path.Combine(startMenuDir, "Uninstall ReaDM.lnk");
-            var desktopLnk = Path.Combine(desktopDir, "ReaDM.lnk");
+            var appLnk = Path.Combine(startMenuDir, "Gannet.lnk");
+            var uninstallLnk = Path.Combine(startMenuDir, "Uninstall Gannet.lnk");
+            var desktopLnk = Path.Combine(desktopDir, "Gannet.lnk");
             var manifestPath = Path.Combine(dataRoot, "com.readm.host.json");
             var recoveryDoc = Path.Combine(installRoot, "README-recovery.md");
             bool sandbox = options?.InstallRoot is not null || options?.DataRoot is not null;
@@ -252,10 +254,12 @@ namespace ReaDM.Installer
                 if (chrome) SetNmKey(ChromeNmKey); else log.Add("Chrome: not detected, skipping");
                 if (edge) SetNmKey(EdgeNmKey); else log.Add("Edge: not detected, skipping");
                 log.Add("4 shortcuts + autostart");
+                TryFileDelete(LegacyDesktopLnk);
+                try { if (Directory.Exists(LegacyStartMenuDir)) Directory.Delete(LegacyStartMenuDir, true); } catch { }
                 Directory.CreateDirectory(startMenuDir);
-                Shortcut.Create(shellExe, shellDir, "ReaDM download manager", appLnk, shellExe);
-                Shortcut.Create(shellExe, shellDir, "ReaDM download manager", desktopLnk, shellExe);
-                Shortcut.Create(Path.Combine(installRoot, "ReaDM.Installer.exe"), installRoot, "Uninstall ReaDM", uninstallLnk, Path.Combine(installRoot, "ReaDM.Installer.exe"));
+                Shortcut.Create(shellExe, shellDir, "Gannet — Dives fast. Brings it back.", appLnk, shellExe);
+                Shortcut.Create(shellExe, shellDir, "Gannet — Dives fast. Brings it back.", desktopLnk, shellExe);
+                Shortcut.Create(Path.Combine(installRoot, "ReaDM.Installer.exe"), installRoot, "Uninstall Gannet", uninstallLnk, Path.Combine(installRoot, "ReaDM.Installer.exe"));
                 SetRunValue();
                 log.Add("5 apps list entry + recovery guide");
                 SetUninstallEntry();
@@ -287,7 +291,9 @@ namespace ReaDM.Installer
             log.Add("1 startup + shortcuts");
             ClearRunValue();
             if (Directory.Exists(StartMenuDir)) Directory.Delete(StartMenuDir, true);
+            if (Directory.Exists(LegacyStartMenuDir)) Directory.Delete(LegacyStartMenuDir, true);
             TryFileDelete(DesktopLnk);
+            TryFileDelete(LegacyDesktopLnk);
             log.Add("2 browser registration (both browsers, ours only)");
             DeleteKeyTree(ChromeNmKey);
             DeleteKeyTree(EdgeNmKey);
@@ -323,8 +329,8 @@ namespace ReaDM.Installer
             var shellExe = Path.Combine(installRoot, "app", "ReaDM.Shell.exe");
             var hostExe = Path.Combine(installRoot, "host", "ReaDM.Host.exe");
             var startMenuDir = options?.InstallRoot is null ? StartMenuDir : Path.Combine(installRoot, "StartMenu");
-            var appLnk = Path.Combine(startMenuDir, "ReaDM.lnk");
-            var uninstallLnk = Path.Combine(startMenuDir, "Uninstall ReaDM.lnk");
+            var appLnk = Path.Combine(startMenuDir, "Gannet.lnk");
+            var uninstallLnk = Path.Combine(startMenuDir, "Uninstall Gannet.lnk");
             var manifestPath = Path.Combine(dataRoot, "com.readm.host.json");
             var recoveryDoc = Path.Combine(installRoot, "README-recovery.md");
             bool skipIntegration = options?.SkipShellIntegration == true;
@@ -611,9 +617,9 @@ namespace ReaDM.Installer
         {
             using (var k = Registry.CurrentUser.CreateSubKey(UninstallKeyName))
             {
-                k.SetValue("DisplayName", "ReaDM");
+                k.SetValue("DisplayName", "Gannet");
                 k.SetValue("DisplayVersion", VersionText);
-                k.SetValue("Publisher", "ReaDM");
+                k.SetValue("Publisher", "Gannet");
                 k.SetValue("InstallLocation", InstallRoot);
                 k.SetValue("DisplayIcon", ShellExe);
                 k.SetValue("UninstallString", "\"" + InstallerExe + "\" --uninstall");
@@ -637,7 +643,7 @@ namespace ReaDM.Installer
         static string RecoveryText()
         {
             var b = new System.Text.StringBuilder();
-            b.AppendLine("# ReaDM integration recovery guide");
+            b.AppendLine("# Gannet integration recovery guide");
             b.AppendLine();
             b.AppendLine("Installed files (per-user, no admin):");
             b.AppendLine("- app: `" + ShellExe + "` (main app, capture pipe `ReaDM.Capture.<UserSID>`, config `%LOCALAPPDATA%\\ReaDM`)");
@@ -648,11 +654,11 @@ namespace ReaDM.Installer
             b.AppendLine("- extension ids: `" + IdsFile + "` (add `chrome-extension://<STORE_ID>/` entries without rebuilding)");
             b.AppendLine();
             b.AppendLine("If clicking the browser action does nothing:");
-            b.AppendLine("1. Start ReaDM once (the capture listener runs inside the app).");
+            b.AppendLine("1. Start Gannet once (the capture listener runs inside the app).");
             b.AppendLine("2. Check the registry default value above points at this manifest, and the manifest `path` at the host exe.");
             b.AppendLine("3. Reinstall repairs all of the above in one pass (upgrade-style overwrite).");
             b.AppendLine();
-            b.AppendLine("Uninstall: Start Menu > ReaDM > Uninstall ReaDM (or Windows Settings > Apps > ReaDM).");
+            b.AppendLine("Uninstall: Start Menu > Gannet > Uninstall Gannet (or Windows Settings > Apps > Gannet).");
             b.AppendLine("Your downloads/journal/settings under `%LOCALAPPDATA%\\ReaDM` are kept.");
             return b.ToString();
         }

@@ -8,6 +8,10 @@
     <AssemblyName>ReaDM.Host</AssemblyName>
     <RootNamespace>ReaDM.Host</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>Gannet Native Host</AssemblyTitle>
+    <Product>Gannet</Product>
+    <Company>Gannet</Company>
+    <Description>Dives fast. Brings it back.</Description>
   </PropertyGroup>
 
   <ItemGroup>

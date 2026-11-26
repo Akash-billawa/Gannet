@@ -161,7 +161,7 @@ public sealed partial class UpdateDialog : Window
     private void OnInstall(object sender, RoutedEventArgs e)
         => SetStatus(_stagedPath is null
             ? "The verified update is no longer available. Please download it again."
-            : "The verified update is ready. Close ReaDM to complete installation.");
+            : "The verified update is ready. Close Gannet to complete installation.");
 
     private async void OnAutoCheckChanged(object sender, RoutedEventArgs e)
     {

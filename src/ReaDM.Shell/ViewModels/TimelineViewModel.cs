@@ -36,7 +36,7 @@ public sealed class TimelineViewModel
                 {
                     Ts = pt.ToString("HH:mm"),
                     Kind = "gap",
-                    Detail = $"ReaDM closed {pt:HH:mm}-{et:HH:mm}",
+                    Detail = $"Gannet closed {pt:HH:mm}-{et:HH:mm}",
                     IsGap = true
                 });
             }

@@ -50,7 +50,7 @@ public sealed class WinRtToastService : IDisposable
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + _aumid);
-            key.SetValue("DisplayName", "ReaDM", RegistryValueKind.String);
+            key.SetValue("DisplayName", "Gannet", RegistryValueKind.String);
             key.SetValue("ShowInActionCenter", 1, RegistryValueKind.DWord);
             using var notify = Registry.CurrentUser.CreateSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\" + _aumid);
@@ -111,7 +111,7 @@ public sealed class WinRtToastService : IDisposable
                 "<text>" + esc(r.Message) + "</text>" +
               "</binding></visual>" +
               "<actions>" +
-                "<action content='Open in ReaDM' arguments='action=focus&amp;downloadId=" +
+                "<action content='Open in Gannet' arguments='action=focus&amp;downloadId=" +
                   esc(r.DownloadId) + "' activationType='foreground'/>" +
               "</actions>" +
             "</toast>");

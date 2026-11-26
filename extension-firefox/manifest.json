@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "ReaDM connector",
-  "description": "Automatic browser download takeover, page media (video/music) capture, and authenticated handoff to ReaDM.",
+  "name": "Gannet Connector",
+  "description": "Dives fast. Brings it back. Automatic browser download takeover, page media (video/music) capture, and authenticated handoff to Gannet.",
   "version": "0.5.11",
   "permissions": [
     "activeTab",
@@ -16,16 +16,28 @@
     "cookies",
     "tabs"
   ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Send page to ReaDM"
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    },
+    "default_title": "Gannet Connector",
+    "default_popup": "popup.html"
   },
   "commands": {
     "_execute_action": {
       "suggested_key": "Ctrl+Shift+4",
-      "description": "Send page to ReaDM"
+      "description": "Open Gannet Connector"
     }
   },
   "host_permissions": [

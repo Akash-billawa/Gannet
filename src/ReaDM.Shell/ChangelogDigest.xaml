@@ -43,7 +43,7 @@
                 <StackPanel Grid.Row="0" Margin="0,0,0,8">
                     <TextBlock x:Name="HeaderText" FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
-                               Text="What's new in ReaDM" />
+                               Text="What's new in Gannet" />
                     <TextBlock x:Name="SubText" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                Text="{DynamicResource loc.release-notes-bundled-with-this-build-verified-offline}" />

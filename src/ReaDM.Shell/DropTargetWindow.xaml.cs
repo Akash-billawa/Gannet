@@ -20,8 +20,8 @@ public partial class DropTargetWindow : Window
     private readonly Brush _rejectBorder;
     private readonly Brush _blockedBorder;
     private bool _dropEnabled = true;
-    private const string IdleTooltip = "Drop links or files here, or double-click to open ReaDM";
-    private const string AcceptTooltip = "Release to add to ReaDM";
+    private const string IdleTooltip = "Drop links or files here, or double-click to open Gannet";
+    private const string AcceptTooltip = "Release to add to Gannet";
     private const string BlockedTooltip = "Finish the pending File Info dialog before dropping another item";
 
     public DropTargetWindow(MainWindow owner)

@@ -1,18 +1,23 @@
-# Builds the one-file ReaDM installer (SetupReaDM.exe):
+﻿# Builds the one-file Gannet installer (SetupGannet.exe):
 #   1. Release self-contained publishes of Shell (app/) + Host (host/)
 #   2. yt-dlp.exe + ffmpeg.exe + aria2c.exe from publish_out/ are staged into app/ with notices
 #   3. payload.zip = those two folders
 #   4. Installer publish (Release self-contained single-file) with payload.zip embedded
-#   5. dist\SetupReaDM.exe
+#   5. dist\SetupGannet.exe
 # Payload size is dominated by the self-contained WPF app and FFmpeg (~100-300 MB
 # by design in v1; framework-dependent layout is a later optimization).
 # Note: run the dev smokes from src\ReaDM.Installer\bin (Debug) per docs/02; this script
 # produces the END USER artifact only.
-# Uses: ReaDM build env (C:\REA\tools\dotnet-sdk8 on PATH).
 
 $ErrorActionPreference = 'Stop'
 $root = 'C:\REA\ReaDM'
-$env:PATH = "C:\REA\tools\dotnet-sdk8;$env:PATH"
+$sdkCandidates = @('C:\REA\tools\dotnet-sdk8', "$env:USERPROFILE\.dotnet")
+foreach ($sdkDir in $sdkCandidates) {
+  if (Test-Path (Join-Path $sdkDir 'dotnet.exe')) {
+    $env:PATH = "$sdkDir;$env:PATH"
+    break
+  }
+}
 
 $zipPath = Join-Path $root 'src\ReaDM.Installer\payload.zip'
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
@@ -35,7 +40,8 @@ foreach ($tool in 'yt-dlp.exe', 'ffmpeg.exe', 'aria2c.exe') {
   Copy-Item $src $stageApp -Force
 }
 $notices = @(
-  'ReaDM third-party notices',
+  'Gannet — Dives fast. Brings it back.',
+  'Third-party notices',
   '',
   'yt-dlp (yt-dlp.exe)',
   'License: Unlicense (public domain dedication)',
@@ -78,9 +84,9 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish installer failed with exit code
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
-Copy-Item (Join-Path $pub 'ReaDM.Installer.exe') (Join-Path $dist 'SetupReaDM.exe') -Force
-$exe = Join-Path $dist 'SetupReaDM.exe'
-Write-Host ("SetupReaDM.exe = {0:N0} MB at {1}" -f ((Get-Item $exe).Length / 1MB) , $exe)
+$exe = Join-Path $dist 'SetupGannet.exe'
+Copy-Item (Join-Path $pub 'ReaDM.Installer.exe') $exe -Force
+Write-Host ("SetupGannet.exe = {0:N0} MB at {1}" -f ((Get-Item $exe).Length / 1MB) , $exe)
 
 Remove-Item (Join-Path $root 'packaging\stage-app'), (Join-Path $root 'packaging\stage-host'), (Join-Path $root 'packaging\stage-payload') -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host 'BUILD DONE'

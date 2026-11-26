@@ -11,10 +11,15 @@
     <Nullable>enable</Nullable>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>Gannet</AssemblyTitle>
+    <Product>Gannet</Product>
+    <Company>Gannet</Company>
+    <Description>Dives fast. Brings it back.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />
+    <Resource Include="gannet-logo.png" />
   </ItemGroup>
 
   <ItemGroup>

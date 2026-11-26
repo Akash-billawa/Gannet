@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:ReaDM.Shell.Controls"
         xmlns:shell="clr-namespace:ReaDM.Shell"
-        Title="{DynamicResource loc.readm}" Icon="app.ico"
+        Title="{DynamicResource loc.readm}" Icon="gannet-logo.png"
         Height="800" Width="1280" MinHeight="460" MinWidth="1060"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource GlassCanvasGradient}" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -458,22 +458,13 @@
                             BorderThickness="0,0,1,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                                     Margin="18,0,0,0">
-                            <Border Width="34" Height="34" CornerRadius="11"
-                                    Background="{DynamicResource PrimaryCtaBrush}"
-                                    BorderBrush="{DynamicResource PrimaryCtaBorderBrush}" BorderThickness="1">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="14" ShadowDepth="0"
-                                                      Color="#FFFFFFFF" Opacity="0.2"
-                                                      RenderingBias="Performance" />
-                                </Border.Effect>
-                                <Path Data="M 10,4 V 14 M 10,14 L 14,10 M 10,14 L 6,10 M 4,17 H 16"
-                                      Stroke="{DynamicResource PrimaryCtaTextBrush}" StrokeThickness="1.7"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      Width="17" Height="19" Stretch="Uniform" />
-                            </Border>
+                            <Image Source="{StaticResource GannetLogoImage}" Width="34" Height="34"
+                                   Stretch="Uniform" UseLayoutRounding="True" SnapsToDevicePixels="True"
+                                   ToolTip="Gannet — Dives fast. Brings it back." />
                             <TextBlock Text="{DynamicResource loc.readm}" Margin="11,0,0,0"
                                        FontFamily="{DynamicResource UiDisplayFontFamily}"
                                        FontSize="17" FontWeight="SemiBold"
+                                       ToolTip="Gannet — Dives fast. Brings it back."
                                        Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
                             <Button x:Name="OverflowButton" Style="{StaticResource TopIconButtonStyle}"
                                     Width="26" Height="26" Margin="7,0,0,0" Click="OnOverflowMenu"
@@ -572,7 +563,7 @@
                                         <MenuItem Header="Video Capture…" Click="OnOpenVideoCapture"
                                                   AutomationProperties.Name="Open Video Capture dialog" />
                                         <MenuItem Header="{DynamicResource loc.check-updates}" Click="OnOpenUpdates"
-                                                  AutomationProperties.Name="Check for ReaDM updates" />
+                                                  AutomationProperties.Name="Check for Gannet updates" />
                                         <MenuItem Header="{DynamicResource loc.browser-integration}" Click="OnBrowserIntegration" />
                                         <MenuItem Header="{DynamicResource loc.about-readm}" Click="OnAbout" />
                                         <Separator />

@@ -4,7 +4,7 @@
         Title="{DynamicResource loc.readm-configuration}" Width="700" Height="480"
         WindowStartupLocation="CenterOwner"
         Style="{StaticResource DialogWindowStyle}"
-        AutomationProperties.Name="ReaDM Configuration">
+        AutomationProperties.Name="Gannet Configuration">
 
     <Border Background="{DynamicResource GlassCanvasGradient}"
             BorderBrush="{DynamicResource GlassBorderBrush}"
