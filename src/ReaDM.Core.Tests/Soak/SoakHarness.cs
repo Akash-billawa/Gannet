@@ -141,7 +141,10 @@ public sealed class SoakHarness
                 // Build the router/journal stack ONCE per worker. Recreating a
                 // full router stack per transfer caused unbounded GC pressure
                 // over a 12-hour run.
-                await using var journal = new CheckpointJournal(options);
+                // Per-worker journal root: sharing one checkpoints.ndjson across
+                // 10 concurrent workers causes file-lock IOException storms.
+                await using var journal = new CheckpointJournal(
+                    new PersistenceOptions { DataRootPath = workerRoot });
                 var guard = new SafeFileGuard();
                 var motw = new MotwWriter();
                 var router = new HybridDownloadRouter(new UrlGuard(),
@@ -157,6 +160,12 @@ public sealed class SoakHarness
                         var id = Guid.NewGuid();
                         using var secret = EphemeralSecretBuffer.FromUtf8Chars("sid=soaksecret");
                         headers.SetHeaders(id, server.Url, secret);
+                        // Clear any partial/renamed leftovers from a previous
+                        // failed iteration before starting the next transfer.
+                        foreach (var stale in Directory.EnumerateFiles(workerRoot, "soak.bin*"))
+                        {
+                            try { File.Delete(stale); } catch { }
+                        }
                         var result = await router.ExecuteAsync(new DownloadTransferRequest(id, server.Url,
                             workerRoot, "soak.bin", payload.Length), null, stop.Token).ConfigureAwait(false);
                         headers.PurgeDownload(id);
