@@ -102,3 +102,5 @@ Secret hygiene: `0` tracked private keys; `packaging/readm-private.pem` remains 
 | Release Manager | - | - | - |
 
 Release qualification is complete for the live 10-minute soak; the unattended overnight burn-in remains a separate, explicitly pending operation.
+
+**Post-rename verification (Gannet branding):** after the application rename commit `8bfc953`, the full gate was re-run: `ReaDM.sln -c Release -warnaserror` 0 errors / 0 warnings (8 projects; `src/ReaDM.Host/AssemblyInfo.cs` declares the Windows-only native-messaging host to resolve CA1416 in the new `TrySendShellPipeOnceAsync` helper), Core.Tests 3,414 passed / 0 failed / 2 gated skips, Shell.Tests 36/36, Installer.Tests 17/17, node 7/7, SCA 0 Critical / 0 High, CI YAML valid. The unattended 12-hour burn-in was terminated by user decision after an unbounded soak overrun; its evidence file contains only the `wp72` PASS section and no claim of a completed 12-hour run.
