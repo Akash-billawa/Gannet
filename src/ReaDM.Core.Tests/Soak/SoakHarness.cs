@@ -157,8 +157,9 @@ public sealed class SoakHarness
                         headers.PurgeDownload(id);
                         if (result.State == DownloadLifecycleState.Completed && result.FinalFilePath is not null)
                         {
-                            var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(result.FinalFilePath)));
-                            var zone = await new MotwWriter().ReadZoneIdAsync(result.FinalFilePath);
+                            var hash = Convert.ToHexString(SHA256.HashData(
+                                await File.ReadAllBytesAsync(result.FinalFilePath, stop.Token)));
+                            var zone = await new MotwWriter().ReadZoneIdAsync(result.FinalFilePath, stop.Token);
                             if (hash == expected && zone == 3)
                             {
                                 // WP-M7: remove each verified file so a 10-hour
@@ -180,7 +181,8 @@ public sealed class SoakHarness
                             errors.AddOrUpdate(result.ErrorCode ?? result.State.ToString(), 1, (_, n) => n + 1);
                         }
                         await logger.WriteAsync(DiagnosticLogLevel.Info,
-                            "Cookie: sid=soaksecret completed=" + result.State).ConfigureAwait(false);
+                            "Cookie: sid=soaksecret completed=" + result.State,
+                            ct: stop.Token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) { }
                     catch (Exception ex)
@@ -194,7 +196,10 @@ public sealed class SoakHarness
             var snapshotTask = Snapshots();
             var chaosTask = Chaos();
             var sw = Stopwatch.StartNew();
-            await Task.WhenAll(Enumerable.Range(0, config.Concurrency).Select(WorkerAsync));
+            // WP-M7 watchdog: never let an uncancellable worker stall the soak
+            // indefinitely. Ten minutes past the deadline is a hard bound.
+            await Task.WhenAll(Enumerable.Range(0, config.Concurrency).Select(WorkerAsync))
+                .WaitAsync(config.Duration + TimeSpan.FromMinutes(10));
             stop.Cancel();
             try { await chaosTask.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
             try { await snapshotTask.WaitAsync(TimeSpan.FromSeconds(3)); } catch { }

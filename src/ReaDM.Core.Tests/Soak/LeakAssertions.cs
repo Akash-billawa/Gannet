@@ -21,7 +21,7 @@ public static class LeakAssertions
     {
         var process = Process.GetCurrentProcess();
         return new LeakSnapshot(
-            GC.GetTotalMemory(true),
+            GC.GetTotalMemory(false),
             process.HandleCount,
             process.WorkingSet64,
             headers?.ActiveEntryCount ?? 0,
