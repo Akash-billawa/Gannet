@@ -160,14 +160,12 @@ public sealed class SoakHarness
                         var id = Guid.NewGuid();
                         using var secret = EphemeralSecretBuffer.FromUtf8Chars("sid=soaksecret");
                         headers.SetHeaders(id, server.Url, secret);
-                        // Clear any partial/renamed leftovers from a previous
-                        // failed iteration before starting the next transfer.
-                        foreach (var stale in Directory.EnumerateFiles(workerRoot, "soak.bin*"))
-                        {
-                            try { File.Delete(stale); } catch { }
-                        }
+                        // Unique destination per transfer: a fixed name can leave
+                        // a stale .rdmpart after an interrupted iteration, which
+                        // the router then resumes from the wrong offset.
+                        var fileName = $"soak-{id:N}.bin";
                         var result = await router.ExecuteAsync(new DownloadTransferRequest(id, server.Url,
-                            workerRoot, "soak.bin", payload.Length), null, stop.Token).ConfigureAwait(false);
+                            workerRoot, fileName, payload.Length), null, stop.Token).ConfigureAwait(false);
                         headers.PurgeDownload(id);
                         if (result.State == DownloadLifecycleState.Completed && result.FinalFilePath is not null)
                         {
@@ -183,10 +181,17 @@ public sealed class SoakHarness
                             }
                             else
                             {
+                                // Preserve the offending bytes outside the temp
+                                // root (which is deleted in finally) for triage.
+                                var evidence = Path.Combine(Path.GetTempPath(),
+                                    "readm-soak-mismatch-" + id.ToString("N") + ".bin");
+                                try { File.Copy(result.FinalFilePath, evidence, true); }
+                                catch { evidence = "copy-failed"; }
                                 Interlocked.Increment(ref failed);
                                 errors.AddOrUpdate(
-                                    $"HASH_OR_MOTW_MISMATCH expected={expected[..8]} actual={hash[..8]} zone={zone}",
+                                    $"HASH_OR_MOTW_MISMATCH expected={expected[..8]} actual={hash[..8]} zone={zone} evidence={evidence}",
                                     1, (_, n) => n + 1);
+                                try { File.Delete(result.FinalFilePath); } catch { }
                             }
                         }
                         else
