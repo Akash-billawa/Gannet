@@ -1,0 +1,13 @@
+Copyright (c) 2026 Gannet. All rights reserved.
+
+The software, installer packages, documentation and other files distributed in
+this repository are proprietary. No permission is granted to copy, modify,
+fork, redistribute or create derivative works from them, in whole or in part,
+except as expressly permitted in writing by the copyright holder.
+
+Downloading the files for the purpose of installing and using Gannet on your own
+computer is permitted. Reverse engineering, redistribution, or removal of
+copyright notices is not permitted.
+
+Bundled third-party tools (including FFmpeg, yt-dlp and aria2c) are licensed
+separately under their own terms; nothing in this file changes those licenses.

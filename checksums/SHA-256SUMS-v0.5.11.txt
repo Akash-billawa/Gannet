@@ -1,0 +1,4 @@
+4b7c9dc1050779b830dd1df5e3df0a342e00d6f4543b771ea6dfe381930b45d7  SetupGannet.exe
+a839c5ff65394cd71dd3272d18526bc446d58e9765f7b262d20debf09cda2278  Gannet-Connector-Chrome-v0.5.11.zip
+a839c5ff65394cd71dd3272d18526bc446d58e9765f7b262d20debf09cda2278  Gannet-Connector-Edge-v0.5.11.zip
+063cfd7b283001c2a68fcdfc2fae8eeeea9f7710662e73fb029e5f6678a3f876  Gannet-Connector-Firefox-v0.5.11.zip
