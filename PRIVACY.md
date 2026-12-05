@@ -4,7 +4,7 @@
 
 This policy describes what the Gannet desktop app and its browser connector do
 with data. It applies to the installer published at
-`github.com/Akash-billawa/gannet-downloads` and to the Gannet Connector extension.
+`github.com/Akash-billawa/Gannet` and to the Gannet Connector extension.
 
 ## Short version
 

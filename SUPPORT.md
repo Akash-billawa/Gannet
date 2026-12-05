@@ -1,7 +1,7 @@
 # Support
 
 - **Bug reports and feature requests:** open an issue in this repository
-  (`https://github.com/Akash-billawa/gannet-downloads/issues`).
+  (`https://github.com/Akash-billawa/Gannet/issues`).
 - **Security reports:** email **poojaryakash55@gmail.com**.
   Please do not open a public issue for a security problem.
 - **Privacy questions:** see [`PRIVACY.md`](PRIVACY.md).
