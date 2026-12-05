@@ -1,7 +1,8 @@
 # Support
 
-- **Bug reports and feature requests:** open an issue in this repository
-  (`https://github.com/Akash-billawa/Gannet/issues`).
+- **Bug reports, crash reports and feature requests:** open an issue in this
+  repository (`https://github.com/Akash-billawa/Gannet/issues`) and choose the
+  matching form — it asks for the details below.
 - **Security reports:** email **poojaryakash55@gmail.com**.
   Please do not open a public issue for a security problem.
 - **Privacy questions:** see [`PRIVACY.md`](PRIVACY.md).

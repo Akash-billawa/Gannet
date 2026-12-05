@@ -11,6 +11,7 @@ security problems privately as described in [SECURITY.md](SECURITY.md).
 ## Before you start
 
 - Search existing issues and pull requests first.
+- Use the issue forms (bug report, crash report, feature request) when opening an issue — they ask for the version, Windows build and steps needed to reproduce.
 - Open an issue before a large change, a new dependency, a protocol change or a
   storage-format change, so the design can be agreed before implementation.
 - Keep a pull request focused. Refactors and behaviour changes are easier to
@@ -25,7 +26,7 @@ Requirements:
 - Windows 10 build 19041+ or Windows 11, x64
 - .NET 8 SDK (8.0.x)
 - PowerShell 7 (`pwsh`)
-- Node.js 20+ for the browser-extension tests
+- Node.js 22+ for the browser-extension tests (CI uses Node 22)
 - Optional: Flutter 3.41+ and the Android SDK for `android-app/`
 - Optional: LLVM `clang`/`lld-link` and the Windows SDK for the installer
 
@@ -106,5 +107,6 @@ Include:
 - relevant log text with credentials, cookies, URLs containing tokens and
   personal paths redacted.
 
-Use the issue tracker in this repository. Never attach a private key, a token, a
-cookie jar or a database containing personal data.
+Use the bug or crash report form in this repository's issue tracker so the details
+above are captured consistently. Never attach a private key, a token, a cookie jar
+or a database containing personal data.
