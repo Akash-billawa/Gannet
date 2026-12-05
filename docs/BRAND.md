@@ -78,14 +78,14 @@ Usage rules:
 
 ## Social preview
 
-Specification for the repository social card (the canonical asset will live at `docs/assets/social-preview.png` once approved):
+Specification for the repository social card (the canonical asset is `docs/assets/social-preview.png` in this repository):
 
 - Dimensions: `1280x640` px.
 - Background: dark Obsidian gradient (`#FF000000` canvas base with dark `#FF2A2A2A` to `#FF050505` surface depth).
 - Left region: `gannet-logo.png` mark with clear space at least the height of the bird's body on all sides.
 - Headline: `"Dives fast. Brings it back."` set in `UiDisplayFontFamily` (`Segoe UI Variable Display, Segoe UI`) using `#FFFFFFFF` (`TextPrimaryBrush`).
 - Accent divider: horizontal rule using `BrandGradientBrush` stops (`#FFFFFFFF` to `#FF7C838D`).
-- Subtitle: `"Windows download manager · GPL-3.0 · No telemetry"` in `UiFontFamily` using `#FFA9B1BD` (`TextSecondaryBrush`).
+- Subtitle: `"Windows download manager · GPL-3.0 · No telemetry"` in `UiFontFamily` using `#FFD3D8DF` (BrandWordmarkBrush stop 1).
 - Footer: repository path `github.com/Akash-billawa/Gannet` in `MonoFontFamily`.
 
 ## Voice
