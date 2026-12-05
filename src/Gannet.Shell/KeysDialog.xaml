@@ -1,0 +1,73 @@
+<Window x:Class="Gannet.Shell.KeysDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.special-keys}" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Special keys">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.special-keys}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Inverted Modifier Keys Card -->
+            <StackPanel Grid.Row="1" Margin="16,4,16,12">
+                <Border Style="{StaticResource InvertedCardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource loc.force-capture-key}"
+                                   Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,6" />
+                        <ComboBox x:Name="ForceCombo" Style="{StaticResource DialogComboBoxStyle}"
+                                  AutomationProperties.Name="Force download with" SelectionChanged="OnSelectionChanged" />
+
+                        <TextBlock Text="{DynamicResource loc.prevent-capture-key}"
+                                   Style="{StaticResource DialogFieldLabelStyle}" Margin="0,14,0,6" />
+                        <ComboBox x:Name="PreventCombo" Style="{StaticResource DialogComboBoxStyle}"
+                                  AutomationProperties.Name="Let the browser download with" SelectionChanged="OnSelectionChanged" />
+
+                        <TextBlock x:Name="ConflictText" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource CrimsonBrush}" FontSize="11.5" Margin="0,10,0,0" />
+                        <TextBlock Style="{StaticResource DialogHelperTextStyle}"
+                                   Text="{DynamicResource loc.special-keys-hint}" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="84" Margin="0,0,8,0" IsCancel="True" AutomationProperties.Name="Cancel" />
+                    <Button Content="{DynamicResource loc.ok}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Width="84" IsDefault="True" Click="OnOk"
+                            AutomationProperties.Name="OK" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

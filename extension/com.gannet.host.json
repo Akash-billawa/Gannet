@@ -1,0 +1,9 @@
+{
+  "name": "com.gannet.host",
+  "description": "Gannet native messaging host",
+  "path": "C:\\PATH\\TO\\Gannet.Host.cmd",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/"
+  ]
+}

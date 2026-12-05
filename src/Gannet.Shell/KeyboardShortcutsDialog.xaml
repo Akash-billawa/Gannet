@@ -1,0 +1,215 @@
+<Window x:Class="Gannet.Shell.KeyboardShortcutsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.keyboard-shortcuts}" Icon="gannet-logo.png" Width="520" Height="580"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Keyboard Shortcuts">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="56" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                    <TextBlock Text="{DynamicResource loc.str-4}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="{DynamicResource loc.keyboard-shortcuts-cheat-sheet}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,8,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Shortcuts Content -->
+            <ScrollViewer Grid.Row="1" Margin="16,0,16,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <!-- General & Navigation -->
+                    <TextBlock Text="{DynamicResource loc.navigation-search}" FontSize="11" FontWeight="Bold"
+                               Foreground="{DynamicResource TextMutedBrush}" Margin="4,0,0,6" />
+                    <Border Style="{StaticResource InvertedCardStyle}" Padding="12,8" Margin="0,0,0,14">
+                        <StackPanel>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl-f}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.focus-and-select-search-box}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.escape}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.clear-search-filter-and-return-focus-to-list}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.f5}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.refresh-download-view}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.open-options-settings}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Download Actions -->
+                    <TextBlock Text="{DynamicResource loc.download-actions}" FontSize="11" FontWeight="Bold"
+                               Foreground="{DynamicResource TextMutedBrush}" Margin="4,0,0,6" />
+                    <Border Style="{StaticResource InvertedCardStyle}" Padding="12,8" Margin="0,0,0,14">
+                        <StackPanel>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl-n-ctrl-u}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.open-add-url-dialog}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl-v}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.paste-and-open-url-from-clipboard}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.Space}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.pause-resume-selected-download}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.Enter}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.open-file-or-containing-folder}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.delete-backspace}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.remove-from-list-with-undo}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.shift-delete}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.delete-download-file-from-disk}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl-shift-del}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.clear-all-completed-downloads}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl-shift-b}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.batch-download-wizard}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.ctrl-a}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.select-all-downloads}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Advanced Diagnostic & Engine Panels -->
+                    <TextBlock Text="{DynamicResource loc.advanced-panels-diagnostics}" FontSize="11" FontWeight="Bold"
+                               Foreground="{DynamicResource TextMutedBrush}" Margin="4,0,0,6" />
+                    <Border Style="{StaticResource InvertedCardStyle}" Padding="12,8">
+                        <StackPanel>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.f1}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.keyboard-shortcuts-cheat-sheet}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.f6}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.per-torrent-overrides-panel}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.f7}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.smart-magnet-resolver}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.f8}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.conflict-detection-linter}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.f9}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.live-timeline-observer-view}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.F12}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.torrent-doctor-card}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.F13}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.intelligent-download-queue}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.F14}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.live-settings-surface}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.F15}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.configuration-profiles-panel}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                            <Grid Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.F16}" FontFamily="{DynamicResource MonoFontFamily}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                <TextBlock Text="{DynamicResource loc.intelligent-seeding-panel}" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer: Close button -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}"
+                    BorderThickness="0,1,0,0" CornerRadius="0,0,18,18">
+                <Button Content="{DynamicResource loc.close}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                        Width="100" HorizontalAlignment="Right" Margin="0,0,18,0"
+                        Click="OnClose" IsDefault="True" IsCancel="True" />
+            </Border>
+        </Grid>
+    </Border>
+</Window>

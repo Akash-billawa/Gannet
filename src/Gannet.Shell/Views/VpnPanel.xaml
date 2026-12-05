@@ -1,0 +1,137 @@
+<Window x:Class="Gannet.Shell.Views.VpnPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.vpn-guard}" Height="560" Width="860"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource DialogWindowStyle}">
+
+    <Border Style="{DynamicResource GlassStageStyle}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.vpn-guard}"
+                           Style="{DynamicResource DialogTitleTextStyle}"
+                           Margin="16,0,44,0" TextTrimming="CharacterEllipsis" />
+                <Button Style="{DynamicResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" Click="OnCaptionClose" ToolTip="Close"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Body -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="16,4,16,12">
+                <StackPanel>
+                    <Border Style="{DynamicResource GlassSectionCardStyle}" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="VPN Guard — adapter binding (read-only measurement)"
+                                       Style="{DynamicResource DialogSectionTitleStyle}"
+                                       TextWrapping="Wrap" Margin="0,0,0,8"
+                                       AutomationProperties.AutomationId="VpnTitle"/>
+
+                            <TextBlock x:Name="KillswitchBadge"
+                                       Text="No 200 ms killswitch: engine restart (>1 s); HTTP binding applies to new clients only."
+                                       Style="{DynamicResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource AmberBrush}"
+                                       TextWrapping="Wrap" Margin="0,0,0,10"
+                                       AutomationProperties.AutomationId="VpnKillswitchBadge"/>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,4">
+                                <TextBlock Text="{DynamicResource loc.adapter}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Margin="0" VerticalAlignment="Center" Width="90"/>
+                                <ComboBox x:Name="AdapterCombo" Style="{DynamicResource DialogComboBoxStyle}"
+                                          Width="300"
+                                          DisplayMemberPath="Name"
+                                          SelectedValuePath="Id"
+                                          AutomationProperties.AutomationId="VpnAdapterSelector"/>
+                                <Button x:Name="SaveBindingButton" Content="Save binding"
+                                        Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                        Click="OnSaveBinding" Margin="12,0,0,0"
+                                        AutomationProperties.AutomationId="VpnSaveBinding"/>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,4">
+                                <TextBlock Text="{DynamicResource loc.status-2}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Margin="0" VerticalAlignment="Center" Width="90"/>
+                                <TextBlock x:Name="BoundStatusText" Text="{DynamicResource loc.cannot-determine}"
+                                           Style="{DynamicResource DialogMonoTextStyle}"
+                                           VerticalAlignment="Center" AutomationProperties.AutomationId="VpnBoundStatus"/>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <CheckBox x:Name="AutoPauseCheck" Content="{DynamicResource loc.auto-pause-on-adapter-loss}"
+                                          IsChecked="True" AutomationProperties.AutomationId="VpnAutoPauseResume"/>
+                                <CheckBox x:Name="AutoResumeCheck" Content="{DynamicResource loc.auto-resume-on-restore}"
+                                          IsChecked="True" Margin="16,0,0,0"
+                                          AutomationProperties.AutomationId="VpnAutoResumeCheck"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{DynamicResource InvertedCardStyle}" Padding="14" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource loc.adapter-history-change-only}"
+                                       Style="{DynamicResource DialogSubsectionTitleStyle}"
+                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                       Margin="0,0,0,8"/>
+                            <DataGrid x:Name="HistoryGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                                      RowHeight="40" ColumnHeaderHeight="34"
+                                      Height="140" AutomationProperties.AutomationId="VpnAdapterHistory">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{DynamicResource loc.time}" Binding="{Binding When}" Width="160"/>
+                                    <DataGridTextColumn Header="{DynamicResource loc.adapter-2}" Binding="{Binding Adapter}" Width="200"/>
+                                    <DataGridTextColumn Header="{DynamicResource loc.state}" Binding="{Binding State}" Width="140"/>
+                                    <DataGridTextColumn Header="{DynamicResource loc.Action}" Binding="{Binding Action}" Width="180"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{DynamicResource GlassSectionCardStyle}" Padding="14" Margin="0,10,0,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button x:Name="MasterToggleButton" Content="{DynamicResource loc.disable-vpn-guard}" Click="OnToggleMaster"
+                                        Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                        AutomationProperties.AutomationId="VpnMasterToggle"/>
+                                <Button x:Name="EngineRestartButton" Content="Restart engine"
+                                        Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                        Click="OnEngineRestart" Margin="12,0,0,0"
+                                        AutomationProperties.AutomationId="VpnEngineRestart"/>
+                            </StackPanel>
+
+                            <TextBlock x:Name="HonestLimitsText"
+                                       Style="{DynamicResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       AutomationProperties.AutomationId="VpnHonestLimits"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <Border Style="{DynamicResource GlassCommandDeckStyle}" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Close" Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                MinWidth="84" IsCancel="True" Click="OnCaptionClose" />
+                    </StackPanel>
+                </Border>
+            </Border>
+            <Border Height="1" VerticalAlignment="Top" Margin="18,0,18,0" IsHitTestVisible="False" Background="{DynamicResource GlassHighlightBrush}" />
+        </Grid>
+    </Border>
+</Window>

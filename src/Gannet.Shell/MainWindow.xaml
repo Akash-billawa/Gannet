@@ -1,0 +1,1773 @@
+<Window x:Class="Gannet.Shell.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Gannet.Shell.Controls"
+        xmlns:shell="clr-namespace:Gannet.Shell"
+        Title="{DynamicResource loc.gannet}" Icon="gannet-logo.png"
+        Height="800" Width="1280" MinHeight="460" MinWidth="1060"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource GlassCanvasGradient}" Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiFontSize}"
+        SnapsToDevicePixels="True" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        Loaded="OnLoaded" Closing="OnClosing" KeyDown="OnWindowKeyDown"
+        SourceInitialized="OnSourceInitialized" StateChanged="OnWindowStateChanged">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="54" ResizeBorderThickness="6" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- ==================================================================
+             Left-rail item: icon, label, count, inline queue transport.
+             ================================================================== -->
+        <DataTemplate x:Key="NavItemTemplate">
+            <Grid Margin="{Binding ItemMargin}">
+                <Grid.ColumnDefinitions>
+                    <!-- 18px icon column: the rail keeps its 248px width so the
+                         table beside it never loses space, and the label still
+                         needs these last few pixels for the longest shipped
+                         translations ("Toutes les catégories"). -->
+                    <ColumnDefinition Width="18" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Path Grid.Column="0" Data="{Binding IconData}" Fill="Transparent"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}"
+                      StrokeThickness="1.5"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Width="15" Height="15" Stretch="Uniform"
+                      HorizontalAlignment="Left" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="4,0,1,0"
+                           FontSize="12.5" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Label}" />
+                <Border Grid.Column="2" MinWidth="18" Height="18" CornerRadius="6"
+                        Background="{DynamicResource InvertedSectionBrush}"
+                        BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                        BorderThickness="1" Padding="2,0"
+                        Margin="0,0,2,0" VerticalAlignment="Center"
+                        Visibility="{Binding CountVisibility}">
+                    <TextBlock Text="{Binding CountText}" FontFamily="{DynamicResource MonoFontFamily}"
+                               FontSize="10" FontWeight="SemiBold"
+                               Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                               Typography.NumeralAlignment="Tabular"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="4,0,0,0"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding IsQueue, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Button Style="{StaticResource MicroButtonStyle}" Tag="{Binding QueueName}"
+                            Width="22" Height="22" Margin="1,0"
+                            Click="OnQueuePlayClick"
+                            ToolTip="{Binding Label, StringFormat=Start queue: {0}}"
+                            AutomationProperties.Name="{Binding Label, StringFormat=Start queue {0}}">
+                        <Path Data="M 4,2 L 13,8 L 4,14 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              Width="8" Height="8" Stretch="Uniform" />
+                    </Button>
+                    <Button Style="{StaticResource MicroButtonStyle}" Tag="{Binding QueueName}"
+                            Width="22" Height="22" Margin="1,0"
+                            Click="OnQueueStopClick"
+                            ToolTip="{Binding Label, StringFormat=Stop queue: {0}}"
+                            AutomationProperties.Name="{Binding Label, StringFormat=Stop queue {0}}">
+                        <Path Data="M 3,3 H 12 V 12 H 3 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              Width="7" Height="7" Stretch="Uniform" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <!-- ==================================================================
+             Composite 76px row with rigid column tracks:
+             identity (flex) | status 88 | size 88 | timeline 160 | actions 118.
+             Fixed tracks keep the badge, payload size, and telemetry columns on
+             the same X-coordinate on every row. Progress is reserved under the
+             identity but only painted for live or resumable transfers.
+             ================================================================== -->
+        <DataTemplate x:Key="DownloadRowTemplate">
+            <Grid Height="{DynamicResource DownloadRowHeight}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="180" />
+                    <ColumnDefinition Width="88" />
+                    <ColumnDefinition Width="88" />
+                    <ColumnDefinition Width="152" />
+                    <ColumnDefinition Width="116" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Identity: 44px glass tile + filename/meta/progress -->
+                <Grid Grid.Column="0" Margin="18,0,22,0" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="44" Height="44" CornerRadius="12"
+                            Background="{Binding CategoryTileBrush}"
+                            BorderBrush="{DynamicResource GlassSubtleBorderBrush}"
+                            BorderThickness="1" VerticalAlignment="Center">
+                        <Path Data="{Binding CategoryIconGeometry}" Fill="Transparent"
+                              Stroke="{Binding CategoryColorBrush}" StrokeThickness="1.4"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Width="18" Height="18" Stretch="Uniform"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding FileNameText}"
+                                   FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding FileTooltipText}" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="11"
+                                   TextTrimming="CharacterEllipsis">
+                            <Run Text="{Binding HostText, Mode=OneWay}"
+                                 Foreground="{DynamicResource MetaDomainBrush}" />
+                            <Run Text="  •  " Foreground="{DynamicResource TextMutedBrush}" />
+                            <Run Text="{Binding CategoryLabel, Mode=OneWay}"
+                                 Foreground="{DynamicResource MetaCategoryBrush}" />
+                        </TextBlock>
+                        <controls:SegmentProgressBar x:Name="RowTrack" Height="3" Margin="{DynamicResource RowProgressMargin}"
+                                                     Progress="{Binding ProgressValue}"
+                                                     Segments="{Binding ConnectionSegments}"
+                                                     IsActive="{Binding IsRunning}"
+                                                     BarBrush="{Binding ProgressBrush}"
+                                                     TrackBrush="{DynamicResource Surface3Brush}" />
+                        <!-- TASK 0.86 (F12): read-only Health badge. "—" when Unknown/None. -->
+                        <TextBlock x:Name="HealthBadge" Text="{Binding HealthBadgeText}"
+                                   FontSize="10" Margin="0,3,0,0"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Visibility="{DynamicResource OptionalRowBadgeVisibility}"
+                                   AutomationProperties.AutomationId="HealthBadge" />
+                        <!-- TASK 0.87 (F6): Gate-budgeted piece-priority mode badge. -->
+                        <TextBlock x:Name="PieceModeBadge" Text="{Binding PieceModeBadgeText}"
+                                   FontSize="10" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Visibility="{DynamicResource OptionalRowBadgeVisibility}"
+                                   AutomationProperties.AutomationId="PieceModeBadge" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Status badge: fixed 88 track -->
+                <Border Grid.Column="1" Width="88" Height="26" CornerRadius="999"
+                        Background="{Binding StateTintBrush}" VerticalAlignment="Center"
+                        BorderBrush="{DynamicResource GlassSubtleBorderBrush}" BorderThickness="1"
+                        HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <Ellipse Width="5" Height="5" Margin="0,0,6,0"
+                                 Fill="{Binding StateBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding StateLabel}" Foreground="{Binding StateBrush}"
+                                   FontSize="10.5" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Payload size: fixed 88 track, right-aligned tabular numerals -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center"
+                            HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding SizeText}"
+                               FontFamily="{DynamicResource MonoFontFamily}"
+                               FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Typography.NumeralAlignment="Tabular"
+                               HorizontalAlignment="Right" />
+                    <TextBlock Text="{Binding PercentDisplayText}" Margin="0,2,0,0"
+                               FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Typography.NumeralAlignment="Tabular"
+                               HorizontalAlignment="Right"
+                               Visibility="{Binding ShowInlinePercent, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
+
+                <!-- Temporal / transfer telemetry: fixed 160 track with a 16px
+                     gutter. Errors wrap inside the track; the tooltip keeps the
+                     complete log available for unusually long failures. -->
+                <Grid Grid.Column="3" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="TimelineTextBlock" Text="{Binding TimelineText}"
+                               FontSize="11"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding TimelineText}" />
+                    <StackPanel x:Name="TransferTelemetry" Visibility="Collapsed"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="{Binding SpeedText}"
+                                   FontFamily="{DynamicResource MonoFontFamily}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Typography.NumeralAlignment="Tabular"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding SpeedText}" />
+                        <TextBlock Text="{Binding TimelineText}" Margin="0,2,0,0"
+                                   FontSize="{DynamicResource UiMetaSize}"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding TimelineText}" />
+                    </StackPanel>
+                    <Button x:Name="ErrorPill" Style="{StaticResource DiagnosticPillButtonStyle}"
+                            HorizontalAlignment="Left" MaxWidth="144" Padding="6,4"
+                            Visibility="Collapsed" Click="OnRowCopyErrorClick"
+                            ToolTipService.ShowDuration="60000"
+                            AutomationProperties.Name="Copy error log">
+                        <Button.ToolTip>
+                            <ToolTip>
+                                <TextBlock Text="{Binding PlacementTarget.DataContext.ErrorLogText, RelativeSource={RelativeSource AncestorType={x:Type ToolTip}}}"
+                                           TextWrapping="Wrap" MaxWidth="404"
+                                           FontFamily="{DynamicResource MonoFontFamily}"
+                                           FontSize="11.5" />
+                            </ToolTip>
+                        </Button.ToolTip>
+                        <TextBlock Text="{Binding ErrorLogText}"
+                                   MaxWidth="136" FontFamily="{DynamicResource MonoFontFamily}"
+                                   FontSize="10.5" FontWeight="400"
+                                   Foreground="{DynamicResource ErrorTextBrush}"
+                                   TextWrapping="Wrap" LineHeight="13"
+                                   LineStackingStrategy="BlockLineHeight"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Button>
+                </Grid>
+
+                <!-- Persistent actions + hover/paused primary trigger -->
+                <Grid Grid.Column="4" Margin="0,0,14,0">
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Grid x:Name="PrimaryActions" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False">
+                            <Button Style="{StaticResource RowActionButtonStyle}"
+                                    Visibility="{Binding ShowPauseAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Click="OnRowPauseClick" ToolTip="{DynamicResource loc.pause-download}"
+                                    AutomationProperties.Name="Pause download">
+                                <Path Data="M 6,4 L 6,16 M 14,4 L 14,16"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="14" Height="14" Stretch="Uniform" />
+                            </Button>
+                            <Button Style="{StaticResource RowActionButtonStyle}"
+                                    Visibility="{Binding ShowResumeAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Click="OnRowResumeClick" ToolTip="{DynamicResource loc.resume-download}"
+                                    AutomationProperties.Name="Resume download">
+                                <Path Data="M 5,3 L 16,10 L 5,17 Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      Width="13" Height="13" Stretch="Uniform" />
+                            </Button>
+                            <Button Style="{StaticResource RowActionButtonStyle}"
+                                    Visibility="{Binding ShowRetryAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Click="OnRowRetryClick" ToolTip="{DynamicResource loc.retry-download}"
+                                    AutomationProperties.Name="Retry download">
+                                <Path Data="M 17.65,6.35 C 16.2,4.9 14.21,4 12,4 C 7.58,4 4.01,7.58 4.01,12 C 4.01,16.42 7.58,20 12,20 C 15.73,20 18.84,17.45 19.73,14 L 17.65,14 C 16.83,16.33 14.61,18 12,18 C 8.69,18 6,15.31 6,12 C 6,8.69 8.69,6 12,6 C 13.66,6 15.14,6.69 16.22,7.78 L 13,11 L 20,11 L 20,4 Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      Width="16" Height="16" Stretch="Uniform" />
+                            </Button>
+                            <Button Style="{StaticResource DangerRowActionButtonStyle}"
+                                    Visibility="{Binding ShowDeleteAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Click="OnRowDeleteClick" ToolTip="{DynamicResource loc.remove-from-list-file-kept}"
+                                    AutomationProperties.Name="Remove download">
+                                <Path Data="M 4,6 H 16 M 8,3 H 12 M 6,6 L 7,17 H 13 L 14,6 M 9,9 V 14 M 11,9 V 14"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="15" Height="15" Stretch="Uniform" />
+                            </Button>
+                        </Grid>
+
+                        <Button Style="{StaticResource MutedRowActionButtonStyle}"
+                                Click="OnRowOpenFolderClick" ToolTip="{DynamicResource loc.open-containing-folder}"
+                                AutomationProperties.Name="Open containing folder">
+                            <Path Data="M 2,5 H 8 L 10,7 H 18 V 16 H 2 Z M 2,8 H 18"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1.4" StrokeLineJoin="Round"
+                                  Width="15" Height="14" Stretch="Uniform" />
+                        </Button>
+                        <Button Style="{StaticResource MutedRowActionButtonStyle}"
+                                Click="OnRowMoreClick" ToolTip="{DynamicResource loc.more-actions}"
+                                AutomationProperties.Name="More row actions">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="3" Height="3" Margin="1.5,0"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                                <Ellipse Width="3" Height="3" Margin="1.5,0"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                                <Ellipse Width="3" Height="3" Margin="1.5,0"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ListViewItem}}}"
+                             Value="True">
+                    <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
+                    <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListViewItem}}}"
+                             Value="True">
+                    <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
+                    <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType={x:Type ListViewItem}}}"
+                             Value="True">
+                    <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
+                    <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                    <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
+                    <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                    <Setter TargetName="TimelineTextBlock" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="TransferTelemetry" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCompleted}" Value="True">
+                    <Setter TargetName="RowTrack" Property="Opacity" Value="0" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="Queued">
+                    <Setter TargetName="RowTrack" Property="Opacity" Value="0" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding State}" Value="Cancelled">
+                    <Setter TargetName="RowTrack" Property="Opacity" Value="0" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                    <Setter TargetName="PrimaryActions" Property="Opacity" Value="1" />
+                    <Setter TargetName="PrimaryActions" Property="IsHitTestVisible" Value="True" />
+                    <Setter TargetName="TimelineTextBlock" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="TransferTelemetry" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="ErrorPill" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="RowTrack" Property="Opacity" Value="0" />
+                    <Setter TargetName="RowTrack" Property="TrackBrush"
+                            Value="{DynamicResource ErrorTrackBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="RailSectionLabel" TargetType="{x:Type controls:TrackingText}">
+            <Setter Property="FontSize" Value="9.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="LetterSpacing" Value="1.9" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+            <Setter Property="Margin" Value="12,18,0,8" />
+        </Style>
+
+        <!-- Tools page cards stretch their content to the full fluid cell. The
+             shared ghost button centres its presenter, which only read as
+             left-aligned while cards had a fixed 320px width. -->
+        <Style x:Key="ToolCardStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource GhostButtonStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GlassButtonHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Same search anatomy as the shared box, but the content host no
+             longer carries the padding a second time. That is why the caret
+             used to sit inside the placeholder text on the tools page. -->
+        <Style x:Key="ToolsSearchBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource SearchBoxStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TextBox}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="12" SnapsToDevicePixels="True">
+                            <Grid>
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              VerticalAlignment="Center"
+                                              HorizontalScrollBarVisibility="Hidden"
+                                              VerticalScrollBarVisibility="Hidden" />
+                                <TextBlock x:Name="Placeholder" Text="{TemplateBinding Tag}"
+                                           Margin="{TemplateBinding Padding}"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           FontFamily="{DynamicResource UiFontFamily}"
+                                           FontSize="12" IsHitTestVisible="False"
+                                           Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Bd" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="12" ShadowDepth="0"
+                                                          Color="#FFDDE1E7" Opacity="0.32"
+                                                          RenderingBias="Performance" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="66" />
+                <RowDefinition Height="62" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="36" />
+            </Grid.RowDefinitions>
+
+            <!-- Ambient light deck: a specular bloom in the upper-left and an
+                 edge vignette. Decorative only, never hit-testable. -->
+            <Grid Grid.RowSpan="4" IsHitTestVisible="False">
+                <Rectangle Fill="{DynamicResource AmbientBloomBrush}" />
+                <Rectangle Fill="{DynamicResource GlassVignetteBrush}" />
+            </Grid>
+
+            <!-- ==============================================================
+                 Single 54px header: 224px brand rail + canvas command zone.
+                 The empty star column stays native drag territory; status
+                 filters live in the contextual sub-header below.
+                 ============================================================== -->
+            <Border Grid.Row="0" Background="{DynamicResource GlassHeaderGradient}"
+                    BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="248" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 1px specular sheen along the top of the shell. -->
+                    <Border VerticalAlignment="Top" Height="1" Grid.ColumnSpan="2"
+                            Background="{DynamicResource GlassHighlightBrush}" Opacity="0.55" />
+
+                    <Border Grid.Column="0" BorderBrush="{DynamicResource HeaderRailDividerBrush}"
+                            BorderThickness="0,0,1,0">
+                        <Grid Margin="18,0,12,0" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Image Grid.Column="0" Source="{DynamicResource GannetLogoImage}" Width="38" Height="38"
+                                       Stretch="Uniform" UseLayoutRounding="True" SnapsToDevicePixels="True"
+                                       ToolTip="{DynamicResource loc.app-tagline}" />
+                                <TextBlock Grid.Column="1" Text="{DynamicResource loc.gannet}" Margin="12,0,0,0"
+                                           FontFamily="{DynamicResource UiDisplayFontFamily}"
+                                           FontSize="{DynamicResource UiTitleSize}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrandWordmarkBrush}"
+                                           TextOptions.TextFormattingMode="Ideal"
+                                           ToolTip="{DynamicResource loc.app-tagline}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                            <Button Grid.Column="2" x:Name="OverflowButton" Style="{StaticResource TopIconButtonStyle}"
+                                    Width="30" Height="30" Margin="0" Click="OnOverflowMenu"
+                                    ContextMenuOpening="OnOverflowMenuOpening"
+                                    ToolTip="{DynamicResource loc.more-actions}"
+                                    WindowChrome.IsHitTestVisibleInChrome="True"
+                                    AutomationProperties.Name="More actions">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="3.5" Height="3.5" Margin="2,0" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                                    <Ellipse Width="3.5" Height="3.5" Margin="2,0" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                                    <Ellipse Width="3.5" Height="3.5" Margin="2,0" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                                </StackPanel>
+                                <Button.ContextMenu>
+                                    <ContextMenu Placement="Bottom" RenderTransformOrigin="0,0">
+                                        <MenuItem x:Name="MenuTorrentTools" Header="{DynamicResource loc.torrent-tools}" Click="OnOpenToolsMenu"
+                                                  AutomationProperties.AutomationId="MenuTorrentTools"
+                                                  AutomationProperties.Name="Open the Torrent tools page" />
+                                        <Separator x:Name="MenuTorrentToolsSeparator" />
+                                        <MenuItem Header="{DynamicResource loc.live-timeline-observer}" Click="OnOpenObserver" AutomationProperties.Name="Open Live and Timeline observer view" />
+                                        <MenuItem x:Name="MenuSiteGrabber" Header="{DynamicResource loc.site-grabber}"
+                                                  Click="OnOpenGrabberWizard" AutomationProperties.AutomationId="MenuSiteGrabber" />
+                                        <MenuItem x:Name="MenuAddBatch" Header="{DynamicResource loc.add-batch-download}"
+                                                  InputGestureText="Ctrl+Shift+B" Click="OnAddBatch"
+                                                  AutomationProperties.AutomationId="MenuAddBatch" />
+                                        <!-- TASK 0.60 (Feature F19 / C4): adopt an already-downloaded payload. -->
+                                        <MenuItem x:Name="MenuSeedExistingTorrent" Header="{DynamicResource loc.seed-existing-torrent}"
+                                                  Click="OnSeedExistingTorrent"
+                                                  AutomationProperties.AutomationId="MenuSeedExistingTorrent" />
+                                        <MenuItem Header="{DynamicResource loc.import-url-list}" Click="OnImportFile" />
+                                        <MenuItem Header="{DynamicResource loc.export-url-list}" Tag="export-urls"
+                                                  Click="OnExportFile" />
+                                        <MenuItem x:Name="MenuShareViaQr" Header="{DynamicResource loc.share-selected-via-qr}" Click="OnShareViaQr" AutomationProperties.AutomationId="MenuShareViaQr" AutomationProperties.Name="Share selected downloads via QR" />
+                                        <MenuItem x:Name="MenuImportQrTransfer" Header="{DynamicResource loc.import-downloads-from-qr}" Click="OnImportQrTransfer" AutomationProperties.AutomationId="MenuImportQrTransfer" AutomationProperties.Name="Import downloads from QR" />
+                                        <Separator />
+                                        <MenuItem Header="{DynamicResource loc.resume-all}" Tag="resume-all" Click="OnMenuResumeAll" />
+                                        <MenuItem Header="{DynamicResource loc.stop-all}" Tag="stop-all" Click="OnStopAll" />
+                                        <MenuItem Header="{DynamicResource loc.clear-completed}" InputGestureText="Ctrl+Shift+Del"
+                                                  Tag="clear-completed" Click="OnDeleteCompleted" />
+                                        <MenuItem Header="{DynamicResource loc.refresh}" InputGestureText="F5" Click="OnRefreshClick" />
+                                        <Separator />
+                                        <MenuItem x:Name="MenuAdvancedPanels" Header="{DynamicResource loc.advanced-panels}">
+                                            <MenuItem x:Name="MenuSmartMagnet" Header="{DynamicResource loc.smart-magnet-resolver}" InputGestureText="F7" Click="OnOpenResolver"
+                                                      AutomationProperties.AutomationId="MenuSmartMagnet" />
+                                            <MenuItem Header="{DynamicResource loc.conflict-linter}" InputGestureText="F8" Click="OnOpenLinter" />
+                                            <MenuItem Header="{DynamicResource loc.live-timeline-observer-2}" InputGestureText="F9" Click="OnOpenObserver" />
+                                            <MenuItem x:Name="MenuTorrentDoctor" Header="{DynamicResource loc.torrent-doctor}" InputGestureText="F12" Click="OnOpenDoctor"
+                                                      AutomationProperties.AutomationId="MenuTorrentDoctor" />
+                                            <MenuItem Header="{DynamicResource loc.download-queue}" Click="OnOpenQueue" />
+                                            <MenuItem Header="{DynamicResource loc.live-settings-surface}" Click="OnOpenSettings" />
+                                            <MenuItem Header="{DynamicResource loc.configuration-profiles}" Click="OnOpenProfiles" />
+                                            <MenuItem x:Name="MenuIntelligentSeeding" Header="{DynamicResource loc.intelligent-seeding}" Click="OnOpenSeeding"
+                                                      AutomationProperties.AutomationId="MenuIntelligentSeeding" />
+                                            <MenuItem x:Name="MenuSmartScheduler" Header="{DynamicResource loc.smart-scheduler}" Click="OnOpenScheduler"
+                                                      AutomationProperties.AutomationId="MenuSmartScheduler" />
+                                            <MenuItem x:Name="MenuRules" Header="{DynamicResource loc.rules}" Click="OnOpenRules" AutomationProperties.AutomationId="PANEL-RULES-MENU" />
+                                            <MenuItem x:Name="MenuWatchdog" Header="{DynamicResource loc.resource-protection}" Click="OnOpenWatchdog" AutomationProperties.AutomationId="PANEL-WATCHDOG-MENU" />
+                                            <MenuItem x:Name="MenuSwarmBalance" Header="{DynamicResource loc.swarm-balance}" Click="OnOpenBalance" AutomationProperties.AutomationId="PANEL-PEERS-MENU" />
+                                            <MenuItem x:Name="MenuHealth" Header="{DynamicResource loc.health-score}" Click="OnOpenHealth" AutomationProperties.AutomationId="PANEL-HEALTH-MENU" />
+                                            <MenuItem x:Name="MenuPiece" Header="{DynamicResource loc.piece-priority}" Click="OnOpenPiece" AutomationProperties.AutomationId="PANEL-PIECE-MENU" />
+                                            <MenuItem x:Name="MenuSwarm" Header="{DynamicResource loc.swarm-recovery}" Click="OnOpenSwarm" AutomationProperties.AutomationId="PANEL-SWARM-MENU" />
+                                            <MenuItem x:Name="MenuVpn" Header="{DynamicResource loc.vpn-guard}" Click="OnOpenVpn" AutomationProperties.AutomationId="PANEL-VPN-MENU" />
+                                            <MenuItem Header="{DynamicResource loc.antivirus-scanner}" Click="OnOpenScanner" AutomationProperties.AutomationId="PANEL-SCANNER-MENU" />
+                                            <MenuItem x:Name="MenuVariantPicker" Header="{DynamicResource loc.stream-variant-picker}" Click="OnOpenPicker" AutomationProperties.AutomationId="PANEL-VARIANT-PICKER-MENU" />
+                                            <MenuItem x:Name="MenuAudioExtract" Header="{DynamicResource loc.audio-extraction}" Click="OnOpenAudioExtract" AutomationProperties.AutomationId="PANEL-AUDIO-EXTRACT-MENU" />
+                                            <MenuItem x:Name="MenuDvr" Header="{DynamicResource loc.dvr-snapshot-recorder}" Click="OnOpenDvr" AutomationProperties.AutomationId="PANEL-DVR-MENU" />
+                                            <MenuItem Header="{DynamicResource loc.g-site-grabber}" Click="OnOpenGrabberUi" AutomationProperties.AutomationId="PANEL-GRABBER-MENU" />
+                                            <MenuItem x:Name="MenuToolbarResponsive" Header="{DynamicResource loc.responsive-toolbar}" Click="OnOpenToolbarResponsive" AutomationProperties.AutomationId="PANEL-TOOLBAR-MENU" />
+                                            <MenuItem x:Name="MenuSpeedGraph" Header="{DynamicResource loc.speed-graph}" Click="OnOpenSpeedGraph" AutomationProperties.AutomationId="PANEL-SPEED-GRAPH-MENU" />
+                                            <MenuItem x:Name="MenuToastPreferences" Header="{DynamicResource loc.toast-preferences}" Click="OnOpenToastPreferences" AutomationProperties.AutomationId="PANEL-TOAST-MENU" />
+                                            <!-- TASK 0.98 (F28 / PANEL-SOAK): final bounded system soak. New id only; all existing AutomationIds untouched (AT-13). -->
+                                            <MenuItem x:Name="MenuSoak" Header="{DynamicResource loc.final-soak}" Click="OnOpenSoak" AutomationProperties.AutomationId="PANEL-SOAK-MENU" />
+            <MenuItem x:Name="MenuNativeToast" Header="{DynamicResource loc.native-windows-toasts}" Click="OnOpenNativeToast" AutomationProperties.AutomationId="PANEL-NATIVE-TOAST-MENU" />
+                                            <MenuItem x:Name="MenuPerTorrentOverrides" Header="{DynamicResource loc.per-torrent-overrides}" InputGestureText="F6" Click="OnOpenOverrides"
+                                                      AutomationProperties.AutomationId="MenuPerTorrentOverrides" />
+                                        </MenuItem>
+                                        <MenuItem Header="{DynamicResource loc.keyboard-shortcuts-2}" InputGestureText="F1" Click="OnOpenKeyboardShortcuts" />
+                                        <Separator />
+                                        <MenuItem Header="{DynamicResource loc.show-categories-rail}" Tag="categories"
+                                                  IsCheckable="True" Click="OnToggleCategories" />
+                                        <MenuItem Header="{DynamicResource loc.floating-drop-basket}" Tag="drop-basket"
+                                                  IsCheckable="True" Click="OnToggleDropTargetMenu" />
+                                        <MenuItem Header="{DynamicResource loc.toolbar-customize-entry-label}" Tag="customize-toolbar"
+                                                  Click="OnCustomizeToolbar" />
+                                        <MenuItem x:Name="CompactDensityMenuItem" Header="{DynamicResource loc.compact-view-density}"
+                                                  IsCheckable="True" Click="OnToggleCompactDensity" />
+                                        <MenuItem Header="{DynamicResource loc.interface-mode}"
+                                                  AutomationProperties.AutomationId="MenuInterfaceMode">
+                                            <MenuItem x:Name="UiModeMenuNormal" Header="{DynamicResource loc.mode-normal}"
+                                                      Tag="mode:normal" IsCheckable="True" Click="OnUiModeMenuClick"
+                                                      AutomationProperties.AutomationId="UiModeMenuNormal" />
+                                            <MenuItem x:Name="UiModeMenuTorrent" Header="{DynamicResource loc.mode-torrent}"
+                                                      Tag="mode:torrent" IsCheckable="True" Click="OnUiModeMenuClick"
+                                                      AutomationProperties.AutomationId="UiModeMenuTorrent" />
+                                        </MenuItem>
+                                        <MenuItem Header="{DynamicResource loc.video-capture}" Click="OnOpenVideoCapture"
+                                                  AutomationProperties.Name="Open Video Capture dialog" />
+                                        <MenuItem Header="{DynamicResource loc.check-updates}" Click="OnOpenUpdates"
+                                                  AutomationProperties.Name="Check for Gannet updates" />
+                                        <MenuItem Header="{DynamicResource loc.browser-integration}" Click="OnBrowserIntegration" />
+                                        <MenuItem Header="{DynamicResource loc.about-gannet}" Click="OnAbout" />
+                                        <Separator />
+                                        <MenuItem Header="{DynamicResource loc.exit}" InputGestureText="Alt+F4" Click="OnExit" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Column="1" Margin="22,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button x:Name="AddUrlButton" Grid.Column="0" Style="{StaticResource PrimaryButtonStyle}"
+                                Height="36" Click="OnAddUrl" ToolTip="{DynamicResource loc.add-url-ctrl-plus-n}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                AutomationProperties.Name="Add URL">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 8,2 V 14 M 2,8 H 14" Stroke="{DynamicResource PrimaryCtaTextBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource loc.add-url}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <Grid Grid.Column="2" Width="340" Height="36" WindowChrome.IsHitTestVisibleInChrome="True">
+                            <TextBox x:Name="SearchBox" Style="{StaticResource SearchBoxStyle}"
+                                     Tag="{DynamicResource loc.search-downloads}" TextChanged="OnSearchChanged"
+                                     KeyDown="OnSearchKeyDown" AutomationProperties.Name="Search downloads"
+                                     ToolTip="{DynamicResource loc.search-downloads-esc-clears}" />
+                            <Path Data="M 9,3 A 6,6 0 1 1 8.99,3 M 13.5,13.5 L 19,19"
+                                  Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.4"
+                                  Width="14" Height="14" Stretch="Uniform"
+                                  HorizontalAlignment="Left" Margin="10,0,0,0"
+                                  VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <Button x:Name="SearchClearButton" Style="{StaticResource MicroButtonStyle}"
+                                    Width="20" Height="20" HorizontalAlignment="Right" Margin="0,0,6,0"
+                                    Click="OnClearSearch" Visibility="Collapsed" ToolTip="{DynamicResource loc.clear-search}"
+                                    AutomationProperties.Name="Clear search">
+                                <Path Data="M 3,3 L 11,11 M 11,3 L 3,11"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="8" Height="8" Stretch="Uniform" />
+                            </Button>
+                        </Grid>
+
+                        <Border Grid.Column="4" Height="36" VerticalAlignment="Center"
+                                CornerRadius="10" Padding="3"
+                                Background="{DynamicResource Surface1Brush}"
+                                BorderBrush="{DynamicResource HairlineStrongBrush}" BorderThickness="1"
+                                SnapsToDevicePixels="True"
+                                WindowChrome.IsHitTestVisibleInChrome="True">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="ToolsButton" Style="{StaticResource TopIconButtonStyle}"
+                                        Width="30" Height="28" Click="OnToggleTools"
+                                        ToolTip="{DynamicResource loc.torrent-tools-every-panel-in-one-place}"
+                                        AutomationProperties.Name="Torrent tools"
+                                        AutomationProperties.AutomationId="ToolsButton">
+                                    <Path Data="M3,3 H7.5 V7.5 H3 Z M10.5,3 H15 V7.5 H10.5 Z M3,10.5 H7.5 V15 H3 Z M10.5,10.5 H15 V15 H10.5 Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                          StrokeThickness="1.5" StrokeLineJoin="Round"
+                                          Width="14" Height="14" Stretch="Uniform" />
+                                </Button>
+                                <Button x:Name="SchedPanelButton" Style="{StaticResource TopIconButtonStyle}"
+                                        Width="30" Height="28" Click="OnOpenScheduler"
+                                        ToolTip="{DynamicResource loc.smart-scheduler}" AutomationProperties.Name="Smart Scheduler"
+                                        AutomationProperties.AutomationId="SchedPanelButton">
+                                    <Path Data="M4,4 H14 A1.5,1.5 0 0 1 15.5,5.5 V14.5 A1.5,1.5 0 0 1 14,16 H4 A1.5,1.5 0 0 1 2.5,14.5 V5.5 A1.5,1.5 0 0 1 4,4 Z M2.5,8 H15.5 M6,2 V5 M12,2 V5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                          StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="15" Height="15" Stretch="Uniform" />
+                                </Button>
+                                <Button x:Name="SchedulerButton" Style="{StaticResource TopIconButtonStyle}"
+                                        Width="30" Height="28"
+                                        Click="OnScheduler" ToolTip="{DynamicResource loc.schedule}" AutomationProperties.Name="Queue schedule">
+                                    <Path Data="M 9,2.5 A 6.5,6.5 0 1 1 8.99,2.5 M 9,5.5 V 9 L 11.5,10.8"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                          StrokeThickness="1.55" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Width="15" Height="15" Stretch="Uniform" />
+                                </Button>
+                                <Button x:Name="SettingsButton" Style="{StaticResource TopIconButtonStyle}"
+                                        Width="30" Height="28"
+                                        Click="OnSettings" ToolTip="{DynamicResource loc.settings}" AutomationProperties.Name="Settings">
+                                    <Path Data="M 12,15 A 3,3 0 1 0 12,9 A 3,3 0 1 0 12,15 Z M 19.4,15 A 1.65,1.65 0 0 0 19.73,16.82 L 19.79,16.88 A 2,2 0 1 1 16.96,19.71 L 16.9,19.65 A 1.65,1.65 0 0 0 15.08,19.32 A 1.65,1.65 0 0 0 14,20.85 V 21 A 2,2 0 1 1 10,21 V 20.91 A 1.65,1.65 0 0 0 8.92,19.4 A 1.65,1.65 0 0 0 7.1,19.73 L 7.04,19.79 A 2,2 0 1 1 4.21,16.96 L 4.27,16.9 A 1.65,1.65 0 0 0 4.6,15.08 A 1.65,1.65 0 0 0 3.07,14 H 3 A 2,2 0 1 1 3,10 H 3.09 A 1.65,1.65 0 0 0 4.6,8.92 A 1.65,1.65 0 0 0 4.27,7.1 L 4.21,7.04 A 2,2 0 1 1 7.04,4.21 L 7.1,4.27 A 1.65,1.65 0 0 0 8.92,4.6 H 9 A 1.65,1.65 0 0 0 10,3.09 V 3 A 2,2 0 1 1 14,3 V 3.09 A 1.65,1.65 0 0 0 15,4.6 A 1.65,1.65 0 0 0 16.82,4.27 L 16.88,4.21 A 2,2 0 1 1 19.71,7.04 L 19.65,7.1 A 1.65,1.65 0 0 0 19.32,8.92 V 9 A 1.65,1.65 0 0 0 20.85,10 H 21 A 2,2 0 1 1 21,14 H 20.91 A 1.65,1.65 0 0 0 19.4,15 Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                          StrokeThickness="1.55" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="16" Height="16" Stretch="Uniform" />
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="6" Height="36" Margin="0,0,14,0" VerticalAlignment="Center"
+                                CornerRadius="10" Padding="3"
+                                Background="{DynamicResource Surface1Brush}"
+                                BorderBrush="{DynamicResource HairlineStrongBrush}" BorderThickness="1"
+                                SnapsToDevicePixels="True"
+                                WindowChrome.IsHitTestVisibleInChrome="True">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}"
+                                        Click="OnMinimizeClick" ToolTip="{DynamicResource loc.minimize}" AutomationProperties.Name="Minimize">
+                                    <Path Data="M 0,0 H 10"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                          StrokeThickness="1.45" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Stretch="None" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                </Button>
+                                <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButtonStyle}"
+                                        Click="OnMaximizeClick" ToolTip="{DynamicResource loc.maximize}" AutomationProperties.Name="Maximize">
+                                    <Grid Width="13" Height="13">
+                                        <Path x:Name="MaximizeGlyph" Data="M 2.5,2.5 H 11.5 V 11.5 H 2.5 Z"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                              StrokeThickness="1.4" StrokeLineJoin="Round"
+                                              Width="11" Height="11" Stretch="Uniform" />
+                                        <Path x:Name="RestoreGlyph" Data="M 4.5,1.5 H 13.5 V 10.5 M 1.5,4.5 H 10.5 V 13.5 H 1.5 Z"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                              StrokeThickness="1.4" StrokeLineJoin="Round"
+                                              Width="12" Height="12" Stretch="Uniform"
+                                              Visibility="Collapsed" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButtonStyle}"
+                                        Click="OnCloseCaptionClick" ToolTip="{DynamicResource loc.close}" AutomationProperties.Name="Close">
+                                    <Path Data="M 2.5,2.5 L 11.5,11.5 M 11.5,2.5 L 2.5,11.5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                          StrokeThickness="1.45" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Width="11" Height="11" Stretch="Uniform" />
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- ==============================================================
+                 Toolbar: IDM-style, 4 user-selectable styles via ApplyToolbar.
+                 Customize... toggles items + style.
+                 ============================================================== -->
+            <Border Grid.Row="1" Background="Transparent"
+                    WindowChrome.IsHitTestVisibleInChrome="True">
+                <Grid x:Name="ToolbarRow" Margin="16,6,16,8" VerticalAlignment="Center">
+                    <Grid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="{DynamicResource loc.toolbar-customize-caption}" Click="OnCustomizeToolbar" />
+                        </ContextMenu>
+                    </Grid.ContextMenu>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ScrollViewer x:Name="ToolbarScrollViewer" Grid.Column="0"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  Focusable="False" PanningMode="HorizontalOnly"
+                                  PreviewMouseWheel="OnToolbarPreviewMouseWheel"
+                                  HorizontalAlignment="Left" VerticalAlignment="Center"
+                                  Margin="0,0,8,0">
+                        <Border Style="{StaticResource GlassCommandDeckStyle}"
+                                HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ToolbarResumeButton" Style="{StaticResource ToolbarButtonStyle}"
+                                Click="OnMenuResumeAll" ToolTip="{DynamicResource loc.resume-all-downloads}"
+                                AutomationProperties.Name="Resume all downloads">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarResumeIcon" Data="M3,3 L9,6 L3,9 Z M8,3 L14,6 L8,9 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeLineJoin="Round"
+                                      Width="14" Height="13" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarResumeLabel" Text="{DynamicResource loc.resume-all}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarStopButton" Style="{StaticResource ToolbarButtonStyle}"
+                                Click="OnStopAll" ToolTip="{DynamicResource loc.stop-all-downloads}"
+                                AutomationProperties.Name="Stop all downloads">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarStopIcon" Data="M4,4 H12 V12 H4 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeLineJoin="Round" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarStopLabel" Text="{DynamicResource loc.stop-all}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarClearCompletedButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnDeleteCompleted" ToolTip="{DynamicResource loc.clear-completed-downloads}"
+                                AutomationProperties.Name="Clear completed downloads">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarClearCompletedIcon" Data="M3,8 L6,11 L13,3"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarClearCompletedLabel" Text="{DynamicResource loc.clear-done}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarRefreshButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnRefreshClick" ToolTip="{DynamicResource loc.refresh-f5}"
+                                AutomationProperties.Name="Refresh downloads">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarRefreshIcon" Data="M 14,8 A 6,6 0 1 1 8,2 M 8,2 L 5,5 M 8,2 L 11,5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeLineJoin="Round"
+                                      Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarRefreshLabel" Text="{DynamicResource loc.refresh}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Border x:Name="ToolbarSeparator1" Style="{StaticResource ToolbarSeparatorStyle}" />
+                        <Button x:Name="ToolbarGrabberButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnOpenGrabberWizard" ToolTip="{DynamicResource loc.site-grabber-2}"
+                                AutomationProperties.Name="Site Grabber">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarGrabberIcon" Data="M8,2 A 6,6 0 1 1 7.99,2 M2,8 H14 M8,2 V14 M4,4 C8,6.5 8,9.5 4,12 M12,4 C8,6.5 8,9.5 12,12"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.2" Fill="Transparent" StrokeLineJoin="Round"
+                                      Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarGrabberLabel" Text="{DynamicResource loc.grabber}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarImportButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnImportFile" ToolTip="{DynamicResource loc.import-url-list}"
+                                AutomationProperties.Name="Import URL list">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarImportIcon" Data="M8,2 V10 M4,6 L8,10 L12,6 M2,13 H14"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarImportLabel" Text="{DynamicResource loc.import}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarExportButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnExportFile" ToolTip="{DynamicResource loc.export-url-list}"
+                                AutomationProperties.Name="Export URL list">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarExportIcon" Data="M8,10 V2 M4,6 L8,2 L12,6 M2,13 H14"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarExportLabel" Text="{DynamicResource loc.export}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarShareQrButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnShareViaQr" ToolTip="{DynamicResource loc.share-selected-via-qr}"
+                                AutomationProperties.Name="Share selected downloads via QR">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarShareQrIcon" Data="M2,2 H6 V6 H2 Z M10,2 H14 V6 H10 Z M2,10 H6 V14 H2 Z M10,10 H14 M10,13 H14"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarShareQrLabel" Text="{DynamicResource loc.qr-share}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarImportQrButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnImportQrTransfer" ToolTip="{DynamicResource loc.import-downloads-from-qr}"
+                                AutomationProperties.Name="Import downloads from QR">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarImportQrIcon" Data="M2,2 H6 V6 H2 Z M10,2 H14 V6 H10 Z M2,10 H6 V14 H2 Z M12,9 V14 M9.5,11.5 L12,14 L14.5,11.5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarImportQrLabel" Text="{DynamicResource loc.qr-import}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Border x:Name="ToolbarSeparator2" Style="{StaticResource ToolbarSeparatorStyle}" />
+                        <Button x:Name="ToolbarAppearanceButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnAppearance" ToolTip="{DynamicResource loc.appearance}"
+                                AutomationProperties.Name="Appearance">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarAppearanceIcon" Data="M8,2 L10,6 L15,6.5 L11.3,10 L12.6,14.5 L8,12 L3.4,14.5 L4.7,10 L1,6.5 L6,6 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.2" StrokeLineJoin="Round" Fill="Transparent"
+                                      Width="15" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarAppearanceLabel" Text="{DynamicResource loc.appearance-2}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ToolbarSettingsButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnSettings" ToolTip="{DynamicResource loc.settings}"
+                                AutomationProperties.Name="Settings">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarSettingsIcon" Data="M3,5.5 H17 M6,2.5 V8.5 M3,13.5 H17 M14,10.5 V16.5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarSettingsLabel" Text="{DynamicResource loc.settings}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <!-- TASK 0.80 (F16): seeding panel entry (UIA-invokable). -->
+                        <Button x:Name="ToolbarSeedingButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnOpenSeeding" ToolTip="{DynamicResource loc.intelligent-seeding-f16}"
+                                AutomationProperties.Name="Seeding">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarSeedingIcon" Data="M 4,14 H 12 M 8,14 V 8 M 8,11 C 5.5,11 3.5,9 3.5,6 C 6,6 7.5,7.5 8,10.5 Z M 8,9 C 10.5,9 12.5,7 12.5,4 C 10,4 8.5,5.5 8,8.5 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarSeedingLabel" Text="{DynamicResource loc.seeding}" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                        <!-- TASK 0.81 (C1): effective-cap popover entry. -->
+                        <Button x:Name="ToolbarCapsButton" Style="{StaticResource ToolbarMutedButtonStyle}"
+                                Click="OnOpenCaps" ToolTip="{DynamicResource loc.effective-caps}"
+                                AutomationProperties.Name="Effective caps">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path x:Name="ToolbarCapsIcon" Data="M 2.5,12 A 6.5,6.5 0 1 1 13.5,12 M 8,9 L 11,5 M 7,9 A 1,1 0 1 1 9,9 A 1,1 0 1 1 7,9 M 5,14 H 11"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ToolbarCapsLabel" Text="{DynamicResource loc.caps}" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    </Border>
+                    </ScrollViewer>
+                    <!-- Workspace switch: Normal / Torrent. Chrome organisation
+                         only - transfer rows are never filtered, and shared
+                         surfaces stay visible in both modes. The light thumb is a
+                         single layer that slides, stretches and glows on change,
+                         so the switch reads as one physical control. -->
+                    <Border x:Name="ModeSwitch" Grid.Column="1" Width="190" Height="32"
+                            CornerRadius="16" Padding="3" Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            Background="#FF12151A" BorderBrush="#FF272C34" BorderThickness="1"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            AutomationProperties.AutomationId="UiModeToggle">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="0"
+                                              Color="#FF000000" Opacity="0.45"
+                                              RenderingBias="Performance" />
+                        </Border.Effect>
+                        <Grid x:Name="ModeTrack" SizeChanged="OnModeTrackSizeChanged">
+                            <Grid x:Name="ModeThumbLayer" Width="86" HorizontalAlignment="Left"
+                                  IsHitTestVisible="False">
+                                <Border x:Name="ModeThumbHalo" CornerRadius="13"
+                                        Background="#FFFFFFFF" Opacity="0"
+                                        IsHitTestVisible="False">
+                                    <Border.Effect>
+                                        <BlurEffect Radius="14" RenderingBias="Performance" />
+                                    </Border.Effect>
+                                </Border>
+                                <Border x:Name="ModeThumb" CornerRadius="13"
+                                        IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#FFFDFEFF" Offset="0" />
+                                            <GradientStop Color="#FFDFE4EA" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270"
+                                                          Color="#FF000000" Opacity="0.5"
+                                                          RenderingBias="Performance" />
+                                    </Border.Effect>
+                                    <Border.RenderTransform>
+                                        <TransformGroup>
+                                            <ScaleTransform x:Name="ModeThumbScale" ScaleX="1" ScaleY="1" />
+                                            <TranslateTransform x:Name="ModeThumbShift" />
+                                        </TransformGroup>
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                            <UniformGrid Rows="1" Columns="2">
+                                <RadioButton x:Name="UiModeNormalRadio" Tag="normal"
+                                             GroupName="UiMode" Style="{StaticResource ModeSwitchSegmentStyle}"
+                                             Checked="OnUiModeChecked"
+                                             ToolTip="{DynamicResource loc.mode-normal-tip}"
+                                             AutomationProperties.AutomationId="UiModeNormal"
+                                             AutomationProperties.Name="Normal download mode">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="M 7,2 V 11 M 4,8 L 7,11 L 10,8 M 2,14 H 12"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type RadioButton}}}"
+                                              StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource loc.mode-normal-short}" Margin="6,0,0,0"
+                                                   FontSize="10.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="UiModeTorrentRadio" Tag="torrent"
+                                             GroupName="UiMode" Style="{StaticResource ModeSwitchSegmentStyle}"
+                                             Checked="OnUiModeChecked"
+                                             ToolTip="{DynamicResource loc.mode-torrent-tip}"
+                                             AutomationProperties.AutomationId="UiModeTorrent"
+                                             AutomationProperties.Name="Torrent mode">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="M 3,3 V 8 A 4,4 0 0 0 11,8 V 3 M 3,6 H 6 M 8,6 H 11"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type RadioButton}}}"
+                                              StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource loc.mode-torrent-short}" Margin="6,0,0,0"
+                                                   FontSize="10.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </RadioButton>
+                            </UniformGrid>
+                        </Grid>
+                    </Border>
+
+                    <Button x:Name="CustomizeToolbarButton" Grid.Column="2" Style="{StaticResource TopIconButtonStyle}"
+                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Width="28" Height="28" Click="OnCustomizeToolbar"
+                            ToolTip="{DynamicResource loc.toolbar-customize-entry-label}" WindowChrome.IsHitTestVisibleInChrome="True"
+                            AutomationProperties.Name="Customize toolbar">
+                        <Path Data="M4,8 H16 M4,12 H16 M4,4 H10 M12,4 H16"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Width="13" Height="11" Stretch="Uniform" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- ==============================================================
+                 Body: flat rail + virtualized composite list
+                 ============================================================== -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="CategoryColumn" Width="248" MinWidth="160" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource GlassRailStyle}"
+                        Margin="16,4,0,12">
+                    <!-- 7px inner gutter (was 10): the rail column stays 248 so
+                         the table never loses width, but the longest shipped
+                         nav labels keep their pixels even beside the widest
+                         count badge the formatter can emit ("999+"). -->
+                    <Grid Margin="7,10,7,10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- The workspace switch now lives in the toolbar row,
+                             next to the toolbar customiser. The rail starts with
+                             the library so it has one clear job. -->
+
+                        <!-- One rail scrolls as a unit, so a long list of user
+                             categories never clips or pushes the queues away. -->
+                        <ScrollViewer x:Name="RailScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False"
+                                      PreviewMouseWheel="OnRailPreviewMouseWheel">
+                            <StackPanel>
+                                <controls:TrackingText Text="{DynamicResource loc.library}" Style="{StaticResource RailSectionLabel}" />
+                                <ListBox x:Name="CategoryView"
+                                         Style="{StaticResource NavListBoxStyle}"
+                                         ItemTemplate="{StaticResource NavItemTemplate}"
+                                         SelectionChanged="OnCategorySelectionChanged"
+                                         MouseDoubleClick="OnCategoryDoubleClick"
+                                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                         AutomationProperties.Name="Categories"
+                                         AutomationProperties.AutomationId="CategoryView" />
+
+                                <Border Height="1" Background="{DynamicResource GlassHighlightBrush}"
+                                        Margin="6,16,6,4" Opacity="0.25" SnapsToDevicePixels="True" />
+
+                                <controls:TrackingText Text="{DynamicResource loc.transfers}" Style="{StaticResource RailSectionLabel}"
+                                                      Margin="10,10,0,8" />
+                                <ListBox x:Name="QueueView" Style="{StaticResource NavListBoxStyle}"
+                                         ItemTemplate="{StaticResource NavItemTemplate}"
+                                         SelectionChanged="OnQueueSelectionChanged"
+                                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                         AutomationProperties.Name="Queues"
+                                         AutomationProperties.AutomationId="QueueView" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Bottom deck: Engine Status glance + Action controls -->
+                        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                            <!-- Telemetry glance card -->
+                            <Border Style="{StaticResource InvertedCardStyle}" CornerRadius="14"
+                                    Margin="2,0,2,10" Padding="12,10">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Grid Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                <Ellipse x:Name="EngineStatusDotOuter" Width="7" Height="7" Fill="{DynamicResource EmeraldBrush}" Opacity="0.25" />
+                                                <Ellipse x:Name="EngineStatusDotInner" Width="4" Height="4" Fill="{DynamicResource EmeraldBrush}" />
+                                            </Grid>
+                                            <TextBlock Text="{DynamicResource loc.core-engine}" FontSize="9" FontWeight="Bold"
+                                                       FontFamily="{DynamicResource MonoFontFamily}"
+                                                       Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Border Background="{DynamicResource InvertedSectionBrush}"
+                                                BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                                BorderThickness="1" CornerRadius="4" Padding="5,1"
+                                                HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock x:Name="EngineStatusText" Text="{DynamicResource loc.starting}" FontSize="8.5" FontWeight="Bold"
+                                                       FontFamily="{DynamicResource MonoFontFamily}"
+                                                       Foreground="{DynamicResource AmberBrush}" />
+                                        </Border>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource InvertedSectionBorderBrush}" Margin="0,6,0,6" />
+                                    <Grid>
+                                        <TextBlock Text="{DynamicResource loc.bandwidth-io}" FontSize="9"
+                                                   Foreground="{DynamicResource InvertedTextMutedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="BandwidthStateText" Text="{DynamicResource loc.idle-badge}" FontSize="9" FontWeight="SemiBold"
+                                                   FontFamily="{DynamicResource MonoFontFamily}"
+                                                   Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Actions deck -->
+                            <Border Style="{StaticResource InvertedSectionStyle}" CornerRadius="14"
+                                    Margin="2,0,2,2" Padding="7">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Button Grid.Row="0" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                            Height="30" Margin="0,0,0,4" Padding="8,0" Click="OnNewQueue"
+                                            HorizontalAlignment="Stretch" ToolTip="{DynamicResource loc.create-a-named-download-queue}"
+                                            AutomationProperties.Name="New queue">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Path Data="M 6,1 V 11 M 1,6 H 11" Stroke="{DynamicResource TextPrimaryBrush}"
+                                                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="9" Height="9" Stretch="Uniform" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource loc.new-queue}" FontWeight="SemiBold" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Grid.Row="1" Style="{StaticResource GhostButtonStyle}"
+                                            Height="28" Margin="0" Padding="8,0" Click="OnCustomizeLibrary"
+                                            Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                            HorizontalAlignment="Stretch" ToolTip="{DynamicResource loc.choose-the-categories-shown-in-library}"
+                                            AutomationProperties.Name="Customize library">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Path Data="M2,3 H14 M2,8 H14 M2,13 H14 M5,1.5 V4.5 M11,6.5 V9.5 M7,11.5 V14.5"
+                                                  Stroke="{DynamicResource InvertedTextSecondaryBrush}" StrokeThickness="1.2"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="11" Height="11" Stretch="Uniform" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource loc.customize-library}" FontSize="10.5" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="1" Margin="0,4,16,12"
+                        Style="{StaticResource GlassStageStyle}" Padding="0">
+                <Grid>
+                    <Grid x:Name="DownloadView">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="72" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Contextual sub-header: slice title, status filter, sort -->
+                        <Border Grid.Row="0" Background="Transparent"
+                                BorderBrush="{DynamicResource GlassDividerBrush}"
+                                BorderThickness="0,0,0,1">
+                            <Grid Margin="22,0,18,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ViewTitle" Text="{DynamicResource loc.all-downloads}"
+                                               Style="{StaticResource GlassStageTitleStyle}" />
+                                    <TextBlock x:Name="HeaderCount" Text="{DynamicResource loc.0-downloads}"
+                                               Margin="10,0,0,0" FontSize="12"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center"
+                                               AutomationProperties.AutomationId="DownloadsCount" />
+                                    <Border x:Name="ViewCountBadge" Style="{StaticResource GlassChipStyle}"
+                                            Padding="8,3" Margin="10,0,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="ViewCount" Text="{DynamicResource loc.0-downloads}"
+                                                   FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border x:Name="StatusFilterPill" Height="34" Padding="3" CornerRadius="12"
+                                            Style="{StaticResource GlassPillStyle}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="AllStatusFilter" Content="{DynamicResource loc.all}" Tag="All"
+                                                         GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                         IsChecked="True" Checked="OnStatusFilterChanged"
+                                                         AutomationProperties.Name="Show all downloads" />
+                                            <RadioButton x:Name="DownloadingStatusFilter" Content="{DynamicResource loc.downloading}" Tag="Downloading"
+                                                         GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                         Checked="OnStatusFilterChanged"
+                                                         AutomationProperties.Name="Show downloading downloads" />
+                                            <RadioButton x:Name="PausedStatusFilter" Content="{DynamicResource loc.paused}" Tag="Paused"
+                                                         GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                         Checked="OnStatusFilterChanged"
+                                                         AutomationProperties.Name="Show paused downloads" />
+                                            <RadioButton x:Name="QueuedStatusFilter" Content="{DynamicResource loc.Queued}" Tag="Queued"
+                                                         GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                         Checked="OnStatusFilterChanged"
+                                                         AutomationProperties.Name="Show queued downloads" />
+                                            <RadioButton x:Name="FinishedStatusFilter" Content="{DynamicResource loc.finished}" Tag="Finished"
+                                                         GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                         Checked="OnStatusFilterChanged"
+                                                         AutomationProperties.Name="Show finished downloads" />
+                                            <RadioButton x:Name="FailedStatusFilter" Content="{DynamicResource loc.failed}" Tag="Failed"
+                                                         GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                         Checked="OnStatusFilterChanged"
+                                                         AutomationProperties.Name="Show failed downloads" />
+                                        </StackPanel>
+                                    </Border>
+                                    <!-- Narrow-window fallback: the six-chip strip cannot
+                                         fit beside the title and sort control below
+                                         ~1040 px, so it collapses into this menu. -->
+                                    <Button x:Name="StatusCompactButton" Style="{StaticResource GhostButtonStyle}"
+                                            VerticalAlignment="Center" Margin="0"
+                                            Height="34" MinWidth="118" Padding="8,0"
+                                            Visibility="Collapsed" Click="OnStatusCompactButtonClick"
+                                            ToolTip="{DynamicResource loc.filter-downloads-by-status}"
+                                            AutomationProperties.Name="Filter by status">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="M 1,2 H 11 M 1,6 H 8 M 1,10 H 5"
+                                                  Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.3"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource loc.status}" Margin="6,0,3,0"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock x:Name="StatusCompactLabel" Text="{DynamicResource loc.all}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       VerticalAlignment="Center" MaxWidth="88"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Button.ContextMenu>
+                                            <ContextMenu x:Name="StatusCompactMenu" Placement="Bottom">
+                                                <MenuItem Header="{DynamicResource loc.all}" Tag="All" IsCheckable="True" Click="OnStatusMenuClick" />
+                                                <MenuItem Header="{DynamicResource loc.downloading}" Tag="Downloading" IsCheckable="True" Click="OnStatusMenuClick" />
+                                                <MenuItem Header="{DynamicResource loc.paused}" Tag="Paused" IsCheckable="True" Click="OnStatusMenuClick" />
+                                                <MenuItem Header="{DynamicResource loc.Queued}" Tag="Queued" IsCheckable="True" Click="OnStatusMenuClick" />
+                                                <MenuItem Header="{DynamicResource loc.finished}" Tag="Finished" IsCheckable="True" Click="OnStatusMenuClick" />
+                                                <MenuItem Header="{DynamicResource loc.failed}" Tag="Failed" IsCheckable="True" Click="OnStatusMenuClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <Button x:Name="SortButton" Style="{StaticResource GhostButtonStyle}"
+                                            VerticalAlignment="Center" Margin="8,0,0,0"
+                                            Height="34" MinWidth="140" Padding="8,0" Click="OnSortButtonClick"
+                                            ToolTip="{DynamicResource loc.sort-downloads}" AutomationProperties.Name="Sort downloads">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="M 1,2 H 11 M 1,6 H 8 M 1,10 H 5"
+                                                  Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.3"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource loc.sort}" Margin="6,0,4,0"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SortButtonLabel" Text="{DynamicResource loc.default}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       VerticalAlignment="Center" MaxWidth="102" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Button.ContextMenu>
+                                            <ContextMenu Placement="Bottom">
+                                                <MenuItem Header="{DynamicResource loc.default-order}" Tag="none" Click="OnSortPresetClick" />
+                                                <Separator />
+                                                <MenuItem Header="{DynamicResource loc.file-name}" Tag="file" Click="OnSortPresetClick" />
+                                                <MenuItem Header="{DynamicResource loc.size}" Tag="size" Click="OnSortPresetClick" />
+                                                <MenuItem Header="{DynamicResource loc.transfer-rate}" Tag="speed" Click="OnSortPresetClick" />
+                                                <MenuItem Header="{DynamicResource loc.progress}" Tag="progress" Click="OnSortPresetClick" />
+                                                <MenuItem Header="{DynamicResource loc.status}" Tag="status" Click="OnSortPresetClick" />
+                                                <MenuItem Header="{DynamicResource loc.last-try}" Tag="lastatt" Click="OnSortPresetClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="1" Margin="0,4,0,4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Table Column Headers Bar -->
+                            <Border Grid.Row="0" Height="28" Margin="0,0,0,2"
+                                    Background="{DynamicResource GlassHeaderGradient}"
+                                    BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,0,0,1">
+                                <Grid Margin="6,0,6,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MinWidth="180" />
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="152" />
+                                        <ColumnDefinition Width="116" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Column 0: File Name -->
+                                    <Button Grid.Column="0" Tag="file" Click="OnColumnHeaderClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalContentAlignment="Left" Padding="14,0,0,0" Height="26"
+                                            ToolTip="{DynamicResource loc.sort-by-file-name}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.file-name}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SortIndicator_file" Margin="6,0,0,0" FontSize="10" Foreground="{DynamicResource PrimaryCtaBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- Column 1: Status -->
+                                    <Button Grid.Column="1" Tag="status" Click="OnColumnHeaderClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalContentAlignment="Center" Padding="0" Height="26"
+                                            ToolTip="{DynamicResource loc.sort-by-status}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.status}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SortIndicator_status" Margin="4,0,0,0" FontSize="10" Foreground="{DynamicResource PrimaryCtaBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- Column 2: Size -->
+                                    <Button Grid.Column="2" Tag="size" Click="OnColumnHeaderClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalContentAlignment="Right" Padding="0,0,8,0" Height="26"
+                                            ToolTip="{DynamicResource loc.sort-by-size}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.size}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SortIndicator_size" Margin="4,0,0,0" FontSize="10" Foreground="{DynamicResource PrimaryCtaBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- Column 3: Speed / Progress -->
+                                    <Button Grid.Column="3" Tag="speed" Click="OnColumnHeaderClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalContentAlignment="Left" Padding="16,0,0,0" Height="26"
+                                            ToolTip="{DynamicResource loc.sort-by-speed-progress}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.transfer-rate}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SortIndicator_speed" Margin="4,0,0,0" FontSize="10" Foreground="{DynamicResource PrimaryCtaBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <!-- Column 4: Last Try / Date -->
+                                    <Button Grid.Column="4" Tag="lastatt" Click="OnColumnHeaderClick"
+                                            Style="{StaticResource GhostButtonStyle}" HorizontalContentAlignment="Right" Padding="0,0,14,0" Height="26"
+                                            ToolTip="{DynamicResource loc.sort-by-date-last-activity}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.last-try}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SortIndicator_lastatt" Margin="4,0,0,0" FontSize="10" Foreground="{DynamicResource PrimaryCtaBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <ListView Grid.Row="1" x:Name="Downloads" Style="{StaticResource DownloadsListStyle}"
+                                      ItemTemplate="{StaticResource DownloadRowTemplate}"
+                                      AutomationProperties.Name="Downloads"
+                                      SelectionMode="Extended"
+                                      AllowDrop="True" Drop="OnListDrop" DragOver="OnListDragOver"
+                                      PreviewMouseRightButtonDown="OnListPreviewRightButtonDown"
+                                      PreviewMouseLeftButtonDown="OnListMouseLeftButtonDown"
+                                      PreviewMouseLeftButtonUp="OnListMouseLeftButtonUp"
+                                      LostMouseCapture="OnListLostMouseCapture"
+                                      MouseDoubleClick="OnRowDoubleClick"
+                                      MouseMove="OnListMouseMove"
+                                      ContextMenuOpening="OnRowMenuOpening">
+                                <ListView.ContextMenu>
+                                    <ContextMenu x:Name="RowMenu" Closed="OnRowMenuClosed" />
+                                </ListView.ContextMenu>
+                            </ListView>
+
+                            <!-- Drag-to-select rectangle. It sits above the rows
+                                 but never takes hit-testing, so the ListView keeps
+                                 the mouse capture for the whole gesture. -->
+                            <Canvas Grid.Row="1" x:Name="SelectionMarqueeLayer"
+                                    IsHitTestVisible="False" ClipToBounds="True">
+                                <!-- Fill and outline are separate so the outline keeps
+                                     full contrast in every theme (a single element's
+                                     Opacity would fade both). -->
+                                <Grid x:Name="SelectionMarquee" Visibility="Collapsed">
+                                    <Rectangle Fill="{DynamicResource PrimaryCtaBrush}" Opacity="0.14" />
+                                    <Border BorderBrush="{DynamicResource PrimaryCtaBrush}"
+                                            BorderThickness="1" CornerRadius="2" />
+                                </Grid>
+                            </Canvas>
+
+                            <Border Grid.Row="1" x:Name="EmptyState" Background="Transparent"
+                                    AllowDrop="True" DragOver="OnOverlayDragOver" Drop="OnOverlayDrop"
+                                    Visibility="Collapsed" AutomationProperties.Name="Empty downloads view">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            MaxWidth="460">
+                                    <Border Width="64" Height="64" CornerRadius="20"
+                                            Background="{DynamicResource GlassCardBrush}"
+                                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Center">
+                                        <Path Data="M 3,11 L 7,4 H 17 L 21,11 V 18 H 3 Z M 3,11 H 8 L 9,14 H 15 L 16,11 H 21"
+                                              Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.4"
+                                              StrokeLineJoin="Round" Width="24" Height="24" Stretch="Uniform" />
+                                    </Border>
+                                    <TextBlock x:Name="EmptyStateTitle" Text="{DynamicResource loc.nothing-here-yet}"
+                                               Margin="0,16,0,0" TextAlignment="Center" FontSize="15"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="EmptyStateBody"
+                                               Text="{DynamicResource loc.empty-no-downloads}"
+                                               Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap"
+                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <Button x:Name="EmptyStateActionButton" Content="{DynamicResource loc.add-url}" Style="{StaticResource PrimaryButtonStyle}"
+                                            HorizontalAlignment="Center" Margin="0,16,0,0" Padding="14,0"
+                                            Click="OnEmptyStateAction" AutomationProperties.Name="Add URL" />
+                                    <!-- Wrap, not a horizontal stack: the hint row is
+                                         longer than the column in several locales and
+                                         a non-wrapping row clipped at both ends. -->
+                                    <WrapPanel HorizontalAlignment="Center" Margin="0,14,0,0">
+                                        <TextBlock Text="{DynamicResource loc.tip-press}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                        <Border Background="{DynamicResource GlassButtonHoverBrush}" CornerRadius="4" Padding="5,1" Margin="2,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource loc.ctrl-v}" FontSize="10.5" FontFamily="{DynamicResource MonoFontFamily}"
+                                                       FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        </Border>
+                                        <TextBlock Text="{DynamicResource loc.to-paste-a-link-or-drag-drop-files-here}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ======================================================
+                         Torrent tools: organised pages for every torrent
+                         panel. Left click a card opens that panel; right
+                         click gives the same list. Replaces the need to
+                         dig through the overflow menu's Advanced Panels.
+                         ====================================================== -->
+                    <Grid x:Name="ToolsView" Visibility="Collapsed"
+                          Background="Transparent"
+                          AllowDrop="True" DragOver="OnOverlayDragOver" Drop="OnOverlayDrop"
+                          AutomationProperties.Name="Torrent tools"
+                          AutomationProperties.AutomationId="ToolsView">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="72" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Background="Transparent"
+                                BorderBrush="{DynamicResource GlassDividerBrush}"
+                                BorderThickness="0,0,0,1">
+                            <Grid Margin="22,0,18,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{DynamicResource loc.tools-title}"
+                                                   Style="{StaticResource GlassStageTitleStyle}" />
+                                        <Border x:Name="ToolsResultBadge" Style="{StaticResource GlassChipStyle}"
+                                                Padding="8,3" Margin="10,0,0,0"
+                                                VerticalAlignment="Center" Visibility="Collapsed">
+                                            <TextBlock x:Name="ToolsResultCount" Text="{DynamicResource loc.Values}"
+                                                       FontFamily="{DynamicResource MonoFontFamily}" FontSize="10"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{DynamicResource loc.tools-subtitle}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Grid Grid.Column="1" Width="240" Height="32" Margin="0,0,12,0"
+                                      VerticalAlignment="Center">
+                                    <TextBox x:Name="ToolsSearchBox" Style="{StaticResource ToolsSearchBoxStyle}"
+                                             Height="32" Tag="{DynamicResource loc.tools-search-placeholder}"
+                                             TextChanged="OnToolsSearchChanged"
+                                             KeyDown="OnToolsSearchKeyDown"
+                                             ToolTip="{DynamicResource loc.tools-search-tip}"
+                                             AutomationProperties.Name="Search torrent tools"
+                                             AutomationProperties.AutomationId="ToolsSearchBox" />
+                                    <Path Data="M 9,3 A 6,6 0 1 1 8.99,3 M 13.5,13.5 L 19,19"
+                                          Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.4"
+                                          Width="14" Height="14" Stretch="Uniform"
+                                          HorizontalAlignment="Left" Margin="10,0,0,0"
+                                          VerticalAlignment="Center" IsHitTestVisible="False" />
+                                    <Button x:Name="ToolsSearchClear" Style="{StaticResource MicroButtonStyle}"
+                                            Width="20" Height="20" HorizontalAlignment="Right" Margin="0,0,6,0"
+                                            Click="OnClearToolsSearch" Visibility="Collapsed"
+                                            ToolTip="{DynamicResource loc.tools-clear-search-tip}"
+                                            AutomationProperties.Name="Clear tool search">
+                                        <Path Data="M 3,3 L 11,11 M 11,3 L 3,11"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                              StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Width="8" Height="8" Stretch="Uniform" />
+                                    </Button>
+                                </Grid>
+                                <Button Grid.Column="2" Style="{StaticResource GhostButtonStyle}"
+                                        Content="{DynamicResource loc.tools-back}" Height="30" Padding="12,0"
+                                        VerticalAlignment="Center" Click="OnCloseTools"
+                                        AutomationProperties.Name="Back to downloads" />
+                            </Grid>
+                        </Border>
+
+                        <ScrollViewer x:Name="ToolsScroll" Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False">
+                            <StackPanel Margin="22,14,22,22">
+                                <StackPanel x:Name="ToolsGroups" />
+                                <TextBlock x:Name="ToolsEmptyText" Visibility="Collapsed"
+                                           Text="{DynamicResource loc.tools-empty}"
+                                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="2,16,0,0" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- ======================================================
+                         Temporal queue matrix: 7-day x 24-hour canvas.
+                         Replaces the download matrix in the same canvas while
+                         preserving the rail and top bar.
+                         ====================================================== -->
+                    <Grid x:Name="ScheduleView" Visibility="Collapsed"
+                          Background="Transparent"
+                          AllowDrop="True" DragOver="OnOverlayDragOver" Drop="OnOverlayDrop"
+                          AutomationProperties.Name="Queue schedule">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="56" />
+                            <RowDefinition Height="40" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Schedule sub-header: week range, steppers, legend -->
+                        <Border Grid.Row="0" Background="Transparent"
+                                BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,0,0,1">
+                            <Grid Margin="22,0,18,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource loc.schedule}"
+                                               Style="{StaticResource GlassStageTitleStyle}" />
+                                    <Border Background="{DynamicResource Surface2Brush}" CornerRadius="8"
+                                            Padding="8,2" Margin="10,0,0,0">
+                                        <TextBlock x:Name="ScheduleRangeText" Text="{DynamicResource loc.this-week}"
+                                                   FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Button x:Name="SchedulePrevWeek" Style="{StaticResource TopIconButtonStyle}"
+                                            Width="28" Height="28" Click="OnSchedulePrevWeek"
+                                            ToolTip="{DynamicResource loc.previous-week}" AutomationProperties.Name="Previous week">
+                                        <Path Data="M 9,2 L 4,7 L 9,12"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" Width="10" Height="12" Stretch="Uniform" />
+                                    </Button>
+                                    <Button x:Name="ScheduleTodayButton" Content="{DynamicResource loc.today}"
+                                            Style="{StaticResource GhostButtonStyle}" Height="26"
+                                            Margin="4,0" Padding="10,0" Click="OnScheduleToday"
+                                            AutomationProperties.Name="Show this week" />
+                                    <Button x:Name="ScheduleNextWeek" Style="{StaticResource TopIconButtonStyle}"
+                                            Width="28" Height="28" Click="OnScheduleNextWeek"
+                                            ToolTip="{DynamicResource loc.next-week}" AutomationProperties.Name="Next week">
+                                        <Path Data="M 4,2 L 9,7 L 4,12"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" Width="10" Height="12" Stretch="Uniform" />
+                                    </Button>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleMainLaneBrush}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ScheduleMainQueueLegend" Margin="6,0,0,0" FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleSyncLaneBrush}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ScheduleSyncQueueLegend" Margin="6,0,0,0" FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource EmeraldBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource loc.grabber}" Margin="6,0,0,0" FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AmberBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource loc.bandwidth}" Margin="6,0,0,0" FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ScheduleBandwidthText" Text="{DynamicResource loc.unlimited}"
+                                                   Margin="5,0,0,0" FontFamily="{DynamicResource MonoFontFamily}"
+                                                   FontSize="10.5" Typography.NumeralAlignment="Tabular"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 7-day header strip with a 64px time gutter -->
+                        <Border Grid.Row="1" Background="Transparent"
+                                BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,0,0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{DynamicResource loc.local}" FontSize="9.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <ItemsControl x:Name="ScheduleDayHeaders" Grid.Column="1">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Rows="1" Columns="7" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border x:Name="DayCell" BorderBrush="{DynamicResource HairlineBrush}"
+                                                    BorderThickness="1,0,0,0">
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="2" />
+                                                        <RowDefinition Height="*" />
+                                                    </Grid.RowDefinitions>
+                                                    <Border x:Name="TodayBar" Grid.Row="0"
+                                                            Background="{DynamicResource AccentBrush}"
+                                                            Visibility="Collapsed" />
+                                                    <StackPanel Grid.Row="1" Orientation="Horizontal"
+                                                                VerticalAlignment="Center" Margin="10,0,0,0">
+                                                        <TextBlock x:Name="DayText" Text="{Binding DayLabel}"
+                                                                   FontSize="10" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextMutedBrush}" />
+                                                        <TextBlock x:Name="DateText" Text="{Binding DateLabel}"
+                                                                   Margin="7,0,0,0"
+                                                                   FontFamily="{DynamicResource MonoFontFamily}"
+                                                                   FontSize="11"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                                    <Setter TargetName="TodayBar" Property="Visibility" Value="Visible" />
+                                                    <Setter TargetName="DayText" Property="Foreground"
+                                                            Value="{DynamicResource AccentHoverBrush}" />
+                                                    <Setter TargetName="DateText" Property="Foreground"
+                                                            Value="{DynamicResource TextPrimaryBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </Border>
+
+                        <!-- 24-hour canvas; the control paints grid + blocks -->
+                        <Grid Grid.Row="2">
+                            <ScrollViewer x:Name="ScheduleScroll"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          PanningMode="VerticalOnly"
+                                          Focusable="False">
+                                <controls:ScheduleGrid x:Name="ScheduleGrid"
+                                                       GridLineBrush="{DynamicResource HairlineBrush}"
+                                                       DayDividerBrush="{DynamicResource HairlineStrongBrush}"
+                                                       HourLabelBrush="{DynamicResource TextMutedBrush}"
+                                                       CurrentTimeBrush="{DynamicResource CrimsonBrush}"
+                                                       AutomationProperties.Name="Schedule timeline" />
+                            </ScrollViewer>
+
+                            <!-- No background on the overlay host: clicks outside the
+                                 card must reach the ScheduleGrid so empty weeks stay
+                                 paintable. The inner card keeps hit testing. -->
+                            <Border x:Name="ScheduleEmpty" Visibility="Collapsed">
+                                <Border Background="{DynamicResource ElevatedSurfaceBrush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                                        CornerRadius="10" Padding="24,20"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        MaxWidth="400">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource loc.no-scheduled-runs-this-week}" FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{DynamicResource loc.set-a-start-window-for-a-queue-or-a-grabber-project-and-it-will}"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <Button Content="{DynamicResource loc.open-queue-scheduler}" Style="{StaticResource PrimaryButtonStyle}"
+                                                HorizontalAlignment="Left" Margin="0,16,0,0" Padding="14,0"
+                                                Click="OnScheduleOpenDialog"
+                                                AutomationProperties.Name="Open queue scheduler" />
+                                    </StackPanel>
+                                </Border>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ==============================================================
+                 Footer
+                 ============================================================== -->
+            <Border Grid.Row="3" Background="Transparent"
+                    BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,1,0,0">
+                <Grid Margin="18,0,10,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="8" Height="8" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource EmeraldBrush}" Opacity="0.2" />
+                        <Ellipse Width="4.5" Height="4.5" Fill="{DynamicResource EmeraldBrush}" />
+                    </Grid>
+                    <TextBlock x:Name="StatusLine" Grid.Column="1" Text="{DynamicResource loc.ready}" Margin="8,0,14,0"
+                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Only-visible-when-needed mode switch: with the rail
+                             collapsed the rail pill is gone, so the footer keeps
+                             the current mode and a way to change it. -->
+                        <Button x:Name="StatusModeButton" Style="{StaticResource GhostButtonStyle}"
+                                Height="24" Padding="10,0" FontSize="10.5" Content="{DynamicResource loc.mode-normal}"
+                                Margin="0,0,8,0" Visibility="Collapsed" Click="OnStatusModeToggle"
+                                ToolTip="{DynamicResource loc.mode-switch-tip}"
+                                AutomationProperties.AutomationId="StatusModeButton"
+                                AutomationProperties.Name="Switch interface mode" />
+                        <Border Width="1" Height="12" Background="{DynamicResource HairlineBrush}"
+                                Margin="0,0,10,0" />
+                        <TextBlock x:Name="ExtensionText" Text="{DynamicResource loc.checking-browser-integration}"
+                                   FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   MaxWidth="320" />
+                    </StackPanel>
+                    <Button x:Name="StatusBarAlternateSpeedToggle" Grid.Column="3"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Height="24" Padding="10,0" FontSize="10.5" Content="{DynamicResource loc.speed-normal}"
+                            Click="OnStatusBarAlternateSpeedToggle" Margin="0,0,8,0"
+                            ToolTip="{DynamicResource loc.toggle-alternate-speed-limits-speed-schedule}"
+                            AutomationProperties.AutomationId="StatusBarAlternateSpeedToggle"
+                            AutomationProperties.Name="Speed: Normal" />
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="10,0,0,0">
+                        <Button x:Name="IntegrationButton" Style="{StaticResource GhostButtonStyle}"
+                                Height="24" Padding="10,0" FontSize="10.5" Content="{DynamicResource loc.register-extension}"
+                                Click="OnRegisterIntegration" Visibility="Collapsed" Margin="0,0,6,0"
+                                AutomationProperties.Name="Register browser extension" />
+                        <Button x:Name="CopyRegButton" Style="{StaticResource GhostButtonStyle}"
+                                Height="24" Padding="10,0" FontSize="10.5" Content="{DynamicResource loc.copy-register-script}"
+                                Click="OnCopyRegisterScript" Visibility="Visible"
+                                AutomationProperties.Name="Copy register script" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- In-Window Floating Toast Notification -->
+            <Border x:Name="ToastContainer" Grid.RowSpan="4"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,50" Visibility="Collapsed"
+                    Background="{DynamicResource MenuSurfaceBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                    CornerRadius="12" Padding="14,10" Panel.ZIndex="999">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.6" />
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="ToastIcon" Text="{DynamicResource loc.str-6}" FontSize="14" Foreground="{DynamicResource PrimaryCtaBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="ToastMessage" Text="{DynamicResource loc.message}" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" MaxWidth="450" TextTrimming="CharacterEllipsis"/>
+                    <Button x:Name="ToastActionButton" Style="{StaticResource GhostButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,0"
+                            Foreground="{DynamicResource PrimaryCtaBrush}" FontWeight="SemiBold" Content="{DynamicResource loc.undo}" Visibility="Collapsed" Click="OnToastActionClick"/>
+                    <Button x:Name="ToastCloseButton" Style="{StaticResource GhostButtonStyle}" Height="22" Width="22" Padding="0"
+                            Foreground="{DynamicResource TextMutedBrush}" Content="{DynamicResource loc.str-7}" Click="OnToastCloseClick" ToolTip="{DynamicResource loc.Dismiss}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

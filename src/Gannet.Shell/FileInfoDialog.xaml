@@ -1,0 +1,676 @@
+<Window x:Class="Gannet.Shell.FileInfoDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.download-file-info}" Width="620" MinWidth="540"
+        Height="520" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        Topmost="False"
+        Style="{StaticResource DialogWindowStyle}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Loaded="OnLoaded" SourceInitialized="OnSourceInitialized"
+        AutomationProperties.Name="Download File Info">
+    <Window.Resources>
+        <!-- Editable URL field: the shared 34pt input shell, with a real
+             PART_EditableTextBox so history suggestions remain typeable. -->
+        <Style x:Key="UrlComboBoxStyle" TargetType="{x:Type ComboBox}"
+               BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ComboBox}">
+                        <Grid>
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6" SnapsToDevicePixels="True" />
+                            <Grid Margin="10,0,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="30" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="PART_EditableTextBox"
+                                         Background="Transparent" BorderThickness="0"
+                                         Foreground="{TemplateBinding Foreground}"
+                                         CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                         SelectionBrush="{DynamicResource AccentBrush}"
+                                         SelectionOpacity="0.35"
+                                         FontFamily="{TemplateBinding FontFamily}"
+                                         FontSize="{TemplateBinding FontSize}"
+                                         Padding="0" Margin="0,0,6,0"
+                                         Text="{Binding Text, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalContentAlignment="Center"
+                                         IsReadOnly="{TemplateBinding IsReadOnly}"
+                                         FocusVisualStyle="{x:Null}">
+                                    <TextBox.Template>
+                                        <ControlTemplate TargetType="{x:Type TextBox}">
+                                            <ScrollViewer x:Name="PART_ContentHost"
+                                                          VerticalAlignment="Center"
+                                                          Focusable="False"
+                                                          HorizontalScrollBarVisibility="Hidden"
+                                                          VerticalScrollBarVisibility="Hidden" />
+                                        </ControlTemplate>
+                                    </TextBox.Template>
+                                </TextBox>
+                                <ToggleButton x:Name="ToggleButton" Grid.Column="1"
+                                              Focusable="False" ClickMode="Press"
+                                              Background="Transparent" BorderThickness="0"
+                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                            <Border Background="Transparent">
+                                                <Path Data="M 0 0 L 4 4 L 8 0 Z"
+                                                      Fill="{DynamicResource TextSecondaryBrush}"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                            </Grid>
+                            <Popup x:Name="PART_Popup" Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True" Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border Background="{DynamicResource MenuSurfaceBrush}"
+                                        BorderBrush="{DynamicResource MenuBorderBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="4"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                        SnapsToDevicePixels="True">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush"
+                                        Value="{DynamicResource ModalInputHoverBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush"
+                                        Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="1.5" />
+                            </Trigger>
+                            <Trigger Property="IsDropDownOpen" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush"
+                                        Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="InvertedSegmentRadioStyle" TargetType="{x:Type RadioButton}"
+               BasedOn="{StaticResource SegmentRadioStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource InvertedTextSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RadioButton}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9"
+                                Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource InvertedSectionBorderBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource InvertedTextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PrimaryCtaBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PrimaryCtaTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="MagnetIndeterminateProgressBarStyle" TargetType="{x:Type ProgressBar}">
+            <Setter Property="Height" Value="4" />
+            <Setter Property="Background" Value="{DynamicResource InvertedSectionBorderBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ProgressBar}">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="2" ClipToBounds="True">
+                            <Grid>
+                                <Border x:Name="IndeterminateGlow" HorizontalAlignment="Left" Width="140" CornerRadius="2"
+                                        Background="{DynamicResource AccentBrush}">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="GlowTranslate" X="-140" />
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsIndeterminate" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="GlowTranslate"
+                                                             Storyboard.TargetProperty="X"
+                                                             From="-140" To="550"
+                                                             Duration="0:0:1.4" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid x:Name="RootLayout">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="64" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.download-file-info}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <ScrollViewer x:Name="BodyScroll" Grid.Row="1" Margin="16,4,16,14"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+                <StackPanel>
+            <!-- Row 1: URL -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                    <TextBlock Text="{DynamicResource loc.url}" Style="{StaticResource DialogFieldLabelStyle}"
+                               Margin="0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ProbeText" HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               FontFamily="{DynamicResource MonoFontFamily}" FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                </Grid>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Grid.Column="0" x:Name="UrlBox" IsEditable="True"
+                              Style="{StaticResource UrlComboBoxStyle}"
+                              AutomationProperties.Name="URL" TabIndex="1"
+                              LostFocus="OnUrlLostFocus" />
+                    <Button x:Name="PasteUrlButton" Grid.Column="1"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="40" Height="34" Margin="6,0,0,0" TabIndex="8"
+                            Click="OnPasteUrl"
+                            ToolTip="{DynamicResource loc.paste-url-from-clipboard}"
+                            AutomationProperties.Name="Paste URL from clipboard">
+                        <TextBlock Text="{DynamicResource loc.str-2}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                    </Button>
+                    <Button x:Name="RefreshButton" Grid.Column="2"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="44" Height="34" Margin="6,0,0,0" TabIndex="9"
+                            Click="OnRefreshUrl"
+                            ToolTip="{DynamicResource loc.refresh-re-resolve-the-url}"
+                            AutomationProperties.Name="Refresh and re-resolve the URL">
+                        <Viewbox Width="19" Height="19" Stretch="Uniform">
+                            <Path Data="M23 4v6h-6 M1 20v-6h6 M3.51 9a9 9 0 0 1 14.85-3.36L23 10 M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                                  Stroke="{DynamicResource TextPrimaryBrush}"
+                                  StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round" Fill="Transparent"
+                                  Width="24" Height="24" />
+                        </Viewbox>
+                    </Button>
+                </Grid>
+            </Grid>
+
+            <!-- Row 1b: download identification. Fixed height — asynchronous
+                 resolution updates never reflow the window. -->
+            <Border x:Name="ResolutionBorder" Height="64" Margin="0,10,0,0"
+                    Background="{DynamicResource InvertedCardBrush}"
+                    BorderBrush="{DynamicResource InvertedCardBorderBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid VerticalAlignment="Center">
+                        <StackPanel x:Name="ResolutionTextPanel" VerticalAlignment="Center">
+                            <TextBlock x:Name="ResolutionStateText" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       Text="{DynamicResource loc.enter-a-url-to-identify-the-file}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ResolutionDetailText" FontSize="11" Margin="0,2,0,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ComboBox x:Name="CandidatesBox" Visibility="Collapsed"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource DialogComboBoxStyle}"
+                                  AutomationProperties.Name="Download candidate"
+                                  SelectionChanged="OnCandidateSelectionChanged" />
+                    </Grid>
+                    <StackPanel x:Name="ResolutionActions" Grid.Column="1"
+                                Orientation="Horizontal" VerticalAlignment="Center"
+                                Visibility="Collapsed" Margin="10,0,0,0">
+                        <Button x:Name="RetryButton" Content="{DynamicResource loc.retry}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="28" Padding="12,0" Click="OnRetryResolution"
+                                AutomationProperties.Name="Retry resolution" />
+                        <Button x:Name="KeepWaitingButton" Content="{DynamicResource loc.keep-waiting}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="28" Padding="12,0" Margin="8,0,0,0"
+                                Click="OnKeepWaiting" Visibility="Collapsed"
+                                AutomationProperties.Name="Keep waiting for the magnet swarm" />
+                        <Button x:Name="CancelProbeButton" Content="{DynamicResource loc.cancel-probe}"
+                                Style="{StaticResource DialogTertiaryButtonStyle}"
+                                Height="28" Padding="12,0" Margin="8,0,0,0"
+                                Click="OnCancelProbe" Visibility="Collapsed"
+                                ToolTip="{DynamicResource loc.cancel-the-active-probe}"
+                                AutomationProperties.Name="Cancel active probe" />
+                        <Button x:Name="FallbackButton" Content="{DynamicResource loc.queue-unverified}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="28" Padding="12,0" Margin="8,0,0,0"
+                                Click="OnDownloadPageAnyway"
+                                ToolTip="{DynamicResource loc.queue-this-download-immediately-without-waiting-for-server-v}"
+                                AutomationProperties.Name="Queue unverified" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 1c: torrent mode picker. Visible only for .torrent URLs;
+                 one segmented control picks Payload (aria2 engine) or the
+                 Descriptor (plain HTTP). Selection persists in settings.json. -->
+            <Border x:Name="TorrentPickerBorder" Height="50" Margin="0,10,0,0" Visibility="Collapsed"
+                    Background="{DynamicResource InvertedCardBrush}"
+                    BorderBrush="{DynamicResource InvertedCardBorderBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="4,0">
+                        <TextBlock Text="{DynamicResource loc.what-to-download}" Style="{StaticResource DialogFieldLabelStyle}"
+                                   Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0" />
+                        <TextBlock x:Name="TorrentPickerHint" Text="{DynamicResource loc.payload-is-downloaded-by-aria2c-descriptor-is-a-plain-http-f}"
+                                   Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource InvertedTextMutedBrush}"
+                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="TorrentPrivateNote" Text="{DynamicResource loc.private-torrent-dht-pex-lpd-are-disabled-trackers-come-only}"
+                                   FontSize="10" Foreground="{DynamicResource AmberBrush}"
+                                   Margin="0,2,0,0" TextWrapping="Wrap" TextTrimming="None"
+                                   Visibility="Collapsed"
+                                   AutomationProperties.Name="Private torrent notice" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <RadioButton x:Name="TorrentPayloadOption" Content="{DynamicResource loc.payload}" GroupName="TorrentMode"
+                                     Style="{StaticResource InvertedSegmentRadioStyle}"
+                                     Margin="0,0,8,0" Tag="payload"
+                                     AutomationProperties.Name="Download payload"
+                                     Checked="OnTorrentModeChanged" />
+                        <RadioButton x:Name="TorrentDescriptorOption" Content="{DynamicResource loc.torrent-only}" GroupName="TorrentMode"
+                                     Style="{StaticResource InvertedSegmentRadioStyle}"
+                                     Tag="descriptor"
+                                     AutomationProperties.Name="Download torrent descriptor only"
+                                     Checked="OnTorrentModeChanged" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 1d: magnet file list. Magnets carry no descriptor to list
+                 from a URL, so the metadata is fetched from the swarm once
+                 (a few KB) and the files are shown for the operator to pick. -->
+            <Border x:Name="MagnetFilesBorder" Height="252" Margin="0,10,0,0" Visibility="Collapsed"
+                    Background="{DynamicResource InvertedCardBrush}"
+                    BorderBrush="{DynamicResource InvertedCardBorderBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8,6">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="4,0">
+                            <TextBlock x:Name="FilesListTitle" Text="{DynamicResource loc.files-in-this-torrent}" Style="{StaticResource DialogFieldLabelStyle}"
+                                       Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0" />
+                            <TextBlock x:Name="MagnetFilesHint" Text="{DynamicResource loc.fetching-the-file-list}"
+                                       Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource InvertedTextMutedBrush}"
+                                       Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                       AutomationProperties.Name="Magnet file list status" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="MagnetSelectAllButton" Content="_All"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Padding="10,0" Click="OnMagnetSelectAll"
+                                    IsEnabled="False"
+                                    AutomationProperties.Name="Select all files in the torrent" />
+                            <Button x:Name="MagnetSelectNoneButton" Content="{DynamicResource loc.none}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Padding="10,0" Margin="6,0,0,0" Click="OnMagnetSelectNone"
+                                    IsEnabled="False"
+                                    AutomationProperties.Name="Select no files in the torrent" />
+                            <Button x:Name="MagnetLargestButton" Content="{DynamicResource loc.largest}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Padding="10,0" Margin="6,0,0,0" Click="OnMagnetSelectLargest"
+                                    IsEnabled="False"
+                                    AutomationProperties.Name="Select the largest file only" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <ScrollViewer x:Name="MagnetFilesScrollViewer" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <StackPanel x:Name="MagnetFilesPanel" />
+                        </ScrollViewer>
+                        <Border x:Name="MagnetLoadingContainer"
+                                Background="{DynamicResource InvertedCardBrush}"
+                                BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,10"
+                                Visibility="Visible">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Row 0: Stage Title & Elapsed Time -->
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MagnetStageIcon" Text="{DynamicResource loc.str-3}" FontSize="13" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="MagnetStageTitle" Text="{DynamicResource loc.connecting-to-bittorrent-swarm}"
+                                                   FontWeight="SemiBold" FontSize="12"
+                                                   Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Background="{DynamicResource InvertedSectionBrush}"
+                                            CornerRadius="4" Padding="6,2">
+                                        <TextBlock x:Name="MagnetElapsedText" Text="{DynamicResource loc.00-00}"
+                                                   FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                                   Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                    </Border>
+                                </Grid>
+
+                                <!-- Row 1: Sleek Animated Indeterminate Progress Bar -->
+                                <ProgressBar x:Name="MagnetProgressBar" Grid.Row="1"
+                                             Style="{StaticResource MagnetIndeterminateProgressBarStyle}"
+                                             IsIndeterminate="True" Height="4" Margin="0,8,0,8" />
+
+                                <!-- Row 2: Live Status Detail -->
+                                <TextBlock x:Name="MagnetStageDetail" Grid.Row="2"
+                                           Text="{DynamicResource loc.querying-dht-distributed-routing-table-and-public-trackers-f}"
+                                           FontSize="11" Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" Margin="0,0,0,8" />
+
+                                <!-- Row 3: Swarm Metrics Strip (Badges) -->
+                                <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,4">
+                                    <!-- Peers Badge -->
+                                    <Border Background="{DynamicResource InvertedSectionBrush}"
+                                            BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.peers}" FontSize="11" Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                            <TextBlock x:Name="MagnetPeersCount" Text="0" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Seeders Badge -->
+                                    <Border Background="{DynamicResource InvertedSectionBrush}"
+                                            BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.seeders}" FontSize="11" Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                            <TextBlock x:Name="MagnetSeedersCount" Text="0" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Network Protocol Badge -->
+                                    <Border Background="{DynamicResource InvertedSectionBrush}"
+                                            BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                            BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{DynamicResource loc.network}" FontSize="11" Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                            <TextBlock x:Name="MagnetNetworkStatus" Text="{DynamicResource loc.dht-trackers}" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource EmeraldBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Row 4: Skip / Emergency Bypass Action -->
+                                <Grid Grid.Row="4" Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.want-the-entire-torrent-you-don-t-have-to-wait-for-the-manif}"
+                                               Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource InvertedTextMutedBrush}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Button x:Name="MagnetDownloadAnywayButton" Grid.Column="1"
+                                            Content="{DynamicResource loc.download-anyway-all-files}"
+                                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                                            Height="26" Padding="8,0" Click="OnMagnetDownloadAnyway"
+                                            ToolTip="{DynamicResource loc.start-downloading-all-files-in-this-torrent-immediately-with}" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <TextBlock x:Name="MagnetSelectionSummary" Grid.Row="2" Margin="4,6,4,0"
+                               Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" Text="{DynamicResource loc.IsReadOnly}" />
+                    <StackPanel Grid.Row="3" Margin="4,6,4,0">
+                        <TextBlock x:Name="MagnetPrivateNote" Text="{DynamicResource loc.private-torrent-dht-pex-lpd-are-disabled-trackers-come-only}"
+                                   FontSize="10" Foreground="{DynamicResource AmberBrush}"
+                                   TextWrapping="Wrap" TextTrimming="None" Margin="0,2,0,0"
+                                   Visibility="Collapsed"
+                                   AutomationProperties.Name="Private torrent notice" />
+                        <TextBlock x:Name="MagnetPieceNote" Text="{DynamicResource loc.one-bittorrent-piece-may-span-multiple-files-adjacent-bytes}"
+                                   Style="{StaticResource DialogHelperTextStyle}" Foreground="{DynamicResource InvertedTextMutedBrush}"
+                                   TextWrapping="Wrap" TextTrimming="None"
+                                   AutomationProperties.Name="Piece boundary notice" />
+                        <CheckBox x:Name="MagnetRemoveUnselectedCheck" Margin="0,8,0,0"
+                                  Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                  Content="{DynamicResource loc.delete-unselected-files-when-this-torrent-finishes}"
+                                  Visibility="Collapsed" IsEnabled="False"
+                                  AutomationProperties.Name="Delete unselected files when this torrent finishes"
+                                  Checked="OnMagnetRemoveUnselectedChecked" Unchecked="OnMagnetRemoveUnselectedUnchecked" />
+                        <TextBlock x:Name="MagnetRemoveUnselectedStatus" FontSize="10"
+                                   Foreground="{DynamicResource AmberBrush}" Margin="21,3,0,0"
+                                   TextWrapping="Wrap" Text="{DynamicResource loc.IsReadOnly}" Visibility="Collapsed"
+                                   AutomationProperties.Name="Delete unselected files status" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 1e: Stream Ripper / Audio Only (Visible only for convertible video/streaming media) -->
+            <Border x:Name="AudioOnlyBorder" Margin="0,10,0,0" Visibility="Collapsed">
+                <CheckBox x:Name="AudioOnlyCheck"
+                          Content="{DynamicResource loc.download-audio-only-mp3-m4a}"
+                          FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                          Checked="OnAudioOnlyChecked" Unchecked="OnAudioOnlyUnchecked"
+                          ToolTip="{DynamicResource loc.extract-and-download-only-the-audio-stream-bypassing-video-i}"
+                          AutomationProperties.Name="Download audio only" />
+            </Border>
+
+            <!-- Row 2: File (68%) + Category (32%) -->
+            <Grid Margin="0,14,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="68*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="32*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="{DynamicResource loc.file}" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <TextBox x:Name="FileNameBox" Style="{StaticResource DialogTextBoxStyle}"
+                             TabIndex="6" AutomationProperties.Name="File name" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="{DynamicResource loc.category}" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <ComboBox x:Name="CategoryBox" Style="{StaticResource DialogComboBoxStyle}"
+                              TabIndex="2" AutomationProperties.Name="Category" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Row 3: auto-resolved save folder (read-only) -->
+            <StackPanel Margin="0,14,0,0">
+                <TextBlock Text="{DynamicResource loc.save-to-2}" Style="{StaticResource DialogFieldLabelStyle}" />
+                <TextBox x:Name="SaveDirText" Style="{StaticResource DialogMonoInputStyle}"
+                         IsReadOnly="True" IsTabStop="False"
+                         AutomationProperties.Name="Save to" />
+            </StackPanel>
+
+            <!-- TASK 0.60 (Feature F19 / C4): "Seed existing files" adoption.
+                 Shown only for .torrent / resolved magnet payload previews. -->
+            <StackPanel x:Name="TorrentSeedExistingPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                <CheckBox x:Name="TorrentSeedExistingFilesCheck"
+                          AutomationProperties.AutomationId="TorrentSeedExistingFilesCheck"
+                          AutomationProperties.Name="Seed existing files (hash-verify existing data in Save-to folder)"
+                          Content="{DynamicResource loc.seed-existing-files-verify-existing-payload-in-save-to-folde}"
+                          Checked="OnTorrentSeedExistingChanged" Unchecked="OnTorrentSeedExistingChanged" />
+                <TextBlock x:Name="TorrentSeedExistingStatusText" Text="{DynamicResource loc.IsReadOnly}" Margin="0,4,0,0"
+                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="TorrentSeedExistingStatusText"
+                           AutomationProperties.Name="Seed existing files status" />
+            </StackPanel>
+
+            <!-- Row 4: Queue (35%) + Connections (25%) + Description (40%) -->
+            <Grid Margin="0,14,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="35*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="25*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="40*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="{DynamicResource loc.queue}" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <ComboBox x:Name="QueueBox" Style="{StaticResource DialogComboBoxStyle}"
+                              AutomationProperties.Name="Queue" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="{DynamicResource loc.connections}" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <ComboBox x:Name="ConnectionsBox" Style="{StaticResource DialogComboBoxStyle}"
+                              AutomationProperties.Name="Connections" />
+                </StackPanel>
+                <StackPanel Grid.Column="4">
+                    <TextBlock Text="{DynamicResource loc.description}" Style="{StaticResource DialogFieldLabelStyle}" />
+                    <TextBox x:Name="DescriptionBox" Style="{StaticResource DialogTextBoxStyle}"
+                             AutomationProperties.Name="Description" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Row 5: progressive server authentication -->
+            <CheckBox x:Name="UseAuthCheck" Content="{DynamicResource loc.use-http-ftp-server-login}"
+                      Margin="0,14,0,0" FontSize="12.5"
+                      Checked="OnAuthChanged" Unchecked="OnAuthChanged"
+                      AutomationProperties.Name="Use server login" />
+            <Border x:Name="AuthFields" Height="0" Visibility="Collapsed"
+                    ClipToBounds="True">
+                <StackPanel>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="{DynamicResource loc.Username}" Style="{StaticResource DialogFieldLabelStyle}" />
+                            <TextBox x:Name="AuthUserBox" Style="{StaticResource DialogMonoInputStyle}"
+                                     AutomationProperties.Name="Username"
+                                     ToolTip="{DynamicResource loc.http-ftp-auth-user-leave-empty-for-anonymous}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="{DynamicResource loc.password}" Style="{StaticResource DialogFieldLabelStyle}" />
+                            <PasswordBox x:Name="AuthPassBox" Style="{StaticResource DialogPasswordBoxStyle}"
+                                         AutomationProperties.Name="Password"
+                                         ToolTip="{DynamicResource loc.http-ftp-auth-password}" />
+                        </StackPanel>
+                    </Grid>
+                    <CheckBox x:Name="SaveLoginCheck" Content="{DynamicResource loc.save-login}"
+                              Margin="0,10,0,0" FontSize="12.5"
+                              AutomationProperties.Name="Save login" />
+                </StackPanel>
+            </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+        <!-- Footer: quiet Preview on the left, then the commit hierarchy. -->
+        <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                BorderBrush="{DynamicResource ModalDividerBrush}"
+                BorderThickness="0,1,0,0" CornerRadius="0,0,18,18" SnapsToDevicePixels="True">
+            <Grid Margin="20,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left"
+                            VerticalAlignment="Center">
+                    <Border x:Name="FileTypeBadge" Style="{StaticResource GlassChipStyle}"
+                            Margin="0,0,8,0" Padding="6,3"
+                            AutomationProperties.Name="File type">
+                        <TextBlock x:Name="FileTypeBadgeText" Text="FILE" FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+                    <Button x:Name="PreviewButton" Content="{DynamicResource loc.preview-2}"
+                            Style="{StaticResource DialogTertiaryButtonStyle}"
+                            Width="88" HorizontalAlignment="Left" VerticalAlignment="Center"
+                            IsEnabled="False" Visibility="Collapsed" Click="OnPreview"
+                            AutomationProperties.Name="Preview" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="80" IsCancel="True" AutomationProperties.Name="Cancel" />
+                    <Button x:Name="LaterButton" Content="{DynamicResource loc.add-later}"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="88" Margin="8,0,0,0" Click="OnLater" IsEnabled="False"
+                            TabIndex="5"
+                            ToolTip="{DynamicResource loc.add-to-queue-in-paused-state-download-later}"
+                            AutomationProperties.Name="Add Later" />
+                    <Button x:Name="StartButton" Content="{DynamicResource loc.start-download}"
+                            Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Width="150" Margin="8,0,0,0" Click="OnStart" IsDefault="True" IsEnabled="False"
+                            TabIndex="4"
+                            ToolTip="{DynamicResource loc.start-downloading-immediately}"
+                            AutomationProperties.Name="Start Download" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Border>
+</Window>
+

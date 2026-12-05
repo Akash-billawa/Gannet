@@ -1,0 +1,117 @@
+name: CI Security, i18n & Full-Solution Supply Chain
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-solution-gates:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Secret-hygiene gate (SEC-KEY-EXPOSURE)
+        shell: pwsh
+        run: |
+          $keys = git ls-files | Where-Object { $_ -match '\.(pem|pfx|p12|key|snk)$' }
+          if ($keys) {
+            Write-Error "Private key material is tracked in git: $($keys -join ', ')"
+            exit 1
+          }
+          Write-Host "Secret-hygiene gate passed: 0 tracked private key files."
+
+      - name: Core isolation gate (REQ-ARCH-002)
+        shell: pwsh
+        run: |
+          $hits = Get-ChildItem 'src/Gannet.Core' -Recurse -File -Filter '*.cs' |
+            Select-String -Pattern 'PresentationFramework|PresentationCore|WindowsBase|System\.Windows'
+          if ($hits) {
+            $hits | ForEach-Object { Write-Error "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+            exit 1
+          }
+          Write-Host "Core isolation gate passed: 0 WPF/System.Windows references."
+
+      - name: Full-solution Release build (warnings as errors)
+        shell: pwsh
+        run: dotnet build Gannet.sln -c Release -warnaserror
+
+      - name: Generate Firefox connector build (extension-firefox is gitignored)
+        shell: pwsh
+        run: pwsh -NoProfile -File extension/build-firefox.ps1 -NoZip
+
+      - name: Core tests + pseudolocalization CI gate (REQ-I18N-001)
+        shell: pwsh
+        run: dotnet test src/Gannet.Core.Tests/Gannet.Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=core.trx" --results-directory TestResults
+
+      - name: Installer tests
+        shell: pwsh
+        run: dotnet test src/Gannet.Installer.Tests/Gannet.Installer.Tests.csproj -c Release --no-build --logger "trx;LogFileName=installer.trx" --results-directory TestResults
+
+      - name: Shell Core-wiring tests
+        shell: pwsh
+        run: dotnet test src/Gannet.Shell.Tests/Gannet.Shell.Tests.csproj -c Release --no-build --logger "trx;LogFileName=shell.trx" --results-directory TestResults
+
+      - name: Browser extension tests
+        shell: pwsh
+        run: node --test "extension/*.test.mjs"
+
+      - name: Full-solution SCA gate (REQ-SEC-014)
+        shell: pwsh
+        run: |
+          dotnet list Gannet.sln package --include-transitive > dependency-inventory.txt
+          $json = dotnet list Gannet.sln package --vulnerable --include-transitive --format json | Out-String
+          $parsed = $json | ConvertFrom-Json
+          $bad = @()
+          foreach ($project in $parsed.projects) {
+            foreach ($framework in $project.frameworks) {
+              foreach ($package in $framework.topLevelPackages) {
+                foreach ($vulnerability in $package.vulnerabilities) {
+                  if ($vulnerability.severity -in @('High', 'Critical')) {
+                    $bad += "$($project.name)/$($package.id) $($package.resolvedVersion): $($vulnerability.severity)"
+                  }
+                }
+              }
+              foreach ($package in $framework.transitivePackages) {
+                foreach ($vulnerability in $package.vulnerabilities) {
+                  if ($vulnerability.severity -in @('High', 'Critical')) {
+                    $bad += "$($project.name)/$($package.id) $($package.resolvedVersion): $($vulnerability.severity)"
+                  }
+                }
+              }
+            }
+          }
+          if ($bad.Count -gt 0) {
+            Write-Error "High/Critical vulnerabilities found: $($bad -join '; ')"
+            exit 1
+          }
+          Write-Host "SCA gate passed: 0 Critical / 0 High across all solution projects."
+
+      - name: Upload dependency inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-inventory
+          path: dependency-inventory.txt
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: warn

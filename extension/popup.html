@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gannet Connector</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand">
+        <picture>
+          <source srcset="icons/icon-light-32.png" media="(prefers-color-scheme: light)" />
+          <img class="brand-icon" src="icons/icon32.png" alt="Gannet" width="28" height="28" />
+        </picture>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Gannet</h1>
+            <span id="version-badge" class="version-pill">v1.0.0</span>
+          </div>
+          <div class="tagline">Dives fast. Brings it back.</div>
+          <div class="status-row">
+            <span id="status-dot" class="status-dot status-checking" aria-hidden="true"></span>
+            <span id="status-text" class="status-text">Checking Gannet app…</span>
+          </div>
+        </div>
+      </div>
+      <button id="open-app-btn" class="btn btn-secondary btn-sm" type="button" title="Launch or bring Gannet to front">
+        Open App
+      </button>
+    </header>
+
+    <section class="card capture-card">
+      <div class="card-row">
+        <div class="capture-copy">
+          <div class="section-label">Browser Capture</div>
+          <div id="capture-subtext" class="muted-text">Intercepting links &amp; browser downloads</div>
+        </div>
+        <button id="pause-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle browser capture">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+    </section>
+
+    <div id="feedback-bar" class="feedback" role="status" aria-live="polite" hidden></div>
+
+    <footer class="footer">
+      <button id="cookies-btn" class="link-btn link-amber" type="button" hidden>Enable site cookies</button>
+      <span id="footer-spacer" class="spacer"></span>
+      <button id="refresh-rules-btn" class="link-btn link-muted" type="button">Sync rules</button>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

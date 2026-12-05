@@ -1,0 +1,112 @@
+{
+  "manifest_version": 3,
+  "name": "Gannet Connector",
+  "description": "Dives fast. Brings it back. Automatic download takeover, page media capture, and authenticated handoff to Gannet Download Manager.",
+  "version": "1.0.0",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "downloads",
+    "nativeMessaging",
+    "scripting",
+    "storage",
+    "webRequest"
+  ],
+  "optional_permissions": [
+    "cookies",
+    "tabs"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    },
+    "default_title": "Gannet Connector",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": "Ctrl+Shift+4",
+      "description": "Open Gannet Connector"
+    }
+  },
+  "key": "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAsUdVPakYBIOCdyQ3kcMhqmIw2myFDxuDZCiT3I2IAFyg320TkzWE+jEbvknycjyHnF5weX6hpsGWI56mKaWj8jwb4AXys50SOUO36wptJvhKRnml7J8657UB0mUqEqXsWRhhwUVQTEDmtVWShfjksC6j2y0bdts6LOJ3NmiyFHMhuYUXOg1OCGpfhDpk+oktC+IDDDdl3N/nVTMLoRwp0XtxKI/2MFc3kq8Q/SFjpu+oV9M8BXMDbRoBOOEqa6eTcwv0BCkdFeuWbzO0qFE9K1wk63S5cUvofMafyayd1uwIJCDr3E79hRZZpvF9boyglXexFk2Pug9SPunDGSEVyDLeVU3IbGoq+PZs3ZZ3ab36X8yan7bYXYuIUvuTy/UF+nqDetUnHLfzUrw0uVaRvYTzHTvrZ/qi/JVY3uLl65hBy8Ro25hj73w9/b9D1Y/h4i16Y9S1WQsyvczMyEm7AS2HeaSWxJzHSEes3sqoLhlXewUtFDFW9lTHfmyUT+DJ/b+Qmrv6go6tXiVzgp2Rv/eTcfyJ2ZRw1aI3uChrNTbLfCxo+rwv4fq4aQWvCAlEclzZP/D1CP0hpyHBPvQH7V4XHnvJTCEItcPPhmCP+vGhKcHyBoVq/Ehex/T5VgcUS/97VofruyHNb66Nvt3UubZnrhf7PgFEk7VX/9/0ZakCAwEAAQ==",
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "js": [
+        "special-keys.js",
+        "takeover.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "*://*.whatsapp.com/*",
+        "*://*.whatsapp.net/*",
+        "*://web.whatsapp.com/*"
+      ]
+    },
+    {
+      "js": [
+        "yt_main.js"
+      ],
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://youtu.be/*"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "js": [
+        "webapp_download_main.js"
+      ],
+      "all_frames": true,
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "*://*.whatsapp.com/*",
+        "*://*.whatsapp.net/*",
+        "*://web.whatsapp.com/*"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "js": [
+        "media-policy.js",
+        "media.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "*://*.whatsapp.com/*",
+        "*://*.whatsapp.net/*",
+        "*://web.whatsapp.com/*"
+      ]
+    }
+  ]
+}

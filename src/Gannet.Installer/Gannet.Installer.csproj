@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Gannet.Installer</RootNamespace>
+    <AssemblyName>Gannet.Installer</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.0.1</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>Gannet Download Manager Setup</AssemblyTitle>
+    <Product>Gannet Download Manager</Product>
+    <Company>Gannet</Company>
+    <Description>Gannet Download Manager installer - Dives fast. Brings it back.</Description>
+    <SatelliteResourceLanguages>en;de;es;fr;ru</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Gannet.Installer.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="app-light.ico" />
+    <Resource Include="gannet-logo.png" />
+    <Resource Include="gannet-logo-light.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The end-user build is framework-dependent and gets its payload from the
+         native SetupGannet.exe bootstrap. Only legacy self-contained dev builds
+         embed the zip, and only when explicitly requested. -->
+    <EmbeddedResource Include="payload.zip" Condition="'$(EmbedPayload)' == 'true' AND Exists('payload.zip')" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WP-M5: reuse the hardened Phase 1/6 Core security and transaction code. -->
+    <ProjectReference Include="..\Gannet.Core\Gannet.Core.csproj" />
+  </ItemGroup>
+</Project>

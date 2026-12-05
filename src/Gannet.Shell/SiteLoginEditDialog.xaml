@@ -1,0 +1,67 @@
+<Window x:Class="Gannet.Shell.SiteLoginEditDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.site-login}" Width="420" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Site Login">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.edit-site-login}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Inverted Dark Block for Form -->
+            <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Margin="16,4,16,12">
+                <StackPanel>
+                    <TextBlock Text="{DynamicResource loc.site-host-pattern}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,0,0,4" />
+                    <TextBox x:Name="HostBox" Style="{StaticResource DialogTextBoxStyle}"
+                             ToolTip="{DynamicResource loc.e-g-httpbin-org-example-com-or-server-com-path}" />
+
+                    <TextBlock Text="{DynamicResource loc.username-login}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,4" />
+                    <TextBox x:Name="UserBox" Style="{StaticResource DialogTextBoxStyle}" />
+
+                    <TextBlock Text="{DynamicResource loc.password}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,4" />
+                    <PasswordBox x:Name="PassBox" Style="{StaticResource DialogPasswordBoxStyle}" />
+
+                    <TextBlock Text="{DynamicResource loc.saved-credentials-match-by-url-domain-and-are-passed-via-htt}"
+                               Foreground="{DynamicResource InvertedTextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="84" Margin="0,0,8,0" IsCancel="True" />
+                    <Button Content="{DynamicResource loc.save}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Width="84" IsDefault="True" Click="OnOk" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

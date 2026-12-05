@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- TASK 0.99 / AD-F29-04: direct inbox WinRT toast API needs a Windows 10
+         19041+ TFM. No Microsoft.WindowsAppSDK package, no self-contained flag,
+         no AppxPackage MSBuild tasks (AD-F29-01 superseded by AD-F29-04). -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.1</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>Gannet Download Manager</AssemblyTitle>
+    <Product>Gannet Download Manager</Product>
+    <Company>Gannet</Company>
+    <Description>Gannet Download Manager - Dives fast. Brings it back.</Description>
+    <SatelliteResourceLanguages>en;de;es;fr;ru</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="app-light.ico" />
+    <Resource Include="gannet-logo.png" />
+    <Resource Include="gannet-logo-light.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- TASK 0.71: stage the bundled engine tools into the dev/Release build
+         output so a locally-built Shell always has aria2c.exe beside it. The
+         installer (packaging\build-installer.ps1) stages the same three tools
+         into stage-app; keeping them here too means live RPC readbacks
+         are never blocked by a missing aria2c.exe in bin\Release. Conditioned
+         on existence so a clean checkout without publish_out still builds. -->
+    <Content Include="..\..\publish_out\aria2c.exe" Link="aria2c.exe"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\publish_out\aria2c.exe')" />
+    <Content Include="..\..\publish_out\yt-dlp.exe" Link="yt-dlp.exe"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\publish_out\yt-dlp.exe')" />
+    <Content Include="..\..\publish_out\ffmpeg.exe" Link="ffmpeg.exe"
+             CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\publish_out\ffmpeg.exe')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- In-app changelog: bundled beside the executable so release history is
+         readable offline, with no feed fetch (see ChangelogDigest). -->
+    <Content Include="..\..\CHANGELOG.md" Link="CHANGELOG.md"
+             CopyToOutputDirectory="PreserveNewest" />
+    <!-- Shipped UI language catalogs. Strings.Load reads this folder beside
+         the executable, so an installer only has to carry the output tree. -->
+    <Content Include="..\..\local\*.json" Link="local\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gannet.Core\Gannet.Core.csproj" />
+  </ItemGroup>
+
+
+</Project>

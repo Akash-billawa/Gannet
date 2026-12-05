@@ -1,0 +1,256 @@
+<Window x:Class="Gannet.Shell.GrabberDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.g-site-grabber}" Width="980" Height="640"
+        WindowStartupLocation="CenterOwner" Style="{StaticResource DialogWindowStyle}"
+        Closing="OnClosing" AutomationProperties.Name="{DynamicResource loc.g-site-grabber}">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolVis" />
+    </Window.Resources>
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="52" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{DynamicResource loc.g-site-grabber}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="ProjectTitleText" Margin="10,0,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               MaxWidth="640" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.g-close}"
+                        AutomationProperties.Name="{DynamicResource loc.g-close}">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Actions Toolbar Ribbon -->
+            <Border Grid.Row="1" Background="{DynamicResource ModalCanvasBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}"
+                    BorderThickness="0,0,0,1" SnapsToDevicePixels="True" Padding="14,8">
+                <WrapPanel>
+                    <Button x:Name="ExploreButton" Content="{DynamicResource loc.g-start-exploring}"
+                            Style="{StaticResource DialogPrimaryButtonStyle}" MinWidth="112" Height="30"
+                            Click="OnExplore" AutomationProperties.Name="{DynamicResource loc.g-explore-tip}" />
+                    <Button x:Name="CheckAllButton" Content="{DynamicResource loc.g-check-all}" Margin="8,0,0,0" MinWidth="76" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnCheckAll" AutomationProperties.Name="{DynamicResource loc.g-check-all}" />
+                    <Button x:Name="UncheckAllButton" Content="{DynamicResource loc.g-uncheck-all}" Margin="6,0,0,0" MinWidth="86" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnUncheckAll" AutomationProperties.Name="{DynamicResource loc.g-uncheck-all}" />
+                    <Button x:Name="UpdateAllButton" Content="{DynamicResource loc.g-update-all}" Margin="14,0,0,0" MinWidth="82" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnUpdateAll" AutomationProperties.Name="{DynamicResource loc.g-update-all}"
+                            ToolTip="{DynamicResource loc.g-update-all-tip}" />
+                    <Button x:Name="AddCheckedButton" Content="{DynamicResource loc.g-add-checked}" Margin="14,0,0,0"
+                            MinWidth="140" Height="30" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnAddChecked" AutomationProperties.Name="{DynamicResource loc.g-add-checked}" />
+                    <Button x:Name="DownloadCheckedButton" Content="{DynamicResource loc.g-download-checked}" Margin="8,0,0,0"
+                            MinWidth="126" Height="30" Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Click="OnDownloadChecked" AutomationProperties.Name="{DynamicResource loc.g-download-checked}" />
+                    <Button x:Name="StatisticsButton" Content="{DynamicResource loc.g-statistics}" Margin="8,0,0,0" MinWidth="86" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnStatistics" AutomationProperties.Name="{DynamicResource loc.g-statistics}" />
+                    <Button x:Name="ScheduleButton" Content="{DynamicResource loc.g-schedule}" Margin="8,0,0,0" MinWidth="86" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnSchedule" AutomationProperties.Name="{DynamicResource loc.g-schedule}"
+                            ToolTip="{DynamicResource loc.gs-schedule-project}" />
+                    <Button x:Name="ListToggle" Content="{DynamicResource loc.g-list}" Margin="16,0,0,0" MinWidth="72" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnListMode" AutomationProperties.Name="{DynamicResource loc.g-list}"
+                            ToolTip="{DynamicResource loc.g-list-tip}" />
+                    <Button x:Name="ThumbnailsToggle" Content="{DynamicResource loc.g-thumbnails}" Margin="6,0,0,0" MinWidth="104" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnThumbnailsMode" AutomationProperties.Name="{DynamicResource loc.g-thumbnails}"
+                            ToolTip="{DynamicResource loc.g-thumbnails-tip}" />
+                </WrapPanel>
+            </Border>
+
+            <!-- Site tree + file list in Inverted High-Contrast Blocks -->
+            <Grid Grid.Row="2" Margin="14,10,14,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="290" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Site Structure Tree -->
+                <Border Grid.Column="0" Style="{StaticResource InvertedCardStyle}" Padding="6">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="{DynamicResource loc.g-site-structure}" FontSize="10.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource InvertedTextMutedBrush}" Margin="8,4,0,6" />
+                        <TreeView x:Name="PageTree" Grid.Row="1" Background="Transparent"
+                                  BorderThickness="0" Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                  AutomationProperties.Name="{DynamicResource loc.gw-explored-pages}">
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <TextBlock Text="{Binding Label}" FontSize="12"
+                                               Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                               ToolTip="{Binding Url}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="236" />
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="{x:Type TreeViewItem}">
+                                    <Setter Property="Foreground" Value="{DynamicResource InvertedTextSecondaryBrush}" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="IsExpanded" Value="True" />
+                                    <Setter Property="Padding" Value="2" />
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                        </TreeView>
+                    </Grid>
+                </Border>
+
+                <!-- Right: Explored Files Table -->
+                <Border Grid.Column="2" Style="{StaticResource InvertedCardStyle}" Padding="4">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ListView x:Name="FilesList" Background="Transparent" BorderThickness="0"
+                                  Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                  SelectionMode="Extended" SelectionChanged="OnFileSelectionChanged"
+                                  AutomationProperties.Name="{DynamicResource loc.g-col-file}">
+                            <ListView.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{DynamicResource loc.g-copy-url}" Click="OnCopyFileUrl" />
+                                    <MenuItem Header="{DynamicResource loc.g-copy-local-path}" Click="OnCopyLocalPath" />
+                                </ContextMenu>
+                            </ListView.ContextMenu>
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Width="34">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          Click="OnFileCheckClick" HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          AutomationProperties.Name="{Binding Name}" />
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="{DynamicResource loc.g-col-file}" Width="250"
+                                                    DisplayMemberBinding="{Binding Name}" />
+                                    <GridViewColumn Header="{DynamicResource loc.g-col-type}" Width="105"
+                                                    DisplayMemberBinding="{Binding TypeText}" />
+                                    <GridViewColumn Header="{DynamicResource loc.g-col-size}" Width="90"
+                                                    DisplayMemberBinding="{Binding SizeText}" />
+                                    <GridViewColumn Header="{DynamicResource loc.g-col-local-path}" Width="230"
+                                                    DisplayMemberBinding="{Binding LocalPath}" />
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+
+                        <!-- Thumbnails Panel -->
+                        <ScrollViewer x:Name="ThumbPanel" Visibility="Collapsed"
+                                      Background="Transparent" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ListBox x:Name="ThumbList" Background="Transparent" BorderThickness="0"
+                                     Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                     SelectionMode="Extended" SelectionChanged="OnFileSelectionChanged"
+                                     AutomationProperties.Name="{DynamicResource loc.g-thumbnails}">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="140" Margin="6" Padding="6"
+                                                Background="{DynamicResource InvertedSectionBrush}"
+                                                BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                                BorderThickness="1" CornerRadius="6"
+                                                SnapsToDevicePixels="True">
+                                            <StackPanel>
+                                                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          Click="OnFileCheckClick" HorizontalAlignment="Left"
+                                                          Content="{Binding Name}"
+                                                          ToolTip="{Binding Url}"
+                                                          AutomationProperties.Name="{Binding Name}" />
+                                                <Border Width="126" Height="94" Margin="0,4,0,0"
+                                                        Background="{DynamicResource InvertedCardBrush}"
+                                                        BorderBrush="{DynamicResource InvertedCardBorderBrush}"
+                                                        BorderThickness="1" CornerRadius="4">
+                                                    <Grid>
+                                                        <Image Source="{Binding ThumbnailImage}"
+                                                               Stretch="Uniform" />
+                                                        <TextBlock Text="{Binding ThumbnailHint}"
+                                                                   Style="{StaticResource DialogHelperTextStyle}"
+                                                                   TextAlignment="Center" TextWrapping="Wrap"
+                                                                   Margin="4" VerticalAlignment="Center"
+                                                                   Visibility="{Binding HasThumbnail, Converter={StaticResource BoolVis}, ConverterParameter=invert}" />
+                                                    </Grid>
+                                                </Border>
+                                                <TextBlock Text="{Binding SizeText}" FontSize="10.5"
+                                                           Margin="0,4,0,0"
+                                                           Foreground="{DynamicResource InvertedTextMutedBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </ScrollViewer>
+
+                        <TextBlock x:Name="EmptyHint" Grid.Row="1" Visibility="Collapsed"
+                                   Style="{StaticResource DialogHelperTextStyle}"
+                                   Text="{DynamicResource loc.g-no-files-yet}"
+                                   Margin="6,8,6,6" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Status Footer -->
+            <Border Grid.Row="3" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}"
+                    BorderThickness="0,1,0,0" CornerRadius="0,0,18,18" SnapsToDevicePixels="True">
+                <Grid Margin="16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock x:Name="StatusLine" FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{DynamicResource loc.g-choose-start-explore}" />
+                        <TextBlock x:Name="SummaryText" FontSize="11"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,14,0"
+                               Text="{DynamicResource loc.g-results-autosave}" />
+                    <Button Grid.Column="2" Content="{DynamicResource loc.g-close}" MinWidth="80" Height="30"
+                            Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Click="OnClose" IsCancel="True" AutomationProperties.Name="{DynamicResource loc.g-close-grabber}" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

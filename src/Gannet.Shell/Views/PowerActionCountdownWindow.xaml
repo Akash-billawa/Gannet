@@ -1,0 +1,63 @@
+<Window x:Class="Gannet.Shell.Views.PowerActionCountdownWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gannet" Width="420" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        Style="{DynamicResource DialogWindowStyle}">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="Gannet" Style="{DynamicResource DialogTitleTextStyle}"
+                           Margin="16,0,44,0" TextTrimming="CharacterEllipsis" />
+                <Button Style="{DynamicResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" Click="Cancel_Click" ToolTip="Close"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Body -->
+            <Border Grid.Row="1" Style="{DynamicResource InvertedCardStyle}" Margin="16,4,16,12" Padding="18">
+                <StackPanel>
+                    <TextBlock x:Name="ActionText" FontSize="14.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource InvertedTextPrimaryBrush}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Assertive"
+                               AutomationProperties.Name="Power action countdown" />
+                    <ProgressBar x:Name="CountdownBar" Height="10" Margin="0,14,0,0"
+                                 Minimum="0" Maximum="60" Value="60"
+                                 Foreground="{DynamicResource AmberBrush}"
+                                 Background="{DynamicResource InvertedSectionBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="ProceedButton" Content="Proceed Now" Width="120" Margin="0,0,10,0"
+                            Style="{DynamicResource DialogSecondaryButtonStyle}"
+                            Click="Proceed_Click" AutomationProperties.Name="Proceed with the power action now" />
+                    <Button x:Name="CancelButton" Content="Cancel" Width="120" IsDefault="True" IsCancel="True"
+                            Style="{DynamicResource DialogPrimaryButtonStyle}"
+                            Click="Cancel_Click" AutomationProperties.Name="Cancel the pending power action" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

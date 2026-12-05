@@ -1,0 +1,142 @@
+<Window x:Class="Gannet.Shell.Views.SeedingPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Intelligent Seeding (F16)" Height="600" Width="920"
+        WindowStartupLocation="CenterOwner" Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="Intelligent Seeding">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Path Data="M 12,2 L 4.5,20.29 L 5.21,21 L 12,18 L 18.79,21 L 19.5,20.29 L 12,2 Z"
+                          Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="0.6" Fill="{DynamicResource TextSecondaryBrush}"
+                          Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" />
+                    <TextBlock Text="{DynamicResource loc.intelligent-seeding-goals-f16}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Main Body -->
+            <Grid Grid.Row="1" Margin="16,4,16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Inverted Header Banner -->
+                <Border Grid.Row="0" Style="{StaticResource InvertedSectionStyle}" Margin="0,0,0,10">
+                    <TextBlock Text="{DynamicResource loc.seed-goals-are-local-only-tracker-reported-ratio-telemetry-a}"
+                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" FontSize="11.5" />
+                </Border>
+
+                <!-- Inverted DataGrid Card -->
+                <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Padding="6">
+                    <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="Transparent"
+                              RowBackground="{DynamicResource InvertedSectionBrush}"
+                              AlternatingRowBackground="{DynamicResource InvertedCardBrush}"
+                              Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                              GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="{DynamicResource InvertedSectionBorderBrush}"
+                              HeadersVisibility="Column"
+                              FontFamily="{DynamicResource MonoFontFamily}" FontSize="11.5"
+                              BorderThickness="0"
+                              AutomationProperties.AutomationId="SeedingGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="{DynamicResource loc.mode-torrent}" Binding="{Binding ReaadmId}" Width="120" />
+                            <DataGridTextColumn Header="{DynamicResource loc.infohash}" Binding="{Binding InfohashShort}" Width="100" />
+                            <DataGridTextColumn Header="{DynamicResource loc.mode-2}" Binding="{Binding Mode}" Width="110" />
+                            <DataGridTextColumn Header="{DynamicResource loc.goal}" Binding="{Binding Goal}" Width="150" />
+                            <DataGridTextColumn Header="{DynamicResource loc.local-ratio}" Binding="{Binding LocalRatio}" Width="110" />
+                            <DataGridTextColumn Header="{DynamicResource loc.source}" Binding="{Binding Source}" Width="110" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <!-- Inverted Command Card for Goal Setting -->
+                <Border Grid.Row="2" Style="{StaticResource InvertedSectionStyle}" Margin="0,10,0,0" Padding="10">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{DynamicResource loc.torrent-2}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox x:Name="TorrentBox" Width="120" Height="28" Style="{StaticResource DialogTextBoxStyle}"
+                                 AutomationProperties.AutomationId="SeedTorrentBox" />
+
+                        <TextBlock Text="{DynamicResource loc.mode}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                        <ComboBox x:Name="ModeCombo" Width="120" Height="28" Style="{StaticResource DialogComboBoxStyle}"
+                                  SelectedIndex="0" AutomationProperties.AutomationId="SeedModeCombo">
+                            <ComboBoxItem Content="{DynamicResource loc.ratio}" />
+                            <ComboBoxItem Content="{DynamicResource loc.time}" />
+                            <ComboBoxItem Content="{DynamicResource loc.ratioortime}" />
+                            <ComboBoxItem Content="{DynamicResource loc.untilistop}" />
+                        </ComboBox>
+
+                        <TextBlock Text="{DynamicResource loc.ratio-2}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                        <TextBox x:Name="RatioBox" Width="54" Height="28" Style="{StaticResource DialogMonoInputStyle}"
+                                 TextAlignment="Center" AutomationProperties.AutomationId="SeedRatioBox" />
+
+                        <TextBlock Text="{DynamicResource loc.mins}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                        <TextBox x:Name="TimeBox" Width="54" Height="28" Style="{StaticResource DialogMonoInputStyle}"
+                                 TextAlignment="Center" AutomationProperties.AutomationId="SeedTimeBox" />
+
+                        <Button Content="{DynamicResource loc.set-goal}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Height="28" Padding="14,0" Margin="14,0,0,0" Click="OnSetGoal"
+                                AutomationProperties.AutomationId="SeedSetGoalBtn" />
+                        <CheckBox x:Name="UnverifiedCheck" Content="bt-seed-unverified" Margin="16,0,0,0"
+                                  Click="OnUnverifiedChanged" AutomationProperties.AutomationId="SeedUnverifiedCheck"
+                                  Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Feedback & Warning -->
+                <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                    <TextBlock x:Name="WarningText" Foreground="{DynamicResource AmberBrush}" TextWrapping="Wrap"
+                               FontSize="11.5" AutomationProperties.AutomationId="SeedWarning" />
+                    <TextBlock x:Name="StatusText" Foreground="{DynamicResource TextMutedBrush}"
+                               FontFamily="{DynamicResource MonoFontFamily}" FontSize="11" Margin="0,2,0,0"
+                               AutomationProperties.AutomationId="SeedStatus" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.pause-seed}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="12,0" Click="OnPause" AutomationProperties.AutomationId="SeedPauseBtn" />
+                    <Button Content="{DynamicResource loc.resume-seed}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnResume" AutomationProperties.AutomationId="SeedResumeBtn" />
+                    <Button Content="{DynamicResource loc.force-stop}" Style="{StaticResource DangerButtonStyle}"
+                            Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnStop" AutomationProperties.AutomationId="SeedStopBtn" />
+                    <Button Content="{DynamicResource loc.evaluate}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnEvaluate" AutomationProperties.AutomationId="SeedEvaluateBtn" />
+                    <Button Content="{DynamicResource loc.refresh}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnRefresh" />
+                    <Button Content="{DynamicResource loc.close}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Height="30" Padding="12,0" Margin="8,0,0,0" Click="OnClose" IsCancel="True" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
