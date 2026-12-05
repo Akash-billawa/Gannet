@@ -22,11 +22,11 @@ public sealed class TorrentPayloadEndToEndTests
         return bytes;
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task CompletePayloadAlreadyAtTarget_SucceedsViaIntegrityCheck()
     {
         var aria2c = FindAria2c();
-        if (aria2c is null) return; // aria2c not available in this environment
+        if (aria2c is null) throw Xunit.Sdk.SkipException.ForSkip("aria2c not available in this environment.");
 
         var dir = NewTempDir();
         try
@@ -45,17 +45,17 @@ public sealed class TorrentPayloadEndToEndTests
 
             Assert.True(result.Completed, result.Error);
             Assert.Equal(PayloadBytesLength, result.WrittenBytes);
-            Assert.Equal(PayloadBytes(), await File.ReadAllBytesAsync(target));
+            Assert.Equal(PayloadBytes(), await ReadAllBytesWhenFreeAsync(target));
             Assert.False(File.Exists(target + ".aria2"), ".aria2 control file must be removed for a verified complete payload");
         }
         finally { Cleanup(dir); }
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task DescriptorBytesAtPayloadTarget_NeverReportedComplete_AndNeverOverwritten()
     {
         var aria2c = FindAria2c();
-        if (aria2c is null) return;
+        if (aria2c is null) throw Xunit.Sdk.SkipException.ForSkip("aria2c not available in this environment.");
 
         var dir = NewTempDir();
         try
@@ -80,16 +80,16 @@ public sealed class TorrentPayloadEndToEndTests
             // until the token cancels ("Cancelled."). Both outcomes satisfy
             // the safety invariants asserted below.
             // The descriptor bytes must NOT be silently overwritten nor extended.
-            Assert.Equal(descriptorBytes, await File.ReadAllBytesAsync(target));
+            Assert.Equal(descriptorBytes, await ReadAllBytesWhenFreeAsync(target));
         }
         finally { Cleanup(dir); }
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task MissingPayload_WithNoReachableSwarm_DoesNotReportComplete()
     {
         var aria2c = FindAria2c();
-        if (aria2c is null) return;
+        if (aria2c is null) throw Xunit.Sdk.SkipException.ForSkip("aria2c not available in this environment.");
 
         var dir = NewTempDir();
         try
@@ -112,11 +112,11 @@ public sealed class TorrentPayloadEndToEndTests
     // exit 13 while aria2 re-saves that descriptor. With --follow-torrent=mem
     // the descriptor is never written, so a stale side file cannot block a
     // re-run deterministically.
-    [Fact]
+    [SkippableFact]
     public async Task PreExistingDescriptorSideFile_ResumeDoesNotDieWithExit13()
     {
         var aria2c = FindAria2c();
-        if (aria2c is null) return; // aria2c not available in this environment
+        if (aria2c is null) throw Xunit.Sdk.SkipException.ForSkip("aria2c not available in this environment.");
 
         var descriptor = BuildDescriptor();
 
@@ -170,11 +170,11 @@ public sealed class TorrentPayloadEndToEndTests
         return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task TruncatedCompletePayloadAtTarget_WithNoSwarm_DoesNotReportComplete()
     {
         var aria2c = FindAria2c();
-        if (aria2c is null) return;
+        if (aria2c is null) throw Xunit.Sdk.SkipException.ForSkip("aria2c not available in this environment.");
 
         var dir = NewTempDir();
         try
@@ -215,6 +215,20 @@ public sealed class TorrentPayloadEndToEndTests
             try { if (File.Exists(candidate)) return candidate; } catch { }
         }
         return null;
+    }
+
+    private static async Task<byte[]> ReadAllBytesWhenFreeAsync(string path)
+    {
+        // aria2c may still be shutting down after cancellation and hold the
+        // payload file briefly; wait for the sharing lock to clear.
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await File.ReadAllBytesAsync(path); }
+            catch (IOException) when (attempt < 100)
+            {
+                await Task.Delay(100);
+            }
+        }
     }
 
     private static string NewTempDir()
