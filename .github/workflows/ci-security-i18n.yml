@@ -125,7 +125,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Setup Flutter
-        uses: subosito/flutter-action@82856b070249ac36d5a0f88c47cacf0c70f82fa8 # v2.24.0
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: '3.41.4'
           channel: 'stable'
