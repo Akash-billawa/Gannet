@@ -1,10 +1,10 @@
 # Privacy policy — Gannet
 
-**Effective:** 2026-11-28 · **Version:** 0.5.11
+**Effective:** 2026-11-28 · **Release:** v0.5.11 (latest published); source version 1.0.1 (unreleased)
 
 This policy describes what the Gannet desktop app and its browser connector do
 with data. It applies to the installer published at
-`github.com/Akash-billawa/gannet-downloads` and to the Gannet Connector extension.
+`github.com/Akash-billawa/Gannet` and to the Gannet Connector extension.
 
 ## Short version
 

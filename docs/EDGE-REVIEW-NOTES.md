@@ -8,7 +8,7 @@ path, a reviewer needs the desktop app installed as well as the extension.
 ## Test setup
 
 1. Download and run the desktop app:
-   `https://github.com/Akash-billawa/gannet-downloads/releases/latest/download/SetupGannet.exe`
+   `https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe`
    (SHA-256 is published in
    [`checksums/SHA-256SUMS-v0.5.11.txt`](../checksums/SHA-256SUMS-v0.5.11.txt)).
    Installation is per-user and needs no administrator rights.

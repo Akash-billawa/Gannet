@@ -1,18 +1,33 @@
+<p align="center">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="src/Gannet.Shell/gannet-logo.png"><img alt="Gannet logo" src="src/Gannet.Shell/gannet-logo-light.png" width="140"></picture>
+
 # Gannet Download Manager
 
 **Dives fast. Brings it back.**
 
-Gannet is a Windows download manager with browser integration, media downloading
-and BitTorrent support. It runs per user, needs no administrator rights, has no
-account and sends no telemetry.
+Gannet is a Windows download manager with browser integration, media downloading and BitTorrent support.
 
-- **Product name:** Gannet Download Manager
-- **Application identifier:** `gannet`
-- **Desktop platform:** Windows 10 (build 19041 or later) and Windows 11, x64
-- **Desktop runtime:** .NET 8
-- **License:** GPL-3.0
+[![Download](https://img.shields.io/badge/Download_latest_release-5A6068?style=for-the-badge)](https://github.com/Akash-billawa/Gannet/releases/latest)
 
 [![Windows build and test](https://github.com/Akash-billawa/Gannet/actions/workflows/ci-security-i18n.yml/badge.svg)](https://github.com/Akash-billawa/Gannet/actions/workflows/ci-security-i18n.yml)
+![Release](https://img.shields.io/github/v/release/Akash-billawa/Gannet)
+![License](https://img.shields.io/badge/license-GPL--3.0-blue)
+![Platform](https://img.shields.io/badge/platform-Windows_10%2F11-lightgrey)
+
+</p>
+
+## Screenshots
+
+The source repository does not bundle screenshots. Real screenshots captured on Windows will be added here.
+
+## Key benefits
+
+- **Per-user and private:** runs per user, needs no administrator rights, has no account and sends no telemetry.
+- **Resilient HTTP/HTTPS downloads:** segmented transfers with resume, HTTP/2 preference, mirrors, rate limits, hourly quotas and a crash-safe JSON journal.
+- **Media and BitTorrent support:** DASH/HLS manifest downloading and muxing, optional `yt-dlp` integration, and BitTorrent through a bundled aria2 engine.
+- **Browser integration:** Chromium MV3 and Firefox connectors with automatic download takeover, a page media panel and cookie/header handoff.
+- **Safe defaults:** DPAPI-protected secrets at rest, loopback-only engine RPC with a per-session secret, redirect and path guards, and Mark-of-the-Web handling.
 
 ## Features
 
@@ -36,7 +51,28 @@ account and sends no telemetry.
   with a per-session secret, redirect and path guards, and Mark-of-the-Web
   handling.
 
-## Supported platforms
+## Download and installation
+
+The latest published release is **v0.5.11**. The current source tree is
+version **1.0.1** (unreleased); the next release will be published from this source.
+Downloads are published as releases on this repository.
+
+| File | Purpose |
+| --- | --- |
+| [`SetupGannet.exe`](https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 8 Desktop runtime, download tools, browser connector) |
+| [`Gannet-Connector-Chrome-v0.5.11.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v0.5.11.zip) | Chromium MV3 extension package |
+| [`Gannet-Connector-Firefox-v0.5.11.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v0.5.11.zip) | Firefox extension package |
+
+Version-pinned files are on the
+[v0.5.11 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v0.5.11).
+SHA-256 checksums are published in
+[`checksums/SHA-256SUMS-v0.5.11.txt`](checksums/SHA-256SUMS-v0.5.11.txt).
+
+Installation is per-user and does not require elevation. The installer keeps
+downloads, the journal and settings under `%LOCALAPPDATA%\Gannet` across
+reinstalls.
+
+### Supported platforms
 
 | Surface | Support |
 | --- | --- |
@@ -46,119 +82,6 @@ account and sends no telemetry.
 
 The desktop app is Windows-only. The `Gannet.Core` library targets `net8.0`, but
 the shell, installer and browser host are Windows components.
-
-## Screenshots
-
-The source repository does not bundle screenshots.
-
-## Architecture overview
-
-Gannet is one long-lived desktop application. The download engine, torrent
-subsystems, policies and stores live in `Gannet.Core`; the WPF shell is the
-presentation layer; `Gannet.Host` is the stdio native-messaging bridge used by
-the browser connector.
-
-| Project | Target | Role |
-| --- | --- | --- |
-| `Gannet.Core` | `net8.0` | Engine, models, policies, persistence, protocols, torrent logic |
-| `Gannet.Core.Tests` | `net8.0` | Unit and integration tests, loopback servers, crash harness |
-| `Gannet.Harness` | `net8.0` | Test servers and child-process crash/resume harness |
-| `Gannet.Shell` | `net8.0-windows10.0.19041.0` | WPF desktop application |
-| `Gannet.Host` | `net8.0` | Native messaging host for the browser connector |
-| `Gannet.Installer` | `net8.0-windows` | Per-user installer |
-| `Gannet.Installer.Tests` | `net8.0-windows` | Installer transaction and rollback tests |
-| `Gannet.Shell.Tests` | `net8.0-windows10.0.19041.0` | Shell wiring, update and UX tests |
-
-Component flow:
-
-```text
-Browser connector  <-- native messaging (stdio) -->  Gannet.Host
-                                                         |
-                                                   named pipe
-                                                         |
-                                                    Gannet.Shell
-                                                         |
-                                        +----------------+----------------+
-                                        |                                 |
-                                 Gannet.Core engine              aria2 (loopback JSON-RPC)
-```
-
-## Repository structure
-
-```text
-Gannet/
-├── src/                  Windows application, tests and harness
-├── extension/            Chromium/Firefox connector source and tests
-├── android-app/          Flutter Android app source and tests
-├── docs/                 Architecture, install and integration documentation
-├── local/                UI language catalogs (en, es, de, fr, ru)
-├── packaging/            Installer, runtime provisioning and native launcher
-├── scripts/              Developer and soak-test scripts
-├── sample-site/          Local HTML fixture
-├── tools/                UI verification scripts
-├── .github/workflows/    Windows CI and security gates
-├── Gannet.sln
-├── CHANGELOG.md
-├── LICENSE
-├── README.md
-└── THIRD-PARTY-NOTICES.md
-```
-
-## Prerequisites
-
-- Windows 10 build 19041+ or Windows 11, x64
-- .NET 8 SDK (8.0.x)
-- PowerShell 7 (`pwsh`) for the build and packaging scripts
-- Node.js 20 or later for the browser-extension tests
-- Optional, for `android-app/`: Flutter 3.41+ and an Android SDK
-- Optional, for a full installer build: LLVM `clang` and `lld-link`, the Windows
-  10/11 SDK (`rc.exe`, `windows.h`), and the tool binaries listed below
-
-Build-time .NET 8 requirement is separate from the runtime that the installer
-bundles.
-
-## Build
-
-```powershell
-dotnet restore .\Gannet.sln
-dotnet build .\Gannet.sln -c Release --no-restore
-```
-
-The desktop executable is written to:
-
-```text
-src\Gannet.Shell\bin\Release\net8.0-windows10.0.19041.0\Gannet.Shell.exe
-```
-
-The shell loads the bundled UI catalogs from `local\` and the in-app changelog
-from `CHANGELOG.md`; both are copied beside the executable by the build.
-
-## Test
-
-Run the full .NET suite sequentially from the repository root:
-
-```powershell
-dotnet test .\Gannet.sln -c Release --no-build --no-restore -m:1
-```
-
-Run the browser-extension tests:
-
-```powershell
-node --test "extension/*.test.mjs"
-```
-
-The suite contains unit, integration, loopback-server, installer and shell
-tests. A small number of soak and final-soak tests are opt-in and are skipped in
-a normal run. Run the full suite before opening a pull request.
-
-The Flutter app has its own tests:
-
-```powershell
-cd android-app
-flutter pub get
-flutter analyze
-flutter test
-```
 
 ## Browser extension installation
 
@@ -208,54 +131,83 @@ flutter build apk --debug
 Its limitations (in-memory history, no background downloads) are documented in
 [`android-app/README.md`](android-app/README.md).
 
-## Installer build
-
-The end-user installer is assembled by:
-
-```powershell
-pwsh .\packaging\build-installer.ps1
-```
-
-The script publishes the shell, host and installer, stages the .NET 8 desktop
-runtime, adds the native launchers, and writes `dist\SetupGannet.exe`. It
-requires `clang`/`lld-link` and the Windows SDK, and it expects
-`publish_out\aria2c.exe`, `publish_out\yt-dlp.exe` and `publish_out\ffmpeg.exe`
-to be present. Those binaries are third-party downloads and are not tracked in
-this repository; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and
-[`docs/INSTALL.md`](docs/INSTALL.md).
-
-## Download and installation
-
-The latest tagged binary release is **v0.5.11**. The current source tree carries
-version metadata **1.0.1**; the next release will be published from this source.
-Download links use the historical `gannet-downloads` repository name, which
-GitHub redirects to this repository.
-
-| File | Purpose |
-| --- | --- |
-| [`SetupGannet.exe`](https://github.com/Akash-billawa/gannet-downloads/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 8 Desktop runtime, download tools, browser connector) |
-| [`Gannet-Connector-Chrome-v0.5.11.zip`](https://github.com/Akash-billawa/gannet-downloads/releases/latest/download/Gannet-Connector-Chrome-v0.5.11.zip) | Chromium MV3 extension package |
-| [`Gannet-Connector-Firefox-v0.5.11.zip`](https://github.com/Akash-billawa/gannet-downloads/releases/latest/download/Gannet-Connector-Firefox-v0.5.11.zip) | Firefox extension package |
-
-Version-pinned files are on the
-[v0.5.11 release page](https://github.com/Akash-billawa/gannet-downloads/releases/tag/v0.5.11).
-SHA-256 checksums are published in
-[`checksums/SHA-256SUMS-v0.5.11.txt`](checksums/SHA-256SUMS-v0.5.11.txt).
-
-Installation is per-user and does not require elevation. The installer keeps
-downloads, the journal and settings under `%LOCALAPPDATA%\Gannet` across
-reinstalls.
-
-## Privacy
+## Privacy and security
 
 Gannet has no account, no advertising, no analytics and no operator-run
 telemetry endpoint. Settings, the queue, the journal and logs stay on the local
 machine. See [`PRIVACY.md`](PRIVACY.md).
 
-## Security reporting
-
 Do not open a public issue for a vulnerability. See
 [`SECURITY.md`](SECURITY.md).
+
+## Architecture overview
+
+Gannet is one long-lived desktop application. The download engine, torrent
+subsystems, policies and stores live in `Gannet.Core`; the WPF shell is the
+presentation layer; `Gannet.Host` is the stdio native-messaging bridge used by
+the browser connector.
+
+| Project | Target | Role |
+| --- | --- | --- |
+| `Gannet.Core` | `net8.0` | Engine, models, policies, persistence, protocols, torrent logic |
+| `Gannet.Core.Tests` | `net8.0` | Unit and integration tests, loopback servers, crash harness |
+| `Gannet.Harness` | `net8.0` | Test servers and child-process crash/resume harness |
+| `Gannet.Shell` | `net8.0-windows10.0.19041.0` | WPF desktop application |
+| `Gannet.Host` | `net8.0` | Native messaging host for the browser connector |
+| `Gannet.Installer` | `net8.0-windows` | Per-user installer |
+| `Gannet.Installer.Tests` | `net8.0-windows` | Installer transaction and rollback tests |
+| `Gannet.Shell.Tests` | `net8.0-windows10.0.19041.0` | Shell wiring, update and UX tests |
+
+Component flow:
+
+```text
+Browser connector  <-- native messaging (stdio) -->  Gannet.Host
+                                                         |
+                                                   named pipe
+                                                         |
+                                                    Gannet.Shell
+                                                         |
+                                        +----------------+----------------+
+                                        |                                 |
+                                 Gannet.Core engine              aria2 (loopback JSON-RPC)
+```
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full architecture guide and diagram.
+
+## Repository structure
+
+```text
+Gannet/
+├── src/                  Windows application, tests and harness
+├── extension/            Chromium/Firefox connector source and tests
+├── android-app/          Flutter Android app source and tests
+├── docs/                 Architecture, install and integration documentation
+├── local/                UI language catalogs (en, es, de, fr, ru)
+├── packaging/            Installer, runtime provisioning and native launcher
+├── scripts/              Developer and soak-test scripts
+├── sample-site/          Local HTML fixture
+├── tools/                UI verification scripts
+├── .github/workflows/    Windows CI and security gates
+├── Gannet.sln
+├── CHANGELOG.md
+├── LICENSE
+├── README.md
+└── THIRD-PARTY-NOTICES.md
+```
+
+## Build and develop
+
+Prerequisites, build commands, test execution, and installer packaging
+instructions are in the [Developer guide](docs/DEVELOPING.md).
+
+For end-user installation and SHA-256 verification steps, see
+[docs/INSTALL.md](docs/INSTALL.md).
+
+## Support
+
+- Bug reports and feature requests: [GitHub Issues](https://github.com/Akash-billawa/Gannet/issues)
+- Security vulnerability reports: [`SECURITY.md`](SECURITY.md)
+- Privacy questions: [`PRIVACY.md`](PRIVACY.md)
 
 ## Contributing
 
@@ -295,5 +247,5 @@ Copyright (C) 2026 the Gannet authors.
 ## Links
 
 - Repository: https://github.com/Akash-billawa/Gannet
-- Releases: https://github.com/Akash-billawa/gannet-downloads/releases
+- Releases: https://github.com/Akash-billawa/Gannet/releases
 - Issues: https://github.com/Akash-billawa/Gannet/issues

@@ -19,12 +19,12 @@ up, with support for authenticated sessions and segmented downloads. A media
 panel lets you send detected video and audio streams to Gannet.
 
 The extension works only together with the free Gannet desktop app, available
-from https://github.com/Akash-billawa/gannet-downloads/releases/latest/download/SetupGannet.exe. Installation is per-user and does not require
+from https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe. Installation is per-user and does not require
 administrator rights. See the store listing's support link for installation and
 reviewer instructions.
 
 Gannet requires no account and sends no telemetry. Download queue, settings and
-the journal stay on your machine. See https://github.com/Akash-billawa/gannet-downloads/blob/main/PRIVACY.md.
+the journal stay on your machine. See https://github.com/Akash-billawa/Gannet/blob/main/PRIVACY.md.
 
 ## Suggested category
 
@@ -32,9 +32,9 @@ Productivity (Edge/Chrome) · Productivity / Download managers (AMO)
 
 ## URLs
 
-- Privacy policy: `https://github.com/Akash-billawa/gannet-downloads/blob/main/PRIVACY.md`
-- Support / website: `https://github.com/Akash-billawa/gannet-downloads`
-- Desktop app download: `https://github.com/Akash-billawa/gannet-downloads/releases/latest/download/SetupGannet.exe`
+- Privacy policy: `https://github.com/Akash-billawa/Gannet/blob/main/PRIVACY.md`
+- Support / website: `https://github.com/Akash-billawa/Gannet`
+- Desktop app download: `https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe`
 
 ## Screenshots
 

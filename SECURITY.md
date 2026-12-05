@@ -18,6 +18,8 @@ Do **not** open a public issue for a security problem. Email
 - reproduction steps or a proof of concept;
 - any suggested fix.
 
+Alternatively, if private vulnerability reporting is enabled on this repository, you may report through GitHub's private vulnerability reporting instead of email.
+
 You will receive an acknowledgement when the report is triaged. Please allow
 time for a fix and coordinated disclosure before publishing details. Redact live
 credentials, personal data and third-party data from reports.

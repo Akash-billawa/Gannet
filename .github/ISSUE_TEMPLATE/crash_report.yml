@@ -1,0 +1,48 @@
+name: Crash report
+description: Report a crash or hang, with the details from the app when available
+title: "crash: "
+labels: ["crash"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If Gannet itself generated a crash report and opened a prefilled issue for you, prefer that link — it carries the same details. Please redact credentials, cookies, tokenised URLs and personal paths before pasting logs.
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: One line describing the crash (what you were doing when it happened).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: input
+    id: gannet-version
+    attributes:
+      label: Gannet version
+      description: Latest published release (for example 0.5.11) or your source version if you built it yourself.
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2 (build 26100)"
+    validations:
+      required: true
+  - type: textarea
+    id: crash-details
+    attributes:
+      label: Crash details / log output (optional)
+      description: Paste the crash report text or relevant logs. Redact credentials, cookies, tokenised URLs and personal paths. Never attach keys, tokens or databases.
+      render: text

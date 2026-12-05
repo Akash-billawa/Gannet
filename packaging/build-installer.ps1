@@ -117,6 +117,10 @@ $notices = @(
   'Source: https://github.com/aria2/aria2/releases'
 )
 Set-Content -Path (Join-Path $stageApp 'THIRD-PARTY-NOTICES.txt') -Value $notices -Encoding utf8
+$licenseDir = Join-Path $toolRoot 'licenses'
+if (Test-Path $licenseDir) {
+  Copy-Item (Join-Path $licenseDir '*.txt') $stageApp -ErrorAction SilentlyContinue
+}
 
 Write-Host '= 1c = stage ONE shared .NET 8 Desktop Runtime'
 $dotnetRoot = Split-Path (Get-Command dotnet).Source -Parent

@@ -7,7 +7,20 @@ semantic versioning.
 This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**.
 
-## [1.0.1] — published Edge connector (2026-12-05)
+## [Unreleased]
+
+- Opt-in update check against a user-configured static release feed (the
+  public feed address is not published yet; see documentation).
+- Added: F25 reactive SOFT emergency-brake contributor `watchdog.f25` (C1), driven by the real background
+  engine poll completion. Connection pressure lowers only `-j`; speed caps are never throttled.
+- Added: PANEL-WATCHDOG (status badge with coverage scope, level/binding, signal table, over-subscription
+  advisory, C1 click-through, honest-limits text).
+- Added: `watchdog.signal_restored` journal event (pending AD-84-02 ratification) so protection regained is
+  auditable, not only protection lost.
+- Fixed: C1 concurrent-cap binding attribution was empty since 0.81 (FIX-84-01); shipped watchdog consumed
+  nominal instead of observed connections (FIX-84-02); production driver moved off the UI timer (E-84-07).
+- Verification: 64/64 pins; Core 2075/2075; Installer 4/4; Release 0/0; 26/26 DPs including DP-09 shipped-app
+  proof; S1/S1b/S2/S3 stress. Soak deferred per AD-82-02 (RES-84-01). Owner acceptance pending.
 
 ### Added
 
@@ -18,49 +31,6 @@ This changelog is bundled with the installer and shown in-app from
   Register / Repair returns structured diagnostics and never removes a key owned
   by another app; uninstall removes only Gannet-owned registration.
 - No `extension-ids.json` is required for the published Edge connector.
-
-### Fixed
-
-- Custom `extension-ids.json` entries now merge with built-in origins instead of
-  replacing them; invalid entries, wildcards, and Store ids are ignored or
-  rejected; manifests are written atomically.
-- The native host validates the calling extension origin and rejects unknown or
-  malformed origins without reading frames.
-
-### Verification
-
-- Release build 0 warnings/0 errors; Core 3622 passed/5 skipped; Shell 466
-  passed; Installer 39 passed. A real Edge Add-ons store install/download was
-  not exercised in this environment.
-
-## [Unreleased] — safety truth and queue proof (2026-12-05)
-
-### Fixed
-
-- **Rules now sees the real lane and hold.** The live poll publishes the row's
-  queue as `LaneId` and a known `None` hold while the engine reports the job as
-  active, instead of leaving both facts permanently Unknown.
-- **Watchdog reports disk reserve.** The snapshot now samples free space for the
-  profile volume and the panel shows it; dropping below the configured reserve
-  journals `watchdog.disk_pressure` and raises an advisory. It is explicitly not
-  a brake or hold yet.
-- **VPN Guard discloses its latency at the point of use.** The panel now has an
-  always-visible `No 200 ms killswitch` badge, and the tool-card description no
-  longer implies instant protection.
-
-### Verification
-
-- Release build with warnings as errors.
-- Shell suite 466/466. Core queue and Watchdog suites green; new tests cover
-  Rules lane/hold mapping, Watchdog disk advisory, Main Queue pause/resume/
-  restart persistence, and the queue-lane selector fallback. The full Core run
-  reported 3623 passed with one pre-existing DVR timing flake that passed in
-  isolation.
-
-## [Unreleased] — drag/drop interaction (2026-12-05)
-
-### Added
-
 - **Multi-file drag-out.** Dragging any row of an Extended selection now copies
   the whole selection as one Explorer-compatible drop, in selection order.
 - **Explorer-style marquee selection.** Drag a rectangle on empty list space
@@ -70,29 +40,6 @@ This changelog is bundled with the installer and shown in-app from
 - **No silent partial drops.** Drag-out names how many files were skipped when
   a selection contains incomplete or missing rows, and declines with a reason
   when none qualify.
-
-### Fixed
-
-- **Second drag-out could stick.** The OLE drag now starts after mouse capture
-  is released and is queued on the dispatcher, so a completed drag cannot leave
-  the list's press gesture armed. Drop intake was already deferred off the OLE
-  callback; it now has interactive coverage too.
-- **In-progress files could be dragged out as truncated copies.** Only
-  Completed/Seeding rows are offered; Running and Paused rows are skipped.
-- **Concurrent progress events could roll a row backward.** Segment workers
-  raise progress in parallel; a stale cumulative event is now ignored, so a
-  paused row's byte count matches the flushed journal.
-
-### Verification
-
-- Shell suite 457/457, Release build with warnings as errors.
-- `tools/verify-drag-drop-ui.ps1`: 18/18 live checks (marquee, two drag-outs
-  with hash/source checks, Ctrl/Esc, two drop-ins, no hung window).
-
-## [Unreleased] - 2026-11-05
-
-### Added
-
 - **Normal / Torrent view modes.** A two-segment workspace switch in the command
   bar, beside the toolbar customiser (`Normal | Torrent`, mirrored under the
   header menu's **Interface mode**), organises the main window so each workflow
@@ -208,9 +155,46 @@ This changelog is bundled with the installer and shown in-app from
   reported as an issue instead of appearing as an empty result.
 - **Last-Modified and ETag change detection** for repeated Grabber runs gained
   explicit unit coverage for each validator, including servers that drop them.
+- **Special keys**: **Options > General > Keys** opens a focused editor for
+  the two browser link-click modifiers. **Force download** defaults to Ctrl,
+  **let the browser download** defaults to Alt, and each can be moved among
+  Ctrl, Shift, Alt and None. The dialog prevents an equal non-None pair,
+  persists the choice in `settings.json`, and the Chromium and Firefox
+  connectors honor it (prevent wins when both match); the temporary Firefox
+  package ships the same `special-keys.js` as the Chromium connector.
+- **Temporary folder**: the read-only temporary-folder row is now editable
+  with **Browse** and **Default**. A blank value means `%LOCALAPPDATA%\Gannet`;
+  a valid absolute path is created and used for new crash journals and
+  stable HLS/DASH work directories. An invalid or unwritable folder falls
+  back to the default instead of failing a download. Existing rows keep
+  their recorded journal paths.
 
 ### Fixed
 
+- Custom `extension-ids.json` entries now merge with built-in origins instead of
+  replacing them; invalid entries, wildcards, and Store ids are ignored or
+  rejected; manifests are written atomically.
+- The native host validates the calling extension origin and rejects unknown or
+  malformed origins without reading frames.
+- **Rules now sees the real lane and hold.** The live poll publishes the row's
+  queue as `LaneId` and a known `None` hold while the engine reports the job as
+  active, instead of leaving both facts permanently Unknown.
+- **Watchdog reports disk reserve.** The snapshot now samples free space for the
+  profile volume and the panel shows it; dropping below the configured reserve
+  journals `watchdog.disk_pressure` and raises an advisory. It is explicitly not
+  a brake or hold yet.
+- **VPN Guard discloses its latency at the point of use.** The panel now has an
+  always-visible `No 200 ms killswitch` badge, and the tool-card description no
+  longer implies instant protection.
+- **Second drag-out could stick.** The OLE drag now starts after mouse capture
+  is released and is queued on the dispatcher, so a completed drag cannot leave
+  the list's press gesture armed. Drop intake was already deferred off the OLE
+  callback; it now has interactive coverage too.
+- **In-progress files could be dragged out as truncated copies.** Only
+  Completed/Seeding rows are offered; Running and Paused rows are skipped.
+- **Concurrent progress events could roll a row backward.** Segment workers
+  raise progress in parallel; a stale cumulative event is now ignored, so a
+  paused row's byte count matches the flushed journal.
 - **Sequential piece-priority is now an honest head-heavy approximation.** The
   Piece Priority panel's Sequential choice previously reverted silently to a 2%
   HeadTail. It now applies a clearly labelled approximation (head raised into
@@ -229,6 +213,21 @@ This changelog is bundled with the installer and shown in-app from
   rows restore to their own states (a restored failed row keeps its error
   message), and no completion or failure sound is replayed for restored rows.
 
+### Verification
+
+- Release build 0 warnings/0 errors; Core 3622 passed/5 skipped; Shell 466
+  passed; Installer 39 passed. A real Edge Add-ons store install/download was
+  not exercised in this environment.
+- Release build with warnings as errors.
+- Shell suite 466/466. Core queue and Watchdog suites green; new tests cover
+  Rules lane/hold mapping, Watchdog disk advisory, Main Queue pause/resume/
+  restart persistence, and the queue-lane selector fallback. The full Core run
+  reported 3623 passed with one pre-existing DVR timing flake that passed in
+  isolation.
+- Shell suite 457/457, Release build with warnings as errors.
+- `tools/verify-drag-drop-ui.ps1`: 18/18 live checks (marquee, two drag-outs
+  with hash/source checks, Ctrl/Esc, two drop-ins, no hung window).
+
 ### Known limitations
 
 - Cleartext HTTP/2 (`h2c`) is not supported; .NET's HTTP stack cannot negotiate
@@ -243,22 +242,6 @@ This changelog is bundled with the installer and shown in-app from
   and currency formatting is not locale-specific.
 - The opt-in update check works but no public release feed is published yet;
   the owner sets the feed address in settings.
-
-### Added
-
-- **Special keys**: **Options > General > Keys** opens a focused editor for
-  the two browser link-click modifiers. **Force download** defaults to Ctrl,
-  **let the browser download** defaults to Alt, and each can be moved among
-  Ctrl, Shift, Alt and None. The dialog prevents an equal non-None pair,
-  persists the choice in `settings.json`, and the Chromium and Firefox
-  connectors honor it (prevent wins when both match); the temporary Firefox
-  package ships the same `special-keys.js` as the Chromium connector.
-- **Temporary folder**: the read-only temporary-folder row is now editable
-  with **Browse** and **Default**. A blank value means `%LOCALAPPDATA%\Gannet`;
-  a valid absolute path is created and used for new crash journals and
-  stable HLS/DASH work directories. An invalid or unwritable folder falls
-  back to the default instead of failing a download. Existing rows keep
-  their recorded journal paths.
 
 ## [1.0.0] - Initial public parity build
 
@@ -339,21 +322,3 @@ public documentation only.
 - No trial gates, no license checks, no telemetry, no analytics, no crash
   reporting. Calls to the network are exactly the downloads the user started
   plus one optional, user-configured update check.
-
-## [Unreleased]
-
-- Opt-in update check against a user-configured static release feed (the
-  public feed address is not published yet; see documentation).
-
-## [Unreleased] — TASK 0.84 (F25 Resource Protection / Watchdog)
-
-- Added: F25 reactive SOFT emergency-brake contributor `watchdog.f25` (C1), driven by the real background
-  engine poll completion. Connection pressure lowers only `-j`; speed caps are never throttled.
-- Added: PANEL-WATCHDOG (status badge with coverage scope, level/binding, signal table, over-subscription
-  advisory, C1 click-through, honest-limits text).
-- Added: `watchdog.signal_restored` journal event (pending AD-84-02 ratification) so protection regained is
-  auditable, not only protection lost.
-- Fixed: C1 concurrent-cap binding attribution was empty since 0.81 (FIX-84-01); shipped watchdog consumed
-  nominal instead of observed connections (FIX-84-02); production driver moved off the UI timer (E-84-07).
-- Verification: 64/64 pins; Core 2075/2075; Installer 4/4; Release 0/0; 26/26 DPs including DP-09 shipped-app
-  proof; S1/S1b/S2/S3 stress. Soak deferred per AD-82-02 (RES-84-01). Owner acceptance pending.

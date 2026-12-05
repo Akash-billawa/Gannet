@@ -8,7 +8,7 @@
 ## Install
 
 1. Download `SetupGannet.exe` from the
-   [latest release](https://github.com/Akash-billawa/gannet-downloads/releases/latest).
+   [latest release](https://github.com/Akash-billawa/Gannet/releases/latest).
 2. Verify the SHA-256 checksum (see below).
 3. Run the installer and choose **Install**. It deploys the app, native host,
    one private .NET 8 Desktop runtime and the browser connector files.

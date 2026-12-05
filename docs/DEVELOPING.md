@@ -26,6 +26,20 @@ download instructions are in the root [README](../README.md) and
 
 ## Build
 
+### Prerequisites
+
+- Windows 10 build 19041+ or Windows 11, x64
+- .NET 8 SDK (8.0.x)
+- PowerShell 7 (`pwsh`) for the build and packaging scripts
+- Node.js 20 or later for the browser-extension tests
+- Optional, for `android-app/`: Flutter 3.41+ and an Android SDK
+- Optional, for a full installer build: LLVM `clang` and `lld-link`, the Windows
+  10/11 SDK (`rc.exe`, `windows.h`), and the third-party tool binaries described
+  under [Installer loop](#installer-loop)
+
+Build-time .NET 8 requirement is separate from the runtime that the installer
+bundles.
+
 ```powershell
 dotnet restore .\Gannet.sln
 dotnet build .\Gannet.sln -c Release --no-restore
@@ -40,7 +54,9 @@ dotnet build .\src\Gannet.Host\Gannet.Host.csproj -c Release
 ```
 
 The shell output is under
-`src\Gannet.Shell\bin\Release\net8.0-windows10.0.19041.0\`. When
+`src\Gannet.Shell\bin\Release\net8.0-windows10.0.19041.0\`. The shell loads the
+bundled UI catalogs from `local\` and the in-app changelog from `CHANGELOG.md`;
+both are copied beside the executable by the build. When
 `publish_out\aria2c.exe`, `publish_out\yt-dlp.exe` and `publish_out\ffmpeg.exe`
 exist, the shell project copies them beside the executable; otherwise the build
 still succeeds and those features report the missing tool at runtime.
@@ -65,12 +81,22 @@ node --test "extension/*.test.mjs"
 ```
 
 Several tests bind loopback ports or create named pipes, so parallel runs can
-collide. `-m:1` is deliberate.
+collide. `-m:1` is deliberate. Run the full suite before opening a pull
+request.
+
+### Android app tests
+
+```powershell
+cd android-app
+flutter pub get
+flutter analyze
+flutter test
+```
 
 ### Soak tests
 
 Long-running tests are opt-in through environment variables used by
-`scripts/run-phase7-overnight-soak.ps1`:
+`scripts/run-phase7-overnight-soak.ps1` and are skipped in a normal run:
 
 - `GANNET_RUN_FINAL_SOAK=1`
 - `GANNET_SOAK_HOURS`
@@ -127,6 +153,10 @@ registration script only touches HKCU, never HKLM.
 
 ## Installer loop
 
+```powershell
+pwsh .\packaging\build-installer.ps1
+```
+
 `packaging\build-installer.ps1` performs a full offline assembly:
 
 1. framework-dependent publish of the shell, host and installer;
@@ -137,8 +167,11 @@ registration script only touches HKCU, never HKLM.
    `dist\SetupGannet.exe`.
 
 The script requires the Windows SDK (`rc.exe`, `windows.h`), LLVM and the three
-tool binaries. It is not part of the default solution build or CI. Test installer
-changes with the installer tests first, then with a disposable user profile.
+tool binaries. Those binaries are third-party downloads and are not tracked in
+this repository; see [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) and
+[`docs/INSTALL.md`](INSTALL.md). It is not part of the default solution build or
+CI. Test installer changes with the installer tests first, then with a
+disposable user profile.
 
 ## Localisation
 
