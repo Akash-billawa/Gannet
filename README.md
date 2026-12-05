@@ -226,8 +226,8 @@ this repository; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and
 
 ## Download and installation
 
-The latest tagged binary release is **v0.5.11**. The current source tree carries
-version metadata **1.0.1**; the next release will be published from this source.
+The latest published release is **v0.5.11**. The current source tree is
+version **1.0.1** (unreleased); the next release will be published from this source.
 Downloads are published as releases on this repository.
 
 | File | Purpose |

@@ -29,7 +29,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
     chrome: {
       runtime: {
         lastError: null,
-        getManifest: () => ({ version: "0.5.11" }),
+        getManifest: () => ({ version: "1.0.0" }),
         onMessage: { addListener: (fn) => messageListeners.push(fn) },
         onInstalled: { addListener: () => {} },
         onStartup: { addListener: () => {} },
@@ -123,7 +123,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
   assert.equal(state.ok, true);
   assert.equal(state.connected, true);
   assert.equal(state.paused, false);
-  assert.equal(state.version, "0.5.11");
+  assert.equal(state.version, "1.0.0");
   assert.equal(state.streams.length, 1);
   assert.equal(state.streams[0].url, "https://cdn.example.com/video.m3u8");
 }

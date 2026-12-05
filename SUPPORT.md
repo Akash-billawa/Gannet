@@ -8,7 +8,7 @@
 
 When reporting a problem, include:
 
-1. Windows version and Gannet version (`0.5.11`).
+1. Windows version and Gannet version (for example `0.5.11`, the latest published release; or your source version if you built it yourself).
 2. Browser and browser version.
 3. The installer SHA-256 you downloaded (see
    [`checksums/SHA-256SUMS-v0.5.11.txt`](checksums/SHA-256SUMS-v0.5.11.txt)).
