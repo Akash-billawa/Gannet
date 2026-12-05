@@ -5,6 +5,7 @@ using Gannet.Core.Engine;
 
 namespace Gannet.Core.Tests;
 
+[Collection("LoopbackSerial")]
 public sealed class DownloadResolverTests
 {
     private static readonly HttpClient Client = new(new HttpClientHandler());
@@ -235,9 +236,86 @@ public sealed class DownloadResolverTests
     [InlineData("<html>Enable JavaScript and cookies to continue.</html>", true)]
     [InlineData("<html><a href=\"/dl/file.iso\">download</a></html>", false)]
     [InlineData("<html><title>Thank you for downloading</title></html>", false)]
+    [InlineData("<html><p>captcha</p></html>", false)]
     public void LooksLikeAntiBotChallengeHtml_DetectsInterstitials(string html, bool expected)
     {
         Assert.Equal(expected, DownloadResolver.LooksLikeAntiBotChallengeHtml(html));
+    }
+
+    [Theory]
+    [InlineData(
+        "https://github.com/anthropics/formal-math/blob/main/lattices/papers/01-quasi-polynomial-quantum-algorithms.pdf",
+        "https://raw.githubusercontent.com/anthropics/formal-math/main/lattices/papers/01-quasi-polynomial-quantum-algorithms.pdf")]
+    [InlineData(
+        "https://github.com/owner/repo/raw/v1.0/archive.zip",
+        "https://raw.githubusercontent.com/owner/repo/v1.0/archive.zip")]
+    [InlineData(
+        "https://github.com/owner/repo/blob/main/docs/paper.pdf?plain=1#L10",
+        "https://raw.githubusercontent.com/owner/repo/main/docs/paper.pdf")]
+    [InlineData(
+        "https://github.com/owner/repo/blob/feature/foo/file.zip",
+        "https://raw.githubusercontent.com/owner/repo/feature/foo/file.zip")]
+    public void TryGitHubRawUri_ConvertsDownloadShapedBlobAndRawLinks(string inputUrl, string expectedRawUrl)
+    {
+        var ok = DownloadResolver.TryGitHubRawUri(new Uri(inputUrl), out var rawUri);
+
+        Assert.True(ok);
+        Assert.NotNull(rawUri);
+        Assert.Equal(expectedRawUrl, rawUri.AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/owner/repo")]
+    [InlineData("https://github.com/owner/repo/releases/download/v1.0/archive.zip")]
+    [InlineData("https://raw.githubusercontent.com/owner/repo/main/paper.pdf")]
+    [InlineData("https://github.com/owner/repo/blob/main/README.md")]
+    [InlineData("https://gitlab.com/owner/repo/blob/main/paper.pdf")]
+    public void TryGitHubRawUri_RejectsNonEligibleUrls(string inputUrl)
+    {
+        var ok = DownloadResolver.TryGitHubRawUri(new Uri(inputUrl), out var rawUri);
+
+        Assert.False(ok);
+        Assert.Null(rawUri);
+    }
+
+    [Fact]
+    public async Task GitHubBlobPdf_ResolvesViaRawHost_AndPreservesOriginalUrl()
+    {
+        const string blobUrl = "https://github.com/anthropics/formal-math/blob/main/lattices/papers/01-quasi-polynomial-quantum-algorithms.pdf";
+        const string rawUrl = "https://raw.githubusercontent.com/anthropics/formal-math/main/lattices/papers/01-quasi-polynomial-quantum-algorithms.pdf";
+        var seenUrls = new List<string>();
+
+        using var handler = new DelegateHttpMessageHandler((request, _) =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            seenUrls.Add(url);
+            if (string.Equals(url, rawUrl, StringComparison.Ordinal))
+            {
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(Array.Empty<byte>())
+                };
+                resp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+                resp.Content.Headers.ContentLength = 12345;
+                resp.Headers.AcceptRanges.Add("bytes");
+                return Task.FromResult(resp);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        using var client = new HttpClient(handler);
+        var result = await DownloadResolver.ResolveAsync(client, new Uri(blobUrl));
+
+        Assert.Equal(DownloadResolutionKind.Direct, result.Kind);
+        Assert.Equal(blobUrl, result.OriginalUrl);
+        Assert.Equal(rawUrl, result.FinalUrl);
+        Assert.Equal("application/pdf", result.ContentType);
+        Assert.Equal("01-quasi-polynomial-quantum-algorithms.pdf", result.FileName);
+        Assert.Equal(12345L, result.ContentLength);
+        Assert.True(result.AcceptRanges);
+        Assert.Equal(new[] { blobUrl, rawUrl }, result.RedirectChain);
+        Assert.All(seenUrls, u => Assert.Equal(rawUrl, u));
     }
 
     [Fact]

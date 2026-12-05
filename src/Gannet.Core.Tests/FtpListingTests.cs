@@ -2,6 +2,7 @@ using Gannet.Core.Engine;
 
 namespace Gannet.Core.Tests;
 
+[Collection("LoopbackSerial")]
 public class FtpListingTests
 {
     private static readonly byte[] NoContent = [];

@@ -188,6 +188,20 @@ public sealed class DownloadResolver
 
         ct.ThrowIfCancellationRequested();
 
+        if (TryGitHubRawUri(input, out var rawUri) && rawUri is not null)
+        {
+            var resolved = await ResolveWithTimeoutAsync(client, rawUri, probeTimeout, ct).ConfigureAwait(false);
+            var inputUrl = input.ToString();
+            var chain = resolved.RedirectChain.Contains(inputUrl, StringComparer.OrdinalIgnoreCase)
+                ? resolved.RedirectChain
+                : new[] { inputUrl }.Concat(resolved.RedirectChain).ToArray();
+            return resolved with
+            {
+                OriginalUrl = inputUrl,
+                RedirectChain = chain
+            };
+        }
+
         // TASK: Cloud storage link resolution (Google Drive, Dropbox, MediaFire, OneDrive)
         // Resolves file-hosting and cloud sharing links into verified direct download streams.
         if (CloudStorageResolver.IsSupported(input, out var cloudProvider))
@@ -451,11 +465,48 @@ public sealed class DownloadResolver
             "just a moment", "cf-challenge", "challenges.cloudflare.com",
             "checking your browser", "enable javascript and cookies",
             "_cf_chl_opt", "cf-browser-verification", "cf-mitigated",
-            "attention required", "verify you are human", "captcha"
+            "attention required", "verify you are human"
         };
         foreach (var m in markers)
             if (sample.Contains(m, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
+    }
+
+    // Converts GitHub /blob/ and /raw/ file-viewer URLs for download-shaped
+    // files into their direct raw.githubusercontent.com equivalent.
+    public static bool TryGitHubRawUri(Uri input, out Uri? rawUri)
+    {
+        rawUri = null;
+        if (input is null || !input.IsAbsoluteUri || !IsHttp(input))
+            return false;
+        if (!string.Equals(input.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var trimmed = input.AbsolutePath.TrimStart('/');
+        var parts = trimmed.Split('/', 4);
+        if (parts.Length < 4)
+            return false;
+
+        var owner = parts[0];
+        var repo = parts[1];
+        var kind = parts[2];
+        var rest = parts[3];
+
+        if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(repo) || string.IsNullOrEmpty(rest))
+            return false;
+        if (rest.StartsWith('/'))
+            return false;
+        if (!string.Equals(kind, "blob", StringComparison.Ordinal)
+            && !string.Equals(kind, "raw", StringComparison.Ordinal))
+            return false;
+
+        if (!Uri.TryCreate($"https://raw.githubusercontent.com/{owner}/{repo}/{rest}", UriKind.Absolute, out var candidate))
+            return false;
+        if (!IsDownloadShaped(candidate))
+            return false;
+
+        rawUri = candidate;
+        return true;
     }
 
     // True when the URL's last path segment ends in a known direct-download

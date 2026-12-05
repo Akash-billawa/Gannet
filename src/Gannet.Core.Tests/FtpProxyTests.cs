@@ -3,6 +3,7 @@ using Gannet.Core.Engine;
 
 namespace Gannet.Core.Tests;
 
+[Collection("LoopbackSerial")]
 public class FtpProxyTests
 {
     private const int Seed = 41;

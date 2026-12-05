@@ -74,9 +74,10 @@ public class CorePerformanceBudgetTests
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
-    [Fact]
+    [SkippableFact]
     public async Task NativeFrameParse_AverageUnder5Ms_Over100Cycles()
     {
+        if (string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase)) throw Xunit.Sdk.SkipException.ForSkip("Wall-clock performance budget is not meaningful on shared CI runners; enforced locally.");
         var protocol = new NativeMessagingProtocolV1();
         var envelope = new NativeMessageEnvelopeV1(1, NativeMessageType.Ping, "perf",
             DateTimeOffset.UtcNow, JsonDocument.Parse("""{"ok":true}""").RootElement.Clone());
