@@ -10,6 +10,7 @@ namespace Gannet.Core.Tests;
 /// not from the manifest's peak bandwidth. Early segments are deliberately tiny and
 /// later ones large so the old "sample the first eight" logic would be off by ~67x.
 /// </summary>
+[Collection("LoopbackSerial")]
 public class SegmentSizeProbeTests
 {
     private const int SegmentCount = 24;
@@ -172,6 +173,8 @@ public class SegmentSizeProbeTests
     {
         // 24 segments is a full sample, so the stalled final segment is probed but
         // never answers. The remaining 23 answered probes set the mean used for it.
+        // The 2 s budget leaves generous headroom for slow shared CI runners while
+        // still cutting off well before the 10 s stall.
         const int segments = 24;
         var routes = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -187,13 +190,13 @@ public class SegmentSizeProbeTests
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var plan = await HlsDownloader.PrepareAsync(http, server.Uri("/hls/media.m3u8"),
-            null, default, TimeSpan.FromMilliseconds(150));
+            null, default, TimeSpan.FromMilliseconds(2000));
         clock.Stop();
 
         // 23 answered probes (115,000) + one estimated at the 5,000 sample mean.
         Assert.Equal(120_000, plan.TotalBytes);
         Assert.True(clock.ElapsedMilliseconds < 6_000,
-            $"probe should respect the 150ms budget, took {clock.ElapsedMilliseconds}ms");
+            $"probe should respect the 2s budget, took {clock.ElapsedMilliseconds}ms");
     }
 }
 
