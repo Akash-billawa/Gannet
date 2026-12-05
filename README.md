@@ -83,6 +83,8 @@ Browser connector  <-- native messaging (stdio) -->  Gannet.Host
                                  Gannet.Core engine              aria2 (loopback JSON-RPC)
 ```
 
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full architecture guide and diagram.
+
 ## Repository structure
 
 ```text
