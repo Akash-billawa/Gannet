@@ -8,6 +8,7 @@ namespace Gannet.Core.Tests;
 /// listing is requested, its file entries become candidates, and no directory
 /// is ever followed.
 /// </summary>
+[Collection("LoopbackSerial")]
 public class GrabberFtpListingTests
 {
     private static readonly byte[] NoContent = [];

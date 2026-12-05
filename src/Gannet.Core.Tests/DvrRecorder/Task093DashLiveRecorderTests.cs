@@ -9,6 +9,7 @@ namespace Gannet.Core.Tests.DvrRecorder;
 // TASK 0.93 (F15) live DASH: the recorder re-reads a dynamic MPD and appends
 // only segments that are new for it. The fixture's window grows on every
 // manifest request, so repeated windows prove de-duplication by Number.
+[Collection("LoopbackSerial")]
 public sealed class Task093DashLiveRecorderTests : IDisposable
 {
     private readonly string _dir;

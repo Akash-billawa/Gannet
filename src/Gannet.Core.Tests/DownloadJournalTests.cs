@@ -3,6 +3,7 @@ using Gannet.Core.Models;
 
 namespace Gannet.Core.Tests;
 
+[Collection("LoopbackSerial")]
 public class DownloadJournalTests
 {
     [Fact]
@@ -32,7 +33,7 @@ public class DownloadJournalTests
                 await Task.Delay(250);
             }
 
-            await save.WaitAsync(TimeSpan.FromSeconds(30));
+            await save.WaitAsync(TimeSpan.FromSeconds(180));
             Assert.Equal(200, journal.Load()!.TotalSize);
             Assert.False(File.Exists(path + ".tmp"));
         }

@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Gannet.Core.Tests.Soak;
 
+[Collection("LoopbackSerial")]
 public class SoakDryRunTests
 {
     private readonly Xunit.Abstractions.ITestOutputHelper _output;

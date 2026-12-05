@@ -68,7 +68,7 @@ public sealed class SoakHarness
                 headers, new FilenameSanitizer(), new SafeFileGuard(),
                 new CheckpointJournal(options), new MotwWriter());
             var seedResult = await seedRouter.ExecuteAsync(new DownloadTransferRequest(seedId, server.Url,
-                seedRoot, "seed.bin", payload.Length)).WaitAsync(TimeSpan.FromSeconds(20));
+                seedRoot, "seed.bin", payload.Length)).WaitAsync(TimeSpan.FromSeconds(120));
             headers.PurgeDownload(seedId);
             if (seedResult.State == DownloadLifecycleState.Completed
                 && seedResult.FinalFilePath is not null

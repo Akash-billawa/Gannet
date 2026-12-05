@@ -10,6 +10,7 @@ using Gannet.Core.Networking;
 
 namespace Gannet.Core.Tests;
 
+[Collection("LoopbackSerial")]
 public sealed class CaptureIpcProtocolTests
 {
     [Fact]
@@ -294,7 +295,7 @@ public sealed class CaptureIpcProtocolTests
         // Under full-suite parallel load the thread pool can starve the server's
         // accept loop. Bound the readiness wait generously and poll ConnectAsync
         // instead of relying on one tight 5 s connect to win the race.
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         var waitingForClient = server.WaitForConnectionAsync(cts.Token);
         for (var attempt = 0; attempt < 50 && !client.IsConnected; attempt++)

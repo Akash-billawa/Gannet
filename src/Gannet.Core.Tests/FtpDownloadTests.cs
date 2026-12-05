@@ -5,6 +5,7 @@ using Gannet.Core.Models;
 
 namespace Gannet.Core.Tests;
 
+[Collection("LoopbackSerial")]
 public class FtpDownloadTests
 {
     private const int Seed = 29;

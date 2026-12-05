@@ -92,7 +92,7 @@ public sealed class DownloadJournal
                 else File.Move(tmp, _path);
                 return;
             }
-            catch (IOException) when (attempt < 60)
+            catch (IOException) when (attempt < 180)
             {
                 // The swap may have completed before the exception surfaced.
                 // A scanner/indexer can hold the file far longer under CPU

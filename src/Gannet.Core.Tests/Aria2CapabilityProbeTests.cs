@@ -123,7 +123,7 @@ public sealed class Aria2CapabilityProbeTests : IDisposable
     private string CopyBinToTemp(string suffix)
     {
         var src = FindBundledAria2();
-        Assert.True(File.Exists(src), "Bundled aria2c.exe was not found; set GANNET_ARIA2_EXE or publish publish_out/aria2c.exe.");
+        if (!File.Exists(src)) throw Xunit.Sdk.SkipException.ForSkip("Bundled aria2c.exe not present in this checkout (set GANNET_ARIA2_EXE or publish publish_out/aria2c.exe).");
         var dst = Path.Combine(_dir, "aria2c-" + suffix + ".exe");
         File.Copy(src, dst);
         return dst;
@@ -141,7 +141,7 @@ public sealed class Aria2CapabilityProbeTests : IDisposable
         return Path.Combine(AppContext.BaseDirectory, "aria2c.exe");
     }
 
-    [Fact]
+    [SkippableFact]
     public void ComputeBinaryKey_IsStableForSameBytes_ChangingBytesChangeKey()
     {
         var a = CopyBinToTemp("a");
@@ -160,11 +160,11 @@ public sealed class Aria2CapabilityProbeTests : IDisposable
         Assert.NotEqual(ka.Sha256, ka2.Sha256);
     }
 
-    [Fact]
+    [SkippableFact]
     public void Probe_RealBundledBinary_ProducesCapabilities()
     {
         var src = FindBundledAria2();
-        if (!File.Exists(src)) return; // environment without bundled binary: nothing to probe
+        if (!File.Exists(src)) throw Xunit.Sdk.SkipException.ForSkip("Bundled aria2c.exe not present in this checkout.");
 
         var cap = Aria2CapabilityProbe.Probe(src);
 
@@ -177,7 +177,7 @@ public sealed class Aria2CapabilityProbeTests : IDisposable
         Assert.False(cap.SupportsFileAllocation("no-such-method"));
     }
 
-    [Fact]
+    [SkippableFact]
     public void ProbeOrLoadCached_RoundTripsAndInvalidatesOnBinaryChange()
     {
         var binary = CopyBinToTemp("probe");
