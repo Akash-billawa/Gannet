@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an improvement for Gannet
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or limitation
+      description: What are you trying to do that Gannet cannot do today?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour you would like, including where it should appear in the app.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds you use today, or alternatives you rejected.
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: Desktop app, browser connector, Android app, installer, or documentation?
