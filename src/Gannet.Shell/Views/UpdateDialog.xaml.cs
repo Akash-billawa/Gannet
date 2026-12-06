@@ -120,6 +120,8 @@ public sealed partial class UpdateDialog : Window
         DownloadPanel.Visibility = Visibility.Collapsed;
         VerificationPanel.Visibility = Visibility.Collapsed;
         ReadyPanel.Visibility = Visibility.Collapsed;
+        CheckNowButton.IsEnabled = false;
+        TryAgainButton.IsEnabled = false;
         SetStatus(Strings.GetOr("upd-status-checking", "Checking for updates..."));
         Log(Strings.GetOr("upd-log-checking", "Checking signed manifest..."));
         try
@@ -189,7 +191,12 @@ public sealed partial class UpdateDialog : Window
             OpenReleaseButton.Visibility = Visibility.Visible;
             Log(FormatLocalized("upd-log-check-failed", "Update check failed: {0}", ex.Message));
         }
-        finally { CheckBusyText.Visibility = Visibility.Collapsed; }
+        finally
+        {
+            CheckBusyText.Visibility = Visibility.Collapsed;
+            CheckNowButton.IsEnabled = true;
+            TryAgainButton.IsEnabled = true;
+        }
     }
 
     public async Task DownloadAsync(CancellationToken ct = default)

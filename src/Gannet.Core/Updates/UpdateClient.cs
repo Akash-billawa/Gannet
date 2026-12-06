@@ -20,6 +20,7 @@ public sealed class UpdateClient : IUpdateClient
     private readonly RedirectExecutor _redirects;
     private readonly ISafeFileGuard _guard;
     private readonly Func<string, long> _availableDiskSpace;
+    private readonly TimeSpan _manifestTimeout;
     private UpdatePolicyState _policy = UpdatePolicyState.Default;
 
     public UpdateClient(UpdateVerifier verifier, IAtomicJsonStore store, HttpClient? client = null,
@@ -28,7 +29,7 @@ public sealed class UpdateClient : IUpdateClient
 
     internal UpdateClient(UpdateVerifier verifier, IAtomicJsonStore store, HttpClient? client,
         TimeProvider? timeProvider, ISafeFileGuard? guard, UpdatePolicyState? initialPolicy,
-        Func<string, long>? availableDiskSpaceProvider = null)
+        Func<string, long>? availableDiskSpaceProvider = null, TimeSpan? manifestTimeout = null)
     {
         _verifier = verifier;
         _store = store;
@@ -39,6 +40,7 @@ public sealed class UpdateClient : IUpdateClient
         _redirects = new RedirectExecutor(new RedirectPolicy(), new EphemeralSessionHeaderStore());
         _guard = guard ?? new SafeFileGuard();
         _availableDiskSpace = availableDiskSpaceProvider ?? DefaultAvailableDiskSpace;
+        _manifestTimeout = manifestTimeout is { } t && t > TimeSpan.Zero ? t : TimeSpan.FromSeconds(30);
         if (initialPolicy is not null) _policy = initialPolicy;
     }
 
@@ -77,6 +79,9 @@ public sealed class UpdateClient : IUpdateClient
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(Uri manifestUrl, string currentVersion,
         bool isManualCheck = false, CancellationToken ct = default)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(_manifestTimeout);
+        var effectiveCt = timeoutCts.Token;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl);
@@ -84,11 +89,11 @@ public sealed class UpdateClient : IUpdateClient
             request.Headers.TryAddWithoutValidation("User-Agent",
                 "Gannet-Updater/" + (SemanticVersion.TryParse(currentVersion, out var v) ? v.ToString() : "0.0.0"));
 
-            using var response = await _redirects.SendAsync(_client, request, Guid.NewGuid(), ct).ConfigureAwait(false);
+            using var response = await _redirects.SendAsync(_client, request, Guid.NewGuid(), effectiveCt).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return new UpdateCheckResult(UpdateCheckOutcome.Failed, null, "ERR_SERVER_UNAVAILABLE",
                     "The update service is unavailable.");
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var json = await response.Content.ReadAsStringAsync(effectiveCt).ConfigureAwait(false);
             var envelope = JsonSerializer.Deserialize<SignedUpdateEnvelope>(json, new JsonSerializerOptions
             {
                 PropertyNameCaseInsensitive = true
@@ -97,7 +102,7 @@ public sealed class UpdateClient : IUpdateClient
                 return new UpdateCheckResult(UpdateCheckOutcome.Failed, null, "ERR_UPDATE_SIGNATURE_INVALID",
                     "The update description could not be read.");
 
-            var result = await _verifier.VerifyAsync(envelope, currentVersion, "stable", ct).ConfigureAwait(false);
+            var result = await _verifier.VerifyAsync(envelope, currentVersion, "stable", effectiveCt).ConfigureAwait(false);
             var now = _time.GetUtcNow();
             if (result.Outcome == UpdateCheckOutcome.UpdateAvailable && !isManualCheck
                 && string.Equals(_policy.SnoozedVersion, result.Manifest?.Version, StringComparison.OrdinalIgnoreCase)
@@ -108,7 +113,12 @@ public sealed class UpdateClient : IUpdateClient
             await PersistAsync(ct).ConfigureAwait(false);
             return result;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException)
+        {
+            return new UpdateCheckResult(UpdateCheckOutcome.Failed, null, "ERR_SERVER_UNAVAILABLE",
+                "The update service is unavailable.");
+        }
         catch (Exception)
         {
             return new UpdateCheckResult(UpdateCheckOutcome.Failed, null, "ERR_SERVER_UNAVAILABLE",

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -80,11 +81,12 @@ public class UpdateClientIntegrationTests
     }
 
     private static UpdateClient NewClient(IAtomicJsonStore store, FakeTimeProvider clock,
-        HttpMessageHandler handler, UpdatePolicyState? policy = null)
+        HttpMessageHandler handler, UpdatePolicyState? policy = null, TimeSpan? manifestTimeout = null)
     {
         var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey },
             clock, new StubAuthenticode(), null, true);
-        return new UpdateClient(verifier, store, new HttpClient(handler), clock, null, policy);
+        return new UpdateClient(verifier, store, new HttpClient(handler), clock, null, policy,
+            manifestTimeout: manifestTimeout);
     }
 
     [Fact]
@@ -132,6 +134,31 @@ public class UpdateClientIntegrationTests
             Assert.Equal("ERR_SERVER_UNAVAILABLE", result.ErrorCode);
             Assert.Null(result.Manifest);
             Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task ManifestCheck_HangingServer_TimesOutAsFailed()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "gannet-wp61-timeout-" + Guid.NewGuid().ToString("N"));
+        var options = new PersistenceOptions { DataRootPath = Path.Combine(root, "state") };
+        Directory.CreateDirectory(options.StateDirectory);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var handler = new DelayUntilCancelledHandler();
+            var client = NewClient(new AtomicJsonStore(options), clock, handler,
+                manifestTimeout: TimeSpan.FromMilliseconds(500));
+
+            var sw = Stopwatch.StartNew();
+            var result = await client.CheckForUpdatesAsync(
+                new Uri("https://example.com/stable.json"), "1.0.0", isManualCheck: true);
+            sw.Stop();
+
+            Assert.Equal(UpdateCheckOutcome.Failed, result.Outcome);
+            Assert.Equal("ERR_SERVER_UNAVAILABLE", result.ErrorCode);
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Elapsed {sw.Elapsed}");
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }
@@ -511,6 +538,15 @@ public class UpdateClientIntegrationTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
             => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+    }
+
+    private sealed class DelayUntilCancelledHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
     }
 
     private sealed class DelegateHandler : HttpMessageHandler

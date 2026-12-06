@@ -65,6 +65,7 @@ public class UxScreensAndA11yTests
         private readonly IAtomicJsonStore _store;
         public FakeUpdates(IAtomicJsonStore store) => _store = store;
         public UpdateCheckResult CheckResult = new(UpdateCheckOutcome.UpToDate, null, null, null);
+        public TaskCompletionSource<UpdateCheckResult>? CheckGate;
         public StagedUpdateResult StageResult = new(true, null, null, null);
         public UpdateDownloadResult? DownloadResult = null;
         public UpdateVerificationResult VerifyResult = new(true, true, true, PublisherSignatureStatus.None);
@@ -81,7 +82,7 @@ public class UxScreensAndA11yTests
             bool isManualCheck = false, CancellationToken ct = default)
         {
             CheckCount++;
-            return Task.FromResult(CheckResult);
+            return CheckGate is not null ? CheckGate.Task : Task.FromResult(CheckResult);
         }
 
         public bool ShouldRunScheduledCheck(DateTimeOffset nowUtc) => false;
@@ -625,6 +626,32 @@ public class UxScreensAndA11yTests
                 Assert.Contains("update service is unavailable", dialog.Status, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("ERR_SERVER_UNAVAILABLE", dialog.Status);
                 Assert.Equal(Visibility.Visible, dialog.TryAgainButton.Visibility);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    // 6g
+    [Fact]
+    public void UpdateDialog_StaTest_CheckNow_DisablesButtonWhileChecking()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var gate = new TaskCompletionSource<UpdateCheckResult>();
+            var updates = new FakeUpdates(store) { CheckGate = gate };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+                var checking = dialog.CheckNowAsync();
+                Assert.False(dialog.CheckNowButton.IsEnabled);
+                gate.SetResult(new UpdateCheckResult(UpdateCheckOutcome.UpToDate, null, null, null));
+                await checking;
+                Assert.True(dialog.CheckNowButton.IsEnabled);
                 dialog.Close();
             });
         }
