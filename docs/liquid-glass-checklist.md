@@ -1,6 +1,6 @@
-# ReaDM — Liquid Glass UI Overhaul Checklist
+# Gannet — Liquid Glass UI Overhaul Checklist
 
-Goal: every user-facing surface of ReaDM uses an **ultra-premium monochrome
+Goal: every user-facing surface of Gannet uses an **ultra-premium monochrome
 Liquid Glass** system: black, white, and graphite surfaces; semantic colors only
 for meaningful states; inverted dark blocks for contrast; polished motion; and
 translucent material, specular edges, rounded cards, and acrylic backdrop.
@@ -28,7 +28,7 @@ source coverage so no page is marked visually verified without opening it.
 - [x] 0.6 `DialogWindowStyle` + `MainWindow` + `Installer` + `AboutDialog` WindowChrome → `GlassFrameThickness="-1"` so the DWM acrylic paints across the client area
 - [x] 0.7 Acrylic verified compositing on this machine (Win 26H2 / build 26300): window stayed dark over white content instead of going milky — backdrop is active
 
-## Phase 1 — Theme tokens (`src/ReaDM.Shell/Themes/Obsidian.xaml` + `ThemeManager.cs`)
+## Phase 1 — Theme tokens (`src/Gannet.Shell/Themes/Obsidian.xaml` + `ThemeManager.cs`)
 ### 1A Surface ladder (translucent)
 - [x] 1.01 Surface0Brush / 1.02 FrameSurfaceBrush / 1.03 WorkspaceCanvasBrush / 1.04 ElevatedSurfaceBrush
 - [x] 1.05 Surface1Brush / 1.06 Surface2Brush / 1.07 Surface3Brush / 1.08 HeaderSurfaceBrush / 1.09 HeaderRailDividerBrush
@@ -86,7 +86,7 @@ glass theme + build verified; inherits identical DialogWindowStyle/tokens.
 Title bars of all windows get glass via DWM acrylic + translucent chrome.
 
 ### Main shell
-- [x] 3.01 `src/ReaDM.Shell/MainWindow.xaml` (o — dark + light)
+- [x] 3.01 `src/Gannet.Shell/MainWindow.xaml` (o — dark + light)
 ### Core dialogs
 - [x] 3.02 AboutDialog.xaml (o)
 - [x] 3.03 AddBrowserDialog.xaml (t)
@@ -140,8 +140,8 @@ Title bars of all windows get glass via DWM acrylic + translucent chrome.
 - [x] 3.47 ConfirmDeleteDialog.cs (t — code-only, theme-brushed; see incident note)
 - [x] 3.48 DuplicateLinkDialog.cs (t)
 ### Installer app
-- [x] 3.49 src/ReaDM.Installer/App.xaml (o — standalone Liquid Glass theme + DWM acrylic + rounded corners)
-- [x] 3.50 src/ReaDM.Installer/MainWindow.xaml (o — custom title bar, glass card, luminous Install CTA)
+- [x] 3.49 src/Gannet.Installer/App.xaml (o — standalone Liquid Glass theme + DWM acrylic + rounded corners)
+- [x] 3.50 src/Gannet.Installer/MainWindow.xaml (o — custom title bar, glass card, luminous Install CTA)
 - [x] 3.52 TrayIconService.BuildMenu — tray ContextMenu/MenuItem uses the shared implicit Liquid Glass menu styles
 ### Browser connector UI (injected into webpages)
 - [x] 3.53 extension/media.js — floating download pill, stream popover/list, row states, badges, and toasts use translucent glass, blur, specular edges, and glass accent controls
@@ -159,7 +159,7 @@ Title bars of all windows get glass via DWM acrylic + translucent chrome.
 - [x] 4.09 Browser connector hardcoded panel/popover/help-dialog surfaces updated to translucent gradients, stronger backdrop blur, specular borders, glass hover rows, and luminous accent buttons in Chromium + Firefox copies
 
 ## Phase 5 — Verification
-- [x] 5.01 `dotnet build ReaDM.sln` clean — 0 errors, 0 warnings
+- [x] 5.01 `dotnet build Gannet.sln` clean — 0 errors, 0 warnings
 - [x] 5.02 App launched; Main window screenshot inspected (dark)
 - [x] 5.03 Windows opened once and inspected: MainWindow, AppearanceDialog, SettingsDialog, AboutDialog, ChangelogDigest, GrabberDialog (step 1), ToolbarCustomizationDialog, FileInfoDialog, overflow ContextMenu (menu glass), DoctorCard, LinterPanel, Observer, OverridePanel, QueueView, ResolverCard, Live Settings (F14), ProfilesView (F15), SeedingPanel (F16). All others: converted to identical glass theme, build-verified (t marks).
 - [x] 5.04 Light appearance checked: Main window + Download File Info dialog (light frost confirmed working — settings flipped dark→light→dark)
@@ -171,11 +171,11 @@ Title bars of all windows get glass via DWM acrylic + translucent chrome.
 - [x] 6.01 Main shell, dialogs, floating panels, and views use a neutral graphite/white glass ladder with stronger separation between frame, canvas, cards, and inputs
 - [x] 6.02 Runtime dark/light theme palette and startup resource values are synchronized for monochrome glass canvas, panels, cards, buttons, borders, and modal surfaces
 - [x] 6.03 In-chat full-window preview prepared so the new main-shell treatment is visible before the executable can be rebuilt
-- [x] 6.04 Build, package, install, and launch the latest source revision — `dist/SetupReaDM.exe` completed; production install reported `INSTALL-OK`; installed Shell/Host and integration checks passed
+- [x] 6.04 Build, package, install, and launch the latest source revision — `dist/SetupGannet.exe` completed; production install reported `INSTALL-OK`; installed Shell/Host and integration checks passed
 
 ## Phase 7 — Monochrome, semantic color, and motion pass
-- [x] 7.01 ReaDM desktop brand/accent surfaces use grayscale; semantic success, waiting, warning, and error colors remain meaningful
-- [x] 7.02 ReaDM browser connector glass surfaces use grayscale; status and error colors remain semantic
+- [x] 7.01 Gannet desktop brand/accent surfaces use grayscale; semantic success, waiting, warning, and error colors remain meaningful
+- [x] 7.02 Gannet browser connector glass surfaces use grayscale; status and error colors remain semantic
 - [x] 7.03 Desktop main window and dialogs fade in; menus scale/fade; interactive download rows animate hover layers
 - [x] 7.04 Browser connector popover, help dialog, and toast animate in; controls and rows use short hover/press transitions
 - [x] 7.05 Browser connector motion honors `prefers-reduced-motion`
@@ -189,7 +189,7 @@ Title bars of all windows get glass via DWM acrylic + translucent chrome.
 - [x] 8.04 Schedule painted slots use the monochrome accent instead of hardcoded blue
 - [x] 8.05 Installer follows Windows' AppsUseLightTheme preference with a light frosted palette and matching native caption
 - [x] 8.06 Installer primary action, focus effects, and title glyph are neutral; removed the remaining blue glow from the app theme
-- [x] 8.07 Appearance copy states that the theme applies across ReaDM windows, pages, and panels
+- [x] 8.07 Appearance copy states that the theme applies across Gannet windows, pages, and panels
 - [ ] 8.08 Re-open each listed shell window in both appearances after install and inspect screenshots
 
 ### Full page and window matrix
@@ -197,17 +197,17 @@ The entries map every shell XAML window/page plus the installer surface. `[x]` m
 the shared theme binding is present in source; screenshot verification is tracked
 separately above and in Phase 3.
 
-- [x] `src/ReaDM.Shell/MainWindow.xaml` — main download page
-- [x] `src/ReaDM.Shell/Views/SettingsView.xaml` — live settings page
-- [x] `src/ReaDM.Shell/Views/QueueView.xaml` — queue page
-- [x] `src/ReaDM.Shell/Views/ProfilesView.xaml` — profiles page
-- [x] `src/ReaDM.Shell/Views/ObserverWindow.xaml` — observer page
-- [x] `src/ReaDM.Shell/Views/LinterPanelWindow.xaml` — linter page
-- [x] `src/ReaDM.Shell/Views/DoctorCardWindow.xaml` — diagnostics page
-- [x] `src/ReaDM.Shell/Views/OverridePanelWindow.xaml` — overrides page
-- [x] `src/ReaDM.Shell/Views/ResolverCardWindow.xaml` — resolver page
-- [x] `src/ReaDM.Shell/Views/SeedingPanel.xaml` — seeding page
-- [x] `src/ReaDM.Installer/MainWindow.xaml` — install/uninstall page
+- [x] `src/Gannet.Shell/MainWindow.xaml` — main download page
+- [x] `src/Gannet.Shell/Views/SettingsView.xaml` — live settings page
+- [x] `src/Gannet.Shell/Views/QueueView.xaml` — queue page
+- [x] `src/Gannet.Shell/Views/ProfilesView.xaml` — profiles page
+- [x] `src/Gannet.Shell/Views/ObserverWindow.xaml` — observer page
+- [x] `src/Gannet.Shell/Views/LinterPanelWindow.xaml` — linter page
+- [x] `src/Gannet.Shell/Views/DoctorCardWindow.xaml` — diagnostics page
+- [x] `src/Gannet.Shell/Views/OverridePanelWindow.xaml` — overrides page
+- [x] `src/Gannet.Shell/Views/ResolverCardWindow.xaml` — resolver page
+- [x] `src/Gannet.Shell/Views/SeedingPanel.xaml` — seeding page
+- [x] `src/Gannet.Installer/MainWindow.xaml` — install/uninstall page
 - [x] All shell dialogs, previews, and overlays listed individually in Phase 3 (3.02–3.37, 3.46–3.48)
 
 ## Notes (honest ledger)
@@ -220,7 +220,7 @@ separately above and in Phase 3.
 7. **Settings.json**: temporarily set `AppearanceTheme=light` for light verification, then restored to `dark` (`settings.json.glass-backup` kept beside it).
 8. **Temporary debug state**: alpha-translucency experiments were reverted; final values are the production ones above.
 9. **Not done**: verification of literal download-complete flows (DownloadCompleteDialog/DownloadProgressDialog need a live download) — both converted to the same glass theme and inherit everything above.
-10. **Browser connector**: both injected media panels and help dialogs were updated and source-parity checked. The Windows UI helper exposed ReaDM's window in inventory but rejected its window ID during capture, so the new browser CSS was not screenshot-verified in this turn.
+10. **Browser connector**: both injected media panels and help dialogs were updated and source-parity checked. The Windows UI helper exposed Gannet's window in inventory but rejected its window ID during capture, so the new browser CSS was not screenshot-verified in this turn.
 11. **Latest-source build**: the packaging script supplies the pinned .NET 8 SDK; latest build/install result is recorded in Phase 6.04 and the install note below.
 12. **Motion verification**: source includes desktop startup/dialog/menu/row motion and browser entrance/hover motion. Reduced-motion is explicitly supported by the browser connector and preview. The rebuilt desktop app is installed and launched; screenshot-based visual inspection remains pending.
-13. **Latest build installed**: `packaging/build-installer.ps1` completed on 2026-11-19; `dist/SetupReaDM.exe` was installed to `%LOCALAPPDATA%\Programs\ReaDM` and launched. Installer reported `INSTALL-OK`; installed `ReaDM.Shell.exe`, `ReaDM.Shell.dll`, and `ReaDM.Core.dll` SHA-256 hashes matched the extracted package payload. Build completed with NU1900 warnings because NuGet's vulnerability service was unreachable; no build errors occurred.
+13. **Latest build installed**: `packaging/build-installer.ps1` completed on 2026-11-19; `dist/SetupGannet.exe` was installed to `%LOCALAPPDATA%\Programs\Gannet` and launched. Installer reported `INSTALL-OK`; installed `Gannet.Shell.exe`, `Gannet.Shell.dll`, and `Gannet.Core.dll` SHA-256 hashes matched the extracted package payload. Build completed with NU1900 warnings because NuGet's vulnerability service was unreachable; no build errors occurred.

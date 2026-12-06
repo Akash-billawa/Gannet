@@ -4,7 +4,7 @@ Specific per-DP reason (not a group residual): the resolver path is **not touche
 0.79 change set adds profile types, cascade, switcher, hysteresis, recovery, importer/exporter,
 and an F15 panel; no resolver source file was modified. The regression evidence therefore remains
 the authoritative 0.73 live DP: `docs/evidence/TASK-0.73/deskpet/DP-73-14/observed.md` (magnet
-resolution / 100-magnet budget), plus the unchanged `ReaDM.Core.Resolver` test suite which is green
+resolution / 100-magnet budget), plus the unchanged `Gannet.Core.Resolver` test suite which is green
 in the 1735-test 0.79 run.
 
 Additionally, `Task079PinTests.Resolver_InflightMagnetsSkipped` pins the one interaction point

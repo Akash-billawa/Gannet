@@ -8,8 +8,8 @@ complete AT-01 through AT-14.
 
 ## What changed
 
-- Added `src\ReaDM.Shell\SharedAria2Engine.cs`.
-  - One application-owned `Aria2Engine` for a ReaDM app instance.
+- Added `src\Gannet.Shell\SharedAria2Engine.cs`.
+  - One application-owned `Aria2Engine` for a Gannet app instance.
   - Lazy startup with lock.
   - Starts bundled `aria2c.exe` through `DownloadManager.ResolveAria2cPath()`.
   - Engine is preserved between torrent jobs.
@@ -68,16 +68,16 @@ complete AT-01 through AT-14.
 
 ## Files created in this pass
 
-- `src\ReaDM.Shell\SharedAria2Engine.cs`
+- `src\Gannet.Shell\SharedAria2Engine.cs`
 - `docs\evidence\torrent-v1\implementation-pass-6.md`
 
 ## Files changed
 
-- `src\ReaDM.Shell\DownloadManager.cs`
-- `src\ReaDM.Shell\DownloadModels.cs`
-- `src\ReaDM.Shell\MainWindow.xaml.cs`
-- `src\ReaDM.Core\Engine\BitTorrentDownloader.cs`
-- `src\ReaDM.Core\Engine\Aria2Engine.cs`
+- `src\Gannet.Shell\DownloadManager.cs`
+- `src\Gannet.Shell\DownloadModels.cs`
+- `src\Gannet.Shell\MainWindow.xaml.cs`
+- `src\Gannet.Core\Engine\BitTorrentDownloader.cs`
+- `src\Gannet.Core\Engine\Aria2Engine.cs`
 - plus existing earlier torrent work still in the working tree
 
 ## Honest status

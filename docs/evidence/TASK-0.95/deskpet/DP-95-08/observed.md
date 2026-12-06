@@ -17,18 +17,18 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       "scenario": "scenario-icon-only",
       "captured_utc": "2026-11-22T20:46:31Z",
       "ended_utc": "2026-11-22T20:46:34Z",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "06ab3698cc318ca1ff80e5e4d9c702c5dc2172a98fc660b55fc9b9abfa06e536",
       "shipped_core_dll_sha256": "fd7462d06175a68ecd86e0f75104414c1b0e898a04a9ecdbdbd87997e4addf50",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31 --smoke-toolbar-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\scenario-icon-only-report.json --smoke-toolbar-width 900 --smoke-toolbar-density compact",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31 --smoke-toolbar-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\scenario-icon-only-report.json --smoke-toolbar-width 900 --smoke-toolbar-density compact",
       "app_pid": 49972,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\scenario-icon-only-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\scenario-icon-only-report.json",
       "hook_report": {
         "HOOK": "ToolbarResponsiveSmoke/AutoSmokeToolbarReport",
         "HOOK_REVISION": "TASK-0.95/F17 (test-mode-only: shipped composition root + WPF events + density edge)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31",
         "TEST_MODE_ENABLED": true,
         "WIDTH_ARG": 900,
         "DENSITY_ARG": "compact",
@@ -84,9 +84,9 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       },
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -133,9 +133,9 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -185,7 +185,7 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
         "settings.json": {
           "DefaultConnections": 8,
           "MaxConcurrentDownloads": 3,
-          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d70067f0baea4706b509c878de7afa31\\downloads",
+          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d70067f0baea4706b509c878de7afa31\\downloads",
           "ForceCaptureKey": "ctrl",
           "PreventCaptureKey": "alt",
           "TempDirectory": "",
@@ -493,18 +493,18 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       "scenario": "scenario-full-width",
       "captured_utc": "2026-11-22T20:46:25Z",
       "ended_utc": "2026-11-22T20:46:28Z",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "06ab3698cc318ca1ff80e5e4d9c702c5dc2172a98fc660b55fc9b9abfa06e536",
       "shipped_core_dll_sha256": "fd7462d06175a68ecd86e0f75104414c1b0e898a04a9ecdbdbd87997e4addf50",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b --smoke-toolbar-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\scenario-full-width-report.json --smoke-toolbar-width 1400 --smoke-toolbar-density normal",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b --smoke-toolbar-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\scenario-full-width-report.json --smoke-toolbar-width 1400 --smoke-toolbar-density normal",
       "app_pid": 29852,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\scenario-full-width-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\scenario-full-width-report.json",
       "hook_report": {
         "HOOK": "ToolbarResponsiveSmoke/AutoSmokeToolbarReport",
         "HOOK_REVISION": "TASK-0.95/F17 (test-mode-only: shipped composition root + WPF events + density edge)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b",
         "TEST_MODE_ENABLED": true,
         "WIDTH_ARG": 1400,
         "DENSITY_ARG": "normal",
@@ -560,9 +560,9 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       },
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -609,9 +609,9 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -661,7 +661,7 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
         "settings.json": {
           "DefaultConnections": 8,
           "MaxConcurrentDownloads": 3,
-          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\downloads",
+          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09d66a2c89da448b940e76b9c4b5505b\\downloads",
           "ForceCaptureKey": "ctrl",
           "PreventCaptureKey": "alt",
           "TempDirectory": "",
@@ -969,18 +969,18 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       "scenario": "scenario-mid-tier",
       "captured_utc": "2026-11-22T20:46:37Z",
       "ended_utc": "2026-11-22T20:46:39Z",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "06ab3698cc318ca1ff80e5e4d9c702c5dc2172a98fc660b55fc9b9abfa06e536",
       "shipped_core_dll_sha256": "fd7462d06175a68ecd86e0f75104414c1b0e898a04a9ecdbdbd87997e4addf50",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938 --smoke-toolbar-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\scenario-mid-tier-report.json --smoke-toolbar-width 1100 --smoke-toolbar-density normal",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938 --smoke-toolbar-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\scenario-mid-tier-report.json --smoke-toolbar-width 1100 --smoke-toolbar-density normal",
       "app_pid": 34240,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\scenario-mid-tier-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\scenario-mid-tier-report.json",
       "hook_report": {
         "HOOK": "ToolbarResponsiveSmoke/AutoSmokeToolbarReport",
         "HOOK_REVISION": "TASK-0.95/F17 (test-mode-only: shipped composition root + WPF events + density edge)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938",
         "TEST_MODE_ENABLED": true,
         "WIDTH_ARG": 1100,
         "DENSITY_ARG": "normal",
@@ -1036,9 +1036,9 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       },
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -1085,9 +1085,9 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -1137,7 +1137,7 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
         "settings.json": {
           "DefaultConnections": 8,
           "MaxConcurrentDownloads": 3,
-          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\downloads",
+          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f2e6d1d07f1d48eeaeb59114a7cf4938\\downloads",
           "ForceCaptureKey": "ctrl",
           "PreventCaptureKey": "alt",
           "TempDirectory": "",

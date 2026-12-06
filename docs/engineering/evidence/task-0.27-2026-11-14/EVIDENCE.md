@@ -3,7 +3,7 @@
 Date: 2026-11-14
 Scope: D-023 investigation/reproduction (P2), AT-04 acceptance verification.
 Restrictions honored: NO code changes were made (reproduction failed; per task instruction, no fix was manufactured). No installer rebuild, no Git operations, no production-profile modification.
-Disposable-profile fixture: private magnet `readm-d030-verify-query.torrent` (infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`) with a WRONG passkey (`SYNTHETIC-WRONG-PASSKEY`) so the tracker (127.0.0.1:18904) refuses the announce (`announce refused (missing or wrong passkey)`, tracker log) and the probe hangs exactly like the dead-tracker magnet used in the original TASK 0.13 observation.
+Disposable-profile fixture: private magnet `gannet-d030-verify-query.torrent` (infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`) with a WRONG passkey (`SYNTHETIC-WRONG-PASSKEY`) so the tracker (127.0.0.1:18904) refuses the announce (`announce refused (missing or wrong passkey)`, tracker log) and the probe hangs exactly like the dead-tracker magnet used in the original TASK 0.13 observation.
 
 ## D-023 — attempted reproduction, two full cycles
 
@@ -14,7 +14,7 @@ Disposable-profile fixture: private magnet `readm-d030-verify-query.torrent` (in
    - `Magnet metadata timed out` / `No response after 300 seconds from the swarm.`
    - `Metadata timed out after 5 minutes.` / `No file was downloaded. Retry when the swarm has more peers, or cancel.`
    - Retry button visible; Keep waiting hidden; Start disabled — `AT04-300s-terminal-timeout.png`.
-3. **Retry clicked** → within ~1 s the dialog transitioned to `magnet · fetching file list · aria2c` / `Magnet link · readm-payload-small.bin · fetching file list…`, Retry/Keep-waiting controls hidden (pending state) — `AT04-retry-restores-waiting-state.png`.
+3. **Retry clicked** → within ~1 s the dialog transitioned to `magnet · fetching file list · aria2c` / `Magnet link · gannet-payload-small.bin · fetching file list…`, Retry/Keep-waiting controls hidden (pending state) — `AT04-retry-restores-waiting-state.png`.
 4. ~52 s after Retry, the 45 s hint re-armed (`Still waiting for the swarm — more peers may be needed.`, Retry + Keep waiting visible again) — `AT04-retry-timers-rearmed.png`. **"Retry restarts both timers" VERIFIED live.**
 
 ### Cycle 2 (repeat)

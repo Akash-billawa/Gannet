@@ -11,7 +11,7 @@ The exact TASK 0.13 reproduction conditions were recreated live (disposable prof
 Observed twice:
 - 45 s hint appears exactly as specified (texts, Retry/Keep-waiting controls, "No file is being downloaded.").
 - 300 s hard cancel fires with the terminal state ("Magnet metadata timed out / No response after 300 seconds from the swarm. / Metadata timed out after 5 minutes."), Retry visible, Keep waiting collapsed, Start disabled.
-- **Retry restores the magnet fetching/waiting state within ~1 s** ("magnet · fetching file list · aria2c", "Magnet link · readm-payload-small.bin · fetching file list…"), Start stays disabled.
+- **Retry restores the magnet fetching/waiting state within ~1 s** ("magnet · fetching file list · aria2c", "Magnet link · gannet-payload-small.bin · fetching file list…"), Start stays disabled.
 - **The 45 s hint re-arms ~45 s after Retry**, the 300 s hard cancel re-fires identically, and a second Retry restores the waiting state again.
 
 Screenshots: `evidence/task-0.27-2026-11-14/` (AT04-45s-hint, AT04-300s-terminal-timeout, AT04-retry-restores-waiting-state, AT04-retry-timers-rearmed, AT04-second-cycle-terminal, AT04-second-retry-restores).

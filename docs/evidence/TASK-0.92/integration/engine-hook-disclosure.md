@@ -20,31 +20,31 @@ The QUALIFICATION is non-blocking and disclosed: the shipped download path still
 ## Production files touched
 
 - **By the owner, AD-92-05:**
-  - `src/ReaDM.Core/Engine/DashDownloader.cs:100-107` — the audio-only temp target now carries the FINAL target extension (`output.mp3` when the target ends `.mp3`, else `output.m4a`). The existing shipped `:152-154` `DashMuxer.ExtractAudio` call and final move are unchanged, so the shipped libmp3lame branch (`DashMuxer.cs:162,178-184`) is now selected.
-  - `src/ReaDM.Core/Engine/HlsDownloader.cs:179-188` — the converter writes a real `.mp3` temp (`audio_converted.mp3` in the work directory) via the SHIPPED `DashMuxer.ExtractAudio`, then `File.Move`s it to the standard `<target>.part` temp consumed by the unchanged final move at `:228`. (Adjudication suggested editing `:150`; the owner used the converter call site for the same outcome — disclosed in `spec-freeze.txt`/ledger.)
+  - `src/Gannet.Core/Engine/DashDownloader.cs:100-107` — the audio-only temp target now carries the FINAL target extension (`output.mp3` when the target ends `.mp3`, else `output.m4a`). The existing shipped `:152-154` `DashMuxer.ExtractAudio` call and final move are unchanged, so the shipped libmp3lame branch (`DashMuxer.cs:162,178-184`) is now selected.
+  - `src/Gannet.Core/Engine/HlsDownloader.cs:179-188` — the converter writes a real `.mp3` temp (`audio_converted.mp3` in the work directory) via the SHIPPED `DashMuxer.ExtractAudio`, then `File.Move`s it to the standard `<target>.part` temp consumed by the unchanged final move at `:228`. (Adjudication suggested editing `:150`; the owner used the converter call site for the same outcome — disclosed in `spec-freeze.txt`/ledger.)
   - Spec re-frozen **v1.2**, SHA `0FD06B2284E306CC176863B60E6B7FFAA1F674647C5418F537772B41F2E56843` (B3/B9, §2.3, §2.5, R-92-18 corrected).
-  - Earlier recheck fix (still in force): `src/ReaDM.Shell/MainWindow.xaml.cs:4887-4904` — stream kind derived from the request URL.
+  - Earlier recheck fix (still in force): `src/Gannet.Shell/MainWindow.xaml.cs:4887-4904` — stream kind derived from the request URL.
 - **By this evidence package: NONE.** No source file was edited, added or deleted. The TEST-MODE-ONLY `AudioExtractSmoke.cs` / `App.xaml.cs` switches were used **unchanged**; read-only `git status` confirmed no `src/` edits by this package. All writes are inside `docs/evidence/TASK-0.92/`.
 
 ## AD-92-05 recheck build
 
-- `C:\Users\Akash\AppData\Local\Temp\opencode\q92-shipped-r3\` via `dotnet build C:\REA\ReaDM\ReaDM.sln -c Release -o <dir>` — **0 errors** (warnings are pre-existing nullable/file-lock retries; no process not started by this harness was stopped).
-- `ReaDM.Shell.exe` SHA-256 `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` (launcher stub, unchanged).
-- `ReaDM.Shell.dll` SHA-256 **`6a973c6bdedeadad18b8fb361779f216e1bd966221a680f6e6bf39ebfe178666`** — carries the AD-92-05 Core fix; prior builds: `d810731d…40e` (stream-kind fix), `c279f0b7…464` (pre-fix baseline). The DLL hash chain is the objective proof that each recheck compiled the updated source.
+- `C:\Users\Akash\AppData\Local\Temp\opencode\q92-shipped-r3\` via `dotnet build C:\REA\Gannet\Gannet.sln -c Release -o <dir>` — **0 errors** (warnings are pre-existing nullable/file-lock retries; no process not started by this harness was stopped).
+- `Gannet.Shell.exe` SHA-256 `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` (launcher stub, unchanged).
+- `Gannet.Shell.dll` SHA-256 **`6a973c6bdedeadad18b8fb361779f216e1bd966221a680f6e6bf39ebfe178666`** — carries the AD-92-05 Core fix; prior builds: `d810731d…40e` (stream-kind fix), `c279f0b7…464` (pre-fix baseline). The DLL hash chain is the objective proof that each recheck compiled the updated source.
 - Bundled `ffmpeg.exe` copied by the build next to the exe (so `DashMuxer.FindFfmpegPath()` resolves the shipped converter; `FFMPEG_AVAILABLE=True` measured in both runs).
 - Disk note: my own obsolete disposable build `q92-shipped-r1` and a partial `q92-shipped-r3` were removed to make room for this build; no user-owned artifact was deleted.
 
 ## Exact CLI switches (verbatim from `measured-r4.json`)
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-url http://127.0.0.1:<port>/dash/manifest.mpd \
   --smoke-dir <disposable-root>\downloads \
   --smoke-audio-report <disposable-root>\audio-report.json \
   --smoke-audio-url http://127.0.0.1:<port>/dash/manifest.mpd \
   --smoke-audio-format mp3 --smoke-audio-kind dash
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-url http://127.0.0.1:<port>/hls/master.m3u8 \
   --smoke-dir <disposable-root>\downloads \
   --smoke-audio-report <disposable-root>\audio-report.json \
@@ -56,7 +56,7 @@ Full command lines, PIDs, reports and readback are in `deskpet/raw/scenario-dash
 
 ## Fresh disposable profiles (AD-92-05 recheck)
 
-Created with the `mkprofile` helper; `%LOCALAPPDATA%\ReaDM` never opened.
+Created with the `mkprofile` helper; `%LOCALAPPDATA%\Gannet` never opened.
 
 | Scenario | Profile root |
 |---|---|

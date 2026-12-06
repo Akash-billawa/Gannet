@@ -235,7 +235,14 @@ mediaSandbox.window = mediaSandbox;
 vm.createContext(mediaSandbox);
 vm.runInContext(mediaSource, mediaSandbox, { filename: "media.js" });
 
-const { cleanTitle, safeFileName: mediaSafeFileName, formatDownloadFileName } = mediaSandbox.__readmMediaTest;
+const {
+  cleanTitle,
+  safeFileName: mediaSafeFileName,
+  formatDownloadFileName,
+  extOf: mediaExtOf,
+  parseTelegramStreamInfo: mediaParseTg,
+  isTelegramSwUrl: mediaIsTgSw
+} = mediaSandbox.__gannetMediaTest;
 
 // 8. cleanTitle stripping site branding and notification counters
 equal(
@@ -294,7 +301,7 @@ equal(envelope.sourceBrowser, "chromium", "Capture envelope identifies the brows
 const nativeReply = await sandbox.sendNativeCapture(envelope);
 equal(nativeReply.ok, true, "Native capture returns the host acknowledgement");
 equal(nativeMessages.length, 1, "Native capture sends one envelope");
-equal(nativeMessages[0].host, "com.readm.host", "Native capture uses the stable host id");
+equal(nativeMessages[0].host, "com.gannet.host", "Native capture uses the stable host id");
 const oversized = await sandbox.sendNativeCapture(sandbox.captureEnvelope("Ping", { text: "x".repeat(256 * 1024) }));
 equal(oversized.ok, false, "Oversized capture is rejected before native messaging");
 equal(oversized.error, "ERR_FRAME_TOO_LARGE", "Oversized capture returns the protocol error code");
@@ -328,5 +335,25 @@ equal(isCapturableBlob({ url: "blob:https://web.telegram.org/d00e0ad0-0db5-4025-
 equal(getBlobCleanName({ filename: "C:\\Downloads\\WhatsApp Video 2026-11-22 at 6.45.09 PM.mp4" }), "WhatsApp Video 2026-11-22 at 6.45.09 PM.mp4", "Extracts clean basename from full disk path");
 equal(getBlobCleanName({ filename: "CapCraft v0.0.1_oft_android.apk" }), "CapCraft v0.0.1_oft_android.apk", "Preserves Telegram clean filename");
 equal(getBlobCleanName({ filename: "photo", mime: "image/jpeg" }), "photo.jpg", "Appends .jpg from image/jpeg mime");
+
+// 10. Telegram Web Service Worker stream/progressive URL parsing & extension accuracy
+const tgStreamWithName = "https://web.telegram.org/k/stream/%7B%22dcId%22%3A2%2C%22size%22%3A85226370%2C%22mimeType%22%3A%22video%2Fmp4%22%2C%22fileName%22%3A%22clip.mp4%22%7D";
+const tgStreamNoName = "https://web.telegram.org/k/stream/%7B%22dcId%22%3A2%2C%22size%22%3A85226370%2C%22mimeType%22%3A%22video%2Fmp4%22%7D";
+const tgProgressive = "https://web.telegram.org/a/progressive/document12345";
+const tgCdnDirect = "https://cdn1.telesco.pe/file/abc123.mp4";
+
+equal(mediaExtOf(tgStreamWithName), "mp4", "Extracts clean mp4 extension from Telegram stream JSON instead of mp4%22%7d");
+equal(mediaExtOf(tgStreamNoName), "mp4", "Falls back to mimeType mp4 extension for Telegram stream JSON without fileName");
+equal(mediaExtOf("https://example.com/weird.mp4%22%7d"), "", "Rejects URL-encoded garbage as a file extension");
+equal(mediaParseTg(tgStreamWithName).size, 85226370, "Extracts size from Telegram stream JSON");
+equal(mediaParseTg(tgStreamWithName).fileName, "clip.mp4", "Extracts fileName from Telegram stream JSON");
+equal(mediaIsTgSw(tgStreamWithName), true, "Identifies Telegram Web K /k/stream/ as SW URL");
+equal(mediaIsTgSw(tgProgressive), true, "Identifies Telegram Web A /a/progressive/ as SW URL");
+equal(mediaIsTgSw(tgCdnDirect), false, "Does not treat telesco.pe direct CDN URL as SW URL");
+equal(downloadName(tgStreamWithName), "clip.mp4", "background downloadName extracts clean filename from Telegram stream JSON");
+equal(downloadName(tgStreamNoName), "Telegram_media.mp4", "background downloadName falls back cleanly for Telegram stream JSON without fileName");
+equal(sandbox.streamName(tgStreamWithName), "clip", "background streamName returns stem without raw JSON");
+equal(isTelegramDownload({ url: "https://web.telegram.org/a/download/doc99" }), true, "Identifies Telegram Web A /a/download/ route");
+equal(isTelegramDownload({ url: tgProgressive }), true, "Identifies Telegram Web A /a/progressive/ route");
 
 console.log(`filename-accuracy: ${checks} checks passed`);

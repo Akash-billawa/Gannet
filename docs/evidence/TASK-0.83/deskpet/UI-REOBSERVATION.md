@@ -2,7 +2,7 @@
 
 The Add-rule button was removed and an authoring note added AFTER the original DP-01/04/05/07/08
 observations. Re-observed with DeskPet foreground on a fresh disposable profile
-`%TEMP%\ReaDM-TestRuns\254290be67134e2ebc6a0d206891f6dd`, launched 2026-11-22 after the edit.
+`%TEMP%\Gannet-TestRuns\254290be67134e2ebc6a0d206891f6dd`, launched 2026-11-22 after the edit.
 
 Screenshot: `C:\Users\Akash\AppData\Local\Temp\opencode\rules-panel-postedit.png`, copied into each
 affected DP folder as `panel-postedit-20261122.png` (DP-01/04/05/07/08). Captured 2026-11-21T22:31:11Z.

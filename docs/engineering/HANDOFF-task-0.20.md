@@ -24,11 +24,11 @@ After (profile `78cb715a…`, `fb46ccc3…`): interrupted partial restarts Pause
 ## 3. Exact source and documentation files changed
 
 Source:
-- `src/ReaDM.Core/Engine/TorrentControlMarkers.cs` (new) — `HasControlFile(targetPath, torrentRootFolder)`.
-- `src/ReaDM.Core/Engine/TorrentControlMarkersTests.cs`? — actually `src/ReaDM.Core.Tests/TorrentControlMarkersTests.cs` (new) — 4 facts.
-- `src/ReaDM.Shell/TorrentRecoveryService.cs` — marker guard at reconcile missing-branch (else), reconcile engine-complete branch, destructive-guard early verify.
-- `src/ReaDM.Shell/DownloadManager.cs` — `TryApplyTorrentSeedingFromPoll` marker guard (poll seam).
-- `src/ReaDM.Shell/TorrentEngineCoordinator.cs` — `ReconcileAsync` marker guard (notification seam).
+- `src/Gannet.Core/Engine/TorrentControlMarkers.cs` (new) — `HasControlFile(targetPath, torrentRootFolder)`.
+- `src/Gannet.Core/Engine/TorrentControlMarkersTests.cs`? — actually `src/Gannet.Core.Tests/TorrentControlMarkersTests.cs` (new) — 4 facts.
+- `src/Gannet.Shell/TorrentRecoveryService.cs` — marker guard at reconcile missing-branch (else), reconcile engine-complete branch, destructive-guard early verify.
+- `src/Gannet.Shell/DownloadManager.cs` — `TryApplyTorrentSeedingFromPoll` marker guard (poll seam).
+- `src/Gannet.Shell/TorrentEngineCoordinator.cs` — `ReconcileAsync` marker guard (notification seam).
 
 Docs: `DEFECT-REGISTER.md` (D-031 → VERIFIED), `TEST-RESULTS.md`, `TEST-ISOLATION.md`, `ROADMAP.md`, `RELEASE-CHECKLIST.md`, `REQUIREMENTS-TRACEABILITY.md`, `HANDOFF-task-0.20.md` (this file), `docs/engineering/evidence/task-0.20-d031-2026-11-14/EVIDENCE.md` (new).
 
@@ -65,7 +65,7 @@ Limitations:
 
 ## 10. Production isolation evidence
 
-Production `%LOCALAPPDATA%\ReaDM` byte-identical (17/17). Registry/autostart/manifests/Downloads untouched. No orphan aria2 killed (21064/28728/23384 untouched). Canaries clean across all verification profiles. Test apps launched with `--test-mode --test-profile <abs path>`; argument vector asserted before each launch; all fixtures loopback-only.
+Production `%LOCALAPPDATA%\Gannet` byte-identical (17/17). Registry/autostart/manifests/Downloads untouched. No orphan aria2 killed (21064/28728/23384 untouched). Canaries clean across all verification profiles. Test apps launched with `--test-mode --test-profile <abs path>`; argument vector asserted before each launch; all fixtures loopback-only.
 
 ## 11. Recommended next task
 

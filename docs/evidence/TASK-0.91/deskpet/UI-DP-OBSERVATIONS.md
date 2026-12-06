@@ -1,6 +1,6 @@
 # TASK 0.91 — UI DP observations (DeskPet foreground)
 
-Disposable profile `%TEMP%\ReaDM-TestRuns\b3099b08c2184134b9bc41dee2f5e827`. App built from the same source but launched from an alternate build output (`%TEMP%\opencode\r91ui-build\ReaDM.Shell.exe`) to avoid file locks held by the engine-evidence run — disclosed, no different composition. A user-owned production ReaDM process was present and was NOT touched. PANEL-VARIANT-PICKER opened via "…" → Advanced Panels → Stream Variant Picker; the menu item was scrolled below the visible area on first attempts and was finally invoked by its UIA `AutomationId=PANEL-VARIANT-PICKER-MENU` once it was in view. Capture: `r91-panel.png` 2026-11-22T12:32:46Z, copied into DP-91-01..06 folders.
+Disposable profile `%TEMP%\Gannet-TestRuns\b3099b08c2184134b9bc41dee2f5e827`. App built from the same source but launched from an alternate build output (`%TEMP%\opencode\r91ui-build\Gannet.Shell.exe`) to avoid file locks held by the engine-evidence run — disclosed, no different composition. A user-owned production Gannet process was present and was NOT touched. PANEL-VARIANT-PICKER opened via "…" → Advanced Panels → Stream Variant Picker; the menu item was scrolled below the visible area on first attempts and was finally invoked by its UIA `AutomationId=PANEL-VARIANT-PICKER-MENU` once it was in view. Capture: `r91-panel.png` 2026-11-22T12:32:46Z, copied into DP-91-01..06 folders.
 
 Observed verbatim (OCR):
 - Window title "Choose stream variants"; AutomationId `PickerDialog`

@@ -32,7 +32,7 @@
 | **Read‑back receipts** | Every successful apply does a `getOption` read‑back and journals `settings.applied{option, intended, read_back, status}`; the UI shows the receipt (option, intended, read‑back, status, message); “active” is never shown before read‑back |
 | **Lineage** | Every effective value shown with its source: `Inherit(profile)` / `Inherit(global)` / `Set(user)` / `Locked(user)` / `Rule(name)` / `ResolverAtAdd(dir)`; popover lists contributing constraints (C1 forward hook, no resolver yet) |
 | **Drift detection** | Periodic `getOption` for every `Set`/`Locked` key **and** the seed options `seed-ratio`, `seed-time` (T8) compared to the store; drift → journal `settings.drift{option, expected, actual}`; auto re‑apply **only** for LIVE `Set` on public torrents; `Locked` and private torrents → Suggest |
-| **Seed options explicit** | T8 enforced: `seed-ratio` and `seed-time` are always written explicitly at add; drift check covers them; the store never leaves `seed-ratio` implicit for ReaDM‑managed torrents |
+| **Seed options explicit** | T8 enforced: `seed-ratio` and `seed-time` are always written explicitly at add; drift check covers them; the store never leaves `seed-ratio` implicit for Gannet‑managed torrents |
 | **Locked semantics** | Locked value never changes without an explicit user unlock action (a Gate‑journaled `override.unlocked` event); healer, scheduler, rules, watchdog, controller all read `Locked` and skip; UI shows a lock badge and refuses bulk changes that would touch it |
 | **HTTP identity key** | Established (schema + one unit test proving an HTTP override survives a GID change); HTTP override **UI** deferred to F7 |
 | **UI** | Per‑torrent override panel: per‑option row with mode selector (Inherit / Set / Locked), value editor, lineage chip, receipt drawer, drift badge; “apply on restart” / “apply on next add” badges where deferred; no bulk apply in 0.74 |
@@ -71,9 +71,9 @@ All results journaled as `override.capability{engine_version, defaults_snapshot,
 
 **2.3 `changeGlobalOption` live list** includes the six per‑torrent live options plus their global counterparts, but **excludes** `checksum`, `index-out`, `out`, `pause`, `select-file` — those non‑live globals apply to **new** downloads only. F8 does not implement `changeGlobalOption` at all (that is F7); the classification table records the fact so F7 inherits it.
 
-**2.4 `seed-ratio` default is 1.0, `seed-time` default 0 (disabled)** (manual, and confirmed on the bundled build in P‑74‑03). A torrent added or re‑added without explicit seed options will stop at ratio 1.0 on its own. **T8 mitigation:** the add composer always writes `seed-ratio` and `seed-time` explicitly; the drift check covers them; the store never leaves `seed-ratio` implicit for ReaDM‑managed torrents.
+**2.4 `seed-ratio` default is 1.0, `seed-time` default 0 (disabled)** (manual, and confirmed on the bundled build in P‑74‑03). A torrent added or re‑added without explicit seed options will stop at ratio 1.0 on its own. **T8 mitigation:** the add composer always writes `seed-ratio` and `seed-time` explicitly; the drift check covers them; the store never leaves `seed-ratio` implicit for Gannet‑managed torrents.
 
-**2.5 `Locked` is a ReaDM semantic, not an aria2 one.** aria2 has no concept of a protected option. F8 enforces Locked **in the Gate**: any automatic action that would change a Locked key is refused before reaching the engine. Journal the refusal with the contributor.
+**2.5 `Locked` is a Gannet semantic, not an aria2 one.** aria2 has no concept of a protected option. F8 enforces Locked **in the Gate**: any automatic action that would change a Locked key is refused before reaching the engine. Journal the refusal with the contributor.
 
 **2.6 Read‑back is not the same as applied.** `changeOption` returns success even when the engine silently clamps or rejects a value for the running state (e.g., `max-download-limit` on an active download that has already picked up a different accounting path). F8's receipt is: `getOption` returns the exact string written within 2 s of the `changeOption`; if the read‑back differs, the receipt is `status=drift_detected` and the store is reverted to the previous value pending user action.
 
@@ -89,17 +89,17 @@ All results journaled as `override.capability{engine_version, defaults_snapshot,
 
 ### R0 — Pre‑flight and option classification table
 
-Probe P‑74‑01…05. Persist `capability-probe.{md,json}`. Publish the classification table (`ReaDM.Core/Overrides/OptionClassification.cs`) covering every option the 25 features touch, with the class value and a doc URL or manual section reference. The classification table is the single source of truth that F7, F9, F11, and F20 will read.
+Probe P‑74‑01…05. Persist `capability-probe.{md,json}`. Publish the classification table (`Gannet.Core/Overrides/OptionClassification.cs`) covering every option the 25 features touch, with the class value and a doc URL or manual section reference. The classification table is the single source of truth that F7, F9, F11, and F20 will read.
 
 Exit: all P‑74‑* green; classification table covers every option named in the 25‑feature spec, with unit test `Classification_CoversAllFeatureOptions`.
 
 ### R1 — Override store and identity key
 
 Deliverables:
-- `ReaDM.Core/Overrides/OverrideRow.cs` — `{identity_key, option_name, mode, value, source, set_at, expires_at?, reaadm_id, identity_kind}`
-- `ReaDM.Core/Overrides/OverrideStore.cs` — CRUD + mode transitions + `expires_at` semantics (`try-for-a-while` inherited from F8)
-- `ReaDM.Core/Overrides/IdentityKeyBuilder.cs` — `BuildBt(infohash)`, `BuildHttp(scheme, host, port, path, dir)`
-- `ReaDM.Core/Overrides/OverrideRepository.cs` — SQLite table `overrides`, `PRIMARY KEY (identity_key, option_name)`, index on `reaadm_id`, foreign key to `identity_map`
+- `Gannet.Core/Overrides/OverrideRow.cs` — `{identity_key, option_name, mode, value, source, set_at, expires_at?, reaadm_id, identity_kind}`
+- `Gannet.Core/Overrides/OverrideStore.cs` — CRUD + mode transitions + `expires_at` semantics (`try-for-a-while` inherited from F8)
+- `Gannet.Core/Overrides/IdentityKeyBuilder.cs` — `BuildBt(infohash)`, `BuildHttp(scheme, host, port, path, dir)`
+- `Gannet.Core/Overrides/OverrideRepository.cs` — SQLite table `overrides`, `PRIMARY KEY (identity_key, option_name)`, index on `reaadm_id`, foreign key to `identity_map`
 - Migration to the existing journal DB is additive: create table, no data migration on first run.
 
 Exit: store round‑trip tests green; identity key vector test green (P‑74‑04); schema does not conflict with any 0.72/0.73 table.
@@ -107,19 +107,19 @@ Exit: store round‑trip tests green; identity key vector test green (P‑74‑0
 ### R2 — Read‑back receipts and Gate‑routed apply
 
 Deliverables:
-- `ReaDM.Core/Overrides/OverrideApplier.cs` — the only path that calls `changeOption`
+- `Gannet.Core/Overrides/OverrideApplier.cs` — the only path that calls `changeOption`
   - Refuses if option is RESTART‑RESUME / RESTART‑FRESH / ADD‑ONLY on an **active** download → journal `override.apply_deferred{reason, next_effect}`
   - Otherwise: `Gate.TryAction(apply)`, then `changeOption`, then `getOption` read‑back within 2 s
   - On read‑back match: `settings.applied{option, intended, read_back, status=applied}`
   - On read‑back mismatch: `settings.applied{status=drift_detected, intended, read_back}`, revert store value, journal `override.reverted{reason=read_back_mismatch}`
-- `ReaDM.Core/Overrides/OverrideReceipt.cs` — typed record consumed by UI
+- `Gannet.Core/Overrides/OverrideReceipt.cs` — typed record consumed by UI
 
 Exit: apply‑and‑read‑back tests green for each LIVE option; refusal tests green for each class; DP‑74‑02.
 
 ### R3 — Add‑time composition
 
 Deliverables:
-- `ReaDM.Core/Overrides/AddOptionsBuilder.cs` — merges store `Set`/`Locked` over defaults for both the magnet path (integrates with `MagnetAddComposer`) and the `.torrent` path
+- `Gannet.Core/Overrides/AddOptionsBuilder.cs` — merges store `Set`/`Locked` over defaults for both the magnet path (integrates with `MagnetAddComposer`) and the `.torrent` path
   - Always writes `seed-ratio` and `seed-time` explicitly (T8)
   - Always writes `bt-stop-timeout` non‑zero for magnet adds (already enforced in 0.73)
   - Refuses to write `bt-tracker-interval > 0` (T11)
@@ -130,7 +130,7 @@ Exit: add composition tests green for both paths; DP‑74‑03, DP‑74‑05.
 ### R4 — Locked enforcement in the Gate
 
 Deliverables:
-- `ReaDM.Core/Overrides/LockedOptionGuard.cs` — called by `Gate.TryAction` before allowing any automatic action (healer, scheduler, rules, controller, watchdog)
+- `Gannet.Core/Overrides/LockedOptionGuard.cs` — called by `Gate.TryAction` before allowing any automatic action (healer, scheduler, rules, controller, watchdog)
   - If the action would change a Locked key: `gate.decision{allowed=false, reason=locked, option, contributor=…}` and the action is refused
   - Only an explicit `override.unlock` user action (journaled) can make the key mutable again
 - Read‑only API: `IOverrideStore.IsLocked(identity_key, option)` for the healer / scheduler / rules / controller / watchdog to consult before composing their own actions
@@ -140,23 +140,23 @@ Exit: locked‑enforcement tests green for every caller; DP‑74‑04, DP‑74�
 ### R5 — Lineage and drift
 
 Deliverables:
-- `ReaDM.Core/Overrides/LineageResolver.cs` — computes the effective value + `contributors[]` for a given `(identity_key, option_name)`
+- `Gannet.Core/Overrides/LineageResolver.cs` — computes the effective value + `contributors[]` for a given `(identity_key, option_name)`
   - Precedence: `Locked(user) > Set(user) > Rule > Profile > Global > Default`
   - `contributors[]` currently is at most one entry per layer with a forward note `C1_forward` when more than one global constraint would compose
-- `ReaDM.Core/Overrides/DriftDetector.cs` — periodic (default 60 s, configurable) `getOption` for every `Set`/`Locked` key and for `seed-ratio`, `seed-time`
+- `Gannet.Core/Overrides/DriftDetector.cs` — periodic (default 60 s, configurable) `getOption` for every `Set`/`Locked` key and for `seed-ratio`, `seed-time`
   - On drift: `settings.drift{option, expected, actual, source}`
   - Auto re‑apply **only** for LIVE `Set` on **public** torrents; `Locked` or private → `override.drift_suggested` (Suggest autonomy)
-  - Drift on `seed-ratio` or `seed-time` is always journaled even if the store value already matches the engine — it indicates something outside ReaDM changed the engine, which the user needs to know
+  - Drift on `seed-ratio` or `seed-time` is always journaled even if the store value already matches the engine — it indicates something outside Gannet changed the engine, which the user needs to know
 
 Exit: drift detection with injected engine mutation green; DP‑74‑07, DP‑74‑10.
 
 ### R6 — UI (per‑torrent override panel)
 
 Deliverables:
-- `ReaDM.Shell/ViewModels/OverridePanelViewModel.cs`
-- `ReaDM.Shell/Views/OverridePanel.xaml` — per‑torrent
-- `ReaDM.Shell/Views/OverrideReceiptDrawer.xaml` — receipt display
-- `ReaDM.Shell/Views/LineageChip.xaml` — `Inherit(profile)` etc.
+- `Gannet.Shell/ViewModels/OverridePanelViewModel.cs`
+- `Gannet.Shell/Views/OverridePanel.xaml` — per‑torrent
+- `Gannet.Shell/Views/OverrideReceiptDrawer.xaml` — receipt display
+- `Gannet.Shell/Views/LineageChip.xaml` — `Inherit(profile)` etc.
 
 Behaviour:
 - Mode selector per row (Inherit / Set / Locked)
@@ -199,7 +199,7 @@ Assemble the evidence tree (§8), run the DeskPet matrix (§6), post the report 
 | Core | `Casebook/Aria2ErrorCodeCasebook.cs` | Add `NeedsAttention{option_rejected}` evidence that includes `option` + `value` (already present in 0.72 — verify wiring) |
 | Shell | `ViewModels/OverridePanelViewModel.cs`, `Views/OverridePanel.xaml`, `Views/OverrideReceiptDrawer.xaml`, `Views/LineageChip.xaml` | New |
 | Shell | Main window navigation | Override panel accessible via right‑click torrent → “Overrides” and via overflow menu; **no** global override surface |
-| Tests | `ReaDM.Core.Tests/Overrides/*`, `Integration/Overrides/*` | New |
+| Tests | `Gannet.Core.Tests/Overrides/*`, `Integration/Overrides/*` | New |
 
 ---
 
@@ -268,7 +268,7 @@ Lineage
   Lineage_ForwardNoteWhenC1ComposesMultipleGlobal
 
 Drift
-  Drift_DetectsEngineMutationOutsideReaDM
+  Drift_DetectsEngineMutationOutsideGannet
   Drift_AutoReapplyOnlyForLiveSetOnPublic
   Drift_LockedProducesSuggestion_NotAutoReapply
   Drift_PrivateTorrentProducesSuggestion_NotAutoReapply
@@ -318,8 +318,8 @@ Expected: `seed-ratio` and `seed-time` rows exist with `mode=Set, source=add_def
 DeskPet: attempt to set `bt-tracker-interval=1800` in the override panel.
 Expected: `override.value_rejected{option=bt-tracker-interval, reason=tracker_rate_limit}`; row is not written; the previous value (or absence) is preserved; UI shows the reason.
 
-**DP‑74‑07 — Drift detection on engine mutation outside ReaDM**
-DeskPet: set `max-upload-limit` via the panel; then mutate the same option via a raw RPC call outside ReaDM (DeskPet can trigger this through a debug window); wait for the drift poll.
+**DP‑74‑07 — Drift detection on engine mutation outside Gannet**
+DeskPet: set `max-upload-limit` via the panel; then mutate the same option via a raw RPC call outside Gannet (DeskPet can trigger this through a debug window); wait for the drift poll.
 Expected: `settings.drift{option=max-upload-limit, expected=1M, actual=2M}`; if the torrent is public and the mode is `Set`, auto re‑apply; if `Locked` or private, `override.drift_suggested` (Suggest). Drift badge appears on the row; receipt drawer shows the drifted read‑back.
 
 ### Type C — Fault and recovery

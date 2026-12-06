@@ -8,9 +8,9 @@ Objective: resolve D-001 / S-002. **D-001 is VERIFIED.** Nothing in AT-01..AT-14
 
 ## 0. The defect and the fix in one line
 
-aria2's `rpc-save-upload-metadata` defaults to `true`; every `addTorrent` call then wrote the uploaded metadata as `<upload-sha1>.torrent` into the payload destination. **Fix (line 1506-1514 of `DownloadManager.cs`):** ReaDM submits `rpc-save-upload-metadata=false` on **every torrent payload job** (magnet and direct .torrent). Probes, globals, presets and HTTP paths are unchanged.
+aria2's `rpc-save-upload-metadata` defaults to `true`; every `addTorrent` call then wrote the uploaded metadata as `<upload-sha1>.torrent` into the payload destination. **Fix (line 1506-1514 of `DownloadManager.cs`):** Gannet submits `rpc-save-upload-metadata=false` on **every torrent payload job** (magnet and direct .torrent). Probes, globals, presets and HTTP paths are unchanged.
 
-D-001's specification-required "do not break session recovery" clause is satisfied because aria2's `--input-file` was not doing our payload restore anyway -- ReaDM owns restore via journal-sibling descriptors + `.aria2` control state, and the task proves it (see -3).
+D-001's specification-required "do not break session recovery" clause is satisfied because aria2's `--input-file` was not doing our payload restore anyway -- Gannet owns restore via journal-sibling descriptors + `.aria2` control state, and the task proves it (see -3).
 
 ## 1. Reproduction (evidence)
 
@@ -52,14 +52,14 @@ With `rpc-save-upload-metadata=false`, `--save-session`/`--input-file` **no long
 
 ## 4. Files changed
 
-- `src/ReaDM.Shell/DownloadManager.cs` -- `rpc-save-upload-metadata=false` on payload map; `TryReadMagnetMetadata` preferred before network re-fetch for magnet rows (pre-existing).
-- `src/ReaDM.Core/Engine/TorrentPreflight.cs` -- no pre-create of multi-file torrent root; parent folder created and checked only.
-- `src/ReaDM.Shell/TorrentRecoveryService.cs` -- honest message for the not-retained-session case.
-- **NEW** `src/ReaDM.Core.Tests/TorrentDescriptorStoreTests.cs` -- D001-03..05 (write/read round-trip, infohash-mismatch/corruption/oversize refusal, repeat retention, empty journal no-ops).
+- `src/Gannet.Shell/DownloadManager.cs` -- `rpc-save-upload-metadata=false` on payload map; `TryReadMagnetMetadata` preferred before network re-fetch for magnet rows (pre-existing).
+- `src/Gannet.Core/Engine/TorrentPreflight.cs` -- no pre-create of multi-file torrent root; parent folder created and checked only.
+- `src/Gannet.Shell/TorrentRecoveryService.cs` -- honest message for the not-retained-session case.
+- **NEW** `src/Gannet.Core.Tests/TorrentDescriptorStoreTests.cs` -- D001-03..05 (write/read round-trip, infohash-mismatch/corruption/oversize refusal, repeat retention, empty journal no-ops).
 
 ## 5. Real bundled aria2 verification (1.37.0)
 
-- Magnet scenario A (app, isolated profile `b8ba90218a82394a34eb60cea45e9b30`): Start -> complete (600.0 KB, 2s); destination `downloads\Other\readm-payload-large.bin` byte-identical to fixture source (SHA-256 `E0749AC908...`); **zero `.torrent` files anywhere in destination**; profile metadata cache holds `5ac76ae2...efd5de2b.torrent` (infohash-named); journal sibling `113484cae9914cb29c4f8d99b63854f0.state.json.torrent` (1,429 B) intact. UI: Complete, Progress 100%, no error pill.
+- Magnet scenario A (app, isolated profile `b8ba90218a82394a34eb60cea45e9b30`): Start -> complete (600.0 KB, 2s); destination `downloads\Other\gannet-payload-large.bin` byte-identical to fixture source (SHA-256 `E0749AC908...`); **zero `.torrent` files anywhere in destination**; profile metadata cache holds `5ac76ae2...efd5de2b.torrent` (infohash-named); journal sibling `113484cae9914cb29c4f8d99b63854f0.state.json.torrent` (1,429 B) intact. UI: Complete, Progress 100%, no error pill.
 - Direct .torrent scenario B (app, isolated profile `0797509abf961831e9e1dd2d5004f7b2`, local `python -m http.server` served read-only on loopback): single-file `.torrent` -- payload hash byte-identical; fixture file byte-identical after run; .torrent sibling and metadata cache retained; no sidecar; row completes. Multi-file `.torrent` row previously erroring (13) now completes after resume (preflight fix applied); payload hash byte-identical; no sidecar; fixture untouched.
 - Seeding restore scenario C (app, isolated profile `b37d455318639a8f299f9eb33568344f`, Torrents settings `{SeedGoal: 2 (ForMinutes), SeedTimeMinutes: 60}`): payload completes -> row reaches Seeding; app hard-killed mid-seed; relaunch restores row to **Seeding** (608.0 KB, 100%, Pause action offered); payload hash byte-identical before/after kill+restore; zero `.torrent` sidecar.
 
@@ -92,7 +92,7 @@ With `rpc-save-upload-metadata=false`, `--save-session`/`--input-file` **no long
 ## 8. Isolation and repository safety
 
 - All app-level verification ran **inside disposable isolated profiles** created for this task: `b8ba90218a82394a34eb60cea45e9b30` (magnet A), `0797509abf961831e9e1dd2d5004f7b2` (direct .torrent B), `b37d455318639a8f299f9eb33568344f` (seeding C) -- dedicated sentinel/downloads/journal/cache roots.
-- No test touched `%LOCALAPPDATA%\ReaDM`, the user's real Downloads, production registry, autostart, or any live fixture directory in use. Stray test `_ = sed` artefacts: none committed; evidence moved under `task-011-evidence\`.
+- No test touched `%LOCALAPPDATA%\Gannet`, the user's real Downloads, production registry, autostart, or any live fixture directory in use. Stray test `_ = sed` artefacts: none committed; evidence moved under `task-011-evidence\`.
 - Production fleet remains **11/13** vs pristine backup (`settings.json` + `store-audit.log` differ for R-01 external reasons; no data lost; not restored).
 - **No git commits made.** Installer not rebuilt. AT-01..AT-14 not started.
 
@@ -108,7 +108,7 @@ With `rpc-save-upload-metadata=false`, `--save-session`/`--input-file` **no long
 
 ## 10. Remaining risks / what is not claimed
 
-- R-01 unchanged (external ReaDM PIDs 31104/35672/17440 rewrote live settings.json/store-audit.log at 13:48-13:50; unprivileged shell-service attribution unavailable; no user data lost; not restored).
+- R-01 unchanged (external Gannet PIDs 31104/35672/17440 rewrote live settings.json/store-audit.log at 13:48-13:50; unprivileged shell-service attribution unavailable; no user data lost; not restored).
 - `.aria2` artifacts under payload dirs (65 B) exist until aria2 finishes the job; expected aria2 behavior; documented, untracked.
 - Mid-download kill restores on next Resume (Ask user-gated UI affordance stays); this is intentional: autoresume across an engine kill is not guaranteed and was never silently performed before.
 - AT-01..AT-14 acceptance campaign not run; deployment nowhere executed.

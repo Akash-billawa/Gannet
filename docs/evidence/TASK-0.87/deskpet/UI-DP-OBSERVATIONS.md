@@ -1,11 +1,11 @@
 # TASK 0.87 — UI DP observations (DeskPet foreground)
 
-Disposable profile `%TEMP%\ReaDM-TestRuns\3180c64ce8a44d58b5648e0c97dd036f`. App built from the same shipped source but launched from an alternate build output (`%TEMP%\opencode\r87ui-build\ReaDM.Shell.exe`) because the engine-evidence run held the canonical Release binary at the time — disclosed, not a different composition. PANEL-PIECE opened via "…" → Advanced Panels → Piece Priority. Captures: `r87-panel.png` 2026-11-22T06:45:44Z, `r87-panel2.png` 06:46:17Z, copied into DP-87-01…06 folders.
+Disposable profile `%TEMP%\Gannet-TestRuns\3180c64ce8a44d58b5648e0c97dd036f`. App built from the same shipped source but launched from an alternate build output (`%TEMP%\opencode\r87ui-build\Gannet.Shell.exe`) because the engine-evidence run held the canonical Release binary at the time — disclosed, not a different composition. PANEL-PIECE opened via "…" → Advanced Panels → Piece Priority. Captures: `r87-panel.png` 2026-11-22T06:45:44Z, `r87-panel2.png` 06:46:17Z, copied into DP-87-01…06 folders.
 
 An initial attempt threw `NullReferenceException` in `PiecePanel.OnModeChanged` (XAML `IsSelected=True` fired during `InitializeComponent` before the VM was assigned). This was a real defect found by UI observation; fixed with `_vm is null` guards in all three handlers, rebuilt, and re-observed successfully. The diagnostic stack-trace in `OnOpenPiece`'s catch remains as improved error reporting.
 
 Observed verbatim (OCR):
-- Window title "Piece Priority & Streaming"; header "Piece Priority — ReaDM estimate (Gate-routed actuation)"
+- Window title "Piece Priority & Streaming"; header "Piece Priority — Gannet estimate (Gate-routed actuation)"
 - Mode selector "RarestFirst (default)"; "Stream / Preview (user-initiated)" checkbox; head/tail edits; "Preview-ready (on-demand estimate): On-demand only — click Refresh to read preview-ready for this torrent."
 - Gate note: "Mode changes are Gate-budgeted (300 s cool-down, 6/day) and restart-scope; not instant."
 - Honest limits verbatim, including "Strict Sequential is not available in aria2 1.37.0 and is deferred to a labelled head-heavy approximation or v2", "No reactive per-piece tuning, no background bitfield polling", "Preview engagement is always user-initiated", and the deferred-sequential disclosure.

@@ -82,7 +82,7 @@ TRX counters: Core `<Counters total="2519" executed="2519" passed="2519" failed=
 
 ## Environment
 
-Windows; TRX counters as above; bundled aria2/yt-dlp unchanged. Disposable test profiles only (`--test-mode --test-profile`); production profile untouched. DeskPet foreground UI observation in a disposable profile from an alternate build output to avoid engine-run file locks (disclosed in `deskpet/UI-DP-OBSERVATIONS.md:3`). Engine smoke runs use a Release build of repository source compiled to a temp `-o` output (`%TEMP%\opencode\q91-shipped\ReaDM.Shell.exe`) because user-owned processes held in-place file locks; no process not started by the harness was stopped. Real locally-served DASH MPD / HLS playlist over loopback HTTP (SHAs in `Q91-engine-proofs.json`); media segment bytes synthetic (disclosed). No Git operations; production code unchanged by this evidence bundle.
+Windows; TRX counters as above; bundled aria2/yt-dlp unchanged. Disposable test profiles only (`--test-mode --test-profile`); production profile untouched. DeskPet foreground UI observation in a disposable profile from an alternate build output to avoid engine-run file locks (disclosed in `deskpet/UI-DP-OBSERVATIONS.md:3`). Engine smoke runs use a Release build of repository source compiled to a temp `-o` output (`%TEMP%\opencode\q91-shipped\Gannet.Shell.exe`) because user-owned processes held in-place file locks; no process not started by the harness was stopped. Real locally-served DASH MPD / HLS playlist over loopback HTTP (SHAs in `Q91-engine-proofs.json`); media segment bytes synthetic (disclosed). No Git operations; production code unchanged by this evidence bundle.
 
 ## Ledger
 

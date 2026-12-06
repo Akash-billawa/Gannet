@@ -1,14 +1,14 @@
-// ReaDM media panel: detects playable media on the page (video/audio elements,
+// Gannet media panel: detects playable media on the page (video/audio elements,
 // <source> children, Open Graph / Twitter stream metadata, and direct media
 // links), merges HLS/DASH manifests observed by the worker's webRequest tap
 // (MSE pages expose no URL in the DOM), renders an IDM-parity draggable floating
 // panel and dropdown menu, and hands the operator's confirmed choices to the
-// ReaDM native host. Manifest entries are sent as stream items; progressive
+// Gannet native host. Manifest entries are sent as stream items; progressive
 // http(s) files stay direct.
 (() => {
   "use strict";
-  if (window.__readmMediaInstalled) return;
-  window.__readmMediaInstalled = true;
+  if (window.__gannetMediaInstalled) return;
+  window.__gannetMediaInstalled = true;
 
   const isWhatsAppPage = (() => {
     try {
@@ -35,12 +35,86 @@
     "twitter:player:stream"
   ];
 
+  function parseTelegramStreamInfo(url) {
+    try {
+      const u = new URL(url, location.href);
+      if (!/(?:^|\.)telegram\.org$/i.test(u.hostname)) return null;
+      if (!/\/(?:[a-z]+\/)?(?:stream|d|download|progressive)\//i.test(u.pathname)) return null;
+      const seg = u.pathname.split("/").filter(Boolean).pop() || "";
+      let decoded = seg;
+      try { decoded = decodeURIComponent(seg); } catch (_) {}
+      if (decoded.startsWith("{") && decoded.endsWith("}")) {
+        const json = JSON.parse(decoded);
+        if (json && typeof json === "object") {
+          const fileName = typeof json.fileName === "string" ? json.fileName.trim() : "";
+          const mimeType = typeof json.mimeType === "string" ? json.mimeType.split(";")[0].trim().toLowerCase() : "";
+          const size = Number(json.size) > 0 ? Number(json.size) : 0;
+          return { fileName, mimeType, size };
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function mimeToExt(mime) {
+    const m = String(mime || "").split(";")[0].trim().toLowerCase();
+    const map = {
+      "video/mp4": "mp4",
+      "video/webm": "webm",
+      "video/x-matroska": "mkv",
+      "video/quicktime": "mov",
+      "video/x-m4v": "m4v",
+      "video/ogg": "ogv",
+      "audio/mpeg": "mp3",
+      "audio/mp4": "m4a",
+      "audio/ogg": "ogg",
+      "audio/opus": "opus",
+      "audio/aac": "aac",
+      "audio/wav": "wav",
+      "audio/flac": "flac",
+      "application/pdf": "pdf",
+      "application/zip": "zip"
+    };
+    return map[m] || "";
+  }
+
+  function isTelegramSwUrl(url) {
+    try {
+      if (!url || !/^https?:/i.test(url)) return false;
+      const u = new URL(url, location.href);
+      if (!/(?:^|\.)(?:telegram\.org|telesco\.pe)$/i.test(u.hostname)) return false;
+      if (/\/(?:[a-z]+\/)?(?:d|download)\/[^/?#]+/i.test(u.pathname)) return true;
+      if (/(?:^|\.)(?:web[akz]?\.telegram\.org|telegram\.org)$/i.test(u.hostname)
+        && /\/(?:[a-z]+\/)?(?:stream|progressive)\/[^/?#]+/i.test(u.pathname)) {
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function extOf(url) {
     try {
+      const tgInfo = parseTelegramStreamInfo(url);
+      if (tgInfo) {
+        if (tgInfo.fileName) {
+          const dot = tgInfo.fileName.lastIndexOf(".");
+          if (dot >= 0) {
+            const candidate = tgInfo.fileName.slice(dot + 1).toLowerCase();
+            if (/^[a-z0-9]{1,10}$/.test(candidate)) return candidate;
+          }
+        }
+        const fromMime = mimeToExt(tgInfo.mimeType);
+        if (fromMime) return fromMime;
+        return "";
+      }
       const path = new URL(url, location.href).pathname;
       const base = path.slice(path.lastIndexOf("/") + 1);
       const dot = base.lastIndexOf(".");
-      return dot >= 0 ? base.slice(dot + 1).toLowerCase() : "";
+      if (dot < 0) return "";
+      const ext = base.slice(dot + 1).toLowerCase();
+      return /^[a-z0-9]{1,10}$/.test(ext) ? ext : "";
     } catch (_) {
       return "";
     }
@@ -267,6 +341,11 @@
         if (vTitle && vTitle.trim()) return cleanTitle(vTitle.trim());
         const vSrc = videoEl.currentSrc || videoEl.src || videoEl.querySelector("source")?.getAttribute("src");
         if (vSrc && !vSrc.startsWith("blob:") && !vSrc.startsWith("data:")) {
+          const tgInfo = parseTelegramStreamInfo(vSrc);
+          if (tgInfo && tgInfo.fileName) {
+            const stem = tgInfo.fileName.replace(/\.[a-zA-Z0-9]{1,10}$/, "").trim();
+            if (stem) return cleanTitle(stem);
+          }
           try {
             const rawFileName = decodeURIComponent(new URL(vSrc, location.href).pathname.split("/").pop() || "");
             const baseName = rawFileName.replace(/\.[a-zA-Z0-9]{2,8}$/, "").replace(/[_\-]+/g, " ").trim();
@@ -529,9 +608,9 @@
   }
 
   let cachedYtData = null;
-  window.addEventListener("readm:yt-data-ready", () => {
+  window.addEventListener("gannet:yt-data-ready", () => {
     try {
-      const raw = document.documentElement.getAttribute("data-readm-yt");
+      const raw = document.documentElement.getAttribute("data-gannet-yt");
       if (raw) {
         cachedYtData = JSON.parse(raw);
         clearStreams();
@@ -557,7 +636,7 @@
       }
       if (!summary) {
         try {
-          const raw = document.documentElement.getAttribute("data-readm-yt");
+          const raw = document.documentElement.getAttribute("data-gannet-yt");
           if (raw) {
             const parsed = JSON.parse(raw);
             if (!currentVideoId || !parsed.videoId || parsed.videoId === currentVideoId) {
@@ -894,7 +973,7 @@
     if (SKIP_EXT.has(ext)) return null;
     const kind = kindOf(url, hint);
     if (!kind) return null;
-    if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !SUB_EXT.has(ext) && !DOC_EXT.has(ext) && !ARCHIVE_EXT.has(ext) && !PROGRAM_EXT.has(ext) && !url.includes("videoplayback") && !url.includes("cdninstagram.com") && !url.includes("fbcdn.net")) {
+    if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !SUB_EXT.has(ext) && !DOC_EXT.has(ext) && !ARCHIVE_EXT.has(ext) && !PROGRAM_EXT.has(ext) && !url.includes("videoplayback") && !url.includes("cdninstagram.com") && !url.includes("fbcdn.net") && !isTelegramSwUrl(url)) {
       return null;
     }
     return { url, kind, name: cleanTitle(document.title) + (ext ? "." + ext : (kind === "music" ? ".mp3" : ".mp4")) };
@@ -1190,16 +1269,20 @@
         const item = normalize(src, hint);
         const directKey = item ? mediaKey(item.url, item.stream || "") : "";
         if (item && !found.has(directKey)) {
+          const tgInfo = parseTelegramStreamInfo(src);
           const dur = formatSecondsDuration(el.duration);
           const height = el.videoHeight || 0;
-          const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
+          const qualText = height > 0 ? `${height}p${height >= 720 ? " HD" : ""}` : "";
+          const qual = qualText ? `quality ${qualText}` : "";
           const ext = extOf(src) || (hint === "audio" ? "mp3" : "mp4");
           const formatExt = ext.toUpperCase();
           const title = getMediaTitle(el);
           const isAudio = hint === "audio";
           const mediaType = isAudio ? "audio" : "both";
           const typeTag = isAudio ? "[Audio only]" : "[Video + Audio]";
-          const details = [dur, qual].filter(Boolean).join(", ");
+          const sizeVal = (tgInfo && tgInfo.size > 0) ? tgInfo.size : 0;
+          const sizeStr = sizeVal > 0 ? formatBytes(sizeVal) : "";
+          const details = [dur, qual, sizeStr].filter(Boolean).join(", ");
           const name = `${title} ${formatExt} file ${typeTag}${details ? ", " + details : ""}`;
           directIndex++;
           found.set(directKey, {
@@ -1207,6 +1290,9 @@
             key: directKey,
             targetVideo: el,
             name,
+            quality: qualText,
+            format: formatExt,
+            size: sizeVal,
             mediaType,
             downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
             autoCheck: true
@@ -1708,12 +1794,18 @@
           typeTag = "[Video + Audio]";
         }
 
+        const tgInfo = parseTelegramStreamInfo(base.url);
         const ext = extOf(base.url) || (isSub ? "srt" : isDoc ? "pdf" : isArchive ? "zip" : isProgram ? "exe" : isAudio ? "mp3" : "mp4");
         const formatExt = ext.toUpperCase();
-        const sizeStr = sizeVal > 0 ? formatBytes(sizeVal) : "";
-        const itemTitle = (isDoc || isArchive || isProgram || isSub)
+        const effectiveSize = sizeVal > 0 ? sizeVal : ((tgInfo && tgInfo.size > 0) ? tgInfo.size : 0);
+        base.size = effectiveSize;
+        const sizeStr = effectiveSize > 0 ? formatBytes(effectiveSize) : "";
+        const tgTitle = tgInfo && tgInfo.fileName
+          ? cleanTitle(tgInfo.fileName.replace(/\.[a-z0-9]{1,10}$/i, ""))
+          : "";
+        const itemTitle = tgTitle || ((isDoc || isArchive || isProgram || isSub)
           ? (decodeURIComponent(base.url.split("/").pop()?.split(/[?#]/)[0] || "").replace(/\.[a-z0-9]+$/i, "") || title)
-          : title;
+          : title);
         const pageVideo = videoEl || document.querySelector("video");
         const reportedHeight = pageVideo && pageVideo.videoHeight ? pageVideo.videoHeight : 0;
         const qualityLabel = isAudio
@@ -1749,12 +1841,15 @@
           : (v.src && /^https?:/i.test(v.src)) ? v.src
           : null;
         if (directSrc) {
+          const tgInfo = parseTelegramStreamInfo(directSrc);
           const title = getMediaTitle(v);
           const ext = extOf(directSrc) || "mp4";
           const dur = formatSecondsDuration(v.duration);
           const height = v.videoHeight || 720;
           const qual = height > 0 ? `quality ${height}p${height >= 720 ? " HD" : ""}` : "";
-          const details = [dur, qual].filter(Boolean).join(", ");
+          const sizeVal = (tgInfo && tgInfo.size > 0) ? tgInfo.size : 0;
+          const sizeStr = sizeVal > 0 ? formatBytes(sizeVal) : "";
+          const details = [dur, qual, sizeStr].filter(Boolean).join(", ");
           const name = `${title} ${ext.toUpperCase()} file [Video + Audio]${details ? ", " + details : ""}`;
           const directKey = mediaKey(directSrc, "");
           found.set(directKey, {
@@ -1763,6 +1858,7 @@
             mediaType: "both",
             stream: "",
             name,
+            size: sizeVal,
             quality: height > 0 ? `${height}p${height >= 720 ? " HD" : ""}` : "",
             format: ext.toUpperCase(),
             downloadFileName: safeFileName(`${title}${qual ? " - " + qual : ""}`, ext),
@@ -1799,7 +1895,7 @@
   }
 
   const host = document.createElement("div");
-  host.setAttribute("data-readm-panel", "1");
+  host.setAttribute("data-gannet-panel", "1");
   host.style.cssText = "all: initial; display: block; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none; transform: translate3d(0px, 0px, 0); will-change: transform;";
   const shadow = host.attachShadow({ mode: "open" });
 
@@ -1822,9 +1918,9 @@
   let candidates = [];
   let networkItems = [];
   let networkSignature = "";
-  // Browser Integration policy: the shell publishes it on readm-config, the
+  // Browser Integration policy: the shell publishes it on gannet-config, the
   // worker caches it under the 60 s capture-rules TTL and attaches it to every
-  // readm-streams reply. Defaults mirror the settings dialog.
+  // gannet-streams reply. Defaults mirror the settings dialog.
   const mediaPolicyApi = typeof ReadmMediaPolicy !== "undefined" ? ReadmMediaPolicy : null;
   const mediaPolicy = { minSizeMb: 1, allowTs: true };
   const knownKeys = new Set();
@@ -2493,6 +2589,47 @@
     return false;
   }
 
+  function triggerBrowserStream(item) {
+    return new Promise((resolve) => {
+      if (typeof window === "undefined" || typeof window.postMessage !== "function" || typeof window.addEventListener !== "function") {
+        resolve({ ok: false, error: "Page bridge unavailable" });
+        return;
+      }
+      const triggerId = "m_" + Math.random().toString(36).slice(2) + "_" + Date.now();
+      let settled = false;
+      const cleanup = () => {
+        try { window.removeEventListener("message", onReply); } catch (_) {}
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ ok: false, error: "Stream bridge timed out" });
+      }, 8000);
+      function onReply(event) {
+        if (event.source !== window || !event.data || event.data.__gannetStreamCtrl !== "trigger-result") return;
+        if (event.data.triggerId !== triggerId) return;
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve({
+          ok: !!event.data.ok,
+          name: event.data.name || item.downloadFileName || item.name || "media",
+          error: event.data.error || ""
+        });
+      }
+      window.addEventListener("message", onReply);
+      window.postMessage({
+        __gannetStreamTrigger: {
+          triggerId,
+          url: item.url,
+          name: item.downloadFileName || item.name || ""
+        }
+      }, "*");
+    });
+  }
+
   function sendItems(items) {
     if (!items || !items.length) return;
     if (isContextInvalidated()) {
@@ -2500,13 +2637,26 @@
       return;
     }
 
-    // In-memory decrypted blob (e.g. WhatsApp Web media): trigger browser download
-    // so browser downloads the decrypted in-memory stream to disk, which ReaDM stages and captures.
     const isWhatsApp = location.hostname.includes("whatsapp.com") || location.hostname.includes("whatsapp.net");
-    const hasBlob = items.some((it) => it && (it.url.startsWith("blob:") || isWhatsApp));
-    if (hasBlob) {
-      let triggered = false;
-      for (const it of items) {
+    const blobItems = [];
+    const tgSwItems = [];
+    const directItems = [];
+
+    for (const it of items) {
+      if (!it || !it.url) continue;
+      if (it.url.startsWith("blob:") || isWhatsApp) {
+        blobItems.push(it);
+      } else if (isTelegramSwUrl(it.url)) {
+        tgSwItems.push(it);
+      } else {
+        directItems.push(it);
+      }
+    }
+
+    // In-memory decrypted blob (e.g. WhatsApp Web media): trigger browser download
+    // so browser downloads the decrypted in-memory stream to disk, which Gannet stages and captures.
+    if (blobItems.length) {
+      for (const it of blobItems) {
         let blobUrl = it.url && it.url.startsWith("blob:") ? it.url : "";
         if (!blobUrl && isWhatsApp) {
           const v = it.targetVideo || hoveredVideo || pickActiveVideo() || document.querySelector("video");
@@ -2525,14 +2675,29 @@
           a.click();
           document.body.removeChild(a);
           showToast(`Started download: ${baseName}`);
-          triggered = true;
         }
       }
-      if (triggered) return;
     }
+
+    // Telegram Web Service Worker stream/progressive/download URLs cannot be fetched
+    // directly by the desktop engine (Telegram returns 302). Stream via in-page SW fetch.
+    if (tgSwItems.length) {
+      void Promise.all(tgSwItems.map((it) => triggerBrowserStream(it))).then((results) => {
+        const okItem = results.find((r) => r && r.ok);
+        if (okItem) {
+          showToast(`Started download: ${okItem.name || "media"}`);
+        } else {
+          const err = (results[0] && results[0].error) || "Could not capture Telegram stream";
+          showToast("Gannet: " + err);
+        }
+      });
+    }
+
+    if (!directItems.length) return;
+
     const payload = {
-      type: "readm-media",
-      items: items.map((item) => ({
+      type: "gannet-media",
+      items: directItems.map((item) => ({
         url: item.url,
         name: item.downloadFileName || item.name,
         kind: item.kind,
@@ -2555,7 +2720,7 @@
           return;
         }
         if (resp && resp.ok) {
-          showToast(`Started download: ${items[0].downloadFileName || "media"}`);
+          showToast(`Started download: ${directItems[0].downloadFileName || "media"}`);
         } else {
           showToast("Gannet: " + ((resp && resp.error) || "Triggering download..."));
         }
@@ -2579,7 +2744,7 @@
       dashPending.add(url);
       try {
         chrome.runtime.sendMessage(
-          { type: "readm-dash-manifest", url, referrer: location.href },
+          { type: "gannet-dash-manifest", url, referrer: location.href },
           (resp) => {
             dashPending.delete(url);
             const runtimeError = chrome.runtime.lastError;
@@ -2764,7 +2929,7 @@
       hlsPending.add(url);
       try {
         chrome.runtime.sendMessage(
-          { type: "readm-hls-manifest", url, referrer: location.href },
+          { type: "gannet-hls-manifest", url, referrer: location.href },
           (resp) => {
             hlsPending.delete(url);
             const runtimeError = chrome.runtime.lastError;
@@ -2883,7 +3048,7 @@
       try {
         chrome.runtime.sendMessage(
           {
-            type: "readm-measure-media",
+            type: "gannet-measure-media",
             url: req.url,
             stream: req.stream,
             dashVideoId: req.dashVideoId,
@@ -2933,7 +3098,7 @@
   function refreshStreams() {
     if (contextInvalidated || typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
     try {
-      chrome.runtime.sendMessage({ type: "readm-streams" }, (resp) => {
+      chrome.runtime.sendMessage({ type: "gannet-streams" }, (resp) => {
         const runtimeError = chrome.runtime.lastError;
         if (runtimeError) {
           isContextInvalidated(runtimeError);
@@ -2978,7 +3143,7 @@
     knownKeys.clear();
     if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
     try {
-      chrome.runtime.sendMessage({ type: "readm-streams-clear" }, () => {});
+      chrome.runtime.sendMessage({ type: "gannet-streams-clear" }, () => {});
     } catch (_) {
       /* ignore */
     }
@@ -3493,7 +3658,7 @@
   function ensureHelpHost() {
     if (helpHost) return;
     helpHost = document.createElement("div");
-    helpHost.setAttribute("data-readm-help", "");
+    helpHost.setAttribute("data-gannet-help", "");
     helpHost.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none; pointer-events: none;";
     helpShadow = helpHost.attachShadow({ mode: "open" });
     helpShadow.addEventListener("keydown", (event) => {
@@ -4048,14 +4213,14 @@
     expanded = false;
     dismissed = false;
     cachedYtData = null;
-    try { document.documentElement.removeAttribute("data-readm-yt"); } catch (_) {}
+    try { document.documentElement.removeAttribute("data-gannet-yt"); } catch (_) {}
     clearStreams();
     try {
       if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage({ type: "readm-streams-clear" }, () => {});
+        chrome.runtime.sendMessage({ type: "gannet-streams-clear" }, () => {});
       }
     } catch (_) {}
-    window.dispatchEvent(new CustomEvent("readm:query-yt-formats"));
+    window.dispatchEvent(new CustomEvent("gannet:query-yt-formats"));
     scan();
     refreshStreams();
   }
@@ -4092,7 +4257,7 @@
   }, true);
 
   // Test surface: Playwright can scan/render without a live extension runtime.
-  window.__readmMedia = {
+  window.__gannetMedia = {
     scan,
     render,
     openHelp,
@@ -4183,6 +4348,14 @@
     attach();
   }
   if (typeof globalThis !== "undefined") {
-    globalThis.__readmMediaTest = { cleanTitle, safeFileName, formatDownloadFileName, decodeHtmlEntities };
+    globalThis.__gannetMediaTest = {
+      cleanTitle,
+      safeFileName,
+      formatDownloadFileName,
+      decodeHtmlEntities,
+      extOf,
+      parseTelegramStreamInfo,
+      isTelegramSwUrl
+    };
   }
 })();

@@ -14,13 +14,13 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
   "measured": {
     "scenario": "scenario-ui-observation",
     "captured_utc_range": "2026-11-22T20:46:00Z/2026-11-22T20:49:55Z",
-    "source": "DeskPet foreground UIA inspection + physical window resize of the FRESHLY BUILT shipped ReaDM.Shell.exe in --test-mode with a disposable profile; no smoke switches, no event injection, no synthetic UI state",
-    "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2a15205ebdb446ceb321cc6fe07c4f18",
-    "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\ReaDM.Shell.exe",
+    "source": "DeskPet foreground UIA inspection + physical window resize of the FRESHLY BUILT shipped Gannet.Shell.exe in --test-mode with a disposable profile; no smoke switches, no event injection, no synthetic UI state",
+    "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2a15205ebdb446ceb321cc6fe07c4f18",
+    "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q95-engine-shipped\\Gannet.Shell.exe",
     "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
     "shipped_shell_dll_sha256": "06ab3698cc318ca1ff80e5e4d9c702c5dc2172a98fc660b55fc9b9abfa06e536",
     "shipped_core_dll_sha256": "fd7462d06175a68ecd86e0f75104414c1b0e898a04a9ecdbdbd87997e4adf50",
-    "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2a15205ebdb446ceb321cc6fe07c4f18",
+    "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2a15205ebdb446ceb321cc6fe07c4f18",
     "app_pid": 34512,
     "main_window_hwnd": 6687332,
     "execution_mode": "foreground",
@@ -339,7 +339,7 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       }
     ],
     "profile_journal_after_real_resize": {
-      "database": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2a15205ebdb446ceb321cc6fe07c4f18\\journal\\observer-journal.db",
+      "database": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2a15205ebdb446ceb321cc6fe07c4f18\\journal\\observer-journal.db",
       "query": "select ts_utc, kind, torrent_id, actor, evidence_json from events where kind like 'toolbar.%' order by seq",
       "rows": [
         {
@@ -356,7 +356,7 @@ Verbatim extract from `docs/evidence/TASK-0.95/integration/Q95-engine-proofs.jso
       "note": "The ONLY toolbar journal row in this UI-only profile came from the one physical DeskPet window resize. No smoke switches were passed; no event was injected."
     },
     "process_stop": "taskkill /PID 34512 /T /F -> SUCCESS; process absent afterwards",
-    "other_readm_instances": "A pre-existing ReaDM.Shell instance at hwnd 16911802 / pid 13580 from r95ui-build was observed but never touched by this harness.",
+    "other_gannet_instances": "A pre-existing Gannet.Shell instance at hwnd 16911802 / pid 13580 from r95ui-build was observed but never touched by this harness.",
     "honest_limits": "UIA inspection observes the real shipped controls and AutomationIds. The panel was opened through the real PANEL-TOOLBAR-MENU via UIA InvokePattern because its menu item was laid out below the physical screen after the Advanced Panels submenu opened; no UI state was fabricated. The shipped Customize Toolbar dialog was opened and dismissed with Cancel (no settings committed). NO self-acceptance; owner acceptance pending."
   }
 }

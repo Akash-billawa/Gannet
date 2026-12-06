@@ -1,10 +1,10 @@
-# ReaDM — Phase 0 Reality Audit & Blueprint Reconciliation Report
+# Gannet — Phase 0 Reality Audit & Blueprint Reconciliation Report
 
-**Document ID:** `READM-PHASE0-AUDIT-001`
+**Document ID:** `GANNET-PHASE0-AUDIT-001`
 **Audit date:** 2026-11-24
-**Scope:** `C:\REA\ReaDM` (workspace root), read-only on application source
-**Authority:** `docs/READM-ARCHITECTURE-UX-SECURITY-BLUEPRINT.md` Section 3.1 source-of-truth hierarchy (Level 1 = code/runtime, Level 2 = tests, Level 3 = current docs, Level 4 = older plans, Level 5 = the blueprint itself)
-**Companion output:** reconciled blueprint at `docs/READM-ARCHITECTURE-UX-SECURITY-BLUEPRINT.md`
+**Scope:** `C:\REA\Gannet` (workspace root), read-only on application source
+**Authority:** `docs/GANNET-ARCHITECTURE-UX-SECURITY-BLUEPRINT.md` Section 3.1 source-of-truth hierarchy (Level 1 = code/runtime, Level 2 = tests, Level 3 = current docs, Level 4 = older plans, Level 5 = the blueprint itself)
+**Companion output:** reconciled blueprint at `docs/GANNET-ARCHITECTURE-UX-SECURITY-BLUEPRINT.md`
 
 > This report contains raw evidence only. It does not propose or perform code changes. Every status below is backed by an exact file path and symbol, and every test count was produced by a command executed during this audit.
 
@@ -17,7 +17,7 @@
 | DeskPet mode | **Foreground** (explicitly selected by the operator; set via `deskpet_environment(action='set_execution_mode', mode='foreground')`, confirmed by `deskpet_diag`) |
 | DeskPet health | v1.2.0, bridge connected, companion connected, emergencyHalted=false, automationPaused=false |
 | OS | Windows 11 Pro, build `10.0.26300.0`, x64 |
-| SDK | Local SDK `C:\REA\ReaDM\.tmp-ui\dotnet\dotnet.exe`, version **8.0.428**, MSBuild 17.11.71, runtime **8.0.34**, RID win-x64. The machine-level `dotnet` on PATH has **no SDK**; all commands used the local SDK explicitly. |
+| SDK | Local SDK `C:\REA\Gannet\.tmp-ui\dotnet\dotnet.exe`, version **8.0.428**, MSBuild 17.11.71, runtime **8.0.34**, RID win-x64. The machine-level `dotnet` on PATH has **no SDK**; all commands used the local SDK explicitly. |
 | Node | v22.23.3 |
 | Pre-existing working tree | **436 modified/untracked entries** existed before this audit (baseline saved to `C:\Users\Akash\AppData\Local\Temp\opencode\phase0-baseline\git-status-before.txt` and `git-diff-stat-before.txt`). None were created by this audit. |
 | Files changed by this audit | Only the two permitted docs: the reconciled blueprint and this report. |
@@ -26,17 +26,17 @@
 
 ## 1. Solution & project inventory
 
-### 1.1 Projects (`ReaDM.sln`, 7 projects)
+### 1.1 Projects (`Gannet.sln`, 7 projects)
 
 | Project | Target framework | Output | Dependencies | Role |
 |---|---|---|---|---|
-| `ReaDM.Core` | `net8.0` | library | NuGet: `System.Security.Cryptography.ProtectedData` 8.0.0, `Microsoft.Data.Sqlite` 8.0.10 | Engine, policies, stores, protocols, torrent logic, localization, docs |
-| `ReaDM.Core.Tests` | `net8.0` | xUnit test | `xunit` 2.5.3, `xunit.runner.visualstudio` 2.5.3, `Microsoft.NET.Test.Sdk` 17.8.0, `coverlet.collector` 6.0.0 → Core + Harness | Unit, integration, crash-kill, policy matrices |
-| `ReaDM.Harness` | `net8.0` | exe | → Core | Loopback HTTP/FTP/range servers, crash-resume child process |
-| `ReaDM.Shell` | `net8.0-windows10.0.19041.0` | WinExe, `UseWPF=true` | → Core; content: `aria2c.exe`, `ffmpeg.exe`, `yt-dlp.exe`, `CHANGELOG.md`, `local/*.json` | WPF desktop app, all dialogs/services |
-| `ReaDM.Host` | `net8.0` | exe | → Core | Native messaging host; stdio length-prefixed JSON → Named Pipe |
-| `ReaDM.Installer` | `net8.0-windows` | WinExe, `UseWPF=true` | embedded `payload.zip` (conditional) | Custom single-file installer; per-user `%LOCALAPPDATA%\Programs\ReaDM` |
-| `ReaDM.Installer.Tests` | `net8.0-windows` | xUnit test | same test packages → Installer | Installer smoke/locked-file tests |
+| `Gannet.Core` | `net8.0` | library | NuGet: `System.Security.Cryptography.ProtectedData` 8.0.0, `Microsoft.Data.Sqlite` 8.0.10 | Engine, policies, stores, protocols, torrent logic, localization, docs |
+| `Gannet.Core.Tests` | `net8.0` | xUnit test | `xunit` 2.5.3, `xunit.runner.visualstudio` 2.5.3, `Microsoft.NET.Test.Sdk` 17.8.0, `coverlet.collector` 6.0.0 → Core + Harness | Unit, integration, crash-kill, policy matrices |
+| `Gannet.Harness` | `net8.0` | exe | → Core | Loopback HTTP/FTP/range servers, crash-resume child process |
+| `Gannet.Shell` | `net8.0-windows10.0.19041.0` | WinExe, `UseWPF=true` | → Core; content: `aria2c.exe`, `ffmpeg.exe`, `yt-dlp.exe`, `CHANGELOG.md`, `local/*.json` | WPF desktop app, all dialogs/services |
+| `Gannet.Host` | `net8.0` | exe | → Core | Native messaging host; stdio length-prefixed JSON → Named Pipe |
+| `Gannet.Installer` | `net8.0-windows` | WinExe, `UseWPF=true` | embedded `payload.zip` (conditional) | Custom single-file installer; per-user `%LOCALAPPDATA%\Programs\Gannet` |
+| `Gannet.Installer.Tests` | `net8.0-windows` | xUnit test | same test packages → Installer | Installer smoke/locked-file tests |
 
 Source file counts (excluding `bin/`, `obj/`): Core 312 `.cs`, Shell 167 `.cs`, Core.Tests 186 `.cs`.
 
@@ -44,10 +44,10 @@ Source file counts (excluding `bin/`, `obj/`): Core 312 `.cs`, Shell 167 `.cs`, 
 
 | Binary | Size (bytes) | Locations | Purpose |
 |---|---|---|---|
-| `aria2c.exe` | 5,649,408 | `publish_out/`, `packaging/stage-app/`, `src/ReaDM.Shell/bin/{Debug,Release}/` | BitTorrent/magnet engine over loopback JSON-RPC |
+| `aria2c.exe` | 5,649,408 | `publish_out/`, `packaging/stage-app/`, `src/Gannet.Shell/bin/{Debug,Release}/` | BitTorrent/magnet engine over loopback JSON-RPC |
 | `ffmpeg.exe` | 169,052,672 | same | DASH/HLS remux, audio extraction |
 | `yt-dlp.exe` | 23,575,744 | same | Site media extraction |
-| `dist/SetupReaDM.exe` | 361,836,023 | `dist/` | End-user single-file installer (self-contained, payload embedded) |
+| `dist/SetupGannet.exe` | 361,836,023 | `dist/` | End-user single-file installer (self-contained, payload embedded) |
 
 `packaging/build-installer.ps1` stages the three tools with `THIRD-PARTY-NOTICES.txt` (yt-dlp Unlicense, FFmpeg GPLv3, aria2 GPLv2) and publishes the installer with `-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`. **No Inno Setup, WiX, MSIX, Squirrel or Velopack scripts exist.**
 
@@ -56,24 +56,24 @@ Source file counts (excluding `bin/`, `obj/`): Core 312 `.cs`, Shell 167 `.cs`, 
 | File | Facts |
 |---|---|
 | `extension/manifest.json` | Manifest V3, version **0.5.11**, permissions `contextMenus, cookies, downloads, nativeMessaging, scripting, storage, tabs, webRequest`; host permissions `http://*/*`, `https://*/*`; content scripts on all http(s) frames; `yt_main.js` on YouTube in `MAIN` world; extension signing `key` present |
-| `extension-firefox/manifest.json` | MV3, same version/permissions, `browser_specific_settings.gecko.id = readm-connector@example.com`, min 128.0 |
-| `extension/com.readm.host.json` | `"type":"stdio"`, placeholder path/extension id in repo; production manifests are generated by `Core/Networking/BrowserRegistrationService.cs` / `NativeMessagingHost.cs` |
+| `extension-firefox/manifest.json` | MV3, same version/permissions, `browser_specific_settings.gecko.id = gannet-connector@example.com`, min 128.0 |
+| `extension/com.gannet.host.json` | `"type":"stdio"`, placeholder path/extension id in repo; production manifests are generated by `Core/Networking/BrowserRegistrationService.cs` / `NativeMessagingHost.cs` |
 | `extension/*.test.mjs` | 4 test runners: `special-keys`, `media-policy`, `filename-accuracy`, `takeover` |
 
 ### 1.4 REQ-ARCH-002 (Core has zero UI dependency)
 
-`src/ReaDM.Core/ReaDM.Core.csproj` targets plain `net8.0`, sets no `UseWPF`, and has no `Microsoft.WindowsDesktop.App` framework reference. A grep over all 312 Core `.cs` files found **zero** `System.Windows`, `System.Windows.Forms`, WinUI or WPF references. **Verdict: code invariant holds; no automated architecture test exists** (no test asserts the dependency boundary).
+`src/Gannet.Core/Gannet.Core.csproj` targets plain `net8.0`, sets no `UseWPF`, and has no `Microsoft.WindowsDesktop.App` framework reference. A grep over all 312 Core `.cs` files found **zero** `System.Windows`, `System.Windows.Forms`, WinUI or WPF references. **Verdict: code invariant holds; no automated architecture test exists** (no test asserts the dependency boundary).
 
 ---
 
 ## 2. Live build & test execution results
 
-All commands ran from `C:\REA\ReaDM` on 2026-11-24 with the local SDK.
+All commands ran from `C:\REA\Gannet` on 2026-11-24 with the local SDK.
 
 ### 2.1 Build
 
 ```
-dotnet build ReaDM.sln -c Release --verbosity minimal
+dotnet build Gannet.sln -c Release --verbosity minimal
 ```
 
 Result: **Build succeeded. 0 Error(s), 8 Warning(s), Time Elapsed 00:00:23.75.** All 7 projects produced outputs.
@@ -88,7 +88,7 @@ Warnings (all pre-existing, none introduced by this audit):
 ### 2.2 Core test suite (Tier 2)
 
 ```
-dotnet test src/ReaDM.Core.Tests/ReaDM.Core.Tests.csproj -c Release --no-build --verbosity normal
+dotnet test src/Gannet.Core.Tests/Gannet.Core.Tests.csproj -c Release --no-build --verbosity normal
 ```
 
 | Metric | Value |
@@ -100,8 +100,8 @@ dotnet test src/ReaDM.Core.Tests/ReaDM.Core.Tests.csproj -c Release --no-build -
 | Duration | **1.0755 minutes** (xUnit finished at 00:01:03.75) |
 | Exit code | 1 |
 
-Sole failure: `ReaDM.Core.Tests.Aria2EngineTests.AddUriAsync_QueryStatusAndForceRemove_ShouldOperateOnOwnedJob`
-`ReaDM.Core.Engine.Aria2EngineException : aria2 RPC call 'aria2.forceRemove' failed: Response status code does not indicate success: 400 (Bad Request).`
+Sole failure: `Gannet.Core.Tests.Aria2EngineTests.AddUriAsync_QueryStatusAndForceRemove_ShouldOperateOnOwnedJob`
+`Gannet.Core.Engine.Aria2EngineException : aria2 RPC call 'aria2.forceRemove' failed: Response status code does not indicate success: 400 (Bad Request).`
 Stack: `Aria2Engine.RpcAsync` (`Engine/Aria2Engine.cs:179`) → `ForceRemoveAsync` (`:302`) → test `Aria2EngineTests.cs:71`.
 
 Isolation re-run:
@@ -115,7 +115,7 @@ Representative passing tests observed in the run (exact names): `M0ClosureTests.
 ### 2.3 Installer test suite
 
 ```
-dotnet test src/ReaDM.Installer.Tests/ReaDM.Installer.Tests.csproj -c Release --no-build --verbosity normal
+dotnet test src/Gannet.Installer.Tests/Gannet.Installer.Tests.csproj -c Release --no-build --verbosity normal
 ```
 
 | Metric | Value |
@@ -132,7 +132,7 @@ dotnet test src/ReaDM.Installer.Tests/ReaDM.Installer.Tests.csproj -c Release --
 | `extension/special-keys.test.mjs` | 25 checks passed |
 | `extension/media-policy.test.mjs` | 66 checks passed |
 | `extension/filename-accuracy.test.mjs` | 19 checks passed |
-| `extension/takeover.test.mjs` | all 4 handoff scenarios pass (includes observed fallback: `{"decision":"fallback-pass","reason":"ReaDM is not running (or its capture pipe is busy)"}`) |
+| `extension/takeover.test.mjs` | all 4 handoff scenarios pass (includes observed fallback: `{"decision":"fallback-pass","reason":"Gannet is not running (or its capture pipe is busy)"}`) |
 
 ### 2.5 Test categories present vs absent
 
@@ -148,13 +148,13 @@ dotnet test src/ReaDM.Installer.Tests/ReaDM.Installer.Tests.csproj -c Release --
 
 | Tag | Classification | Verified reality (file-level evidence) |
 |---|---|---|
-| `ASSUMPTION-001` Runtime & language | **MODIFIED** | .NET 8 SDK 8.0.428 / runtime 8.0.34, C# 12. TFMs: Core/Host/Harness/tests `net8.0`; Shell `net8.0-windows10.0.19041.0`; Installer `net8.0-windows`. Host is `ReaDM.Host`, not `ReaDM.NativeHost.exe`. No Native AOT; self-contained only in installer publish. |
-| `ASSUMPTION-002` Desktop UI | **MODIFIED** | WPF confirmed (`UseWPF=true`, `src/ReaDM.Shell/ReaDM.Shell.csproj`). WinUI 3 / WindowsAppSDK / CommunityToolkit.Mvvm absent. `ThemeManager.cs`, 5 locale catalogs. Per-monitor DPI v2, High Contrast and `Polite` UIA live regions not found. |
-| `ASSUMPTION-003` Persistence | **MODIFIED** | JSON-primary: `Shell/DownloadModels.cs:1723-1725` (`downloads.json` + `.bak`), `:396-397` (`settings.json`), `DownloadManager.cs:598` (`<guid>.state.json`). SQLite `Microsoft.Data.Sqlite` 8.0.10 used WAL as append-only event journal (`Core/Journal/TorrentJournal.cs:8-11`) and additive stores (`Queue/QueueRepository.cs`, `Settings/SettingsStore.cs`, `Caps/CapResolverStore.cs`, `Overrides/OverrideRepository.cs`, `Seeding/RatioLedger.cs`). Atomic writes via `File.Replace`/`File.Move`. No numbered SQL migrations, `schema_migrations`, `readm.db`, `PRAGMA quick_check`, or `.bak.1` restore. |
-| `ASSUMPTION-004` IPC | **MODIFIED (Critical gap)** | Named Pipe confirmed (`Shell/CaptureService.cs:114-115`, name `ReaDM.Capture` at `:51-55`) but **no `PipeSecurity`/DACL and no SID-scoped name**. Browser→host is stdio length-prefixed JSON (`src/ReaDM.Host/Program.cs`). aria2 uses loopback JSON-RPC with `--rpc-listen-all=false`, `--rpc-secret`, `--rpc-allow-origin-all=false` (`Engine/Aria2Engine.cs:90-96`). No production localhost HTTP listener (only a test smoke at `MainWindow.xaml.cs:9663`). |
+| `ASSUMPTION-001` Runtime & language | **MODIFIED** | .NET 8 SDK 8.0.428 / runtime 8.0.34, C# 12. TFMs: Core/Host/Harness/tests `net8.0`; Shell `net8.0-windows10.0.19041.0`; Installer `net8.0-windows`. Host is `Gannet.Host`, not `Gannet.NativeHost.exe`. No Native AOT; self-contained only in installer publish. |
+| `ASSUMPTION-002` Desktop UI | **MODIFIED** | WPF confirmed (`UseWPF=true`, `src/Gannet.Shell/Gannet.Shell.csproj`). WinUI 3 / WindowsAppSDK / CommunityToolkit.Mvvm absent. `ThemeManager.cs`, 5 locale catalogs. Per-monitor DPI v2, High Contrast and `Polite` UIA live regions not found. |
+| `ASSUMPTION-003` Persistence | **MODIFIED** | JSON-primary: `Shell/DownloadModels.cs:1723-1725` (`downloads.json` + `.bak`), `:396-397` (`settings.json`), `DownloadManager.cs:598` (`<guid>.state.json`). SQLite `Microsoft.Data.Sqlite` 8.0.10 used WAL as append-only event journal (`Core/Journal/TorrentJournal.cs:8-11`) and additive stores (`Queue/QueueRepository.cs`, `Settings/SettingsStore.cs`, `Caps/CapResolverStore.cs`, `Overrides/OverrideRepository.cs`, `Seeding/RatioLedger.cs`). Atomic writes via `File.Replace`/`File.Move`. No numbered SQL migrations, `schema_migrations`, `gannet.db`, `PRAGMA quick_check`, or `.bak.1` restore. |
+| `ASSUMPTION-004` IPC | **MODIFIED (Critical gap)** | Named Pipe confirmed (`Shell/CaptureService.cs:114-115`, name `Gannet.Capture` at `:51-55`) but **no `PipeSecurity`/DACL and no SID-scoped name**. Browser→host is stdio length-prefixed JSON (`src/Gannet.Host/Program.cs`). aria2 uses loopback JSON-RPC with `--rpc-listen-all=false`, `--rpc-secret`, `--rpc-allow-origin-all=false` (`Engine/Aria2Engine.cs:90-96`). No production localhost HTTP listener (only a test smoke at `MainWindow.xaml.cs:9663`). |
 | `ASSUMPTION-005` Secret storage | **MODIFIED** | DPAPI confirmed (`Core/Models/SecretProtector.cs:40-72`, `SavedLogin.ProtectedPassword`, `ProxyProfile.ProtectedPassword`, `Resolver/MetadataCacheStore.cs:35-57`); `optionalEntropy: null`, legacy plaintext passthrough. Credential Manager absent. **Gap:** `downloads.json` persists `AuthPass`/`BrowserCookies` clear (`DownloadModels.cs:1758,1762,1834-1841`); `Shell/BrowserCookieStore.cs:23,127-128` writes `cookie-cache.json` plaintext. |
 | `ASSUMPTION-006` Browser extension | **CONFIRMED with drift** | MV3 in both manifests, v0.5.11, Firefox gecko id. Permissions `cookies`, `webRequest`, `tabs`, `scripting` are unconditional; `alarms` absent. Capture policy (`Core/Models/CaptureRuleSet.cs`) and replay guards (`CaptureService.cs:61-69`) implemented and tested. |
-| `ASSUMPTION-007` Packaging/installer/updater | **MODIFIED** | Custom C# WPF WinExe installer (`src/ReaDM.Installer`), `packaging/build-installer.ps1`, per-user install, single-file `dist/SetupReaDM.exe`. No Inno/WiX/MSIX. Signed release manifest, Ed25519, pinned key and Authenticode verification absent; `Engine/UpdateChecker.cs:45-101` is a plain HTTPS JSON GET. Orphaned RSA PKCS#8 private key `packaging/readm-private.pem` has no code/script reference. |
+| `ASSUMPTION-007` Packaging/installer/updater | **MODIFIED** | Custom C# WPF WinExe installer (`src/Gannet.Installer`), `packaging/build-installer.ps1`, per-user install, single-file `dist/SetupGannet.exe`. No Inno/WiX/MSIX. Signed release manifest, Ed25519, pinned key and Authenticode verification absent; `Engine/UpdateChecker.cs:45-101` is a plain HTTPS JSON GET. Orphaned RSA PKCS#8 private key `packaging/gannet-private.pem` has no code/script reference. |
 | `ASSUMP-REG` Engine architecture | **MODIFIED / CONFLICT** | Hybrid: managed `SegmentedDownloader` + `IFileRangeSource`/`FileRangeSource` (HTTP/HTTPS/FTP) plus bundled `aria2c.exe` (BitTorrent/magnet), `ffmpeg.exe` (remux), `yt-dlp.exe`. Blueprints `REQ-NONG-002` ("no BitTorrent in core scope") is directly contradicted. |
 
 **Coverage: 8/8 resolved; 1 CONFIRMED, 6 MODIFIED, 1 CONFIRMED-with-drift (counted as MODIFIED), 0 MISSING.**
@@ -179,7 +179,7 @@ Status rule: `IMPLEMENTED` = code **and** passing test/smoke evidence; `PARTIAL`
 | FEAT-008 | Queues & concurrency | IMPLEMENTED | `Shell/QueueService.cs`, `Core/Queue/QueueRepository.cs:26-45`; `Task077QueueTests.*` |
 | FEAT-009 | Scheduler & periodic sync | IMPLEMENTED | `Shell/QueueScheduler.cs`, `SchedulerDialog.xaml`; TASK 0.82 evidence |
 | FEAT-010 | Browser extension | IMPLEMENTED | MV3 manifests v0.5.11; 25 + 66 JS checks; `CaptureRuleSetTests.*` |
-| FEAT-011 | Native host & IPC | PARTIAL | `ReaDM.Host/Program.cs:2-3,417-443` (1 MiB cap); `CaptureService.cs:114-115` no DACL; `NativeMessagingHostTests.*` (manifest only) |
+| FEAT-011 | Native host & IPC | PARTIAL | `Gannet.Host/Program.cs:2-3,417-443` (1 MiB cap); `CaptureService.cs:114-115` no DACL; `NativeMessagingHostTests.*` (manifest only) |
 | FEAT-012 | Video capture | IMPLEMENTED | `Engine/{HlsDownloader,DashDownloader,DashMuxer}.cs`; `DashManifestTests.*`, `HlsPlaylistTests.*` |
 | FEAT-013 | Site Grabber | IMPLEMENTED | `Core/Grabber/GrabberCrawler.cs:23-25,250-272`; `GrabberCrawlerTests.RobotsTxt_*`, `MaxPages_*` |
 | FEAT-014 | Proxy profiles & auth | IMPLEMENTED | `Shell/DownloadManager.cs:347-385`, `Core/Models/SecretProtector.cs`; `ProxyConfigurationTests.*`, `FtpProxyTests.*` |
@@ -187,7 +187,7 @@ Status rule: `IMPLEMENTED` = code **and** passing test/smoke evidence; `PARTIAL`
 | FEAT-016 | Diagnostics/logging/redaction | IMPLEMENTED | `Core/Journal/JournalRedactor.cs:11-43`, `JournalExporter.cs:10`; redaction tests in TASK 0.78/083/086/096/097 |
 | FEAT-017 | Installer/uninstaller/updater | PARTIAL | custom installer + `InstallerLockedFileTests` 4/4; `UpdateChecker.cs` unsigned |
 | FEAT-018 | Desktop UI & accessibility | PARTIAL | 18 screens mapped in `Shell/**`; `tools/verify-downloads-ui.ps1`; no DPI v2/High Contrast/RTL |
-| FEAT-019 | Automated tests & harnesses | IMPLEMENTED | 3,032 + 4 + JS suites; `src/ReaDM.Harness/Program.cs` |
+| FEAT-019 | Automated tests & harnesses | IMPLEMENTED | 3,032 + 4 + JS suites; `src/Gannet.Harness/Program.cs` |
 | FEAT-020 | FeatureForge specs & parity docs | IMPLEMENTED | `docs/specs/TASK-0.70…0.99`, `docs/evidence/`, `docs/engineering/MASTER-INDEX.md` |
 
 **Counts: IMPLEMENTED 15, PARTIAL 5, PLANNED 0, DEFERRED 0 (FTPS recorded as deferred within FEAT-005).**
@@ -230,7 +230,7 @@ Status rule: `IMPLEMENTED` = code **and** passing test/smoke evidence; `PARTIAL`
 | SEC-011 log redaction | PARTIAL | `Journal/JournalRedactor.cs:13-43` (secrets/userinfo/tokens/IPv4); no explicit Cookie/Set-Cookie rule; many zero-hit redaction tests |
 | SEC-012 least privilege | PARTIAL | `Installer/InstallerOps.cs:19,614` per-user install + HKCU; no `app.manifest` source or privilege test |
 | SEC-013 DLL search order | PLANNED | `DefaultDllImportSearchPaths`, `SetDllDirectory`, `LOAD_LIBRARY_SEARCH` → 0 matches in `src/` |
-| SEC-014 signed updates | PLANNED | `Engine/UpdateChecker.cs:45-101` plain HTTPS GET; no Ed25519/SHA-256/Authenticode check; orphan `packaging/readm-private.pem` |
+| SEC-014 signed updates | PLANNED | `Engine/UpdateChecker.cs:45-101` plain HTTPS GET; no Ed25519/SHA-256/Authenticode check; orphan `packaging/gannet-private.pem` |
 | SEC-015 resource caps | PARTIAL | connections clamped 1–20 (target 10), 8 segments, IPC `MaxItems=64` (target 50), grabber caps, 64 KiB header / 16 MiB manifest; no log-size cap |
 
 **Counts: IMPLEMENTED 1, PARTIAL 9, PLANNED 5, DEFERRED 0.**
@@ -276,7 +276,7 @@ None of the 15 blueprint `ERR_*` codes or a `DownloadErrorCode` enum exist in `s
 | PERF-001 cold start <800 ms | PLANNED | no measurement |
 | PERF-002 host spawn <80 ms / 1500 ms SLA | PLANNED | no measurement; host name/AOT assumption modified |
 | PERF-003 idle RAM <60 MiB | PLANNED | no measurement |
-| PERF-004 ≥1 Gbps / <15% CPU | PARTIAL | harness local server at `ReaDM.Harness/Program.cs:162`; no assertion |
+| PERF-004 ≥1 Gbps / <15% CPU | PARTIAL | harness local server at `Gannet.Harness/Program.cs:162`; no assertion |
 | PERF-005 60 FPS / <50 ms with 10k rows | PLANNED | no virtualization benchmark |
 | PERF-006 checkpoint ≤512 KiB / 2 s | PLANNED | journal flushes at 15 s (`DownloadJournal.cs:14-37`), not 2 s |
 | PERF-007 1 TiB / <16 MiB buffer | PLANNED | no sparse pre-allocation or large-file benchmark |
@@ -292,7 +292,7 @@ None of the 15 blueprint `ERR_*` codes or a `DownloadErrorCode` enum exist in `s
 | GOAL-003 free/no licensing | IMPLEMENTED (static) | no license-key/paywall/activation symbols; `AboutDialog.xaml.cs` |
 | GOAL-004 zero telemetry | IMPLEMENTED (static) | no telemetry/analytics service; update check opt-in/unconfigured (`App.xaml.cs:1212-1214,1239-1249`) |
 | GOAL-004 hardcoded external URLs | PARTIAL | public tracker/gateway/resolver lists only (`TorrentPublicTrackers.cs:20-21`, `IpfsGatewayResolver.cs`, `CloudStorageResolver.cs`); no phone-home endpoint |
-| GOAL-005 clean-room | PARTIAL | consistent ReaDM branding; loose `idman643build15.exe` at workspace root is unreferenced by `src`/packaging |
+| GOAL-005 clean-room | PARTIAL | consistent Gannet branding; loose `idman643build15.exe` at workspace root is unreferenced by `src`/packaging |
 | GOAL-006 no cloud accounts | IMPLEMENTED (static) | `CloudStorageResolver.cs` resolves public share links only; no account/sync backend |
 | NONG-001 no DRM circumvention | IMPLEMENTED | `DashDownloader.cs:470-488`, `HlsPlaylist.cs:141-202` refuse DRM; tests `Prepare_Rejects_All_Drm_Videos`, `SAMPLE_AES_Is_Rejected_As_Drm` |
 | **NONG-002 no BitTorrent in core scope** | **CONFLICT — implemented** | `Engine/BitTorrentDownloader.cs:7-16`, `Aria2Engine.cs:120`, `MagnetLink.cs`, `TorrentSettings.cs`, wired at `DownloadManager.cs:1628`; extensive tests |
@@ -319,11 +319,11 @@ None of the 15 blueprint `ERR_*` codes or a `DownloadErrorCode` enum exist in `s
 
 ### Critical (Phase 1 must address)
 
-1. **No pipe ACL / authentication on capture IPC** — `Shell/CaptureService.cs:114-115` creates `NamedPipeServerStream("ReaDM.Capture", PipeDirection.In, …)` with no `PipeSecurity`, no current-user SID restriction, and a predictable name. Any local process can inject capture JSON. Maps to SEC-006 / THR-005.
+1. **No pipe ACL / authentication on capture IPC** — `Shell/CaptureService.cs:114-115` creates `NamedPipeServerStream("Gannet.Capture", PipeDirection.In, …)` with no `PipeSecurity`, no current-user SID restriction, and a predictable name. Any local process can inject capture JSON. Maps to SEC-006 / THR-005.
 2. **Mark-of-the-Web entirely absent** — repo-wide search for `Zone.Identifier`/`ZoneId`/MOTW finds blueprint docs only. Completed downloads receive no `ZoneId=3` ADS; SmartScreen/Protected View protections are bypassed. Maps to SEC-010 / THR-008.
 3. **Credentials and cookies persisted in clear** — `Shell/DownloadModels.cs:1758,1762,1834-1841` writes `AuthPass` and `BrowserCookies` into `downloads.json`; `Shell/BrowserCookieStore.cs:23,127-128` writes `cookie-cache.json` plaintext. Maps to SEC-007 / THR-006.
 4. **Cross-origin credential exposure** — `Core/Grabber/GrabberCrawler.cs:79-86` enables `AllowAutoRedirect=true` with a live `CookieContainer` and `NetworkCredential`; no scheme/host/port change detection and no header stripping found. Maps to SEC-002/003 / THR-003/004.
-5. **Unsigned update path + orphaned private key** — `Core/Engine/UpdateChecker.cs:45-101` performs a plain HTTPS JSON GET with no signature/digest/Authenticode verification; `packaging/readm-private.pem` is an RSA PKCS#8 private key with no code or script reference. Maps to SEC-014 / THR-010.
+5. **Unsigned update path + orphaned private key** — `Core/Engine/UpdateChecker.cs:45-101` performs a plain HTTPS JSON GET with no signature/digest/Authenticode verification; `packaging/gannet-private.pem` is an RSA PKCS#8 private key with no code or script reference. Maps to SEC-014 / THR-010.
 
 ### High
 
@@ -366,7 +366,7 @@ None of the 15 blueprint `ERR_*` codes or a `DownloadErrorCode` enum exist in `s
 | C-09 | REQ-INT-004 256 KiB frame cap + versioned envelope | Blueprint target | 1 MiB cap, no envelope/SLA | Marked PARTIAL with exact mismatch; Medium finding #13. |
 | C-10 | REQ-BRW-001 minimal/opt-in permissions | Blueprint target | All permissions unconditional; `alarms` absent | Marked PARTIAL/CONFLICT; Medium finding #14. |
 | C-11 | Test counts in docs (931/931 at `RELEASE-CANDIDATE-v1.md:16`; 2,975 at `02-architecture-roadmap.md`) | "COMPLETE / 931/931" and "2,975" | Live suite **3,032 total, 3,031 pass, 1 flaky** | Both recorded as stale-at-time-of-writing, not fabricated; live number is authoritative in this report and reconciled blueprint. |
-| C-12 | Blueprint Section 5.5/6.1 naming (`ReaDM.exe`, `ReaDM.NativeHost.exe`, `ReaDM.UI`, `ReaDM.Persistence`, `ReaDM.Security`, `ReaDM.Extension`, `ReaDM.Updater`) | Blueprint component names | Actual: `ReaDM.Shell.exe`, `ReaDM.Host.exe`, single `ReaDM.Core` plus Shell services; no separate UI/Persistence/Security/Updater assemblies | `[ASSUMPTION-001]`/`[ASSUMPTION-007]` MODIFIED; component boundaries documented as logical, not assembly-level; no rename proposed. |
+| C-12 | Blueprint Section 5.5/6.1 naming (`Gannet.exe`, `Gannet.NativeHost.exe`, `Gannet.UI`, `Gannet.Persistence`, `Gannet.Security`, `Gannet.Extension`, `Gannet.Updater`) | Blueprint component names | Actual: `Gannet.Shell.exe`, `Gannet.Host.exe`, single `Gannet.Core` plus Shell services; no separate UI/Persistence/Security/Updater assemblies | `[ASSUMPTION-001]`/`[ASSUMPTION-007]` MODIFIED; component boundaries documented as logical, not assembly-level; no rename proposed. |
 
 ---
 
@@ -379,7 +379,7 @@ None of the 15 blueprint `ERR_*` codes or a `DownloadErrorCode` enum exist in `s
 | ADR-003 ACL Named Pipes | per-user DACL, SID-scoped | Named Pipe without DACL/SID | **AMEND/URGENT**: keep Named Pipe transport, add `PipeSecurity` + SID-scoped name + `PIPE_REJECT_REMOTE_CLIENTS` equivalent in a security task. Do not replace with localhost HTTP. |
 | ADR-004 `.rdmpart` + work-stealing | staging file, zero-copy | Direct offset writes to final target; work-stealing present | **CONFIRM in substance**; record that the staging file is the final target and the journal is `<guid>.state.json`. Decide separately whether a `.part` rename step is worth adding. |
 | ADR-005 DPAPI/Credential Manager | OS-backed secrets | DPAPI only; clear fields in `downloads.json`/`cookie-cache.json` | **AMEND**: extend DPAPI coverage to row auth/cookies; Credential Manager optional. No custom crypto. |
-| ADR-006 MV3 + native host | MV3 + `ReaDM.NativeHost.exe` | MV3 + `ReaDM.Host` confirmed | **CONFIRM** with corrected executable name; reduce permissions to opt-in as a follow-up. |
+| ADR-006 MV3 + native host | MV3 + `Gannet.NativeHost.exe` | MV3 + `Gannet.Host` confirmed | **CONFIRM** with corrected executable name; reduce permissions to opt-in as a follow-up. |
 | ADR-007 Signed update manifest | Ed25519 + SHA-256 + Authenticode | Plain HTTPS GET, no verification | **PLANNED** — keep as target; do not claim implemented. |
 | ADR-008 Managed parsers + out-of-process remuxer | bounded parsers + hash-verified ffmpeg | `DashMuxer`/`HlsDownloader` managed parsers + bundled `ffmpeg.exe` external process | **CONFIRM in substance**; hash verification of the ffmpeg binary is not implemented and should be added. |
 

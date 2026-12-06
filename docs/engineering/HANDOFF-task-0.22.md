@@ -3,7 +3,7 @@
 Date: 2026-11-14 — Executor: OpenCode — Status: complete; control returned to ChatGPT
 Corrects/updates the TASK 0.21 record. Everything below is observed evidence or explicitly flagged NOT EXECUTED.
 
-Scope: D-031 only. No unrelated defects touched. No installer rebuilt. No git operations. R-01 untouched. Production %LOCALAPPDATA%\ReaDM byte-identical (17/17). Canaries NONE. Working tree preserved.
+Scope: D-031 only. No unrelated defects touched. No installer rebuilt. No git operations. R-01 untouched. Production %LOCALAPPDATA%\Gannet byte-identical (17/17). Canaries NONE. Working tree preserved.
 
 ---
 
@@ -26,9 +26,9 @@ Honest legacy disposition: pre-existing persisted completion stamps are preserve
 
 ## 3. Countable artifacts
 
-- `src/ReaDM.Core/Engine/TorrentPayloadPieces.cs` (new)
-- `src/ReaDM.Shell/TorrentRecoveryService.cs` (adopt gate + destructive exemption gate)
-- `src/ReaDM.Core.Tests/TorrentPayloadPiecesTests.cs` (new, 7 facts)
+- `src/Gannet.Core/Engine/TorrentPayloadPieces.cs` (new)
+- `src/Gannet.Shell/TorrentRecoveryService.cs` (adopt gate + destructive exemption gate)
+- `src/Gannet.Core.Tests/TorrentPayloadPiecesTests.cs` (new, 7 facts)
 - `docs/engineering/evidence/task-0.22-d031-lifecycle-2026-11-14/EVIDENCE.md` (this task's evidence)
 - `docs/engineering/HANDOFF-task-0.22.md` (this file)
 

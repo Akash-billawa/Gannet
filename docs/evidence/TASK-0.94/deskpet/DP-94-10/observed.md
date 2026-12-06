@@ -13,18 +13,18 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
   "measured": {
     "scenario-depth-robots": {
       "scenario": "scenario-depth-robots",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q94-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q94-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "4098c359c78ccdcf13a3a128644d2a5f19556aaf2b22a0bae73899859d62d82f",
       "shipped_core_dll_sha256": "353aaa1960d98f20145ad085c53377bd9daf6b1b989a11613708daf0c664dbbe",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d --smoke-grabber-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\grabber-ui-report.json --smoke-grabber-url http://127.0.0.1:26668/index.html --smoke-grabber-depth 3 --smoke-grabber-breadth 100",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d --smoke-grabber-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\grabber-ui-report.json --smoke-grabber-url http://127.0.0.1:26668/index.html --smoke-grabber-depth 3 --smoke-grabber-breadth 100",
       "app_pid": 14536,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\grabber-ui-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\grabber-ui-report.json",
       "hook_report": {
         "HOOK": "GrabberUiSmoke/AutoSmokeGrabberUiAsync",
         "HOOK_REVISION": "TASK-0.94/F22 (test-mode-only: real shipped crawler + store + journal + add path)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d",
         "TEST_MODE_ENABLED": true,
         "INJECTED_SOURCE": "test-mode injected seed URL/content via --smoke-grabber-url (a real locally-served small site); depth/breadth via --smoke-grabber-depth/--smoke-grabber-breadth. The shipped GrabberCrawler, GrabberProjectStore, journal and AddDownloadAsync rows are real — no new engine, muxer, probe, download path or polling loop.",
         "SEED_URL_ARG": "http://127.0.0.1:26668/index.html",
@@ -39,7 +39,7 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         "MASTER_ENABLED": true,
         "CONFIG_VALID": true,
         "STORE_EXISTS": false,
-        "HONEST_LIMITS_VERBATIM": "This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine — it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only — no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If ReaDM closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.",
+        "HONEST_LIMITS_VERBATIM": "This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine — it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only — no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If Gannet closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.",
         "START_COUNT_BEFORE": 0,
         "STOP_COUNT_BEFORE": 0,
         "REQUEST_PUBLISHED": true,
@@ -82,43 +82,43 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         "DOWNLOAD_ROWS": [
           {
             "url": "http://127.0.0.1:26668/index.html",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\index.html",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\index.html",
             "extension": ".html",
             "state": "Probing"
           },
           {
             "url": "http://127.0.0.1:26668/level1.html",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level1.html",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level1.html",
             "extension": ".html",
             "state": "Probing"
           },
           {
             "url": "http://127.0.0.1:26668/level2.html",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level2.html",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level2.html",
             "extension": ".html",
             "state": "Probing"
           },
           {
             "url": "http://127.0.0.1:26668/level3.html",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level3.html",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level3.html",
             "extension": ".html",
             "state": "Queued"
           },
           {
             "url": "http://127.0.0.1:26668/media/sample.mp4",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp4",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp4",
             "extension": ".mp4",
             "state": "Queued"
           },
           {
             "url": "http://127.0.0.1:26668/media/sample.mp3",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp3",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp3",
             "extension": ".mp3",
             "state": "Queued"
           },
           {
             "url": "http://127.0.0.1:26668/media/sample.zip",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.zip",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.zip",
             "extension": ".zip",
             "state": "Queued"
           }
@@ -133,7 +133,7 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         "STREAM_ROW_REUSED": false,
         "DONE": 1
       },
-      "hook_report_raw": "{\n  \"HOOK\": \"GrabberUiSmoke/AutoSmokeGrabberUiAsync\",\n  \"HOOK_REVISION\": \"TASK-0.94/F22 (test-mode-only: real shipped crawler \\u002B store \\u002B journal \\u002B add path)\",\n  \"PROFILE_ROOT\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\",\n  \"TEST_MODE_ENABLED\": true,\n  \"INJECTED_SOURCE\": \"test-mode injected seed URL/content via --smoke-grabber-url (a real locally-served small site); depth/breadth via --smoke-grabber-depth/--smoke-grabber-breadth. The shipped GrabberCrawler, GrabberProjectStore, journal and AddDownloadAsync rows are real \\u2014 no new engine, muxer, probe, download path or polling loop.\",\n  \"SEED_URL_ARG\": \"http://127.0.0.1:26668/index.html\",\n  \"DEPTH_ARG\": 3,\n  \"BREADTH_ARG\": 100,\n  \"USER_STOP_ARG\": false,\n  \"VIA_EDGE_ARG\": false,\n  \"NO_POLLING_LOOP\": true,\n  \"NO_BACKGROUND_CRAWL\": true,\n  \"STATIC_EDGE_SUBSCRIBER_COUNT\": 1,\n  \"HOST_WIRED\": true,\n  \"MASTER_ENABLED\": true,\n  \"CONFIG_VALID\": true,\n  \"STORE_EXISTS\": false,\n  \"HONEST_LIMITS_VERBATIM\": \"This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine \\u2014 it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only \\u2014 no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If ReaDM closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.\",\n  \"START_COUNT_BEFORE\": 0,\n  \"STOP_COUNT_BEFORE\": 0,\n  \"REQUEST_PUBLISHED\": true,\n  \"START_COUNT_DELTA\": 1,\n  \"STARTED_JOURNAL_ROWS\": 1,\n  \"LAST_REQUEST_SEED_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"LAST_REQUEST_MAX_DEPTH\": 3,\n  \"LAST_REQUEST_MAX_BREADTH\": 100,\n  \"LAST_REQUEST_RESPECT_ROBOTS\": true,\n  \"LAST_REQUEST_SAME_DOMAIN\": true,\n  \"LAST_REQUEST_SOURCE\": \"smoke-grabber-ui\",\n  \"IS_USER_INITIATED\": true,\n  \"SCOPE_VALID\": true,\n  \"RESULT_STATUS\": \"stopped\",\n  \"RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"STOP_COUNT_DELTA\": 1,\n  \"LAST_RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"DISCOVERED_URL_COUNT\": 11,\n  \"JOURNAL_EMISSION_COUNT\": 2,\n  \"PERSISTED_RESULT_EXISTS\": true,\n  \"PERSISTED_START_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"PERSISTED_PAGE_COUNT\": 4,\n  \"PERSISTED_FILE_COUNT\": 7,\n  \"PERSISTED_ISSUE_COUNT\": 2,\n  \"PERSISTED_TRUNCATED\": false,\n  \"PERSISTED_DISCOVERED_URL_COUNT\": 11,\n  \"DISCOVERY_COUNTS_AGREE\": true,\n  \"JOURNAL_ROWS\": {\n    \"grabber.crawl_started\": 1,\n    \"grabber.crawl_stopped\": 0,\n    \"grabber.scope_exhausted\": 1,\n    \"grabber.url_discovered\": 0,\n    \"grabber.download_initiated\": 0,\n    \"grabber.config_changed\": 0,\n    \"grabber.flag_changed\": 0,\n    \"grabber.recovered\": 0,\n    \"grabber.invalid_store\": 0\n  },\n  \"DOWNLOAD_INITIATED_COUNT\": 7,\n  \"DOWNLOAD_ROWS\": [\n    {\n      \"url\": \"http://127.0.0.1:26668/index.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\index.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level1.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\level1.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level2.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\level2.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level3.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\level3.html\",\n      \"extension\": \".html\",\n      \"state\": \"Queued\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/media/sample.mp4\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\media\\\\sample.mp4\",\n      \"extension\": \".mp4\",\n      \"state\": \"Queued\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/media/sample.mp3\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\media\\\\sample.mp3\",\n      \"extension\": \".mp3\",\n      \"state\": \"Queued\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/media/sample.zip\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\media\\\\sample.zip\",\n      \"extension\": \".zip\",\n      \"state\": \"Queued\"\n    }\n  ],\n  \"DOWNLOAD_TARGET_EXTENSIONS\": [\n    \".html\",\n    \".mp3\",\n    \".mp4\",\n    \".zip\"\n  ],\n  \"NO_NEW_DOWNLOAD_PATH\": true,\n  \"STREAM_ROW_REUSED\": false,\n  \"DONE\": 1\n}",
+      "hook_report_raw": "{\n  \"HOOK\": \"GrabberUiSmoke/AutoSmokeGrabberUiAsync\",\n  \"HOOK_REVISION\": \"TASK-0.94/F22 (test-mode-only: real shipped crawler \\u002B store \\u002B journal \\u002B add path)\",\n  \"PROFILE_ROOT\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\",\n  \"TEST_MODE_ENABLED\": true,\n  \"INJECTED_SOURCE\": \"test-mode injected seed URL/content via --smoke-grabber-url (a real locally-served small site); depth/breadth via --smoke-grabber-depth/--smoke-grabber-breadth. The shipped GrabberCrawler, GrabberProjectStore, journal and AddDownloadAsync rows are real \\u2014 no new engine, muxer, probe, download path or polling loop.\",\n  \"SEED_URL_ARG\": \"http://127.0.0.1:26668/index.html\",\n  \"DEPTH_ARG\": 3,\n  \"BREADTH_ARG\": 100,\n  \"USER_STOP_ARG\": false,\n  \"VIA_EDGE_ARG\": false,\n  \"NO_POLLING_LOOP\": true,\n  \"NO_BACKGROUND_CRAWL\": true,\n  \"STATIC_EDGE_SUBSCRIBER_COUNT\": 1,\n  \"HOST_WIRED\": true,\n  \"MASTER_ENABLED\": true,\n  \"CONFIG_VALID\": true,\n  \"STORE_EXISTS\": false,\n  \"HONEST_LIMITS_VERBATIM\": \"This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine \\u2014 it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only \\u2014 no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If Gannet closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.\",\n  \"START_COUNT_BEFORE\": 0,\n  \"STOP_COUNT_BEFORE\": 0,\n  \"REQUEST_PUBLISHED\": true,\n  \"START_COUNT_DELTA\": 1,\n  \"STARTED_JOURNAL_ROWS\": 1,\n  \"LAST_REQUEST_SEED_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"LAST_REQUEST_MAX_DEPTH\": 3,\n  \"LAST_REQUEST_MAX_BREADTH\": 100,\n  \"LAST_REQUEST_RESPECT_ROBOTS\": true,\n  \"LAST_REQUEST_SAME_DOMAIN\": true,\n  \"LAST_REQUEST_SOURCE\": \"smoke-grabber-ui\",\n  \"IS_USER_INITIATED\": true,\n  \"SCOPE_VALID\": true,\n  \"RESULT_STATUS\": \"stopped\",\n  \"RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"STOP_COUNT_DELTA\": 1,\n  \"LAST_RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"DISCOVERED_URL_COUNT\": 11,\n  \"JOURNAL_EMISSION_COUNT\": 2,\n  \"PERSISTED_RESULT_EXISTS\": true,\n  \"PERSISTED_START_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"PERSISTED_PAGE_COUNT\": 4,\n  \"PERSISTED_FILE_COUNT\": 7,\n  \"PERSISTED_ISSUE_COUNT\": 2,\n  \"PERSISTED_TRUNCATED\": false,\n  \"PERSISTED_DISCOVERED_URL_COUNT\": 11,\n  \"DISCOVERY_COUNTS_AGREE\": true,\n  \"JOURNAL_ROWS\": {\n    \"grabber.crawl_started\": 1,\n    \"grabber.crawl_stopped\": 0,\n    \"grabber.scope_exhausted\": 1,\n    \"grabber.url_discovered\": 0,\n    \"grabber.download_initiated\": 0,\n    \"grabber.config_changed\": 0,\n    \"grabber.flag_changed\": 0,\n    \"grabber.recovered\": 0,\n    \"grabber.invalid_store\": 0\n  },\n  \"DOWNLOAD_INITIATED_COUNT\": 7,\n  \"DOWNLOAD_ROWS\": [\n    {\n      \"url\": \"http://127.0.0.1:26668/index.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\index.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level1.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\level1.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level2.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\level2.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level3.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\level3.html\",\n      \"extension\": \".html\",\n      \"state\": \"Queued\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/media/sample.mp4\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\media\\\\sample.mp4\",\n      \"extension\": \".mp4\",\n      \"state\": \"Queued\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/media/sample.mp3\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\media\\\\sample.mp3\",\n      \"extension\": \".mp3\",\n      \"state\": \"Queued\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/media/sample.zip\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\e94a9c5e38fb49848342f85a27c81a3d\\\\downloads\\\\media\\\\sample.zip\",\n      \"extension\": \".zip\",\n      \"state\": \"Queued\"\n    }\n  ],\n  \"DOWNLOAD_TARGET_EXTENSIONS\": [\n    \".html\",\n    \".mp3\",\n    \".mp4\",\n    \".zip\"\n  ],\n  \"NO_NEW_DOWNLOAD_PATH\": true,\n  \"STREAM_ROW_REUSED\": false,\n  \"DONE\": 1\n}",
       "seed_url_arg": "http://127.0.0.1:26668/index.html",
       "depth_arg": 3,
       "breadth_arg": 100,
@@ -309,7 +309,7 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
       },
       "persisted_results": [
         {
-          "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\grabber\\grabber-ui-a72dfed4c84a46889be88500df87d329.json",
+          "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\grabber\\grabber-ui-a72dfed4c84a46889be88500df87d329.json",
           "result": {
             "StartUrl": "http://127.0.0.1:26668/index.html",
             "Pages": [
@@ -469,8 +469,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
       "persisted_download_rows": [
         {
           "Url": "http://127.0.0.1:26668/index.html",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\index.html",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\0be144d45b94497fb70532379c4d7c1f.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\index.html",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\0be144d45b94497fb70532379c4d7c1f.state.json",
           "CycleId": "bc302c6c3cee469ea8ec0472e6db9d87",
           "FileName": "index.html",
           "TotalSize": 275,
@@ -527,8 +527,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/level1.html",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level1.html",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\e510ec8fcf054118a61e583c2571ecbf.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level1.html",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\e510ec8fcf054118a61e583c2571ecbf.state.json",
           "CycleId": "be952bdcdd9148d5b7ff981e1932aada",
           "FileName": "level1.html",
           "TotalSize": 175,
@@ -585,8 +585,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/level2.html",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level2.html",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\93a060eded884c04a17341cdaf3c1dcf.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level2.html",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\93a060eded884c04a17341cdaf3c1dcf.state.json",
           "CycleId": "fc234f2178464b58a2e6a2210bbc5d54",
           "FileName": "level2.html",
           "TotalSize": 175,
@@ -643,8 +643,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/level3.html",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level3.html",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\060acfb2646a47939a3b8b2ec0ea9eca.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\level3.html",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\060acfb2646a47939a3b8b2ec0ea9eca.state.json",
           "CycleId": "3c7cd7f076ca4b54939d781b6d19fe8c",
           "FileName": "level3.html",
           "TotalSize": 132,
@@ -701,8 +701,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/media/sample.mp4",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp4",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\d4eb4443c8c54a45aaee839b468e4a65.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp4",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\d4eb4443c8c54a45aaee839b468e4a65.state.json",
           "CycleId": "f22e308c5233499dad0d818a65a05a2d",
           "FileName": "sample.mp4",
           "TotalSize": 988,
@@ -759,8 +759,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/media/sample.mp3",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp3",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\74029964a3b244dd80a8ebbf710395bb.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.mp3",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\74029964a3b244dd80a8ebbf710395bb.state.json",
           "CycleId": "5a0368e1260d4e01a87f76c1692db2c3",
           "FileName": "sample.mp3",
           "TotalSize": 970,
@@ -817,8 +817,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/media/sample.zip",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.zip",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\c36e331d6a4e446892928af9a51576bb.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\downloads\\media\\sample.zip",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\e94a9c5e38fb49848342f85a27c81a3d\\journal\\c36e331d6a4e446892928af9a51576bb.state.json",
           "CycleId": "ecd380e027ca41a38f8dd8112810b20c",
           "FileName": "sample.zip",
           "TotalSize": 177,
@@ -913,18 +913,18 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
     },
     "scenario-breadth": {
       "scenario": "scenario-breadth",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q94-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q94-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "4098c359c78ccdcf13a3a128644d2a5f19556aaf2b22a0bae73899859d62d82f",
       "shipped_core_dll_sha256": "353aaa1960d98f20145ad085c53377bd9daf6b1b989a11613708daf0c664dbbe",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c --smoke-grabber-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\grabber-ui-report.json --smoke-grabber-url http://127.0.0.1:26668/index.html --smoke-grabber-depth 3 --smoke-grabber-breadth 2",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c --smoke-grabber-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\grabber-ui-report.json --smoke-grabber-url http://127.0.0.1:26668/index.html --smoke-grabber-depth 3 --smoke-grabber-breadth 2",
       "app_pid": 1904,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\grabber-ui-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\grabber-ui-report.json",
       "hook_report": {
         "HOOK": "GrabberUiSmoke/AutoSmokeGrabberUiAsync",
         "HOOK_REVISION": "TASK-0.94/F22 (test-mode-only: real shipped crawler + store + journal + add path)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c",
         "TEST_MODE_ENABLED": true,
         "INJECTED_SOURCE": "test-mode injected seed URL/content via --smoke-grabber-url (a real locally-served small site); depth/breadth via --smoke-grabber-depth/--smoke-grabber-breadth. The shipped GrabberCrawler, GrabberProjectStore, journal and AddDownloadAsync rows are real — no new engine, muxer, probe, download path or polling loop.",
         "SEED_URL_ARG": "http://127.0.0.1:26668/index.html",
@@ -939,7 +939,7 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         "MASTER_ENABLED": true,
         "CONFIG_VALID": true,
         "STORE_EXISTS": false,
-        "HONEST_LIMITS_VERBATIM": "This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine — it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only — no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If ReaDM closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.",
+        "HONEST_LIMITS_VERBATIM": "This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine — it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only — no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If Gannet closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.",
         "START_COUNT_BEFORE": 0,
         "STOP_COUNT_BEFORE": 0,
         "REQUEST_PUBLISHED": true,
@@ -982,13 +982,13 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         "DOWNLOAD_ROWS": [
           {
             "url": "http://127.0.0.1:26668/index.html",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\index.html",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\index.html",
             "extension": ".html",
             "state": "Probing"
           },
           {
             "url": "http://127.0.0.1:26668/level1.html",
-            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\level1.html",
+            "target_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\level1.html",
             "extension": ".html",
             "state": "Probing"
           }
@@ -1000,7 +1000,7 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         "STREAM_ROW_REUSED": false,
         "DONE": 1
       },
-      "hook_report_raw": "{\n  \"HOOK\": \"GrabberUiSmoke/AutoSmokeGrabberUiAsync\",\n  \"HOOK_REVISION\": \"TASK-0.94/F22 (test-mode-only: real shipped crawler \\u002B store \\u002B journal \\u002B add path)\",\n  \"PROFILE_ROOT\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\64e00d3810c24f99bfb5cd9bcaf9048c\",\n  \"TEST_MODE_ENABLED\": true,\n  \"INJECTED_SOURCE\": \"test-mode injected seed URL/content via --smoke-grabber-url (a real locally-served small site); depth/breadth via --smoke-grabber-depth/--smoke-grabber-breadth. The shipped GrabberCrawler, GrabberProjectStore, journal and AddDownloadAsync rows are real \\u2014 no new engine, muxer, probe, download path or polling loop.\",\n  \"SEED_URL_ARG\": \"http://127.0.0.1:26668/index.html\",\n  \"DEPTH_ARG\": 3,\n  \"BREADTH_ARG\": 2,\n  \"USER_STOP_ARG\": false,\n  \"VIA_EDGE_ARG\": false,\n  \"NO_POLLING_LOOP\": true,\n  \"NO_BACKGROUND_CRAWL\": true,\n  \"STATIC_EDGE_SUBSCRIBER_COUNT\": 1,\n  \"HOST_WIRED\": true,\n  \"MASTER_ENABLED\": true,\n  \"CONFIG_VALID\": true,\n  \"STORE_EXISTS\": false,\n  \"HONEST_LIMITS_VERBATIM\": \"This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine \\u2014 it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only \\u2014 no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If ReaDM closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.\",\n  \"START_COUNT_BEFORE\": 0,\n  \"STOP_COUNT_BEFORE\": 0,\n  \"REQUEST_PUBLISHED\": true,\n  \"START_COUNT_DELTA\": 1,\n  \"STARTED_JOURNAL_ROWS\": 1,\n  \"LAST_REQUEST_SEED_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"LAST_REQUEST_MAX_DEPTH\": 3,\n  \"LAST_REQUEST_MAX_BREADTH\": 2,\n  \"LAST_REQUEST_RESPECT_ROBOTS\": true,\n  \"LAST_REQUEST_SAME_DOMAIN\": true,\n  \"LAST_REQUEST_SOURCE\": \"smoke-grabber-ui\",\n  \"IS_USER_INITIATED\": true,\n  \"SCOPE_VALID\": true,\n  \"RESULT_STATUS\": \"stopped\",\n  \"RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"STOP_COUNT_DELTA\": 1,\n  \"LAST_RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"DISCOVERED_URL_COUNT\": 4,\n  \"JOURNAL_EMISSION_COUNT\": 2,\n  \"PERSISTED_RESULT_EXISTS\": true,\n  \"PERSISTED_START_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"PERSISTED_PAGE_COUNT\": 2,\n  \"PERSISTED_FILE_COUNT\": 2,\n  \"PERSISTED_ISSUE_COUNT\": 1,\n  \"PERSISTED_TRUNCATED\": true,\n  \"PERSISTED_DISCOVERED_URL_COUNT\": 4,\n  \"DISCOVERY_COUNTS_AGREE\": true,\n  \"JOURNAL_ROWS\": {\n    \"grabber.crawl_started\": 1,\n    \"grabber.crawl_stopped\": 0,\n    \"grabber.scope_exhausted\": 1,\n    \"grabber.url_discovered\": 0,\n    \"grabber.download_initiated\": 0,\n    \"grabber.config_changed\": 0,\n    \"grabber.flag_changed\": 0,\n    \"grabber.recovered\": 0,\n    \"grabber.invalid_store\": 0\n  },\n  \"DOWNLOAD_INITIATED_COUNT\": 2,\n  \"DOWNLOAD_ROWS\": [\n    {\n      \"url\": \"http://127.0.0.1:26668/index.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\64e00d3810c24f99bfb5cd9bcaf9048c\\\\downloads\\\\index.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level1.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\ReaDM-TestRuns\\\\64e00d3810c24f99bfb5cd9bcaf9048c\\\\downloads\\\\level1.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    }\n  ],\n  \"DOWNLOAD_TARGET_EXTENSIONS\": [\n    \".html\"\n  ],\n  \"NO_NEW_DOWNLOAD_PATH\": true,\n  \"STREAM_ROW_REUSED\": false,\n  \"DONE\": 1\n}",
+      "hook_report_raw": "{\n  \"HOOK\": \"GrabberUiSmoke/AutoSmokeGrabberUiAsync\",\n  \"HOOK_REVISION\": \"TASK-0.94/F22 (test-mode-only: real shipped crawler \\u002B store \\u002B journal \\u002B add path)\",\n  \"PROFILE_ROOT\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\64e00d3810c24f99bfb5cd9bcaf9048c\",\n  \"TEST_MODE_ENABLED\": true,\n  \"INJECTED_SOURCE\": \"test-mode injected seed URL/content via --smoke-grabber-url (a real locally-served small site); depth/breadth via --smoke-grabber-depth/--smoke-grabber-breadth. The shipped GrabberCrawler, GrabberProjectStore, journal and AddDownloadAsync rows are real \\u2014 no new engine, muxer, probe, download path or polling loop.\",\n  \"SEED_URL_ARG\": \"http://127.0.0.1:26668/index.html\",\n  \"DEPTH_ARG\": 3,\n  \"BREADTH_ARG\": 2,\n  \"USER_STOP_ARG\": false,\n  \"VIA_EDGE_ARG\": false,\n  \"NO_POLLING_LOOP\": true,\n  \"NO_BACKGROUND_CRAWL\": true,\n  \"STATIC_EDGE_SUBSCRIBER_COUNT\": 1,\n  \"HOST_WIRED\": true,\n  \"MASTER_ENABLED\": true,\n  \"CONFIG_VALID\": true,\n  \"STORE_EXISTS\": false,\n  \"HONEST_LIMITS_VERBATIM\": \"This is a bounded, user-initiated crawl that drives the EXISTING shipped GrabberCrawler engine \\u2014 it adds no new crawler engine, no new download path, and no background polling loop. Discovered media is handed to the normal download pipeline. Scope is bounded: current-site and other-site depth levels, MaxPages/MaxFiles breadth-equivalent limits, robots.txt respect (when configured), and same-domain scoping. Crawling is pre-crawl scoped only \\u2014 no mid-crawl mutation. There is no automatic crawling; you must explicitly invoke it. If Gannet closes, the crawl stops; a crawl that exceeds depth/breadth or is disallowed by robots.txt is never rendered as in-progress.\",\n  \"START_COUNT_BEFORE\": 0,\n  \"STOP_COUNT_BEFORE\": 0,\n  \"REQUEST_PUBLISHED\": true,\n  \"START_COUNT_DELTA\": 1,\n  \"STARTED_JOURNAL_ROWS\": 1,\n  \"LAST_REQUEST_SEED_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"LAST_REQUEST_MAX_DEPTH\": 3,\n  \"LAST_REQUEST_MAX_BREADTH\": 2,\n  \"LAST_REQUEST_RESPECT_ROBOTS\": true,\n  \"LAST_REQUEST_SAME_DOMAIN\": true,\n  \"LAST_REQUEST_SOURCE\": \"smoke-grabber-ui\",\n  \"IS_USER_INITIATED\": true,\n  \"SCOPE_VALID\": true,\n  \"RESULT_STATUS\": \"stopped\",\n  \"RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"STOP_COUNT_DELTA\": 1,\n  \"LAST_RESULT_STOP_REASON\": \"scope_exhausted\",\n  \"DISCOVERED_URL_COUNT\": 4,\n  \"JOURNAL_EMISSION_COUNT\": 2,\n  \"PERSISTED_RESULT_EXISTS\": true,\n  \"PERSISTED_START_URL\": \"http://127.0.0.1:26668/index.html\",\n  \"PERSISTED_PAGE_COUNT\": 2,\n  \"PERSISTED_FILE_COUNT\": 2,\n  \"PERSISTED_ISSUE_COUNT\": 1,\n  \"PERSISTED_TRUNCATED\": true,\n  \"PERSISTED_DISCOVERED_URL_COUNT\": 4,\n  \"DISCOVERY_COUNTS_AGREE\": true,\n  \"JOURNAL_ROWS\": {\n    \"grabber.crawl_started\": 1,\n    \"grabber.crawl_stopped\": 0,\n    \"grabber.scope_exhausted\": 1,\n    \"grabber.url_discovered\": 0,\n    \"grabber.download_initiated\": 0,\n    \"grabber.config_changed\": 0,\n    \"grabber.flag_changed\": 0,\n    \"grabber.recovered\": 0,\n    \"grabber.invalid_store\": 0\n  },\n  \"DOWNLOAD_INITIATED_COUNT\": 2,\n  \"DOWNLOAD_ROWS\": [\n    {\n      \"url\": \"http://127.0.0.1:26668/index.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\64e00d3810c24f99bfb5cd9bcaf9048c\\\\downloads\\\\index.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    },\n    {\n      \"url\": \"http://127.0.0.1:26668/level1.html\",\n      \"target_path\": \"C:\\\\Users\\\\Akash\\\\AppData\\\\Local\\\\Temp\\\\Gannet-TestRuns\\\\64e00d3810c24f99bfb5cd9bcaf9048c\\\\downloads\\\\level1.html\",\n      \"extension\": \".html\",\n      \"state\": \"Probing\"\n    }\n  ],\n  \"DOWNLOAD_TARGET_EXTENSIONS\": [\n    \".html\"\n  ],\n  \"NO_NEW_DOWNLOAD_PATH\": true,\n  \"STREAM_ROW_REUSED\": false,\n  \"DONE\": 1\n}",
       "seed_url_arg": "http://127.0.0.1:26668/index.html",
       "depth_arg": 3,
       "breadth_arg": 2,
@@ -1153,7 +1153,7 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
       },
       "persisted_results": [
         {
-          "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\grabber\\grabber-ui-116f3cb7d692432e80464ed15297bd86.json",
+          "path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\grabber\\grabber-ui-116f3cb7d692432e80464ed15297bd86.json",
           "result": {
             "StartUrl": "http://127.0.0.1:26668/index.html",
             "Pages": [
@@ -1221,8 +1221,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
       "persisted_download_rows": [
         {
           "Url": "http://127.0.0.1:26668/index.html",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\index.html",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\journal\\3d1212ff18a44d109930f571ee63dea8.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\index.html",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\journal\\3d1212ff18a44d109930f571ee63dea8.state.json",
           "CycleId": "d78f3721c4bd421c9b7c55c4473d784f",
           "FileName": "index.html",
           "TotalSize": 275,
@@ -1279,8 +1279,8 @@ Verbatim extract from `docs/evidence/TASK-0.94/integration/Q94-engine-proofs.jso
         },
         {
           "Url": "http://127.0.0.1:26668/level1.html",
-          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\level1.html",
-          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\journal\\4e09aa7e3eff4f5e96f323e8e8e3bdf2.state.json",
+          "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\downloads\\level1.html",
+          "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\64e00d3810c24f99bfb5cd9bcaf9048c\\journal\\4e09aa7e3eff4f5e96f323e8e8e3bdf2.state.json",
           "CycleId": "e29a7f7c22194010b7528783d9fb9721",
           "FileName": "level1.html",
           "TotalSize": 175,

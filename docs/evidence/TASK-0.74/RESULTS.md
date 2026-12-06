@@ -19,7 +19,7 @@ R-74-03 OPEN -> 100-torrent 30-min drift-poll wall clock (unit model only)
 **PARTIAL** — Core override stack + UI + 62 new pins + live DP-74-01/04/06/13 and regression DP-74-14/15 delivered. Live engine apply uses a documented in-memory verification seam; production per-GID `changeOption` wiring is F7. V-73 stream remains forked and is not marked closed. Loop continues; no new task number started.
 
 ## Build
-- warnings: **0**, errors: **0** (`dotnet build ReaDM.sln -c Release`)
+- warnings: **0**, errors: **0** (`dotnet build Gannet.sln -c Release`)
 - aria2: `getVersion=1.37.0`; `getGlobalOption` defaults snapshot (`seed-ratio=1.0`, `seed-time=null/disabled`, overall limits `0`, `max-concurrent-downloads=5`, `bt-stop-timeout=0`, `follow-torrent=true`). Six live per-torrent `changeOption` calls all accepted; read-back matched 5/6 exactly — `bt-request-peer-speed-limit` normalized `50K` -> `51200` (evidence for §2.6). See `build/capability-probe.{md,json}`.
 
 ## Tests
@@ -44,7 +44,7 @@ R-74-03 OPEN -> 100-torrent 30-min drift-poll wall clock (unit model only)
 - `bt-tracker-interval` default probe value from getGlobalOption was absent; store-level validation rejects any >0 value (T11), confirmed live.
 - A live seam bug (inverted `isLocked` delegate) was found and fixed during DP-74-01 re-run; final journal shows allowed apply + `settings.applied`.
 - Shortcut F6 opens the panel with the first restored row's BT identity (row-context "Overrides" menu is F7/F20 wiring).
-- No Git operations; production `%LOCALAPPDATA%\ReaDM` untouched; all launches `--test-mode --test-profile`.
+- No Git operations; production `%LOCALAPPDATA%\Gannet` untouched; all launches `--test-mode --test-profile`.
 
 ## Residual risks and forward references
 - R-74-01: production per-GID engine apply wiring (F7).

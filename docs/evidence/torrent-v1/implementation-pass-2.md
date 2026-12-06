@@ -12,7 +12,7 @@ The repository already contained:
 - canonical `.torrent` infohash calculation
 - `MagnetLinkInfo.InfoHash` persistence
 - typed torrent settings, validator and option builder
-- torrent page in ReaDM Configuration
+- torrent page in Gannet Configuration
 - initial preflight and duplicate infohash detection
 - core tests: 628 passing
 - release build: 0 errors / 0 warnings
@@ -25,23 +25,23 @@ Current pass baseline after changes:
 ## Files changed for this pass
 
 Primary:
-- `src\ReaDM.Shell\FileInfoDialog.xaml.cs`
-- `src\ReaDM.Shell\FileInfoDialog.xaml`
-- `src\ReaDM.Shell\SettingsDialog.xaml`
-- `src\ReaDM.Shell\SettingsDialog.xaml.cs`
-- `src\ReaDM.Shell\MainWindow.xaml.cs`
-- `src\ReaDM.Shell\DownloadManager.cs`
-- `src\ReaDM.Shell\DownloadModels.cs`
-- `src\ReaDM.Core\Engine\TorrentPreview.cs`
-- `src\ReaDM.Core\Engine\TorrentOptionBuilder.cs`
-- `src\ReaDM.Core\Engine\TorrentSettings.cs`
-- `src\ReaDM.Core\Engine\TorrentSettingsValidator.cs`
-- `src\ReaDM.Core\Engine\TorrentPreflight.cs`
-- `src\ReaDM.Core.Tests\TorrentPreflightTests.cs`
-- `src\ReaDM.Core.Tests\TorrentOptionBuilderTests.cs`
-- `src\ReaDM.Core.Tests\TorrentGoldenOptionMapTests.cs`
-- `src\ReaDM.Core.Tests\TorrentSettingsValidatorTests.cs`
-- `src\ReaDM.Core.Tests\TorrentOptionBuilderTests.cs`
+- `src\Gannet.Shell\FileInfoDialog.xaml.cs`
+- `src\Gannet.Shell\FileInfoDialog.xaml`
+- `src\Gannet.Shell\SettingsDialog.xaml`
+- `src\Gannet.Shell\SettingsDialog.xaml.cs`
+- `src\Gannet.Shell\MainWindow.xaml.cs`
+- `src\Gannet.Shell\DownloadManager.cs`
+- `src\Gannet.Shell\DownloadModels.cs`
+- `src\Gannet.Core\Engine\TorrentPreview.cs`
+- `src\Gannet.Core\Engine\TorrentOptionBuilder.cs`
+- `src\Gannet.Core\Engine\TorrentSettings.cs`
+- `src\Gannet.Core\Engine\TorrentSettingsValidator.cs`
+- `src\Gannet.Core\Engine\TorrentPreflight.cs`
+- `src\Gannet.Core.Tests\TorrentPreflightTests.cs`
+- `src\Gannet.Core.Tests\TorrentOptionBuilderTests.cs`
+- `src\Gannet.Core.Tests\TorrentGoldenOptionMapTests.cs`
+- `src\Gannet.Core.Tests\TorrentSettingsValidatorTests.cs`
+- `src\Gannet.Core.Tests\TorrentOptionBuilderTests.cs`
 - `docs\evidence\torrent-v1\code-check-audit.md`
 - `docs\evidence\torrent-v1\requirements-traceability.md`
 
@@ -138,7 +138,7 @@ Do not mark v1 PASS. Open/blocked items:
 
 ## Release candidate
 
-The latest `dist\SetupReaDM.exe` in this repository does **not** contain this pass.
+The latest `dist\SetupGannet.exe` in this repository does **not** contain this pass.
 It was produced before these changes. Do not report any current installer as
 package-verified until the solution is rebuilt and acceptance tests are executed.
 

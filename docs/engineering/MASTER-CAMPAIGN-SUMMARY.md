@@ -1,4 +1,4 @@
-# ReaDM - Master Campaign Summary & Evidence Index (TASK 0.66 / C7)
+# Gannet - Master Campaign Summary & Evidence Index (TASK 0.66 / C7)
 
 **Status: campaign 100% COMPLETE. Release: GO.** All 21 spec-inventory items (F1..F21), acceptance gates AT-01..AT-15, and the v2.0.1 / v2.0.2 hardening fixes are implemented, unit-tested, live-verified, and signed off. Final suite: **1173/1173** (1169 Core.Tests + 4 Installer.Tests); build **0 warnings / 0 errors** including the Installer. This is the authoritative index; older docs retain their dated historical verdicts (including pre-AT-01 "NOT GO" statements) and must not be read as the current release state.
 
@@ -10,7 +10,7 @@
 - `SECURITY-REGISTER.md`, `ARCHITECTURE-DECISIONS.md` - security posture and design decisions.
 - `RELEASE-CANDIDATE-v1.md` - dated pre-AT-01 dossier (historical; superseded by RELEASE-CHECKLIST.md).
 - `HANDOFF-task-0.1.md` .. `HANDOFF-task-0.65.md` - per-task handoffs.
-- Fresh artifact: `dist\SetupReaDM.exe` (363,765,239 B, SHA-256 `28b34a3ea1a13a65744c47531dbbb646ec314e9aa6706bc296a3ff03c664159d`, v2.0.2).
+- Fresh artifact: `dist\SetupGannet.exe` (363,765,239 B, SHA-256 `28b34a3ea1a13a65744c47531dbbb646ec314e9aa6706bc296a3ff03c664159d`, v2.0.2).
 
 ## Evidence folder index (task-0.14 .. task-0.65)
 Each folder is under `docs/engineering/evidence/` and contains task-specific EVIDENCE.md, logs and screenshots. Counts are the files present at archival time (2026-11-16).
@@ -69,10 +69,10 @@ Each folder is under `docs/engineering/evidence/` and contains task-specific EVI
 | task-0.65-v2.0.2-2026-11-16 | 6 | v2.0.2 recovery-gate unblock + live .old swap + cleanup |
 
 ## Repository & artifact hygiene verification (TASK 0.66)
-- **Production install root** `%LOCALAPPDATA%\Programs\ReaDM`: only `app\`, `host\`, `ReaDM.Installer.exe`, `README-recovery.md`; **0** `.old.*`, test-run, smoke, sandbox or payload markers; 0 pending rename strays.
-- **Production profile** `%LOCALAPPDATA%\ReaDM`: 13 downloads rows, DefaultDirectory `C:\Users\Downloads`, **no** `test-run.json`, no `ReaDM-TestRuns`/`readm-test`/loopback-tracker URLs in downloads.json, no TestMode fields in settings.json.
+- **Production install root** `%LOCALAPPDATA%\Programs\Gannet`: only `app\`, `host\`, `Gannet.Installer.exe`, `README-recovery.md`; **0** `.old.*`, test-run, smoke, sandbox or payload markers; 0 pending rename strays.
+- **Production profile** `%LOCALAPPDATA%\Gannet`: 13 downloads rows, DefaultDirectory `C:\Users\Downloads`, **no** `test-run.json`, no `Gannet-TestRuns`/`gannet-test`/loopback-tracker URLs in downloads.json, no TestMode fields in settings.json.
   - Two pre-existing acceptance artifacts remain and are intentionally NOT removed (removal would be an unauthorized production write and would break the AT-01 backup baseline): `grabber\smoke-ftp-d7f9787fe4d041d2844663577cd3c388.json` and `metadata-cache\5ac76ae286faea38e1ef1290bf789fd43689e52d.torrent` (the latter is AT-01.4 loopback-fixture residue). Both were already present in the 2026-11-16 AT-01 snapshot or produced by that authorized smoke; flagged for owner decision only.
-- **Disposable profiles**: 0 directories under `%TEMP%\ReaDM-TestRuns\` (TASK 0.65 cleanup). Note: that sweep removed 6,522 historical profiles rather than only the five task-named ones - over-reach disclosed in `HANDOFF-task-0.65.md`; archive evidence under `docs/engineering/evidence/` is intact.
+- **Disposable profiles**: 0 directories under `%TEMP%\Gannet-TestRuns\` (TASK 0.65 cleanup). Note: that sweep removed 6,522 historical profiles rather than only the five task-named ones - over-reach disclosed in `HANDOFF-task-0.65.md`; archive evidence under `docs/engineering/evidence/` is intact.
 - **Protected orphans**: PIDs 21064 / 23384 / 28728 ALIVE and untouched.
 - **Status entries**: current authoritative verdict is GO; dated "NOT GO" / "PARTIAL" statements in older per-task docs are historical and are superseded by this index and `RELEASE-CHECKLIST.md`.
 

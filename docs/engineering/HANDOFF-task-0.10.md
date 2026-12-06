@@ -8,20 +8,20 @@ Objective: resolve D-006 (P1) -- the specification's destructive per-torrent opt
 
 ## 0. What the spec demanded and what now exists
 
-The spec (`docs/ReaDM_Torrents_Upgraded_Spec_Complete.pdf`, page 17) says one BitTorrent piece can span files, and `bt-remove-unselected-file` deletes unselected target paths at completion **without checking provenance**. Pre-existing user files at those paths must never be deleted silently, so ReaDM ships a destructive-option implementation with its own enable/job/restore-time safety boundary; aria2 remains the executor at completion.
+The spec (`docs/Gannet_Torrents_Upgraded_Spec_Complete.pdf`, page 17) says one BitTorrent piece can span files, and `bt-remove-unselected-file` deletes unselected target paths at completion **without checking provenance**. Pre-existing user files at those paths must never be deleted silently, so Gannet ships a destructive-option implementation with its own enable/job/restore-time safety boundary; aria2 remains the executor at completion.
 
 Now guaranteed by code + tests + app-level evidence:
 
 - The option is **per-torrent, OFF by default, absent from global defaults, all 5 presets, global option-builder output, metadata-only probe jobs, and every bulk/preset write path** (except when the only writer is the armed dialog checkbox).
-- Enabling requires an **explicit per-torrent user decision** plus a confirmation with the **actual** count and size: *"When this torrent finishes, ReaDM will delete N files (X GB) that you did not select."* (Implemented as OK/Cancel dialog; Cancel is the default-focused button; count/size computed from real metadata.)
-- Before enabling, at payload-job creation, and at restore, ReaDM resolves **canonical target paths** -- validating traversal, absolute paths, reserved Windows device names (first-dot rule, e.g. `nul .txt`), invalid characters, reparse-point ancestors, case-insensitive collisions -- and **refuses the option when ANY unselected target already exists** (file, directory or any other filesystem object; unreliable ancestor inspection also refuses). It fails closed on unreadable state.
+- Enabling requires an **explicit per-torrent user decision** plus a confirmation with the **actual** count and size: *"When this torrent finishes, Gannet will delete N files (X GB) that you did not select."* (Implemented as OK/Cancel dialog; Cancel is the default-focused button; count/size computed from real metadata.)
+- Before enabling, at payload-job creation, and at restore, Gannet resolves **canonical target paths** -- validating traversal, absolute paths, reserved Windows device names (first-dot rule, e.g. `nul .txt`), invalid characters, reparse-point ancestors, case-insensitive collisions -- and **refuses the option when ANY unselected target already exists** (file, directory or any other filesystem object; unreliable ancestor inspection also refuses). It fails closed on unreadable state.
 - Armed rows restored from the interrupted application are **re-validated at restore**; a destructive row whose unselected targets appeared while the app was closed is terminated to **Error** and never resumed into a deleting job. Strictly-terminal armed rows (State=Completed with a verified on-disk payload) restore to **Complete** -- torrent state is never lost for the safe case.
 - Cancel confirms zero persistence of the destructive bit; it never reaches aria2.
 - Selected files are never affected. Payload completion/seeding lifecycle (D-002), durable outbox (D-005) and history integrity are untouched.
 
 ## 1. Architecture
 
-`ReaDM.Core/Engine/TorrentUnselectedFileGuard.cs` (**NEW**, pure, no aria2/network):
+`Gannet.Core/Engine/TorrentUnselectedFileGuard.cs` (**NEW**, pure, no aria2/network):
 
 - `EffectiveRoot(jobDirectory, multiFileFolder, multiFile)` -- aria2 lays multi-file torrent contents under the metadata's root folder (`<jobdir>\<name>`), single-file torrents at the job dir.
 - `Evaluate(effectiveRoot, allFiles, selectedIndices)` -> `TorrentUnselectedGuardResult{Ok, Diagnostic, UnselectedCount, UnselectedBytes, Targets[]}`:
@@ -46,20 +46,20 @@ Now guaranteed by code + tests + app-level evidence:
 1. Magnet metadata fetch -> file list rendered; largest-file default selection unchanged; **piece-boundary notice** shown beside the list: *"One BitTorrent piece may span multiple files; adjacent bytes outside your selection may be downloaded with it."* (informational only).
 2. New **"Delete unselected files when this torrent finishes"** checkbox appears only when >=1 unselected file exists; disabled + "Not offered ..." status when the torrent's metadata name is not filesystem-safe (aria2 layout vs guard mismatch refused).
 3. Click -> guard runs. **If any unselected target exists or resolves unsafely, the checkbox returns to unchecked and an amber diagnostic is shown** with the offending paths (e.g. `enabling the destructive option is refused: 2 unsafe condition(s) ...`). No confirmation dialog is shown.
-4. If guard passes -> confirmation dialog: *"When this torrent finishes, ReaDM will delete N files (X GB) that you did not select. ... Continue?"* (Warning icon; OK/Cancel; Cancel default). The dialog reports the ACTUAL count/size -- nothing fabricated.
+4. If guard passes -> confirmation dialog: *"When this torrent finishes, Gannet will delete N files (X GB) that you did not select. ... Continue?"* (Warning icon; OK/Cancel; Cancel default). The dialog reports the ACTUAL count/size -- nothing fabricated.
 5. Cancel -> checkbox unchecked, destructive bit NOT persisted, aria2 never receives the option.
 6. OK -> armed; status text: *"Enabled for this torrent: 3 files (264.0 KB) will be deleted when it completes."* Start consumes the same values.
 
 ## 3. Files changed (TASK 0.10)
 
-- **NEW** `src/ReaDM.Core/Engine/TorrentUnselectedFileGuard.cs` -- guard (this task).
-- **NEW** `src/ReaDM.Core.Tests/TorrentUnselectedFileGuardTests.cs` -- DELETE-01..20 (see -5).
-- `src/ReaDM.Core/Engine/TorrentUnselectedFileGuard.cs` + tests are the only Core changes.
-- `src/ReaDM.Shell/DownloadModels.cs` -- `DownloadRow.TorrentRemoveUnselectedFiles` / `TorrentAllFiles` / `TorrentRootFolder`; mirrored into `PersistedDownload` + save round-trip.
-- `src/ReaDM.Shell/FileInfoDialog.xaml` (control panel: magnet border height, piece-notice Text, destructive CheckBox, amber status Text) and `.xaml.cs` (`CurrentSaveDir`, `RefreshDeleteUnselectedState`, `OnMagnetRemoveUnselectedChecked`/`Unchecked` with an explicit `_suppressRemoveUnselectedHandler` re-entrancy guard, per-magnet reset/timeout paths, `Result` record + `TryGetResult` plumbing, `_magnetRawName`, `_removeUnselectedArmed`).
-- `src/ReaDM.Shell/DownloadManager.cs` -- `AddPendingRow`/`AddFromUrlAsync`/`AddFromUrlDeferredAsync`/`AddFromUrlHeldAsync` accept `removeUnselectedFiles`, `allFiles`, `torrentRootFolder`; `TorrentRootFolder` persisted on the row; destructive guard at payload-job preflight (fail-closed, row -> Error) before any engine interaction/reuse decision; map injection for the authorized job only.
-- `src/ReaDM.Shell/MainWindow.xaml.cs` -- `AddDownloadRequest.TorrentRootFolder`, restore mapping, call-site pass-through.
-- `src/ReaDM.Shell/TorrentRecoveryService.cs` -- restore-time destructive re-validation with fail-closed row -> Error; strictly-terminal verified-complete armed rows exempt (Complete preserved).
+- **NEW** `src/Gannet.Core/Engine/TorrentUnselectedFileGuard.cs` -- guard (this task).
+- **NEW** `src/Gannet.Core.Tests/TorrentUnselectedFileGuardTests.cs` -- DELETE-01..20 (see -5).
+- `src/Gannet.Core/Engine/TorrentUnselectedFileGuard.cs` + tests are the only Core changes.
+- `src/Gannet.Shell/DownloadModels.cs` -- `DownloadRow.TorrentRemoveUnselectedFiles` / `TorrentAllFiles` / `TorrentRootFolder`; mirrored into `PersistedDownload` + save round-trip.
+- `src/Gannet.Shell/FileInfoDialog.xaml` (control panel: magnet border height, piece-notice Text, destructive CheckBox, amber status Text) and `.xaml.cs` (`CurrentSaveDir`, `RefreshDeleteUnselectedState`, `OnMagnetRemoveUnselectedChecked`/`Unchecked` with an explicit `_suppressRemoveUnselectedHandler` re-entrancy guard, per-magnet reset/timeout paths, `Result` record + `TryGetResult` plumbing, `_magnetRawName`, `_removeUnselectedArmed`).
+- `src/Gannet.Shell/DownloadManager.cs` -- `AddPendingRow`/`AddFromUrlAsync`/`AddFromUrlDeferredAsync`/`AddFromUrlHeldAsync` accept `removeUnselectedFiles`, `allFiles`, `torrentRootFolder`; `TorrentRootFolder` persisted on the row; destructive guard at payload-job preflight (fail-closed, row -> Error) before any engine interaction/reuse decision; map injection for the authorized job only.
+- `src/Gannet.Shell/MainWindow.xaml.cs` -- `AddDownloadRequest.TorrentRootFolder`, restore mapping, call-site pass-through.
+- `src/Gannet.Shell/TorrentRecoveryService.cs` -- restore-time destructive re-validation with fail-closed row -> Error; strictly-terminal verified-complete armed rows exempt (Complete preserved).
 - Docs: DEFECT-REGISTER (D-006 VERIFIED), SECURITY-REGISTER (S-018 NEW), README, ROADMAP, REQUIREMENTS-TRACEABILITY, TEST-RESULTS, RELEASE-CHECKLIST, TEST-ISOLATION, HANDOFF-task-0.10.md.
 
 ## 4. Implementation findings (honest, found by real testing)
@@ -75,17 +75,17 @@ Now guaranteed by code + tests + app-level evidence:
 
 ## 6. Real bundled aria2 1.37.0 verification
 
-Fixtures: loopback HTTP tracker `127.0.0.1:18999`, `readm-test-multi` (4 files: 614,400 / 204,800 / 65,536 / 41 B), seeders on 51231/local, SHA-256 fixture `E0749AC908CDEB9A6CFB870DF47981342A518B2AADD82042584E0156190211F7`.
+Fixtures: loopback HTTP tracker `127.0.0.1:18999`, `gannet-test-multi` (4 files: 614,400 / 204,800 / 65,536 / 41 B), seeders on 51231/local, SHA-256 fixture `E0749AC908CDEB9A6CFB870DF47981342A518B2AADD82042584E0156190211F7`.
 
 - **Raw Scenario A** (clean dest): job `status=complete`; only the selected file present; hash matches source.
-- **Raw Scenario B** (pre-created unselected files): job `status=error`, `completedLength=0`; pre-created files **byte-identical** (aria2 error 13). Documented as engine behavior; ReaDM's guard refuses at enable time **before** this can matter.
-- **App Scenario A (isolated)**: magnet -> largest pre-selected -> confirmation shows **3 files (264.0 KB)**; arm -> Start; row **Complete** (608.0 KB UI readout); payload SHA-256 equal to fixture; the 3 unselected paths were never created; aria2 ran with `select-file=1`, `index-out=1=readm-payload-large.bin`, `bt-remove-unselected-file=true` on **this payload job only**.
-- **App Scenario B (isolated)**: pre-created medium/small at unselected paths (SHA-256 logged) -> clicking the destructive checkbox shows the refusal (`2 unsafe condition(s) -- an existing file or folder is in the way at 'readm-payload-medium.bin'; an existing file or folder is in the way at 'readm-payload-small.bin'`); no confirmation; Start proceeds **disarmed**; aria2 job `errorCode 13` (pre-existing root folder, no `.aria2`); user files **byte-identical**; `bt-remove-unselected-file` absent from the island session's aria2 options.
-- **App Scenario C (isolated)**: armed row completes -> app killed -> first relaunch restores **Complete**; payload damaged; conflict planted at unselected `readm-payload-medium.bin` (SHA-256 `B9F543ED...`) -> second relaunch: row **Error** with guard diagnostic; conflict **byte-identical**; destructive job never resumed.
+- **Raw Scenario B** (pre-created unselected files): job `status=error`, `completedLength=0`; pre-created files **byte-identical** (aria2 error 13). Documented as engine behavior; Gannet's guard refuses at enable time **before** this can matter.
+- **App Scenario A (isolated)**: magnet -> largest pre-selected -> confirmation shows **3 files (264.0 KB)**; arm -> Start; row **Complete** (608.0 KB UI readout); payload SHA-256 equal to fixture; the 3 unselected paths were never created; aria2 ran with `select-file=1`, `index-out=1=gannet-payload-large.bin`, `bt-remove-unselected-file=true` on **this payload job only**.
+- **App Scenario B (isolated)**: pre-created medium/small at unselected paths (SHA-256 logged) -> clicking the destructive checkbox shows the refusal (`2 unsafe condition(s) -- an existing file or folder is in the way at 'gannet-payload-medium.bin'; an existing file or folder is in the way at 'gannet-payload-small.bin'`); no confirmation; Start proceeds **disarmed**; aria2 job `errorCode 13` (pre-existing root folder, no `.aria2`); user files **byte-identical**; `bt-remove-unselected-file` absent from the island session's aria2 options.
+- **App Scenario C (isolated)**: armed row completes -> app killed -> first relaunch restores **Complete**; payload damaged; conflict planted at unselected `gannet-payload-medium.bin` (SHA-256 `B9F543ED...`) -> second relaunch: row **Error** with guard diagnostic; conflict **byte-identical**; destructive job never resumed.
 
 ## 7. DeskPet verification (actual application, not backend stand-ins)
 
-Launches under `--test-mode --test-profile`, repo-built (Release): `%TEMP%\ReaDM-TestRuns\{37b676,30ef2bec,a4a4cf3,347bb072}` -- all disposable.
+Launches under `--test-mode --test-profile`, repo-built (Release): `%TEMP%\Gannet-TestRuns\{37b676,30ef2bec,a4a4cf3,347bb072}` -- all disposable.
 
 - Dialog states: file list renders; count/size shown; **"Destructive option not enabled."** after Cancel; armed state **"Enabled for this torrent: 3 files (264.0 KB) will be deleted when it completes."** after OK; piece-boundary notice visible; checkbox visible only with >=1 unselected file; enabling blocked with safe names only (`rawSafe`).
 - Confirmation dialog `#32770` (UIA-dead; verified by coordinates + screenshots): spec wording + actual numbers; Cancel default; both paths exercised.
@@ -104,8 +104,8 @@ Evidence dir: `C:\Users\Akash\AppData\Local\Temp\opencode\task-010-evidence\{sce
 
 ## 9. Isolation and production safety (this task)
 
-- Production profile (`%LOCALAPPDATA%\ReaDM`) **not read or written** by any TASK 0.10 activity. Fleet remains **11/13** vs the pristine backup (`settings.json` + `store-audit.log` differ -- externally rewritten, R-01, no user data lost; not restored).
-- No production registry writes were performed or authorized (REG state identical to TASK 0.9 close: Run\ReaDM -> installed exe; manifests untouched).
+- Production profile (`%LOCALAPPDATA%\Gannet`) **not read or written** by any TASK 0.10 activity. Fleet remains **11/13** vs the pristine backup (`settings.json` + `store-audit.log` differ -- externally rewritten, R-01, no user data lost; not restored).
+- No production registry writes were performed or authorized (REG state identical to TASK 0.9 close: Run\Gannet -> installed exe; manifests untouched).
 - No user Downloads touched; the user's `Downloads/Other` real files were never launched, read or modified.
 - All destructive behavior ran only against disposable isolated profiles + disposable loopback fixtures.
 
@@ -122,7 +122,7 @@ Evidence dir: `C:\Users\Akash\AppData\Local\Temp\opencode\task-010-evidence\{sce
 
 ## 11. Remaining risks
 
-- R-01 (external ReaDM PIDs rewriting live settings/store-audit) -- unchanged, open, unattributed.
+- R-01 (external Gannet PIDs rewriting live settings/store-audit) -- unchanged, open, unattributed.
 - aria2 leaves a 65-byte `<name>.aria2` control file on complete (D-001-class artifact, untracked, spec page 17 context).
 - Fleet 11/13 (settings.json/store-audit.log divergence, R-01); not touched.
 

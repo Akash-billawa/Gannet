@@ -1,6 +1,6 @@
 # HANDOFF - TASK 0.70: 90-Day Metadata Cache Eviction, 3-Mode follow-torrent, One-Time Unlimited Upload Hint
 
-Date: 2026-11-17 - Status: **code + unit + live UI COMPLETE** (build 0 warnings / 0 errors; suite 1228 Core + 4 Installer = 1232 passed). Clause A and Clause C fully live-verified; Clause B mapping/UI live-verified, single `aria2.getOption(gid)` readback leg environment-blocked (unit-pinned), stated honestly. Release stays **GO**. No Git operations; production `%LOCALAPPDATA%\ReaDM` untouched (13 rows).
+Date: 2026-11-17 - Status: **code + unit + live UI COMPLETE** (build 0 warnings / 0 errors; suite 1228 Core + 4 Installer = 1232 passed). Clause A and Clause C fully live-verified; Clause B mapping/UI live-verified, single `aria2.getOption(gid)` readback leg environment-blocked (unit-pinned), stated honestly. Release stays **GO**. No Git operations; production `%LOCALAPPDATA%\Gannet` untouched (13 rows).
 
 ## Implemented
 
@@ -11,7 +11,7 @@ Date: 2026-11-17 - Status: **code + unit + live UI COMPLETE** (build 0 warnings 
 
 ### Clause B - three-state follow-torrent
 - `TorrentSettings.cs`: `enum TorrentLinkFollowMode { Payload, TorrentFileOnly, PayloadInMemory }` + `.ToAria2Value()` -> `true`/`false`/`mem`. `LinkFollowMode` persisted (default `PayloadInMemory` -> golden `mem`); `TorrentLinksAsPayload` sync'd compatibility view. `TorrentOptionBuilder.Build` emits `LinkFollowMode.ToAria2Value()` (factory default byte-identical to AT-01).
-- `SettingsDialog.xaml[.cs]`: `Torrent links` combo with all three labelled choices under Downloads and metadata; legacy checkbox hidden but retained; load mirrors effective mode, read maps tag -> `LinkFollowMode`. Local `.torrent` files still parsed directly by ReaDM (unchanged).
+- `SettingsDialog.xaml[.cs]`: `Torrent links` combo with all three labelled choices under Downloads and metadata; legacy checkbox hidden but retained; load mirrors effective mode, read maps tag -> `LinkFollowMode`. Local `.torrent` files still parsed directly by Gannet (unchanged).
 
 ### Clause C - one-time hint (Safety Invariant 8)
 - `TorrentWarningCopyHelper`: exact copy string unchanged; new `ShouldShowUnlimitedUploadHintOnce` + `UnlimitedUploadSeedingHintState` (process-local, non-settings).

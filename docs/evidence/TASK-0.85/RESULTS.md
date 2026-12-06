@@ -27,7 +27,7 @@ CR-85-01 raised → APPROVED Option 1 re-scope (AD-85-01); B8 GO (`adaptive`/`ba
 B10 plan-only; B17 NOTE; B22 encoding scan. Legend `PANEL-PEERS` allocated.
 
 ## Implementation
-- Core `src/ReaDM.Core/Balance/`: config/model, frozen `BalanceSnapshot` (narrow keys only, no bitfield),
+- Core `src/Gannet.Core/Balance/`: config/model, frozen `BalanceSnapshot` (narrow keys only, no bitfield),
   pure `BalanceEvaluator` (seed ratio = numSeeders/connections, upload balance = upload/download, active count,
   persist-dwell stepwise release, all coincident journal kinds), atomic store, SOFT `balance.f4` contributor,
   Doctor/journal registry (`balance.*`), and `BalanceService` composition root (no timer/RPC).
@@ -44,7 +44,7 @@ Redaction: 36 files / 3,184,933 B; 0 secret hits (14 IPv4 hits are `127.0.0.1` l
 
 ## DPs (22 = 8 UI / 8 REAL-ENGINE / 6 API per AD-85-02 ¶3)
 - **DP-09 (load-bearing): PASS, tier REAL-ENGINE, qualifier "shipped composition root".** Shipped Release
-  `ReaDM.Shell.exe`, disposable profile, real torrent via `--smoke-info`, gid `27c5e115f8d02301`, real narrow
+  `Gannet.Shell.exe`, disposable profile, real torrent via `--smoke-info`, gid `27c5e115f8d02301`, real narrow
   keys from the shipped engine's own RPC (`numSeeders=0, connections=1, uploadSpeed=0, downloadSpeed=110138,
   activeTorrents=1` ⇒ poor). `caps.contributor_registered(balance.f4/SOFT)` → `caps.computed binding
   concurrent=["balance.f4"]` → `caps.applied cause=resolver` → `settings.global_applied read_back=2`;
@@ -56,7 +56,7 @@ Redaction: 36 files / 3,184,933 B; 0 secret hits (14 IPv4 hits are `127.0.0.1` l
 ## §7 exchanges — 2/2 CONFIRMED by Qwen
 - Exchange 1 CONFIRMED: `per_torrent_write_bypasses_gate` not observed; case (a) distinctive non-zero
   `bt-max-peers=55` / `bt-request-peer-speed-limit=51200` unchanged on the real engine; case (b) unknown signal
-  ⇒ Degraded. Derivation qualification recorded (ReaDM-derived, never aria2 facts).
+  ⇒ Degraded. Derivation qualification recorded (Gannet-derived, never aria2 facts).
 - Exchange 2 CONFIRMED: `unwired_production_entry_point` not observed; DP-09 shipped root + read-back,
   DP-11 separate baseline, DP-20 bounded jitter. Provenance one-liners filed per AD-85-02 ¶4:
   (a) DP-09's `balance.json` seeded `CautiousMaxConcurrent=2`, `activeTorrents=1` ⇒ Cautious ⇒ `-j` 2

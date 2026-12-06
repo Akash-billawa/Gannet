@@ -8,14 +8,14 @@ Scope: D-024 and D-025 only. No defects beyond the deferred pair. Production ins
 
 - Problem verified in `FileInfoDialog.xaml.cs`: `UpdateResolutionButtons()` disabled Start/Add Later without surfacing `MagnetPreflightError()`. Hint published only in the Start-click path (unclickable).
 - Fix: when `_isMagnet && _resolutionOk && MagnetPreflightError()` is non-null, the summary text, its tooltip, and the inline Hint are set to the diagnostic; `Start/Add Later` stay disabled; surface refreshes on magnet state refresh. Direct-`.torrent` path already emitted diagnostics at row submission (preserved).
-- Live UI capture for the magnet blocked-Start scenario: attempted against the private fixture `readm-d030-verify-query` (infohash dd3e2370…, seeder verified live, announcements visible in tracker log), but the magnet probe did not complete within this session's DeskPet retry budget (several attempts across ~45 minutes); the exact "disabled Start + inline reason" UI was not screenshotted this session. The code path is direct and reviewable.
+- Live UI capture for the magnet blocked-Start scenario: attempted against the private fixture `gannet-d030-verify-query` (infohash dd3e2370…, seeder verified live, announcements visible in tracker log), but the magnet probe did not complete within this session's DeskPet retry budget (several attempts across ~45 minutes); the exact "disabled Start + inline reason" UI was not screenshotted this session. The code path is direct and reviewable.
 - Cannot byte-stamp live UI evidence for the D-024 inline fix without a completed magnet probe; honest limitation recorded.
 
 ## 2. D-025 — No 259-char long-path warning
 
 - Problem verified in `TorrentPreflight.CheckFileSystem`: no path-length rule; spec requires warning past 259 characters.
 - Fix: added `estimatedLength > 259` check at the end of `CheckFileSystem`, returning "The target path is too long (N characters). Use a shorter save folder or file name."
-- Unit test: `ReaDM.Core.Tests.TorrentPreflightTests.RejectsTargetPathExceedingMaxPath` — builds a 5-level nested temp directory chain and asserts the diagnostic contains "too long". Suite 850/850.
+- Unit test: `Gannet.Core.Tests.TorrentPreflightTests.RejectsTargetPathExceedingMaxPath` — builds a 5-level nested temp directory chain and asserts the diagnostic contains "too long". Suite 850/850.
 - Live payload-with-long-path end-to-end remains NOT VERIFIED (original spec clause "confirm the payload still starts when long paths are enabled" — no >259-char target written by any fixture ran in this session).
 
 ## 3. Dependency/order
@@ -38,9 +38,9 @@ Scope: D-024 and D-025 only. No defects beyond the deferred pair. Production ins
 
 ## 6. Files changed (this task)
 
-- `src/ReaDM.Core/Engine/TorrentPreflight.cs` — D-025 MAX_PATH rule.
-- `src/ReaDM.Core.Tests/TorrentPreflightTests.cs` — D-025 unit test; suite now 850.
-- `src/ReaDM.Shell/FileInfoDialog.xaml.cs` — D-024 inline explanation (`UpdateResolutionButtons`).
+- `src/Gannet.Core/Engine/TorrentPreflight.cs` — D-025 MAX_PATH rule.
+- `src/Gannet.Core.Tests/TorrentPreflightTests.cs` — D-025 unit test; suite now 850.
+- `src/Gannet.Shell/FileInfoDialog.xaml.cs` — D-024 inline explanation (`UpdateResolutionButtons`).
 - `docs/engineering/HANDOFF-task-0.23.md` (this file), `docs/engineering/evidence/task-0.23-deferred-pair-2026-11-14/EVIDENCE.md`.
 - `docs/engineering/TEST-RESULTS.md`, `ROADMAP.md`, `RELEASE-CHECKLIST.md`, `DEFECT-REGISTER.md`, `REQUIREMENTS-TRACEABILITY.md` will be updated in a follow-up verification pass before release; the code and unit-test evidence is source of truth now.
 

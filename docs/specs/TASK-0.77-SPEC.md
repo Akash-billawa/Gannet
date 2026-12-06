@@ -15,7 +15,7 @@
 1. **Use DeskPet for every manual test in §6.** DeskPet performs the UI actions (drag torrents, click pin, open queue view, toggle priority) and captures screenshots; you assert against the Journal, the `queue_state` store, the engine `tellWaiting`/`tellActive` order, and the RPC log‑tap. RPC‑only checks are not a substitute for a DeskPet ID.
 2. **Use DeskPet to chat with DeepSeek.** DeepSeek guides test design and log interpretation. It is never a source of truth about aria2.
 3. **Do not stop until the user says stop.** On a failed test: journal, classify, open a fix sub‑task, continue. Keep regression, evidence polish, V‑73.1, and V‑76 running during the handshake wait.
-4. **Queue ownership is the invariant.** ReaDM’s stored order is the truth. After any unpause, any add, any remove, any rule‑driven move, the engine’s `tellWaiting` order **must** match the ReaDM order or a `queue.reconciled` event must fire and show the diff. The queue is not "roughly sorted" — it is owned.
+4. **Queue ownership is the invariant.** Gannet’s stored order is the truth. After any unpause, any add, any remove, any rule‑driven move, the engine’s `tellWaiting` order **must** match the Gannet order or a `queue.reconciled` event must fire and show the diff. The queue is not "roughly sorted" — it is owned.
 5. **Manual drag = pin + reorder.** A user drag always wins over rule‑driven movement. A pinned torrent does not move for any automated reason; it moves only when the user drags it or unpins it. Journal every move with `cause ∈ {user_drag, user_pin, rule, resume_restore, add, remove}`.
 6. **Seeder filtering is required for all slot math** (T9). The slot math uses `activeDownloads = tellActive where seeder != true`; seeding torrents may consume connection budget and upload, but they do not consume `-j` slots. This is a correctness invariant for the queue, and it must be enforced at the Observer helper layer, not re‑implemented per caller.
 7. **The Gate is still the only mutation path.** Every `changePosition` call, every `pause`, every `unpause`, every pin/unpin goes through `TorrentActionGatePolicy` — cool‑down, daily cap, breaker, private‑torrent AskFirst, never delete payload. Journal `gate.decision` for every attempt including refusals.
@@ -37,7 +37,7 @@
 | **Seeder filtering (T9)** | `QueueSlotCalculator.ActiveDownloads()` returns `tellActive where seeder != true`; `ActiveSeeds()` returns `seeder == true`; the queue view and slot math use these helpers **exclusively**; one unit pin per caller proving the filter |
 | **Score model (bounded)** | Per‑torrent score = `priority_weight` (0–10) + `deadline_weight` (if scheduler is on and deadline within 2 h; forward ref for the scheduler hook) + `last_activity_weight` (higher for recently‑active) + `lane_weight` (high > normal > low > dead) − `stall_penalty` (from Doctor stall diagnosis). All weights are constants in this task; the **pluggable score model** (rules‑driven) is a forward ref to F18. |
 | **Queue view UI** | List view with position, name, state, lane chip, pin badge, score components (hover popover), Doctor badge (if `NeedsAttention`), current speed, ETA; drag‑to‑reorder; pin/unpin; scroll performance target below |
-| **Queue reconciliation on startup** | On ReaDM start, before any new action: read `tellWaiting`/`tellActive` from engine; compare to `queue_state`; if divergence → `queue.reconciled{diff}` and re‑issue `changePosition` for each divergent torrent in dependency order (lowest index first); never silently accept engine order |
+| **Queue reconciliation on startup** | On Gannet start, before any new action: read `tellWaiting`/`tellActive` from engine; compare to `queue_state`; if divergence → `queue.reconciled{diff}` and re‑issue `changePosition` for each divergent torrent in dependency order (lowest index first); never silently accept engine order |
 | **Interaction with resolver (0.73)** | When the resolver releases a torrent (0.73 §R4), its position in the queue is the resolver’s stored position — the queue state is authoritative from `Accepted` onward (before release it is `-1` and shown as “resolving”). No special path. |
 | **Interaction with Observer** | `observer.state.changed → Running|Queued|Paused` events feed the score model; `queue.position.changed` is journaled by the queue store, not by Observer, to keep the audit trail single‑source |
 | **Interaction with Doctor (0.76)** | Doctor’s `NeedsAttention` status feeds `dead` lane assignment after 1 h of no progress; Doctor’s `stall` diagnosis feeds `stall_penalty`; one way only — the queue reads Doctor, not the reverse |
@@ -103,10 +103,10 @@ Probe P‑77‑01…06; persist results; write `queue.capability{…}`. Exit: al
 ### R1 — Queue state store and lane model
 
 Deliverables:
-- `ReaDM.Core/Queue/QueueRow.cs` — `{reaadm_id, lane, position, pinned, pinned_reason, priority, score_components{}, updated_at, updated_by, is_stopped}`
-- `ReaDM.Core/Queue/QueueStore.cs` — CRUD; monotonic sequence; survives restart; atomic multi‑row insert on startup reconciliation
-- `ReaDM.Core/Queue/LaneAssigner.cs` — deterministic mapping from (state, priority, Doctor status, inactivity) to lane
-- `ReaDM.Core/Queue/QueueRepository.cs` — SQLite table `queue_state`, PK `reaadm_id`, index on `lane`, `position`
+- `Gannet.Core/Queue/QueueRow.cs` — `{reaadm_id, lane, position, pinned, pinned_reason, priority, score_components{}, updated_at, updated_by, is_stopped}`
+- `Gannet.Core/Queue/QueueStore.cs` — CRUD; monotonic sequence; survives restart; atomic multi‑row insert on startup reconciliation
+- `Gannet.Core/Queue/LaneAssigner.cs` — deterministic mapping from (state, priority, Doctor status, inactivity) to lane
+- `Gannet.Core/Queue/QueueRepository.cs` — SQLite table `queue_state`, PK `reaadm_id`, index on `lane`, `position`
 - Migration: additive table creation; no data migration on first run.
 
 Exit: store round‑trip; lane assignment pins green; restart survival pin green.
@@ -114,7 +114,7 @@ Exit: store round‑trip; lane assignment pins green; restart survival pin green
 ### R2 — Position restoration after unpause (T3)
 
 Deliverables:
-- `ReaDM.Core/Queue/PositionRestorer.cs` — called by `TorrentActionGatePolicy` **after** every successful unpause (single integration point; no other code path may unpause without calling it)
+- `Gannet.Core/Queue/PositionRestorer.cs` — called by `TorrentActionGatePolicy` **after** every successful unpause (single integration point; no other code path may unpause without calling it)
   - Reads `queue_state[reaadm_id].position`
   - Calls `aria2.changePosition(gid, position, POS_SET)` through the Gate
   - Reads back `tellWaiting(0, position+1)` and verifies order
@@ -126,7 +126,7 @@ Exit: unit pin `PositionRestorer_RestoresAfterUnpause`; integration pin `Positio
 ### R3 — Seeder filtering (T9)
 
 Deliverables:
-- `ReaDM.Core/Queue/QueueSlotCalculator.cs`
+- `Gannet.Core/Queue/QueueSlotCalculator.cs`
   - `ActiveDownloads(engineSnapshot)` → `IReadOnlyList<Row>` where `status=active AND seeder != true`
   - `ActiveSeeds(engineSnapshot)` → `status=active AND seeder == true`
   - `FreeSlots(engineSnapshot, maxConcurrent)` → `maxConcurrent − ActiveDownloads.Count` (floor 0)
@@ -138,10 +138,10 @@ Exit: unit pin `QueueSlotCalculator_FiltersSeeds`; unit pin `Observer_ActiveBySe
 ### R4 — Manual drag = pin + reorder
 
 Deliverables:
-- `ReaDM.Core/Queue/PinManager.cs`
+- `Gannet.Core/Queue/PinManager.cs`
   - `Pin(reaadm_id, reason)`, `Unpin(reaadm_id)`, `ReorderWhilePinned(reaadm_id, newPosition)`
   - Journal `queue.pinned{reason}`, `queue.unpinned`, `queue.reordered{cause=user_drag, from_pos, to_pos, pinned=true}`
-- `ReaDM.Shell` drag handler → `Gate.TryAction(Reorder)` → `PinManager.ReorderWhilePinned` → `aria2.changePosition` → verify read‑back → journal
+- `Gannet.Shell` drag handler → `Gate.TryAction(Reorder)` → `PinManager.ReorderWhilePinned` → `aria2.changePosition` → verify read‑back → journal
 - A pinned torrent is skipped by any score‑based reorder; the score model must filter `WHERE pinned = false` for its sort.
 - Unpinning a torrent releases it back to its score position in the same transaction; journal `queue.unpinned{to_pos}`.
 
@@ -150,8 +150,8 @@ Exit: unit pins for pin/unpin/reorder; DP‑77‑02.
 ### R5 — Score model and default ordering
 
 Deliverables:
-- `ReaDM.Core/Queue/ScoreModel.cs` — bounded formula from §1.1; all weights are constants with a `const` declaration and one comment per weight explaining the source (review reference, or `F18_forward` for the pluggable slot)
-- `ReaDM.Core/Queue/QueueOrderer.cs` — sorts `WHERE pinned = false` by `(lane, score desc, last_activity desc, sequence asc)`; produces the intended order; compares to current engine order; if different, issues `changePosition` batch through the Gate
+- `Gannet.Core/Queue/ScoreModel.cs` — bounded formula from §1.1; all weights are constants with a `const` declaration and one comment per weight explaining the source (review reference, or `F18_forward` for the pluggable slot)
+- `Gannet.Core/Queue/QueueOrderer.cs` — sorts `WHERE pinned = false` by `(lane, score desc, last_activity desc, sequence asc)`; produces the intended order; compares to current engine order; if different, issues `changePosition` batch through the Gate
 - Score components exposed in the UI popover (`priority=7`, `stall_penalty=-2`, `lane=normal`, `last_activity=14s`); no score is hidden from the user
 
 Exit: unit pins per component; DP‑77‑04.
@@ -159,19 +159,19 @@ Exit: unit pins per component; DP‑77‑04.
 ### R6 — Queue reconciliation on startup and on engine drift
 
 Deliverables:
-- `ReaDM.Core/Queue/QueueReconciler.cs`
-  - On ReaDM start: read engine `tellWaiting`/`tellActive`; compare to `queue_state`; issue `changePosition` for each divergent torrent (lowest index first); journal `queue.reconciled{diff, fixes_applied}`
+- `Gannet.Core/Queue/QueueReconciler.cs`
+  - On Gannet start: read engine `tellWaiting`/`tellActive`; compare to `queue_state`; issue `changePosition` for each divergent torrent (lowest index first); journal `queue.reconciled{diff, fixes_applied}`
   - On engine restart detected by Observer `engine.exit → started`: same reconciliation; journal `queue.reconciled{reason=engine_restart}`
-  - On drift detected by periodic poll (5 s during active use, 30 s idle): if `tellWaiting` order differs from ReaDM order by more than a threshold (default 1 positional drift), re‑reconcile; journal `queue.drift_detected` for `>0` drift and `queue.reconciled` for `>1`
+  - On drift detected by periodic poll (5 s during active use, 30 s idle): if `tellWaiting` order differs from Gannet order by more than a threshold (default 1 positional drift), re‑reconcile; journal `queue.drift_detected` for `>0` drift and `queue.reconciled` for `>1`
 
 Exit: integration pins; DP‑77‑06.
 
 ### R7 — Queue view UI
 
 Deliverables:
-- `ReaDM.Shell/ViewModels/QueueViewModel.cs`
-- `ReaDM.Shell/Views/QueueView.xaml` — list with position, name, lane chip, pin badge, score popover, Doctor badge, speed, ETA; drag‑to‑reorder; pin/unpin; "on resume" label for stopped torrents
-- `ReaDM.Shell/Views/QueueSlotBar.xaml` — slot bar showing `active_downloads/max`, `active_seeds`; uses `QueueSlotCalculator` exclusively
+- `Gannet.Shell/ViewModels/QueueViewModel.cs`
+- `Gannet.Shell/Views/QueueView.xaml` — list with position, name, lane chip, pin badge, score popover, Doctor badge, speed, ETA; drag‑to‑reorder; pin/unpin; "on resume" label for stopped torrents
+- `Gannet.Shell/Views/QueueSlotBar.xaml` — slot bar showing `active_downloads/max`, `active_seeds`; uses `QueueSlotCalculator` exclusively
 - Shortcut **F13** (F1–F12 taken; verify not swallowed by WPF before committing)
 
 Exit: visual pins; DP‑77‑05, DP‑77‑10.
@@ -214,7 +214,7 @@ Exit: integration pins; DP‑77‑07, DP‑77‑08.
 | Shell | `ViewModels/QueueViewModel.cs`, `Views/QueueView.xaml`, `Views/QueueSlotBar.xaml` | New |
 | Shell | Main window navigation | Queue tab; shortcut F13 |
 | Shell | Torrent row context menu | "Pin in queue", "Unpin in queue" |
-| Tests | `ReaDM.Core.Tests/Queue/*`, `Integration/Queue/*` | New |
+| Tests | `Gannet.Core.Tests/Queue/*`, `Integration/Queue/*` | New |
 
 ---
 
@@ -322,7 +322,7 @@ Each ID: DeskPet performs the action; record screenshot, redacted journal slice,
 
 **DP‑77‑01 — Unpause does not jump queue (T3)**
 DeskPet: queue 5 torrents with `-j=2`; torrent #4 is running; pause #4; wait 5 s; unpause #4.
-Expected: journal `paused{by=user}` → `resumed` → `position.restored{from_pos, to_pos, cause=resume_restore}` in that order; `tellWaiting` order matches ReaDM order after restore; #4 does not jump ahead of #2/#3.
+Expected: journal `paused{by=user}` → `resumed` → `position.restored{from_pos, to_pos, cause=resume_restore}` in that order; `tellWaiting` order matches Gannet order after restore; #4 does not jump ahead of #2/#3.
 
 **DP‑77‑02 — Manual drag pins and reorders**
 DeskPet: drag torrent #5 to position #2 in the queue view; then add a new torrent.
@@ -343,8 +343,8 @@ Expected: high lane top, normal lane middle, dead lane bottom; the seeding lane 
 ### Type B — Boundary and recovery
 
 **DP‑77‑06 — Startup reconciliation**
-DeskPet: with 5 torrents queued, kill and restart ReaDM (engine continues). Re‑open queue.
-Expected: journal `queue.reconciled{reason=reaadm_start, fixes_applied}` in the first 5 s; queue view matches ReaDM order; engine `tellWaiting` matches ReaDM order after reconciliation.
+DeskPet: with 5 torrents queued, kill and restart Gannet (engine continues). Re‑open queue.
+Expected: journal `queue.reconciled{reason=reaadm_start, fixes_applied}` in the first 5 s; queue view matches Gannet order; engine `tellWaiting` matches Gannet order after reconciliation.
 
 **DP‑77‑07 — Resolver release position**
 DeskPet: add a magnet; while resolving, a second torrent is queued; let the resolver release.

@@ -40,7 +40,7 @@ Status: **IN PROGRESS / NOT RELEASE READY**
 | Metadata cache | FAIL | `bt-save-metadata`/`bt-load-saved-metadata` integration not implemented |
 | Security hardening | PARTIAL | 4 MiB metadata cap exists; bounded rows and redaction still incomplete |
 | AT-01 to AT-14 | NOT RUN | no packaged acceptance run completed |
-| Installer verification | NOT DONE | `dist\SetupReaDM.exe` is stale for these changes |
+| Installer verification | NOT DONE | `dist\SetupGannet.exe` is stale for these changes |
 | Windows feature package check | PARTIAL | core exe path hash/version captured; packaged application tests missing |
 
 ## Architecture conclusion

@@ -1,0 +1,6 @@
+{
+  "_comment": "Set a real HTTPS store listing URL after publishing. Empty slots hide the store button.",
+  "chromium": "",
+  "edge": "https://microsoftedge.microsoft.com/addons/detail/lipeffkghnaemgfdccaemgnkngoimglj",
+  "firefox": ""
+}

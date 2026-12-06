@@ -7,8 +7,8 @@ implementation + evidence-support record only; it is not a verdict, sign-off or 
 
 ## Scope honoured
 
-- SHELL layer only; the frozen `src/ReaDM.Core/SoakHarness/*` API was consumed unchanged (not modified).
-- No Git operations (one read-only `git status` at task start). Production profile `%LOCALAPPDATA%\ReaDM`
+- SHELL layer only; the frozen `src/Gannet.Core/SoakHarness/*` API was consumed unchanged (not modified).
+- No Git operations (one read-only `git status` at task start). Production profile `%LOCALAPPDATA%\Gannet`
   never a write target; only read for before/after SHA-256 hashing in the smoke.
 - No new validation engine, no new polling/timer in production, no fabricated engine/stream/torrent
   state, no unbounded 24h run, no C1/Gate/engine write, no rebind of existing AutomationIds (AT-13).
@@ -18,18 +18,18 @@ implementation + evidence-support record only; it is not a verdict, sign-off or 
 
 | File | Role |
 |---|---|
-| `src/ReaDM.Shell/SoakHost.cs` | Shipped composition root over frozen `SoakStore`/`SoakService`; `soak-config.json` in the active profile root; static `Action<string>? SoakInvocationRequested` delegate; pass-through `StartSoak`/`ProcessEvent`/`Complete`/`SetDisposition`/`MatrixSnapshot`/`ApplyConfigNow`/`Dispose`. |
-| `src/ReaDM.Shell/SoakSmoke.cs` | TEST-MODE-ONLY bounded smoke (`MainWindow.AutoSmokeSoakReport`), static `BoundedWorkloadDriver` consumed by the shipped static edge, real journal/store readbacks, production hash guard, aggregate 16-row RES matrix, JSON report. |
-| `src/ReaDM.Shell/Views/SoakPanel.xaml` (+ `.xaml.cs`) | New AT-13-only dialog: `SoakPanelDialog`, `SoakDashboard`, `SoakMatrixReport`, `SoakHonestLimits` (verbatim Core disclosure), `SoakMasterToggle`, `SoakExistingUINote`, `SoakStartButton`, `SoakStopButton`. No action on load. |
+| `src/Gannet.Shell/SoakHost.cs` | Shipped composition root over frozen `SoakStore`/`SoakService`; `soak-config.json` in the active profile root; static `Action<string>? SoakInvocationRequested` delegate; pass-through `StartSoak`/`ProcessEvent`/`Complete`/`SetDisposition`/`MatrixSnapshot`/`ApplyConfigNow`/`Dispose`. |
+| `src/Gannet.Shell/SoakSmoke.cs` | TEST-MODE-ONLY bounded smoke (`MainWindow.AutoSmokeSoakReport`), static `BoundedWorkloadDriver` consumed by the shipped static edge, real journal/store readbacks, production hash guard, aggregate 16-row RES matrix, JSON report. |
+| `src/Gannet.Shell/Views/SoakPanel.xaml` (+ `.xaml.cs`) | New AT-13-only dialog: `SoakPanelDialog`, `SoakDashboard`, `SoakMatrixReport`, `SoakHonestLimits` (verbatim Core disclosure), `SoakMasterToggle`, `SoakExistingUINote`, `SoakStartButton`, `SoakStopButton`. No action on load. |
 
 ## Files modified (minimal additive edits)
 
 | File | Change |
 |---|---|
-| `src/ReaDM.Shell/MainWindow.xaml` | Added `PANEL-SOAK-MENU` (`Header="Final Soak"`, `Click="OnOpenSoak"`) under Advanced Panels; no existing id touched. |
-| `src/ReaDM.Shell/MainWindow.xaml.cs` | Added `using ReaDM.Core.SoakHarness;`, `_soakPanel` field, `OnOpenSoak`, `OnSoakInvocationRequested` (single consumer of the static edge; drives the shipped smoke validation driver), subscribe/unsubscribe in init/`OnClosing`, panel close in cleanup. |
-| `src/ReaDM.Shell/SettingsService.cs` | `public SoakHost Soak { get; }`, instantiated after `ToastPreferences`, disposed in `Dispose()`. |
-| `src/ReaDM.Shell/App.xaml.cs` | TEST-MODE-ONLY switches + dispatch (below). |
+| `src/Gannet.Shell/MainWindow.xaml` | Added `PANEL-SOAK-MENU` (`Header="Final Soak"`, `Click="OnOpenSoak"`) under Advanced Panels; no existing id touched. |
+| `src/Gannet.Shell/MainWindow.xaml.cs` | Added `using Gannet.Core.SoakHarness;`, `_soakPanel` field, `OnOpenSoak`, `OnSoakInvocationRequested` (single consumer of the static edge; drives the shipped smoke validation driver), subscribe/unsubscribe in init/`OnClosing`, panel close in cleanup. |
+| `src/Gannet.Shell/SettingsService.cs` | `public SoakHost Soak { get; }`, instantiated after `ToastPreferences`, disposed in `Dispose()`. |
+| `src/Gannet.Shell/App.xaml.cs` | TEST-MODE-ONLY switches + dispatch (below). |
 
 ## Exact switches
 
@@ -45,14 +45,14 @@ Inert on normal launches: the dispatch requires BOTH `--test-mode` (fail-closed 
 
 ## Build verification
 
-`C:\Users\Akash\.dotnet\dotnet.exe build ReaDM.sln -c Release --nologo`
+`C:\Users\Akash\.dotnet\dotnet.exe build Gannet.sln -c Release --nologo`
 → **Build succeeded, 0 errors**. Warnings are pre-existing (`DownloadManager.cs` CS8601 ×2 in Shell,
 plus Core.Tests analyzer/nullability warnings); no new warning from the 0.98 files.
 
 ## Functional evidence-support probe (NOT owner acceptance)
 
-One short in-process run of the real shipped Release `ReaDM.Shell.exe` in a fresh disposable profile
-(`%TEMP%\ReaDM-TestRuns\2733bc5f8767414897130f2251b14637`, sentinel `readm-task-0.98-shell-smoke`)
+One short in-process run of the real shipped Release `Gannet.Shell.exe` in a fresh disposable profile
+(`%TEMP%\Gannet-TestRuns\2733bc5f8767414897130f2251b14637`, sentinel `gannet-task-0.98-shell-smoke`)
 with workload 200 / duration 0.05 min. Raw measured report:
 `docs/evidence/TASK-0.98/integration/shell-soak-smoke-report.json`.
 
@@ -61,7 +61,7 @@ Measured readback highlights: `DONE=1`; both bounds enforced with readback (Run 
 16 matrix rows covering RES-82-01…RES-97-01, `RES-97-02` present only as the excluded note, never a row;
 `PROD_BYTE_IDENTICAL=true` for downloads.json/downloads.json.bak/settings.json; production sentinel absent;
 `NEW_TIMER_FIELD_COUNT=0`; single static-edge subscriber; shipped SpeedGraph smoke anchor `DONE=true`;
-soak store persisted under the disposable profile; two user-owned ReaDM processes were present before the
+soak store persisted under the disposable profile; two user-owned Gannet processes were present before the
 probe, only the installed production one remained after; only the two PIDs started by this probe were
 closed.
 

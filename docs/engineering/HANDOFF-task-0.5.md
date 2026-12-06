@@ -12,16 +12,16 @@
 
 Torrent recovery across restarts now works end-to-end. Files changed in this task (net of prior tasks):
 
-- `src/ReaDM.Core/Engine/EngineProcessTrust.cs` (new): pure identity gate for orphan-engine cleanup - path match (case-insensitive, normalized) AND creation-tick match within 2 s tolerance. Never terminates anything on a guess.
-- `src/ReaDM.Shell/EngineOrphanCleanup.cs` (new): runs once at every engine start; kill only the P-I-D record written by THIS installation; delete stale records; log to `sessions/engine-orphan-log.txt`.
-- `src/ReaDM.Shell/SharedAria2Engine.cs`: `StartEngineAsync` now calls `EngineOrphanCleanup.Cleanup` (kill previous orphan only after verification); on successful spawn writes `engine-<creationTicks>-<pid>.pid`; `Shutdown()` deletes it (graceful close leaves zero orphans).
-- `src/ReaDM.Core/Engine/Aria2Engine.cs`: exposes `ProcessStartUtcTicks` for the identity anchor.
-- `src/ReaDM.Core/Engine/TorrentDescriptorStore.cs` (new): durable sibling `<journal>.torrent` cache for the descriptor so a re-attach works even after the temp metadata cache is wiped; infohash verified on read - never re-attach the wrong torrent.
-- `src/ReaDM.Core/Engine/EngineProcessTrust.cs` (above).
-- `src/ReaDM.Shell/DownloadManager.cs`: `ResetTorrentLifecycleFacts` no longer destroys payload-complete facts on re-entry; `RunMagnetRowAsync`/`RunTorrentRowAsync` compute `reattach` (payload-complete + SeedingActive) and skip the fact reset on re-attach, keep honest `SetTorrentSeeding()`; the seed-add re-attach passes `check-integrity=true` so payload pieces are hash-verified instead of re-downloaded (verified piece-level resume preserved).
-- `src/ReaDM.Shell/TorrentRecoveryService.cs`: recovery now leaves verified-complete **Seeding** rows in Seeding (they are re-attached by the shell after the pass, not flattened into Completed); verified-complete rows reconcile O(1) and never permanently block new torrents (D-013 preserved).
-- `src/ReaDM.Shell/TorrentEngineCoordinator.cs`: targeted reconciliation unchanged in behaviour (D-005 preserved).
-- `src/ReaDM.Shell/MainWindow.xaml.cs`: restore preserves persisted `DownloadState.Seeding` (was flattened to Paused); rows restored as Seeding with stamp re-drive after recovery (idempotent seed-add); one fresh reconciliation pass per user-initiated add so a fixed row can re-open the gate; no endless startup loop, no silently ignored failure.
+- `src/Gannet.Core/Engine/EngineProcessTrust.cs` (new): pure identity gate for orphan-engine cleanup - path match (case-insensitive, normalized) AND creation-tick match within 2 s tolerance. Never terminates anything on a guess.
+- `src/Gannet.Shell/EngineOrphanCleanup.cs` (new): runs once at every engine start; kill only the P-I-D record written by THIS installation; delete stale records; log to `sessions/engine-orphan-log.txt`.
+- `src/Gannet.Shell/SharedAria2Engine.cs`: `StartEngineAsync` now calls `EngineOrphanCleanup.Cleanup` (kill previous orphan only after verification); on successful spawn writes `engine-<creationTicks>-<pid>.pid`; `Shutdown()` deletes it (graceful close leaves zero orphans).
+- `src/Gannet.Core/Engine/Aria2Engine.cs`: exposes `ProcessStartUtcTicks` for the identity anchor.
+- `src/Gannet.Core/Engine/TorrentDescriptorStore.cs` (new): durable sibling `<journal>.torrent` cache for the descriptor so a re-attach works even after the temp metadata cache is wiped; infohash verified on read - never re-attach the wrong torrent.
+- `src/Gannet.Core/Engine/EngineProcessTrust.cs` (above).
+- `src/Gannet.Shell/DownloadManager.cs`: `ResetTorrentLifecycleFacts` no longer destroys payload-complete facts on re-entry; `RunMagnetRowAsync`/`RunTorrentRowAsync` compute `reattach` (payload-complete + SeedingActive) and skip the fact reset on re-attach, keep honest `SetTorrentSeeding()`; the seed-add re-attach passes `check-integrity=true` so payload pieces are hash-verified instead of re-downloaded (verified piece-level resume preserved).
+- `src/Gannet.Shell/TorrentRecoveryService.cs`: recovery now leaves verified-complete **Seeding** rows in Seeding (they are re-attached by the shell after the pass, not flattened into Completed); verified-complete rows reconcile O(1) and never permanently block new torrents (D-013 preserved).
+- `src/Gannet.Shell/TorrentEngineCoordinator.cs`: targeted reconciliation unchanged in behaviour (D-005 preserved).
+- `src/Gannet.Shell/MainWindow.xaml.cs`: restore preserves persisted `DownloadState.Seeding` (was flattened to Paused); rows restored as Seeding with stamp re-drive after recovery (idempotent seed-add); one fresh reconciliation pass per user-initiated add so a fixed row can re-open the gate; no endless startup loop, no silently ignored failure.
 
 ### 2. Evidence - what was actually tested (and what was not)
 
@@ -49,17 +49,17 @@ Torrent recovery across restarts now works end-to-end. Files changed in this tas
 
 ### 3. The D-017 incident (full disclosure)
 
-During TASK 0.5, the task's own final live-store restore had already restored the 13-file backup (verified 13/13). **After that restore, I performed one more app launch against `%LOCALAPPDATA%\ReaDM` (the restored live store) while reusing the test torrent fixture. The app downloaded `readm-payload-medium.bin` (204,800 B) into the user's `C:\Users\Akash\Downloads\Other\`, created a `5dae3b22...torrent` stray next to it, appended a test row to the live `downloads.json` and rewrote `settings.json` with it.** (An earlier, similar empty directory `readm-test-multi` created at the same time was also found there and removed the same way.)
+During TASK 0.5, the task's own final live-store restore had already restored the 13-file backup (verified 13/13). **After that restore, I performed one more app launch against `%LOCALAPPDATA%\Gannet` (the restored live store) while reusing the test torrent fixture. The app downloaded `gannet-payload-medium.bin` (204,800 B) into the user's `C:\Users\Akash\Downloads\Other\`, created a `5dae3b22...torrent` stray next to it, appended a test row to the live `downloads.json` and rewrote `settings.json` with it.** (An earlier, similar empty directory `gannet-test-multi` created at the same time was also found there and removed the same way.)
 
 Remediation performed in the same task (before any further testing):
 1. Killed the app (pid 28872) and the session engine (25268) and our own seeders started earlier.
 2. Moved the three fixture artefacts out of `Downloads\Other` to `C:\Users\Akash\AppData\Local\Temp\opencode\task-05\evidence\live-downloads-contamination\` (never deleted).
-3. Moved the polluted `%LOCALAPPDATA%\ReaDM` to `...\task-05\evidence\live-store-contaminated-20261113-1120\` (evidence, not deleted).
-4. Restored the pristine `readm-live-backup-20261112-235451` into `%LOCALAPPDATA%\ReaDM` and hash-verified **13/13 SHA-256** ok, 0 mismatched, 0 missing.
+3. Moved the polluted `%LOCALAPPDATA%\Gannet` to `...\task-05\evidence\live-store-contaminated-20261113-1120\` (evidence, not deleted).
+4. Restored the pristine `gannet-live-backup-20261112-235451` into `%LOCALAPPDATA%\Gannet` and hash-verified **13/13 SHA-256** ok, 0 mismatched, 0 missing.
 5. `Downloads\Other` contains exactly the 3 files the user had (all dated 11-11, pre-task). The user's `Downloads\Other\www.UIndex.org...`, `Torrentio_4k...` and the matching `.aria2` are untouched.
 6. Recorded as D-017 (P1, CLOSED) with a hardening note: app-level tests must never launch after the live restore; AT work should depend on an explicit isolated-store guard.
 
-**What the user should know:** their live `%LOCALAPPDATA%\ReaDM` is restored to the 13-file backup state; `Downloads\Other` contains only their files; nothing of the user's was lost or deleted - everything that came from this task's test was moved to the task-05 evidence folder, which the user may review at `C:\Users\Akash\AppData\Local\Temp\opencode\task-05\evidence\`.
+**What the user should know:** their live `%LOCALAPPDATA%\Gannet` is restored to the 13-file backup state; `Downloads\Other` contains only their files; nothing of the user's was lost or deleted - everything that came from this task's test was moved to the task-05 evidence folder, which the user may review at `C:\Users\Akash\AppData\Local\Temp\opencode\task-05\evidence\`.
 
 ### 4. Repository safety
 
@@ -85,16 +85,16 @@ TR-19 (two completion events) unchanged & verified; TR-20 (actions once) unchang
 - D-006 (bt-remove-unselected-file app guard) open.
 - D-008, D-010, D-011 open.
 - AT-01..AT-14 not run. Packaged app not rebuilt (stale).
-- Orphan engine cleanup only verifies ReaDM-owned engines (same image path + creation tick) - foreign aria2 processes (e.g. other apps) are never touched, by design.
+- Orphan engine cleanup only verifies Gannet-owned engines (same image path + creation tick) - foreign aria2 processes (e.g. other apps) are never touched, by design.
 - "Engine unavailable" (deleting the bundled exe) not live-tested to avoid touching the installed binary.
 - The restore path only verifies payload on disk; it does NOT re-hash every piece of a restored mid-download job's existing bytes against the torrent file (aria2 does the piece-verify on resume - this is by-design for D-007, but a full "ReverifyExistingData" on every restore is not enforced).
 - Total outbox destruction with complete on-disk payload may re-deliver at-least-once actions once (documented residual risk from TASK 0.3).
 
 ### 8. How to reproduce
 
-- Set up the fixture swarm as in TASK 0.3/0.4 (`torrent-testing/local_tracker.py 18999` on 127.0.0.1:18999; seeder per fixture; `ReaDM` built from this tree).
+- Set up the fixture swarm as in TASK 0.3/0.4 (`torrent-testing/local_tracker.py 18999` on 127.0.0.1:18999; seeder per fixture; `Gannet` built from this tree).
 - Kill the app while a torrent is mid-download/mid-seed (`Stop-Process -Force`), relaunch, observe the row resume/recover.
-- Inspect `%LOCALAPPDATA%\ReaDM\sessions\aria2-session.txt` and `engine-*.pid` for the engine lifecycle.
+- Inspect `%LOCALAPPDATA%\Gannet\sessions\aria2-session.txt` and `engine-*.pid` for the engine lifecycle.
 
 ### 9. Ask of ChatGPT
 

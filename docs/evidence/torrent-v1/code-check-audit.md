@@ -1,31 +1,31 @@
 # Torrent v1 — P0 Code-Check Audit
 
-Evidence scope: repository at `C:\REA\ReaDM` on 2026-11-12, plus the bundled
-`aria2c.exe` binary actually installed/distributed by ReaDM.
+Evidence scope: repository at `C:\REA\Gannet` on 2026-11-12, plus the bundled
+`aria2c.exe` binary actually installed/distributed by Gannet.
 
-This audit follows `ReaDM_Torrents_Upgraded_Spec_Complete.pdf` §4 and §6–12.
+This audit follows `Gannet_Torrents_Upgraded_Spec_Complete.pdf` §4 and §6–12.
 It is evidence, not a release pass. The v1 release remains **IN PROGRESS**.
 
 ## OQ-01 / P0 — aria2 process architecture
 
 ### Code actually inspected
 
-- `src\ReaDM.Core\Engine\BitTorrentDownloader.cs` `RunAsync` creates one
+- `src\Gannet.Core\Engine\BitTorrentDownloader.cs` `RunAsync` creates one
   `Process` per torrent invocation.
-- `src\ReaDM.Core\Engine\MagnetMetadataProbe.cs` creates another one-off
+- `src\Gannet.Core\Engine\MagnetMetadataProbe.cs` creates another one-off
   `aria2c.exe` for the metadata-only probe.
-- `src\ReaDM.Shell\DownloadManager.cs` `RunMagnetRowAsync` and
+- `src\Gannet.Shell\DownloadManager.cs` `RunMagnetRowAsync` and
   `RunTorrentRowAsync` call `BitTorrentDownloader.RunAsync` per row.
 - `ResolveAria2cPath()` resolves the process-local bundled binary first,
   falling back to the installed app path and the development copy.
-- No RPC/control socket is created by ReaDM. There is no shared `aria2`
+- No RPC/control socket is created by Gannet. There is no shared `aria2`
   process, no persistent GID map, no `aria2.removeDownloadResult` call.
 
 ### Bundled binary check
 
-- Published: `C:\REA\ReaDM\publish_out\aria2c.exe`
+- Published: `C:\REA\Gannet\publish_out\aria2c.exe`
   - SHA-256: `BE2099C214F63A3CB4954B09A0BECD6E2E34660B886D4C898D260FEBFE9D70C2`
-- Installed: `%LocalAppData%\Programs\ReaDM\app\aria2c.exe`
+- Installed: `%LocalAppData%\Programs\Gannet\app\aria2c.exe`
   - SHA-256: same
 - Version: `aria2 version 1.37.0`
 - Enabled features: `Async DNS, BitTorrent, Firefox3 Cookie, GZip, HTTPS,
@@ -33,7 +33,7 @@ It is evidence, not a release pass. The v1 release remains **IN PROGRESS**.
 
 ### Decision
 
-ReaDM is **one aria2 process per job**, not one long-lived engine. Therefore:
+Gannet is **one aria2 process per job**, not one long-lived engine. Therefore:
 
 - "Live" settings cannot be applied to running torrents without changing
   running aria2 jobs; the implementation is not evidence-capable of applying
@@ -47,7 +47,7 @@ ReaDM is **one aria2 process per job**, not one long-lived engine. Therefore:
 
 ### Implementation direction
 
-For v1, ReaDM serializes options per job. That permits correct per-torrent
+For v1, Gannet serializes options per job. That permits correct per-torrent
 behavior but not global hot-reload of a shared engine. All apply-scope tests
 must verify per-process behavior rather than a common RPC engine.
 
@@ -65,7 +65,7 @@ until an EngineClient is integrated.
 ### Observed
 
 - Child-process transport only.
-- No RPC endpoint is opened by ReaDM.
+- No RPC endpoint is opened by Gannet.
 - No loopback/random secret is used because no RPC socket exists.
 - aria2 output is parsed from stdout/stderr text by `TryParseProgressLine`.
 - aria2 child process is killed on cancellation by `MagnetMetadataProbe`.
@@ -131,7 +131,7 @@ will be `--version` + `--help=#bt` transport-based evidence.
 
 ### Observed
 
-- ReaDM stores rows in a local persisted store (`DownloadRow.TorrentIsPrivate`,
+- Gannet stores rows in a local persisted store (`DownloadRow.TorrentIsPrivate`,
   `TorrentPayloadIndex`, `TorrentFileSelection`, `TorrentSelectedFiles`, plus
   normal rows for the rest of the app).
 - No stable `infohash` column existed before this audit; magnet infohash is
@@ -145,7 +145,7 @@ will be `--version` + `--help=#bt` transport-based evidence.
 
 ### Decision
 
-Filesystem `.aria2` files, plus ReaDM row paths, are the session recovery
+Filesystem `.aria2` files, plus Gannet row paths, are the session recovery
 mechanism. There is no GID mapping.
 
 ### Required v1 change
@@ -155,7 +155,7 @@ mechanism. There is no GID mapping.
    normalized infohash.
 3. `TorrentIsPrivate`, `TorrentSelectedFiles` paths and exact sizes are the
    verified identity once metadata is known.
-4. The v1 acceptance duplicate test must include restarted ReaDM behavior by
+4. The v1 acceptance duplicate test must include restarted Gannet behavior by
    persisting this identity.
 
 ---
@@ -245,7 +245,7 @@ new TorrentSettings default map above, captured by
 
 ### Required v1 change
 
-The packaged ReaDM v1 behavioral default is that exact map, except for the
+The packaged Gannet v1 behavioral default is that exact map, except for the
 three temporary compatibility settings:
 
 - `follow-torrent` only for non-magnet `.torrent` URLs.
@@ -258,7 +258,7 @@ three temporary compatibility settings:
 
 ### Bencode parser status
 
-- File: `src\ReaDM.Core\Engine\TorrentPreview.cs`
+- File: `src\Gannet.Core\Engine\TorrentPreview.cs`
 - Parser exists and is bounds-checked.
 - 4 MiB preview cap enforced.
 - Duplicate keys, invalid paths, traversal and malformed integer handling
@@ -328,8 +328,8 @@ changed live through `changeOption` / `changeGlobalOption`.
 
 From current implementation:
 
-- ReaDM launches child processes per job, so there is no live API.
-- ReaDM has no place to call `changeOption`.
+- Gannet launches child processes per job, so there is no live API.
+- Gannet has no place to call `changeOption`.
 - Every "Live" label in the current settings page is architectural debt:
   applied only to future process starts.
 
@@ -342,10 +342,10 @@ Correct as written: options are read when the child process is launched.
 Correct per current architecture: not applicable globally. Restart is only the
 next child process.
 
-### ReaDM-only settings
+### Gannet-only settings
 
 Settings such as default payload mode, file-selection defaults and
-auto-start apply correctly in ReaDM because they are consumed before adding a
+auto-start apply correctly in Gannet because they are consumed before adding a
 row.
 
 ### Decision
@@ -390,8 +390,8 @@ Implement Check 3, Check 4, Check 5 and Check 7 before any payload starts.
 ### Observed
 
 - `bt-remove-unselected-file` exists in aria2 and deletes unselected paths;
-  request behavior is not yet wired into ReaDM at all.
-- ReaDM is currently using `--select-file=N` and one-file `--index-out=`.
+  request behavior is not yet wired into Gannet at all.
+- Gannet is currently using `--select-file=N` and one-file `--index-out=`.
 - Multi-file payloads leave directories to aria2 default layout; selected-file
   verification exists but does not remove unselected artefacts.
 - No confirmation dialog exists for deleting unselected files.
@@ -407,7 +407,7 @@ Do not expose `bt-remove-unselected-file` until the following are implemented:
 1. Per-torrent toggle in row properties.
 2. Explicit confirmation with file count and size.
 3. Refusal when any unselected target path exists.
-4. Bounds only inside the ReaDM-selected torrent target folder.
+4. Bounds only inside the Gannet-selected torrent target folder.
 5. Packaged-build test on a disposable directory.
 
 ### Required v1 change

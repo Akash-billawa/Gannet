@@ -2,7 +2,7 @@
 
 v1.1 re-filed against the re-measured 16-anchor soak evidence (`integration/v11/shell-soak-smoke-report.json`, `integration/v11/res-disposition-matrix-v11.json`, `build/res-per-obligation-linkage.md`). These are agent-authored submissions (claim / expected_failure_class / manual_check / transcript / journal), NOT reviewer decisions. `qwen/s7-exchanges.txt` remains a PENDING placeholder. No self-acceptance; owner acceptance pending.
 
-Oracle independence: all readbacks come from a separately built shipped `ReaDM.Shell.exe` run in a fresh disposable `--test-mode --test-profile` profile, parsed from the emitted JSON report and the per-segment real code paths — not from the claim's own assertions.
+Oracle independence: all readbacks come from a separately built shipped `Gannet.Shell.exe` run in a fresh disposable `--test-mode --test-profile` profile, parsed from the emitted JSON report and the per-segment real code paths — not from the claim's own assertions.
 
 ## Exchange 1 — pre-run semantics
 
@@ -22,7 +22,7 @@ Oracle independence: all readbacks come from a separately built shipped `ReaDM.S
 - **Claim:** the soak harness is instantiated and subscribed in the shipped app; soak execution drives existing reporting from real components; the 16-row matrix includes all RES-82-01…RES-97-01 with dispositions derived from each obligation's own named feature anchor.
 - **expected_failure_class:** `unwired_production_entry_point` (secondary `new_polling_loop`, `matrix_incomplete`, `blanket_disposition`).
 - **manual_check:**
-  - DP-07 shipped-root (GOV-83-03/G14): real shipped `ReaDM.Shell.exe`, `HOST_WIRED=true`, `SOAK_DELEGATE_SUBSCRIBER_COUNT=1`, shipped SpeedGraph and Toolbar hooks anchored, `DONE=1`, `BOUNDS_ENFORCED_WITH_READBACK=true`. A harness-only trace does NOT satisfy this (G13).
+  - DP-07 shipped-root (GOV-83-03/G14): real shipped `Gannet.Shell.exe`, `HOST_WIRED=true`, `SOAK_DELEGATE_SUBSCRIBER_COUNT=1`, shipped SpeedGraph and Toolbar hooks anchored, `DONE=1`, `BOUNDS_ENFORCED_WITH_READBACK=true`. A harness-only trace does NOT satisfy this (G13).
   - AD-98-01 per-obligation anchors: `SEGMENT_COUNT=16`, `SEGMENT_PASSED_COUNT=16`, 16 distinct named anchors with genuine readbacks (`build/res-per-obligation-linkage.md`). Each matrix row's reason is `anchor=<named path>;readback=<measured value>` — `no_blanket_reason=true`, `MATRIX_DISPOSITION_COUNTS={discharged:16,partial:0,deferred:0}`. RES-97-01 now has a real toast-preference gating segment (`ToastFacts.EnabledFor`), not the harness-running claim.
   - DP-17: 0 background polling, no new validation engine, existing shipped smoke/reporting reused.
   - Matrix completeness: all 16 tracked obligations present, RES-97-02 excluded. This submission does NOT claim per-obligation self-acceptance — all dispositions remain reviewer classification.

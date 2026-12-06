@@ -182,7 +182,7 @@ N8
 	Changes to AT-01 maps, factory follow-torrent=mem, exact hint
 	Standing invariants.
 §1.4 Measurement discipline
-bt-prioritize-piece read-back is engine-actual and labelled as read-back. File sizes and percent→bytes are ReaDM derivations, labelled. Preview-ready is an estimate (on-demand bitfield or completedLength), labelled as such, never shown as guaranteed playable. A capability aria2 lacks (sequential, live per-piece) must never be presented as available.
+bt-prioritize-piece read-back is engine-actual and labelled as read-back. File sizes and percent→bytes are Gannet derivations, labelled. Preview-ready is an estimate (on-demand bitfield or completedLength), labelled as such, never shown as guaranteed playable. A capability aria2 lacks (sequential, live per-piece) must never be presented as available.
 §2 — Model and semantics
 §2.1 Configuration
 PiecePriorityConfig {
@@ -223,7 +223,7 @@ Sequential is contingent on B2. If aria2 lacks strict ascending, F6 ships head-h
 No per-file priority levels (select-file is all-or-nothing).
 Preview-ready is an estimate, not a playback guarantee.
 bt-prioritize-piece is CONFIRMED restart-scope (AD-87-01): classified RESTART_RESUME at OptionClassification.cs:140-144, absent from the six live per-torrent options (`:23-27`); applied via persist + Gate-reconnect (RestartTorrentRowAsync), journal restart_required=true — not a live changeOption.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §3 — Gates and invariants
 ID
 	

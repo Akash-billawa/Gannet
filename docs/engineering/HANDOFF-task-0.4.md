@@ -12,22 +12,22 @@
 
 ### 1. What was inspected (as required by the task)
 
-- `src/ReaDM.Core/Engine/CompletionOutbox.cs` - enqueue ordering, atomic temp+`File.Replace` write, corrupt-file quarantine (`.corrupt-<ts>`), `Processing` lease recovery (2 min), retry ladder, `MaxAttempts=5`, stable idempotency key, `HasRecordsForCycle`.
-- `src/ReaDM.Shell/CompletionActionDispatcher.cs` - single-loop UI-thread dispatcher; `AtMostOnceActions` policy; defensive-ensure pass.
-- `src/ReaDM.Core/Engine/Aria2EngineNotifications.cs` - listener, reconnect loop (backoff 200/400/800/1600/3200/5000 ms + jitter; 1-minute parked cadence after 12 failed attempts), fault-injection hook.
-- `src/ReaDM.Shell/TorrentEngineCoordinator.cs` - notification fanout, targeted `ReconcileAmbiguousAsync` (ambiguous jobs with `status=active && seeder=true` or `status=complete` only).
-- `src/ReaDM.Shell/DownloadManager.cs` - both payload-complete sites (`ApplyTorrentPayloadFinal`, `TryApplyTorrentSeedingFromPoll`), `EnqueuePayloadCompleteIntentsForRow`.
-- `src/ReaDM.Shell/DownloadModels.cs` - `DownloadState.Seeding=7`, persisted facts.
-- `src/ReaDM.Shell/TorrentRecoveryService.cs` - startup reconciliation for restored rows.
+- `src/Gannet.Core/Engine/CompletionOutbox.cs` - enqueue ordering, atomic temp+`File.Replace` write, corrupt-file quarantine (`.corrupt-<ts>`), `Processing` lease recovery (2 min), retry ladder, `MaxAttempts=5`, stable idempotency key, `HasRecordsForCycle`.
+- `src/Gannet.Shell/CompletionActionDispatcher.cs` - single-loop UI-thread dispatcher; `AtMostOnceActions` policy; defensive-ensure pass.
+- `src/Gannet.Core/Engine/Aria2EngineNotifications.cs` - listener, reconnect loop (backoff 200/400/800/1600/3200/5000 ms + jitter; 1-minute parked cadence after 12 failed attempts), fault-injection hook.
+- `src/Gannet.Shell/TorrentEngineCoordinator.cs` - notification fanout, targeted `ReconcileAmbiguousAsync` (ambiguous jobs with `status=active && seeder=true` or `status=complete` only).
+- `src/Gannet.Shell/DownloadManager.cs` - both payload-complete sites (`ApplyTorrentPayloadFinal`, `TryApplyTorrentSeedingFromPoll`), `EnqueuePayloadCompleteIntentsForRow`.
+- `src/Gannet.Shell/DownloadModels.cs` - `DownloadState.Seeding=7`, persisted facts.
+- `src/Gannet.Shell/TorrentRecoveryService.cs` - startup reconciliation for restored rows.
 - Existing outbox/lifecycle tests (now 17 tests across `CompletionOutboxTests`, `TorrentCompletionDecisionTests`) + new tests added this task.
 
 **Observed commit ordering (documented per task request):** payload-complete intents are enqueued into the outbox and the outbox file is written (temp + atomic replace) **before** `PayloadCompleteAtUtc` is persisted on the row; the dispatcher only ever sees a record either as Pending (never executed) or Processing (claimed - attempts incremented at claim time); `MarkDelivered`/`MarkRetry`/`MarkFailed` persist after execution. Payload completion and seeding are independent persisted facts (`PayloadCompleteAtUtc`, `SeedingActive`, `SeedingStopped`, `CycleId`). A crash anywhere inside this window is recoverable.
 
 ### 2. Test A - live WebSocket dropout during payload completion (MANDATORY - PASS)
 
-Fault hook: `READM_FAULT_WS_DROP_ON_EVENT=aria2.onBtDownloadComplete` (environment variable, inert otherwise; the only drop site is a single `if` in the notification read loop which disposes the socket without dispatching). Instrumented timeline appended to `%TEMP%\readm-fault-evidence-<pid>.log` (test-only, never written otherwise).
+Fault hook: `GANNET_FAULT_WS_DROP_ON_EVENT=aria2.onBtDownloadComplete` (environment variable, inert otherwise; the only drop site is a single `if` in the notification read loop which disposes the socket without dispatching). Instrumented timeline appended to `%TEMP%\gannet-fault-evidence-<pid>.log` (test-only, never written otherwise).
 
-Run: isolated `%LOCALAPPDATA%\ReaDM` quarantined & fresh test store; bundled-path engine (`Programs\ReaDM\app\aria2c.exe`, same as installed app); real swarm fixture (loopback HTTP tracker 127.0.0.1:18999, 4 authoritative local seeders, `readm-test-multi` 884,777 B); ReaDM built from this working tree; row started via the real UI (Add URL → magnet).
+Run: isolated `%LOCALAPPDATA%\Gannet` quarantined & fresh test store; bundled-path engine (`Programs\Gannet\app\aria2c.exe`, same as installed app); real swarm fixture (loopback HTTP tracker 127.0.0.1:18999, 4 authoritative local seeders, `gannet-test-multi` 884,777 B); Gannet built from this working tree; row started via the real UI (Add URL → magnet).
 
 Instrumented timeline (UTC local, 13-11-2026):
 
@@ -68,7 +68,7 @@ Isolated store only. Starting state: two verified-complete rows (multi 884,777 B
 
 ### 5. Test D - consequential-action delivery policy (PASS)
 
-Policy lives in `src/ReaDM.Core/Engine/CompletionActionPolicy.cs` (unit-testable from Core); the Shell dispatcher consumes it.
+Policy lives in `src/Gannet.Core/Engine/CompletionActionPolicy.cs` (unit-testable from Core); the Shell dispatcher consumes it.
 
 | Action | Idempotent? | Retried? | Crash after execution, before ack | Restart | Manual recovery |
 |---|---|---|---|---|---|
@@ -93,7 +93,7 @@ Tests: `CompletionActionPolicyTests` (6), incl. the crash-after-execute-before-a
 
 ### 7. Actual DeskPet application validation (Section 7 of the task - PASS, honest)
 
-All app-level scenarios were driven through the real ReaDM window via DeskPet (UIA selectors, no coordinate guessing; `deskpet_inspect`/`deskpet_interact`/`deskpet_monitor`/`deskpet_environment`/`deskpet_diag`):
+All app-level scenarios were driven through the real Gannet window via DeskPet (UIA selectors, no coordinate guessing; `deskpet_inspect`/`deskpet_interact`/`deskpet_monitor`/`deskpet_environment`/`deskpet_diag`):
 - Row transitions visible in the list: Downloading → Seeding (State=7) → Completed (State="1 download" count shown, both runs).
 - Single completion dialog observed (`Download Complete`); no repeat after Seeding→Completed or after restart; no repeated dialogs across the boundary-surgery restarts (session-time guard).
 - Queue/download counts: "All Downloads | 1 download" (multi) at correct times; rows restored correctly after restarts.
@@ -107,7 +107,7 @@ All app-level scenarios were driven through the real ReaDM window via DeskPet (U
 | ID | Sev | What | Fix |
 |---|---|---|---|
 | D-013 | P1 | Startup recovery classified verified-complete historical rows as "missing engine job" (aria2 session holds paused jobs only) → recovery "incomplete" → **every new torrent job permanently blocked** for any store with a completed torrent | Verified-complete payloads are reconciled (never added to `missing`); `_torrentsReady` opens. Live-verified: new magnet added/completes post-restart. |
-| D-014 | P1 | Engine-backed magnet probe consumed `Directory.EnumerateFiles(cache).First()` — an **arbitrary cached torrent**. Dialog showed another torrent's file list (wrong selection/expectation, size-mismatch failure); payload risked being added under the wrong file set | Probe snapshots cache before submit; accepts only the artifact created/refreshed by this probe (or canonical `<infohash>.torrent` with byte-exact matching infohash as fallback); ambiguity fails closed. 6 unit tests + live verification (multitier magnet now shows only `readm-payload-medium.bin`; download completes). |
+| D-014 | P1 | Engine-backed magnet probe consumed `Directory.EnumerateFiles(cache).First()` — an **arbitrary cached torrent**. Dialog showed another torrent's file list (wrong selection/expectation, size-mismatch failure); payload risked being added under the wrong file set | Probe snapshots cache before submit; accepts only the artifact created/refreshed by this probe (or canonical `<infohash>.torrent` with byte-exact matching infohash as fallback); ambiguity fails closed. 6 unit tests + live verification (multitier magnet now shows only `gannet-payload-medium.bin`; download completes). |
 | D-015 | P1 | Torrent quota **double-counted**: poll-finalized torrents credited directly (`countQuota:true`) AND once by the outbox `QuotaRegister` action | Direct credit removed; outbox action is the single source. Live verification: `BytesToday` grew by exactly 204,800 B on a fresh run. |
 | D-016 | P2 | After outbox loss/corruption, historical completions could re-fire all actions (AV/sound/open/quota re-run) via (a) recovery re-enqueuing established stamps or (b) the dispatcher's defensive ensure pass | Recovery enqueues only when it *establishes* a fresh stamp; defensive pass is session-scoped; corrupt input quarantined, `BytesToday` unchanged, zero new records. Live verification passed. |
 
@@ -129,7 +129,7 @@ Also: `CompletionOutboxTests` serialized under a shared `[Collection("Completion
 
 ### 10. Security assessment
 
-- Fault-injection hook is test-only, inert unless `READM_FAULT_WS_DROP_ON_EVENT` is set, never injects an event - drops only. Evidence trace is opt-in via the same var and contains only timestamps/method names/gids (no secrets).
+- Fault-injection hook is test-only, inert unless `GANNET_FAULT_WS_DROP_ON_EVENT` is set, never injects an event - drops only. Evidence trace is opt-in via the same var and contains only timestamps/method names/gids (no secrets).
 - Corrupt outbox never executed; quarantined on disk (`.corrupt-*`) with load-errors note; app starts healthy.
 - No secrets logged; reconnect errors not persisted; delivery errors sanitized (single line, bounded 300 chars).
 - `SECURITY-REGISTER.md` updated: S-012 (cross-torrent metadata leak, D-014), S-013 (historical re-fire after outbox loss, D-016), S-014 (quota double-credit, D-015) added VERIFIED; S-003 note extended (fault hook); audit line added.
@@ -137,7 +137,7 @@ Also: `CompletionOutboxTests` serialized under a shared `[Collection("Completion
 
 ### 11. Repository safety / user data
 
-- **Live user store** (`%LOCALAPPDATA%\ReaDM`) was quarantined before any app launch and **restored in full 2026-11-13**: all 13 files match the pre-test SHA-256/size manifest (0 mismatches, 0 missing). Test store moved to `C:\Users\Akash\AppData\Local\Temp\opencode\task-04\final-store` (isolated, disposable).
+- **Live user store** (`%LOCALAPPDATA%\Gannet`) was quarantined before any app launch and **restored in full 2026-11-13**: all 13 files match the pre-test SHA-256/size manifest (0 mismatches, 0 missing). Test store moved to `C:\Users\Akash\AppData\Local\Temp\opencode\task-04\final-store` (isolated, disposable).
 - **No git commits created.** Installer NOT rebuilt (stale by design). AT-01..AT-14 NOT run. No files deleted; fixtures/seeders/tracker are our own disposable test harness under `%TEMP%\opencode\torrent-testing`.
 - Stray engines from prior runs (pre-existing app orphans, e.g. pid 21064) were left alone - several other `aria2c.exe` instances from previous sessions coexist; killing unrelated processes was avoided throughout.
 - Line delta: 66 entries vs HEAD (same set as pre-existing uncommitted work + this task's files; ~7,944 insertions / 5,227 deletions vs HEAD across all prior tasks).
@@ -148,20 +148,20 @@ Also: `CompletionOutboxTests` serialized under a shared `[Collection("Completion
 - D-006, D-007 (full startup reconciliation incl. mid-seed `--save-session` restore) open.
 - D-008, D-010, D-011 open.
 - D-004 missing pass-16 write-up; D-003 mitigated.
-- **Not tested:** reconnect during *concurrent* torrents' completions; application shutdown while reconnect is backing off; hard kill of the engine during seeding; seed-time expiry inside a fault-injected window; probe watchdog timers (AT-04, watchdog not implemented); apply scopes against a running engine (unit-tested only); `--input-file` restore with a payload job mid-seed; Windows package (installer stale, dist verification not done); `READM_FAULT_WS_DROP_ON_EVENT` interaction with `bt-metadata-only` probes (only payload path exercised).
+- **Not tested:** reconnect during *concurrent* torrents' completions; application shutdown while reconnect is backing off; hard kill of the engine during seeding; seed-time expiry inside a fault-injected window; probe watchdog timers (AT-04, watchdog not implemented); apply scopes against a running engine (unit-tested only); `--input-file` restore with a payload job mid-seed; Windows package (installer stale, dist verification not done); `GANNET_FAULT_WS_DROP_ON_EVENT` interaction with `bt-metadata-only` probes (only payload path exercised).
 - Residual: total outbox destruction with a complete on-disk payload may re-deliver actions once (`at-least-once` semantics; bounded by the session-guard change for *historical* rows); notifications remain unauthenticated by design (S-003, accepted, revisit in v2).
 
 ### 13. How to reproduce
 
-- Fresh test store: quarantine `%LOCALAPPDATA%\ReaDM`, copy a test `settings.json` with `SeedGoal=0|2`, `SeedTimeMinutes=1`; fixtures under `torrent-testing/` (loopback tracker `127.0.0.1:18999`); launch `ReaDM.Shell.exe` with `READM_FAULT_WS_DROP_ON_EVENT=aria2.onBtDownloadComplete`.
+- Fresh test store: quarantine `%LOCALAPPDATA%\Gannet`, copy a test `settings.json` with `SeedGoal=0|2`, `SeedTimeMinutes=1`; fixtures under `torrent-testing/` (loopback tracker `127.0.0.1:18999`); launch `Gannet.Shell.exe` with `GANNET_FAULT_WS_DROP_ON_EVENT=aria2.onBtDownloadComplete`.
 - Test A: add multi magnet via UI → Start → observe `State=7` → after 1 min seed time `State=3`.
-- Fault evidence: read `%TEMP%\readm-fault-evidence-<pid>.log`.
+- Fault evidence: read `%TEMP%\gannet-fault-evidence-<pid>.log`.
 - Crash boundary: snapshot `downloads.json` + `completion-outbox.json`; hand-edit to the target state (see Section 4); relaunch; inspect both stores; compare `BytesToday`.
 - Unit: `dotnet test -c Release --filter "FullyQualifiedName~CompletionOutboxTests|CompletionActionPolicyTests|ReconnectBackoffTests|MagnetMetadataProbeArtifactTests"`.
 
 ### 14. Files changed in this task (in addition to Tasks 0.2/0.3)
 
-`src/ReaDM.Core/Engine/CompletionOutbox.cs` (WriteAll IO retry) · `src/ReaDM.Core/Engine/Aria2EngineNotifications.cs` (`DelayForAttempt` internal + fault hook + evidence trace) · `src/ReaDM.Core/Engine/MagnetMetadataProbe.cs` (artifact disambiguation + infohash-verified fallback) · `src/ReaDM.Core/Engine/CompletionActionPolicy.cs` (new) · `src/ReaDM.Core/Engine/MagnetMetadataProbe.cs` (as above) · `src/ReaDM.Shell/CompletionActionDispatcher.cs` (Core policy, session-scoped defensive ensure) · `src/ReaDM.Shell/TorrentRecoveryService.cs` (D-013 reconciled-verified rows; stamp-gated enqueue) · `src/ReaDM.Shell/TorrentEngineCoordinator.cs` (fault evidence trace) · `src/ReaDM.Shell/DownloadManager.cs` (countQuota=false) · `src/ReaDM.Shell/MainWindow.xaml.cs` (dispatcher adapters: extras/after-open split, delivery-policy record param wired) · `src/ReaDM.Core.Tests/CompletionOutboxTests.cs` (collection) · `src/ReaDM.Core.Tests/CompletionOutboxCollection.cs` (new) · `src/ReaDM.Core.Tests/CompletionActionPolicyTests.cs` (new) · `src/ReaDM.Core.Tests/ReconnectBackoffTests.cs` (new) · `src/ReaDM.Core.Tests/MagnetMetadataProbeArtifactTests.cs` (new) · `docs/engineering/{DEFECT-REGISTER,ROADMAP,REQUIREMENTS-TRACEABILITY,TEST-RESULTS,SECURITY-REGISTER,RELEASE-CHECKLIST}.md` · new `HANDOFF-task-0.4.md` (this file).
+`src/Gannet.Core/Engine/CompletionOutbox.cs` (WriteAll IO retry) · `src/Gannet.Core/Engine/Aria2EngineNotifications.cs` (`DelayForAttempt` internal + fault hook + evidence trace) · `src/Gannet.Core/Engine/MagnetMetadataProbe.cs` (artifact disambiguation + infohash-verified fallback) · `src/Gannet.Core/Engine/CompletionActionPolicy.cs` (new) · `src/Gannet.Core/Engine/MagnetMetadataProbe.cs` (as above) · `src/Gannet.Shell/CompletionActionDispatcher.cs` (Core policy, session-scoped defensive ensure) · `src/Gannet.Shell/TorrentRecoveryService.cs` (D-013 reconciled-verified rows; stamp-gated enqueue) · `src/Gannet.Shell/TorrentEngineCoordinator.cs` (fault evidence trace) · `src/Gannet.Shell/DownloadManager.cs` (countQuota=false) · `src/Gannet.Shell/MainWindow.xaml.cs` (dispatcher adapters: extras/after-open split, delivery-policy record param wired) · `src/Gannet.Core.Tests/CompletionOutboxTests.cs` (collection) · `src/Gannet.Core.Tests/CompletionOutboxCollection.cs` (new) · `src/Gannet.Core.Tests/CompletionActionPolicyTests.cs` (new) · `src/Gannet.Core.Tests/ReconnectBackoffTests.cs` (new) · `src/Gannet.Core.Tests/MagnetMetadataProbeArtifactTests.cs` (new) · `docs/engineering/{DEFECT-REGISTER,ROADMAP,REQUIREMENTS-TRACEABILITY,TEST-RESULTS,SECURITY-REGISTER,RELEASE-CHECKLIST}.md` · new `HANDOFF-task-0.4.md` (this file).
 
 ### 15. Explicit asks back to ChatGPT
 

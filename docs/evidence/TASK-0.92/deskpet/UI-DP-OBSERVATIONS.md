@@ -1,6 +1,6 @@
 # TASK 0.92 — UI DP observations (DeskPet foreground)
 
-Disposable profile `%TEMP%\ReaDM-TestRuns\d4b39f5faa214900a6caf186a93dc491`. App built from repo source into an alternate output (`%TEMP%\opencode\r92ui-build\ReaDM.Shell.exe`) to avoid file locks held by the parallel engine-evidence build — disclosed, no different composition. A user-owned production ReaDM was present and NOT touched. DeskPet foreground mode used for every observation.
+Disposable profile `%TEMP%\Gannet-TestRuns\d4b39f5faa214900a6caf186a93dc491`. App built from repo source into an alternate output (`%TEMP%\opencode\r92ui-build\Gannet.Shell.exe`) to avoid file locks held by the parallel engine-evidence build — disclosed, no different composition. A user-owned production Gannet was present and NOT touched. DeskPet foreground mode used for every observation.
 
 Path: main window "…" (`OverflowButton`) → "Advanced Panels" → "Audio Extraction" (`PANEL-AUDIO-EXTRACT-MENU`, scrolled into view — it was initially below the screen edge). Panel "Direct audio extraction" (hwnd 8519798) opened; `AudioExtractDialog` UIA AutomationId confirmed.
 

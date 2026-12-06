@@ -45,7 +45,7 @@ B6
 
 
 B7
-	Swarm age derivation — ReaDM-side torrent-added timestamp, or CANNOT
+	Swarm age derivation — Gannet-side torrent-added timestamp, or CANNOT
 	If absent ⇒ factor Unknown
 
 
@@ -171,7 +171,7 @@ N9
 	Changes to AT-01 maps, factory follow-torrent=mem, exact hint
 	Standing invariants.
 §1.4 Measurement discipline
-Never present a ReaDM measurement or derivation as an aria2 fact. numSeeders is among connected peers, never swarm truth. Availability figures are among observed, not guaranteed. The health score is a ReaDM estimate, labelled as such, never shown with false precision. Engine-actual values shown anywhere must be read-back and labelled. A factor that is Unknown must never be rendered as zero, healthy, or "all clear".
+Never present a Gannet measurement or derivation as an aria2 fact. numSeeders is among connected peers, never swarm truth. Availability figures are among observed, not guaranteed. The health score is a Gannet estimate, labelled as such, never shown with false precision. Engine-actual values shown anywhere must be read-back and labelled. A factor that is Unknown must never be rendered as zero, healthy, or "all clear".
 §2 — Model and semantics
 §2.1 Health score model
 HealthScoreResult {
@@ -238,8 +238,8 @@ Background badge uses narrow keys only; 0 RPC. No bitfield/getPeers in the caden
 Scrape consensus is unavailable (aria2 CANNOT); "tracker health" uses announce results only, and may be Unknown.
 numSeeders is among connected peers, not swarm truth; a torrent can be healthy-connected yet swarm-poor.
 Piece availability is on-demand and among observed peers, not guaranteed.
-Health score is a ReaDM estimate, weights are starting values, not a ground truth.
-Runs only while ReaDM runs (settled OQ7).
+Health score is a Gannet estimate, weights are starting values, not a ground truth.
+Runs only while Gannet runs (settled OQ7).
 Torrent engine slot only; HTTP slot unaffected (inherited).
 §3 — Gates and invariants
 ID
@@ -441,7 +441,7 @@ Health_ProgressUnknownAtZeroTotal
 
 R-86-16
 	
-Derive swarm age from ReaDM-side timestamp; Unknown if absent
+Derive swarm age from Gannet-side timestamp; Unknown if absent
 	
 Health_SwarmAgeDerivedOrUnknown
 
@@ -537,9 +537,9 @@ Health_NumSeedersLabelledAmongConnected
 
 R-86-28
 	
-Label score as ReaDM derivation, never aria2 fact
+Label score as Gannet derivation, never aria2 fact
 	
-Health_ScoreLabelledReaDmDerivation
+Health_ScoreLabelledGannetDerivation
 
 
 R-86-29
@@ -949,7 +949,7 @@ Format: claim / manual_check / decision / expected_failure_class / transcript / 
 Pre-run — semantics. Claim: the background score uses only Observer narrow keys; an unavailable factor yields partial confidence, never zero or "healthy"; numSeeders is always among connected peers.
 expected_failure_class: unavailable_factor_reported_as_zero (secondary seed_count_presented_as_swarm_truth, background_path_fetches_bitfield).
 manual_check: R-86-10/13/25/27 pins + two discriminating cases — (a) connections=0 ⇒ seed ratio Unknown, badge not 0; (b) tracker health unavailable ⇒ Partial confidence, never "healthy".
-Post-run — wiring and honesty. Claim: the engine is instantiated and subscribed in the shipped app, the badge reflects a real score from real Observer data, the background path issues 0 RPC, and the score is labelled as a ReaDM estimate.
+Post-run — wiring and honesty. Claim: the engine is instantiated and subscribed in the shipped app, the badge reflects a real score from real Observer data, the background path issues 0 RPC, and the score is labelled as a Gannet estimate.
 expected_failure_class: unwired_production_entry_point (secondary background_bitfield_poll, score_presented_as_aria2_fact).
 manual_check: DP-08 (shipped composition root + real score), DP-11 (on-demand read only), R-86-38/55 (background 0 RPC). A harness-only trace does not satisfy this exchange (G14).
 §8 — Journal, Doctor, linter
@@ -983,13 +983,13 @@ amendment (done) and this disclosure. Feature code authorized on confirmation of
 - Tracker health (announce result): **Unknown in v1** — per-tracker announce success/failure is not observable
   from narrow keys; needs the F16 log tap (B5 CANNOT). Factor is retained (not dropped) ready for v2/F16.
 - Piece availability distribution: **on-demand / v2** — requires bitfield, forbidden on the cadence (N3/N4).
-- Swarm age: **Unknown in v1** — no ReaDM-added timestamp on the torrent row / Observer snapshot (B7).
+- Swarm age: **Unknown in v1** — no Gannet-added timestamp on the torrent row / Observer snapshot (B7).
 
 **§2.7 honest-limits addition:** The v1 background badge is therefore seed ratio + transfer activity +
 connection health + progress, with tracker health, piece availability and swarm age deferred or Unknown.
 "Partial" confidence in v1 is **expected** and is the honest signal, not a defect. Graceful degradation stays:
 Unknown → excluded from numerator → available factors re-weighted → Confidence lowered. Unknown is never
-rendered as zero, healthy, or all-clear. The score is a ReaDM estimate with labelled starting weights.
+rendered as zero, healthy, or all-clear. The score is a Gannet estimate with labelled starting weights.
 
 **Records:** F12 placement in `TorrentBuildOrder.Phases` (B12) is a one-line records NOTE, not a blocker.
 

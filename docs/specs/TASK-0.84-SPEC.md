@@ -22,8 +22,8 @@ Table: **contract → file + line → confirmed shape → full 64-hex SHA256 of 
 | B2 | **`bt-max-peers`**: per-torrent, **default 55**, live via `changeOption` | Confirm on **bundled aria2 1.37.0**, not only master |
 | B3 | **`bt-request-peer-speed-limit`**: default **50K**; semantics — *whole download speed of every torrent* below SPEED ⇒ aria2 temporarily increases peers | Confirm wording and default on bundled 1.37.0 |
 | B4 | **Five-new-connections-per-round growth, leecher branch has no cap check** (`ActivePeerConnectionCommand.cc`, `numNewConnection_(5)`) | Confirm against **bundled 1.37.0** source/behaviour. Upstream verified at master `9e72735`; **R-77-03 proved bundle divergence is real.** If bundled behaviour differs, log a residual and state the difference — do not assume master |
-| B5 | No global connection option exists in aria2 | Confirm; the budget is a ReaDM policy, not an engine setting |
-| B6 | Observer snapshot: `connections` key, per-torrent read path, cadence **1500/5000 ms** | Aggregate is ReaDM-side; **no new polling** |
+| B5 | No global connection option exists in aria2 | Confirm; the budget is a Gannet policy, not an engine setting |
+| B6 | Observer snapshot: `connections` key, per-torrent read path, cadence **1500/5000 ms** | Aggregate is Gannet-side; **no new polling** |
 | B7 | **Working-set provider** for the managed `aria2c` process (Windows) | Exists / does not exist. If absent ⇒ signal is **Unknown**, not zero (B7 is a go/no-go for the memory ladder, see §2.4) |
 | B8 | `bt-max-peers` read path; `getOption` **omits unset values** | Distinguish *unset* (documented default applies) from *read failure* (Unknown) |
 | B9 | `ICapContributorProvider`, `ContributionChanged`, `ExpiresAt`, **SOFT** class and semantics (SOFT only lowers; 0 = no contribution) | Post-0.81 shape |
@@ -61,7 +61,7 @@ Scan the saved spec for mojibake and tool artifacts: `ΓÇö`, `┬º`, `â€`,
 ### §1.1 Ships-first-as slice
 **A resource watchdog that publishes a single SOFT emergency-brake contribution to C1, driven by observed resource pressure, with honest signal-coverage reporting.**
 
-The watchdog reads a frozen composite of ReaDM-side aggregates over the existing Observer snapshot plus (if available) the managed engine's Windows working set. It compares observed pressure against a **ReaDM-side budget** — aria2 has **no global connection option** (B5) — and publishes a graduated SOFT contribution on the three live global levers: `max-overall-download-limit`, `max-overall-upload-limit`, `max-concurrent-downloads` (`-j`). C1 composes, debounces, gates and applies with read-back. **The watchdog never touches the engine and never touches a torrent.**
+The watchdog reads a frozen composite of Gannet-side aggregates over the existing Observer snapshot plus (if available) the managed engine's Windows working set. It compares observed pressure against a **Gannet-side budget** — aria2 has **no global connection option** (B5) — and publishes a graduated SOFT contribution on the three live global levers: `max-overall-download-limit`, `max-overall-upload-limit`, `max-concurrent-downloads` (`-j`). C1 composes, debounces, gates and applies with read-back. **The watchdog never touches the engine and never touches a torrent.**
 
 This completes C1's contributor model: **HARD** user-explicit, **MEDIUM** profile / scheduler / rules, **SOFT** watchdog.
 
@@ -94,7 +94,7 @@ This completes C1's contributor model: **HARD** user-explicit, **MEDIUM** profil
 | N11 | Protecting the HTTP engine slot | Inherited torrent-slot-only targeting (0.82 PC-82-01). Disclosed, not silently widened. |
 
 ### §1.4 Measurement discipline
-Never present a ReaDM measurement or derivation as an aria2 fact. Specifically: aggregate connections is a **ReaDM sum over connected peers**, not swarm truth; the budget is a **ReaDM policy**, not an engine setting; effective `bt-max-peers` derived from the documented default must be labelled **default-derived**; working set is a **Windows process measurement**. Engine-actual values shown anywhere must be read-back and labelled as read-back. **A signal that is Unknown must never be rendered as healthy, zero, or "all clear".**
+Never present a Gannet measurement or derivation as an aria2 fact. Specifically: aggregate connections is a **Gannet sum over connected peers**, not swarm truth; the budget is a **Gannet policy**, not an engine setting; effective `bt-max-peers` derived from the documented default must be labelled **default-derived**; working set is a **Windows process measurement**. Engine-actual values shown anywhere must be read-back and labelled as read-back. **A signal that is Unknown must never be rendered as healthy, zero, or "all clear".**
 
 ---
 
@@ -105,7 +105,7 @@ Never present a ReaDM measurement or derivation as an aria2 fact. Specifically: 
 WatchdogConfig {
   Version:int
   MasterEnabled:bool            // default true
-  ConnectionBudget:int          // default 400, ReaDM policy, >=1
+  ConnectionBudget:int          // default 400, Gannet policy, >=1
   EngageFactor:double           // default 1.00
   ReleaseFactor:double          // default 0.85
   EmergencyFactor:double        // default 1.50
@@ -126,7 +126,7 @@ Validation: `ReleaseFactor < EngageFactor < EmergencyFactor` **strictly**; all d
 ### §2.2 Signals
 | Signal | Source | Class |
 |---|---|---|
-| `aggregateConnections` | ReaDM sum of snapshot `connections` | derived, no RPC |
+| `aggregateConnections` | Gannet sum of snapshot `connections` | derived, no RPC |
 | `activeCount` / `activeLeecherCount` | snapshot | derived |
 | `effectivePeersSum` | Σ per-torrent effective `bt-max-peers` (§2.6) | derived, read-only |
 | `workingSetBytes` | Windows process query on managed `aria2c` (B7) | measured, may be **Unknown** |
@@ -183,13 +183,13 @@ Contributor id **`watchdog.f25`**, class **SOFT**, raw bytes / integer, no suffi
 ### §2.9 Honest limits
 1. **Reactive, not preventive.** No hard connection ceiling is enforceable; the leecher branch is uncapped (B4).
 2. **Speed throttling can increase peer growth** below `bt-request-peer-speed-limit`; hence `-j`-only for connection pressure (§2.5).
-3. **Memory → speed-cap causality is a heuristic.** That lowering speed caps reduces the engine's working set is a plausible ReaDM hypothesis, **not verified aria2 behaviour**. It must be measured, and the limit stated in the panel.
+3. **Memory → speed-cap causality is a heuristic.** That lowering speed caps reduces the engine's working set is a plausible Gannet hypothesis, **not verified aria2 behaviour**. It must be measured, and the limit stated in the panel.
 4. **Unknown signals mean reduced or no protection**, surfaced as `Degraded` / `NotProtecting`. The watchdog never implies coverage it does not have.
 5. **Torrent engine slot only**, at full value; the HTTP slot is unaffected (inherited).
-6. **Runs only while ReaDM runs** (settled OQ7: ReaDM stops its managed `aria2c.exe` on exit).
+6. **Runs only while Gannet runs** (settled OQ7: Gannet stops its managed `aria2c.exe` on exit).
 7. **No per-torrent peer redistribution** in v1 (N4).
 8. Inherits **R-81-03** (event-gated staleness, no time bound) and **R-82-01** (apply delay under backward wall-clock jumps).
-9. The budget is a **ReaDM policy**; aria2 has no global connection option (B5).
+9. The budget is a **Gannet policy**; aria2 has no global connection option (B5).
 
 ---
 

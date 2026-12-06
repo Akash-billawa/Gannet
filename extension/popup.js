@@ -7,41 +7,35 @@
   const openAppBtn = document.getElementById("open-app-btn");
   const pauseToggle = document.getElementById("pause-toggle");
   const captureSubtext = document.getElementById("capture-subtext");
-  const tabHost = document.getElementById("tab-host");
-  const sendPageBtn = document.getElementById("send-page-btn");
-  const mediaCount = document.getElementById("media-count");
-  const downloadAllBtn = document.getElementById("download-all-btn");
-  const clearMediaBtn = document.getElementById("clear-media-btn");
-  const mediaList = document.getElementById("media-list");
-  const mediaEmpty = document.getElementById("media-empty");
   const feedbackBar = document.getElementById("feedback-bar");
   const cookiesBtn = document.getElementById("cookies-btn");
   const refreshRulesBtn = document.getElementById("refresh-rules-btn");
 
   let activeTab = null;
-  let currentStreams = [];
   let isPaused = false;
+
+  function friendlyError(err) {
+    const raw = err && err.message ? String(err.message) : String(err || "");
+    if (/message port closed|native messaging host not found|specified native messaging host/i.test(raw)) {
+      return "Gannet is not running — click Launch App.";
+    }
+    if (/could not establish connection|receiving end does not exist/i.test(raw)) {
+      return "Gannet extension is busy — try again.";
+    }
+    if (/extension context invalidated/i.test(raw)) {
+      return "Extension reloaded — try again.";
+    }
+    return raw ? raw.slice(0, 160) : "Gannet is not running — click Launch App.";
+  }
 
   function showFeedback(text, tone = "ok") {
     if (!text) {
       feedbackBar.hidden = true;
       return;
     }
-    feedbackBar.textContent = text;
+    feedbackBar.textContent = tone === "error" ? friendlyError(text) : text;
     feedbackBar.className = "feedback" + (tone === "error" ? " is-error" : (tone === "warn" ? " is-warn" : ""));
     feedbackBar.hidden = false;
-  }
-
-  function formatBytes(bytes) {
-    if (!Number.isFinite(bytes) || bytes <= 0) return "";
-    const units = ["B", "KB", "MB", "GB"];
-    let val = bytes;
-    let idx = 0;
-    while (val >= 1024 && idx < units.length - 1) {
-      val /= 1024;
-      idx++;
-    }
-    return (idx === 0 ? Math.round(val) : val.toFixed(1)) + " " + units[idx];
   }
 
   function sendRuntime(message) {
@@ -49,13 +43,13 @@
       try {
         chrome.runtime.sendMessage(message, (reply) => {
           if (chrome.runtime.lastError) {
-            resolve({ ok: false, error: chrome.runtime.lastError.message || "Extension error" });
+            resolve({ ok: false, error: friendlyError(chrome.runtime.lastError) });
             return;
           }
           resolve(reply || { ok: false, error: "No response" });
         });
       } catch (err) {
-        resolve({ ok: false, error: err && err.message ? err.message : String(err) });
+        resolve({ ok: false, error: friendlyError(err) });
       }
     });
   }
@@ -78,102 +72,15 @@
     }
   }
 
-  function renderTab(tab) {
-    const url = tab && typeof tab.url === "string" ? tab.url : "";
-    let parsed = null;
-    try { parsed = new URL(url); } catch (_) {}
-    const capturable = !!parsed && (parsed.protocol === "http:" || parsed.protocol === "https:");
-    if (capturable) {
-      tabHost.textContent = parsed.hostname;
-      tabHost.title = url;
-      sendPageBtn.disabled = false;
-    } else {
-      tabHost.textContent = parsed ? `${parsed.protocol.replace(":", "")} page (not capturable)` : "No active page";
-      tabHost.title = "";
-      sendPageBtn.disabled = true;
-    }
-  }
-
-  function renderStreams(streams) {
-    currentStreams = Array.isArray(streams) ? streams : [];
-    mediaCount.textContent = String(currentStreams.length);
-    mediaList.textContent = "";
-
-    const hasItems = currentStreams.length > 0;
-    mediaEmpty.hidden = hasItems;
-    downloadAllBtn.hidden = !hasItems;
-    clearMediaBtn.hidden = !hasItems;
-
-    for (const item of currentStreams) {
-      const li = document.createElement("li");
-      li.className = "media-item";
-
-      const info = document.createElement("div");
-      info.className = "media-info";
-
-      const name = document.createElement("div");
-      name.className = "media-name";
-      name.textContent = item.name || item.kind || "media";
-      name.title = item.url || "";
-
-      const meta = document.createElement("div");
-      meta.className = "media-meta";
-
-      const tag = document.createElement("span");
-      tag.className = "media-tag";
-      tag.textContent = (item.stream || item.kind || "file").toUpperCase();
-      meta.appendChild(tag);
-
-      const sizeText = formatBytes(item.size);
-      if (sizeText) {
-        const sizeSpan = document.createElement("span");
-        sizeSpan.textContent = sizeText;
-        meta.appendChild(sizeSpan);
-      }
-
-      info.appendChild(name);
-      info.appendChild(meta);
-
-      const dlBtn = document.createElement("button");
-      dlBtn.className = "btn btn-secondary btn-sm";
-      dlBtn.type = "button";
-      dlBtn.textContent = "Download";
-      dlBtn.addEventListener("click", async () => {
-        dlBtn.disabled = true;
-        const reply = await sendRuntime({
-          type: "readm-media",
-          items: [{
-            url: item.url,
-            name: item.name || "",
-            kind: item.kind || "",
-            stream: item.stream || "",
-            referrer: (activeTab && activeTab.url) || ""
-          }]
-        });
-        dlBtn.disabled = false;
-        if (reply && reply.ok) {
-          showFeedback(`Queued "${item.name || "media"}" in Gannet.`);
-        } else {
-          showFeedback((reply && reply.error) || "Could not send media to Gannet.", "error");
-        }
-      });
-
-      li.appendChild(info);
-      li.appendChild(dlBtn);
-      mediaList.appendChild(li);
-    }
-  }
-
   async function init() {
     let tabs = [];
     try {
       tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     } catch (_) {}
     activeTab = Array.isArray(tabs) && tabs[0] ? tabs[0] : null;
-    renderTab(activeTab);
 
     const state = await sendRuntime({
-      type: "readm-popup-state",
+      type: "gannet-popup-state",
       tabId: activeTab && typeof activeTab.id === "number" ? activeTab.id : -1,
       url: activeTab && typeof activeTab.url === "string" ? activeTab.url : ""
     });
@@ -183,13 +90,12 @@
     }
     renderStatus(!!(state && state.connected));
     renderPaused(!!(state && state.paused));
-    renderStreams(state && state.streams);
     cookiesBtn.hidden = !(state && state.hasCookiesPermission === false);
   }
 
   openAppBtn.addEventListener("click", async () => {
     openAppBtn.disabled = true;
-    const reply = await sendRuntime({ type: "readm-show-app" });
+    const reply = await sendRuntime({ type: "gannet-show-app" });
     openAppBtn.disabled = false;
     if (reply && reply.ok) {
       renderStatus(true);
@@ -203,7 +109,7 @@
   pauseToggle.addEventListener("click", async () => {
     const nextPaused = !isPaused;
     pauseToggle.disabled = true;
-    const reply = await sendRuntime({ type: "readm-set-paused", paused: nextPaused });
+    const reply = await sendRuntime({ type: "gannet-set-paused", paused: nextPaused });
     pauseToggle.disabled = false;
     if (reply && reply.ok) {
       renderPaused(reply.paused);
@@ -213,55 +119,8 @@
     }
   });
 
-  sendPageBtn.addEventListener("click", async () => {
-    if (!activeTab || !activeTab.url) return;
-    sendPageBtn.disabled = true;
-    const reply = await sendRuntime({
-      type: "readm-capture-tab",
-      tabId: typeof activeTab.id === "number" ? activeTab.id : -1,
-      url: activeTab.url,
-      title: activeTab.title || ""
-    });
-    sendPageBtn.disabled = false;
-    if (reply && reply.ok) {
-      renderStatus(true);
-      showFeedback("Page URL sent to Gannet.");
-    } else {
-      showFeedback((reply && reply.error) || "Failed to send URL to Gannet.", "error");
-    }
-  });
-
-  downloadAllBtn.addEventListener("click", async () => {
-    if (!currentStreams.length) return;
-    downloadAllBtn.disabled = true;
-    const refUrl = (activeTab && activeTab.url) || "";
-    const reply = await sendRuntime({
-      type: "readm-media",
-      items: currentStreams.map((item) => ({
-        url: item.url,
-        name: item.name || "",
-        kind: item.kind || "",
-        stream: item.stream || "",
-        referrer: refUrl
-      }))
-    });
-    downloadAllBtn.disabled = false;
-    if (reply && reply.ok) {
-      showFeedback(`Queued ${currentStreams.length} item${currentStreams.length === 1 ? "" : "s"} in Gannet.`);
-    } else {
-      showFeedback((reply && reply.error) || "Could not send media batch.", "error");
-    }
-  });
-
-  clearMediaBtn.addEventListener("click", async () => {
-    const tabId = activeTab && typeof activeTab.id === "number" ? activeTab.id : -1;
-    await sendRuntime({ type: "readm-streams-clear", tabId });
-    renderStreams([]);
-    showFeedback("Cleared detected media for this tab.");
-  });
-
   cookiesBtn.addEventListener("click", async () => {
-    const reply = await sendRuntime({ type: "readm-request-auth-permission" });
+    const reply = await sendRuntime({ type: "gannet-request-auth-permission" });
     if (reply && reply.granted) {
       cookiesBtn.hidden = true;
       showFeedback("Site cookie access enabled for authenticated downloads.");
@@ -272,7 +131,7 @@
 
   refreshRulesBtn.addEventListener("click", async () => {
     refreshRulesBtn.disabled = true;
-    const reply = await sendRuntime({ type: "readm-refresh-config" });
+    const reply = await sendRuntime({ type: "gannet-refresh-config" });
     refreshRulesBtn.disabled = false;
     if (reply && reply.ok) {
       showFeedback("Synced rules & keys from Gannet settings.");
@@ -281,5 +140,21 @@
     }
   });
 
+  function syncActionIconTheme() {
+    try {
+      const isLight = !!(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+      if (chrome && chrome.action && typeof chrome.action.setIcon === "function") {
+        chrome.action.setIcon({
+          path: isLight
+            ? { 16: "icons/icon-light-16.png", 32: "icons/icon-light-32.png", 48: "icons/icon-light-48.png" }
+            : { 16: "icons/icon16.png", 32: "icons/icon32.png", 48: "icons/icon48.png" }
+        });
+      }
+    } catch (_) {
+      // Ignore outside browser extension runtime.
+    }
+  }
+
+  syncActionIconTheme();
   void init();
 })();

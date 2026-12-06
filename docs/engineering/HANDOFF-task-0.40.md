@@ -9,15 +9,15 @@ Requirement (Gemini Architectural Roadmap, TASK 0.40): (1) Ephemeral test-proces
 ## 1. What was delivered, honestly
 
 ### Phase 1 - Environment hygiene (test harness retired)
-- **Enumerated** all running `python.exe`, `aria2c.exe`, `ReaDM.Shell.exe` processes and every loopback listener from the campaign.
+- **Enumerated** all running `python.exe`, `aria2c.exe`, `Gannet.Shell.exe` processes and every loopback listener from the campaign.
 - **Killed (test harness only):** python fixture HTTP server `29684` (port 41802, `%TEMP%\opencode\torrent-testing\fixtures`), python payload-src `19332` (port 8901), python tracker `2756` (port 18999). Ports 18998/18999/41802/8901 verified closed. `local_tracker_auth.py` on 18998 had already died silently earlier today (documented in task-0.37/0.39 evidence).
 - **Protected (never touched):** orphan aria2 PIDs **21064 / 28728 / 23384** — verified alive after cleanup.
-- **Zero** leftover `--test-mode` ReaDM.Shell processes remain (verified).
-- **Disposable publish trees removed (~887 MB):** `readm-stage-0.38` and `readm-sandbox-0.39` (681 / 686 files, 443,593,397 / 443,595,764 bytes). Evidence directories `task-0.13…task-0.40` and `docs/engineering/evidence/` intact and untouched.
-- **Left in place, flagged:** older-era pre-existing disposable trees `stage-*` snapshot staging dirs, `d030-experiment`, `task-015-sandbox`, and `ReaDM-build` (a 2026-11 repo snapshot mixed with third-party disassembly artifacts). These pre-date today's autonomous loop, are not part of the verification surface, and were not deleted — reported here verbatim.
+- **Zero** leftover `--test-mode` Gannet.Shell processes remain (verified).
+- **Disposable publish trees removed (~887 MB):** `gannet-stage-0.38` and `gannet-sandbox-0.39` (681 / 686 files, 443,593,397 / 443,595,764 bytes). Evidence directories `task-0.13…task-0.40` and `docs/engineering/evidence/` intact and untouched.
+- **Left in place, flagged:** older-era pre-existing disposable trees `stage-*` snapshot staging dirs, `d030-experiment`, `task-015-sandbox`, and `Gannet-build` (a 2026-11 repo snapshot mixed with third-party disassembly artifacts). These pre-date today's autonomous loop, are not part of the verification surface, and were not deleted — reported here verbatim.
 
 ### Phase 2 - Master dossier
-`docs/engineering/RELEASE-CANDIDATE-v1.md` created — complete AT-01..AT-15 matrix with per-gate verification tasks and evidence directories; D-001..D-045 register summary (0 open P0/P1/P2; the autonomous-loop fixes listed with their closing tasks); **one-command production cutover PowerShell checklist** for the human owner (backup → stop orphans → `build-installer.ps1` → `SetupReaDM.exe --smoke-install` → installed-layout verify → production-marker scan → restore path), plus release verdict and sign-off block.
+`docs/engineering/RELEASE-CANDIDATE-v1.md` created — complete AT-01..AT-15 matrix with per-gate verification tasks and evidence directories; D-001..D-045 register summary (0 open P0/P1/P2; the autonomous-loop fixes listed with their closing tasks); **one-command production cutover PowerShell checklist** for the human owner (backup → stop orphans → `build-installer.ps1` → `SetupGannet.exe --smoke-install` → installed-layout verify → production-marker scan → restore path), plus release verdict and sign-off block.
 
 ### Phase 3 - Final verification (all recorded in `evidence/task-0.40-2026-11-15/EVIDENCE.md`)
 - **TEST A — Clean build & full 931-test gate:** `dotnet build -c Release` (0 warnings / 0 errors), `dotnet test -c Release` → **931/931**.

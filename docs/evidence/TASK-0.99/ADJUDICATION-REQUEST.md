@@ -6,7 +6,7 @@ Per owner-supplied instruction, Phase 0 (inventory) and Phase 1 (CRs + frozen sp
 - `phase0-inventory.md` — B1–B19 binding research; F29 free; TFM gap; reuse points; **B5 contradiction found**.
 - `cr/CR-F29-01.md` — Microsoft.WindowsAppSDK dependency, TFM → net8.0-windows10.0.19041.0, WindowsPackageType=None, deployment AD (self-contained vs runtime installer).
 - `cr/CR-F29-02.md` — EnableNativeWindowsToasts (default false), zero Register()/HKCU when OFF, activation validation, graceful degradation, test teardown. AD question: native alongside vs instead of in-app toast.
-- `cr/CR-F29-03.md` — **binding-discovered contradiction**: F27 frozen pins assert "no new notification framework", "not in the Windows Action Center", "never delivered after ReaDM closes"; F29 breaks all three. AD options: (1) amend F27 disclosure scoped to in-app path (recommended), (2) leave F27 untouched (dishonest record), (3) abandon F29.
+- `cr/CR-F29-03.md` — **binding-discovered contradiction**: F27 frozen pins assert "no new notification framework", "not in the Windows Action Center", "never delivered after Gannet closes"; F29 breaks all three. AD options: (1) amend F27 disclosure scoped to in-app path (recommended), (2) leave F27 untouched (dishonest record), (3) abandon F29.
 - `../specs/TASK-0.99-SPEC.md` — 50 pins, 20 DPs (6/6/8), 2 exchanges, honest CANNOTs, governance. Draft SHA `35593D1C…2D8`.
 - `spec-freeze.txt` — draft metadata.
 

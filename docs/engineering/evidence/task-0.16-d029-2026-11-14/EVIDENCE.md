@@ -1,8 +1,8 @@
 # TASK 0.16 (D-029) — Evidence
 
-Date: 2026-11-14 — Executor: OpenCode — Harness: `readm-task-0.16-d029*`
+Date: 2026-11-14 — Executor: OpenCode — Harness: `gannet-task-0.16-d029*`
 Synthetic canaries only (never a real credential): `SYNTHETIC-PASSKEY-D029-query-cafe`, `SYNTHETIC-PASSKEY-D029-path-babe`.
-Infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435` (shared fixture), payload `readm-payload-small.bin` SHA-256 `AA3019A6A8E779A939BB17DC47F8AC3BDB6DA4DAD7AD95A26EFF9A6487D431CD`.
+Infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435` (shared fixture), payload `gannet-payload-small.bin` SHA-256 `AA3019A6A8E779A939BB17DC47F8AC3BDB6DA4DAD7AD95A26EFF9A6487D431CD`.
 
 ## Isolated profiles (disposable, sentinel-validated, dedicated roots)
 
@@ -24,5 +24,5 @@ Infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435` (shared fixture), payload `r
 
 ## Not touched
 
-Production profile `%LOCALAPPDATA%\ReaDM`: **all 17 tracked files byte-identical to the task-start baseline** at task end.
+Production profile `%LOCALAPPDATA%\Gannet`: **all 17 tracked files byte-identical to the task-start baseline** at task end.
 TASK 0.14/0.15 incident files preserved. No installer, no git operations, R-01 not actioned.

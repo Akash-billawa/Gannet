@@ -81,7 +81,7 @@ acceptance or implementation; it is not hidden behind settings labels.
 ## Current safe claims
 
 - Explicit Start remains default.
-- Private torrent trackers are not injected into ReaDM jobs.
+- Private torrent trackers are not injected into Gannet jobs.
 - Full-file-delete behavior for unselected files is not enabled.
 - No user file is deleted by this implementation.
 - No release or completion claim is made.

@@ -70,7 +70,7 @@ Before marking Complete the engine requires: the selected file exists at the exp
 
 ## 5. Live Kali verification (this laptop, 2026-11-11)
 
-Build: installer `dist/SetupReaDM.exe` from commit `f5c7405` (+ user's uncommitted in-flight theme work), installed after user approved "Install + verify existing ISO" (user clicked **Install** in the `ReaDM setup` window; DeskPet consent ladder declined to bypass).
+Build: installer `dist/SetupGannet.exe` from commit `f5c7405` (+ user's uncommitted in-flight theme work), installed after user approved "Install + verify existing ISO" (user clicked **Install** in the `Gannet setup` window; DeskPet consent ladder declined to bypass).
 
 Flow via Add URL → paste `https://kali.download/base-images/kali-2026.3/kali-linux-2026.3-installer-netinst-amd64.iso.torrent` → **Payload** pill preselected → Start Download.
 
@@ -84,26 +84,26 @@ Flow via Add URL → paste `https://kali.download/base-images/kali-2026.3/kali-l
 | `downloads.json` row | **PASS** — `State: 3`, `TotalSize: 746586112`, `StreamType: torrent`, `TorrentPayloadIndex: 1`, `ActiveMilliseconds: 37016` |
 | `.aria2` control file | created at run start, **removed by aria2 after verification** |
 | `.iso.torrent` side artifact | 57,634 B descriptor saved by aria2 next to the payload (`--follow-torrent=true` default) — retained (benign, keeps resume) |
-| Independent piece verification | **2848/2848 SHA1 pieces OK** vs the descriptor (piece length 262144) — verified outside ReaDM |
+| Independent piece verification | **2848/2848 SHA1 pieces OK** vs the descriptor (piece length 262144) — verified outside Gannet |
 | Payload byte-identity | SHA-256 `0DD3E70F2E0B092286B29355450BC79A034A13FB1D5B4BF83C297149115258CD` — **identical** to the previously finished `kali-linux-2026.3-installer-netinst-amd64.iso` |
 | Pre-existing `kali-linux-2026.3-installer-netinst-amd64.iso` and `(3).iso` | untouched |
 
 ## 6. Fresh disposable sandbox (Windows Sandbox, portable build)
 
-Config `ReaDM-Manual-Testing.wsb` (networking disabled, portable read-only). Result in `Results/sandbox-session.log`: fixtures validated, app launched, **"registration status: registered + verified for Edge"**, Tip-of-the-Day visible ⇒ portable package boots in a clean machine. **PASS** for package launch. Kali end-to-end is **NOT RUN** in the sandbox (no network by design); it was verified on the host (§5).
+Config `Gannet-Manual-Testing.wsb` (networking disabled, portable read-only). Result in `Results/sandbox-session.log`: fixtures validated, app launched, **"registration status: registered + verified for Edge"**, Tip-of-the-Day visible ⇒ portable package boots in a clean machine. **PASS** for package launch. Kali end-to-end is **NOT RUN** in the sandbox (no network by design); it was verified on the host (§5).
 
 ## 7. Package hashes
 
-- Portable: `C:\REA\ReaDM-Manual-Testing\Results\ReaDM-Portable-payloadgate.zip` — 75,678,128 B — SHA-256 `2B2B3944560DA0FD6A9A64F9713402374D2F9AFF8A0C9962153ACD3F266B4E54` (includes `aria2c.exe`, 5,649,408 B).
-- Installer: `C:\REA\ReaDM\dist\SetupReaDM.exe` — 358,010,359 B — SHA-256 `E49FCB08789F478A4A9CB60C86FA0B384B0015F5AC849C52309AF55A28437C82`.
-- App-data backup before install: `C:\REA\ReaDM-Manual-Testing\Backups\ReaDM-20261111-053010-payloadgate\` (complete copy of `%LocalAppData%\ReaDM`).
+- Portable: `C:\REA\Gannet-Manual-Testing\Results\Gannet-Portable-payloadgate.zip` — 75,678,128 B — SHA-256 `2B2B3944560DA0FD6A9A64F9713402374D2F9AFF8A0C9962153ACD3F266B4E54` (includes `aria2c.exe`, 5,649,408 B).
+- Installer: `C:\REA\Gannet\dist\SetupGannet.exe` — 358,010,359 B — SHA-256 `E49FCB08789F478A4A9CB60C86FA0B384B0015F5AC849C52309AF55A28437C82`.
+- App-data backup before install: `C:\REA\Gannet-Manual-Testing\Backups\Gannet-20261111-053010-payloadgate\` (complete copy of `%LocalAppData%\Gannet`).
 
 ## 8. Evidence paths
 
 - Completion dialog: `…Temp\deskpet\shot-4915370-1794368932752.png`
 - Download list (row Complete 712.0 MB): `…Temp\deskpet\shot-4198336-1794368960140.png`
 - File Info dialog (payload choice): `…Temp\deskpet\shot-20319548-1794368826341.png`
-- Sandbox session log: `C:\REA\ReaDM-Manual-Testing\Results\sandbox-session.log`
+- Sandbox session log: `C:\REA\Gannet-Manual-Testing\Results\sandbox-session.log`
 - Sandbox app boot: `…Temp\deskpet\shot-6425598-1794369169552.png`
 - Failing rows (pre-existing, preserved): `downloads.json` entries showing `aria2c exited with code 13` and the `(3).iso` Complete 57,634-B row — left as-is by design (user data).
 
@@ -111,18 +111,18 @@ Config `ReaDM-Manual-Testing.wsb` (networking disabled, portable read-only). Res
 
 1. Multi-file torrents download the selected file only, flattened into the target folder; the descriptor's directory structure is not recreated.
 2. Local piece-hash verification covers **single-file** torrents; multi-file relies on aria2 `--check-integrity=true`.
-3. Descriptor side files created by ReaDM before 4e98e09 (`<name>.iso.torrent`, e.g. in `C:\Users\Akash\Downloads`) remain on disk — they are never overwritten or deleted by ReaDM; they are inert now (the fix no longer writes them) but the user may remove them manually.
+3. Descriptor side files created by Gannet before 4e98e09 (`<name>.iso.torrent`, e.g. in `C:\Users\Akash\Downloads`) remain on disk — they are never overwritten or deleted by Gannet; they are inert now (the fix no longer writes them) but the user may remove them manually.
 4. Legacy false-Complete rows (`(3).iso` 56.3 KB shown as Complete) remain in the user's list: the file genuinely is 57,634 B of descriptor on disk, so the UI is now accurate; removal is a user decision.
 5. FF-0013 / FF-0002 / FF-0005 / FF-0006 interactive re-test: **NOT RUN** this session (code paths unchanged; suite passes). Portable launch re-verified in sandbox.
 6. Windows Sandbox close requires the user's consent click (DeskPet consequential-action gate).
 
 ## 10. Addendum — the resume exit-13 (2026-11-11, user-driven re-test)
 
-**Defect the first fix missed.** After `f5c7405` installed, every *re-run* of a torrent row still died with exit 13. Root cause, reproduced from the machine's own state: aria2 saves a remote `.torrent` descriptor into `--dir` by default. The first run of the Kali row created `kali-linux-2026.3-installer-netinst-amd64.iso.torrent` (57,634 B) in the download folder. Every subsequent run then tried to rewrite that descriptor with `--allow-overwrite=false`, failed with **exit 13 before the payload started**, and ReaDM mis-attributed the conflict to the payload path (message said "the destination already contains a file ... (the file is missing)" with nothing there).
+**Defect the first fix missed.** After `f5c7405` installed, every *re-run* of a torrent row still died with exit 13. Root cause, reproduced from the machine's own state: aria2 saves a remote `.torrent` descriptor into `--dir` by default. The first run of the Kali row created `kali-linux-2026.3-installer-netinst-amd64.iso.torrent` (57,634 B) in the download folder. Every subsequent run then tried to rewrite that descriptor with `--allow-overwrite=false`, failed with **exit 13 before the payload started**, and Gannet mis-attributed the conflict to the payload path (message said "the destination already contains a file ... (the file is missing)" with nothing there).
 
 **Fix (`4e98e09`):** aria2c now invoked with `--follow-torrent=mem`; the descriptor is kept in memory and never written next to the payload. Resume via `.aria2` is unaffected. Args extracted into `BitTorrentDownloader.BuildArguments` with unit-test contract coverage; regression test `PreExistingDescriptorSideFile_ResumeDoesNotDieWithExit13` drives real aria2c against a loopback `.torrent` server with a pre-existing stale side file and asserts it does not die with exit 13.
 
-**User-verified on the laptop (2026-11-11, 13:28):** after installing the `4e98e09` build, the user closed ReaDM, installed `SetupReaDM.exe` (SHA-256 `DD3333FB...`), relaunched, and resumed the Kali row herself. Outcome:
+**User-verified on the laptop (2026-11-11, 13:28):** after installing the `4e98e09` build, the user closed Gannet, installed `SetupGannet.exe` (SHA-256 `DD3333FB...`), relaunched, and resumed the Kali row herself. Outcome:
 
 | Check | Result |
 |---|---|
@@ -132,7 +132,7 @@ Config `ReaDM-Manual-Testing.wsb` (networking disabled, portable read-only). Res
 | Byte identity | SHA-256 `0DD3E70F2E0B092286B29355450BC79A034A13FB1D5B4BF83C297149115258CD` |
 | List display | **Complete · 712.0 MB · "Completed 1m ago"** |
 
-**Corrections to earlier claims in this document.** (a) The 746,586,112-byte `kali-linux-2026.3-installer-netinst-amd64.iso` from 2026-11-10 22:53 was produced by a *manual aria2 swarm-probe I ran in an earlier session*, not by ReaDM and not by IDM (IDM's own databases contain zero Kali references). (b) The 2026-11-11 03:47Z "live Kali verification" demonstrated the happy path only; every resume after it failed with exit 13 and the row error was reported — the completion-dialog evidence from that run was real but its happy path was not representative of the resume flow. (c) The "Download Complete" dialog she interacted with on 2026-11-11 was ReaDM's own `DownloadCompleteDialog` (element names match `DownloadCompleteDialog.xaml` exactly) — IDM was installed and untouched by the Kali work.
+**Corrections to earlier claims in this document.** (a) The 746,586,112-byte `kali-linux-2026.3-installer-netinst-amd64.iso` from 2026-11-10 22:53 was produced by a *manual aria2 swarm-probe I ran in an earlier session*, not by Gannet and not by IDM (IDM's own databases contain zero Kali references). (b) The 2026-11-11 03:47Z "live Kali verification" demonstrated the happy path only; every resume after it failed with exit 13 and the row error was reported — the completion-dialog evidence from that run was real but its happy path was not representative of the resume flow. (c) The "Download Complete" dialog she interacted with on 2026-11-11 was Gannet's own `DownloadCompleteDialog` (element names match `DownloadCompleteDialog.xaml` exactly) — IDM was installed and untouched by the Kali work.
 
-**Final acceptance for this defect:** Kali metadata resolution PASS (unchanged), payload selection PASS (unchanged), fresh destination download PASS, **resume re-test PASS** (user-driven), descriptor side-file collision eliminated (arg contract, `--follow-torrent=mem`), piece verification PASS (aria2 `--check-integrity=true` + ReaDM's own gate; SHA-256 match), torrent-only path unchanged. FF-0013 / FF-0002 / FF-0005 / FF-0006 interactive re-tests remain NOT RUN.
+**Final acceptance for this defect:** Kali metadata resolution PASS (unchanged), payload selection PASS (unchanged), fresh destination download PASS, **resume re-test PASS** (user-driven), descriptor side-file collision eliminated (arg contract, `--follow-torrent=mem`), piece verification PASS (aria2 `--check-integrity=true` + Gannet's own gate; SHA-256 match), torrent-only path unchanged. FF-0013 / FF-0002 / FF-0005 / FF-0006 interactive re-tests remain NOT RUN.
 

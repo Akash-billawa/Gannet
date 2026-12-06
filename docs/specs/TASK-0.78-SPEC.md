@@ -20,7 +20,7 @@ Do not stop until the user says stop. On failure: journal, classify, fix, contin
 
 This is the largest mutating surface in the project. Every apply — per‑torrent, global, batch, try‑for‑a‑while, rollback — goes through TorrentActionGatePolicy: cool‑down, daily cap, breaker, private‑torrent AskFirst, never delete payload. Journal gate.decision for every attempt including refusals.
 
-RESTART‑RESUME must restore queue position. After every RESTART‑RESUME restart, PositionRestorer (0.77) fires in the same transaction. If it does not, the queue invariant ReaDM order == engine tellWaiting order is violated and this task fails the live DP that catches it.
+RESTART‑RESUME must restore queue position. After every RESTART‑RESUME restart, PositionRestorer (0.77) fires in the same transaction. If it does not, the queue invariant Gannet order == engine tellWaiting order is violated and this task fails the live DP that catches it.
 
 RESTART‑FRESH never applies to an active torrent. Path options (dir, out, index‑out) are stored and routed to next‑add or F20. This is the T2 trap.
 
@@ -40,10 +40,10 @@ Hard invariants unchanged: never delete payload or .aria2; never change a Locked
 | RESTART‑RESUME apply path | Non‑path options (e.g., bt-tracker, bt-max-peers, seed-ratio) applied to running torrents; requires engine ≥ 1.36 (version gate); shows count preview; post‑restart position restore via 0.77 PositionRestorer in the same Gate transaction; journal settings.restart_resume{cause, torrent_count, position_restored_count} |
 | RESTART‑FRESH routing | Path options (dir, out, index-out) on active downloads: refused with override.apply_deferred{reason=RESTART_FRESH_forward_to_F20}; stored; applied on next add. Batch apply that includes a path option routes it to next‑add while applying the non‑path parts |
 | Apply‑to‑running torrents | A dialog showing real count (enumerated from tellActive filtered by seeder != true plus tellActive seeder = true for seed‑option changes; Locked skipped; paused not restarted); user confirms; batch apply through Gate; per‑torrent receipt |
-| Try‑for‑a‑while | Apply an option with a temporary expiry (5 m / 15 m / 1 h / 4 h / 24 h); persisted to the store; reverted at expiry with journal settings.try_reverted; survives ReaDM restart (0.77 handshake noted this must be persisted) |
+| Try‑for‑a‑while | Apply an option with a temporary expiry (5 m / 15 m / 1 h / 4 h / 24 h); persisted to the store; reverted at expiry with journal settings.try_reverted; survives Gannet restart (0.77 handshake noted this must be persisted) |
 | Snapshot + rollback | Before any multi‑option apply or batch apply: snapshot current option values for all touched keys; on completion, user has 15 s to "keep" or "revert"; after 15 s the snapshot is discarded; settings.rollback_requested reverts before 15 s |
 | Last‑known‑good engine args | Before a batch restart, snapshot the full engine option set; if the batch fails midway, restore options to last‑known‑good and re‑add the affected torrents (RESTART‑RESUME uses control files, so .aria2 bytes are intact — no force‑save needed) |
-| Crash‑safe apply marker | Persist the apply operation, intended changes, snapshot ID, and per‑torrent restart state to disk; on ReaDM start, if the marker is present: complete the in‑progress apply, or roll back if apply_failed was already marked. Journal settings.apply_resumed or settings.apply_rolled_back |
+| Crash‑safe apply marker | Persist the apply operation, intended changes, snapshot ID, and per‑torrent restart state to disk; on Gannet start, if the marker is present: complete the in‑progress apply, or roll back if apply_failed was already marked. Journal settings.apply_resumed or settings.apply_rolled_back |
 | changeGlobalOption live list + exceptions | The classification table (F8) extended to cover every global option; non‑live global options (checksum, index-out, out, pause, select-file) apply to new downloads only — UI shows "applies to new downloads" badge |
 | Effective caps resolver forward note | For max-overall-download-limit / max-overall-upload-limit / max-concurrent-downloads, show current contributors (profile, user, Locked) with a forward note "resolved with F4/F9". F7 does not implement C1's min‑of‑constraints logic; it stores and applies what is set |
 | Interaction with F8 overrides | Per‑torrent Set/Locked/Inherit continues to take precedence over global; a global change does not silently override a per‑torrent Set; the UI shows the override count and offers "review per‑torrent overrides" |
@@ -101,9 +101,9 @@ All results journaled settings.capability{engine_version, live_global_confirmed,
 
 2.9 bt-stop-timeout is per‑torrent live? No — it's global. The classification table has it as a global non‑live option (applies to new adds or restart). F7 shows it with the correct badge.
 
-2.10 Apply marker atomicity. The apply marker must be written to disk before any engine call. If ReaDM crashes mid‑apply, on next start the marker tells the app which torrents were mid‑restart. RESTART‑RESUME is safe to complete (control files intact); RESTART‑FRESH is impossible on active, so it cannot be a mid‑apply state.
+2.10 Apply marker atomicity. The apply marker must be written to disk before any engine call. If Gannet crashes mid‑apply, on next start the marker tells the app which torrents were mid‑restart. RESTART‑RESUME is safe to complete (control files intact); RESTART‑FRESH is impossible on active, so it cannot be a mid‑apply state.
 
-2.11 Try‑for‑a‑while expiry. The expiry must be persisted (0.77 handshake flagged this for F8's store but did not close it). On ReaDM start, expired try‑for‑a‑while entries revert before any other action, and the revert is journaled.
+2.11 Try‑for‑a‑while expiry. The expiry must be persisted (0.77 handshake flagged this for F8's store but did not close it). On Gannet start, expired try‑for‑a‑while entries revert before any other action, and the revert is journaled.
 
 2.12 "Missing key = unset" semantics. When getGlobalOption does not return a key for an option, the value is unset, not the manual's default. F7 shows unset explicitly and treats it as default for the read‑back assertion, but does not store default as a Set value.
 
@@ -116,10 +116,10 @@ Probe P‑78‑01…09; extend the classification table to cover every global op
 **R1 — Settings surface UI**
 
 Deliverables:
-- `ReaDM.Shell/ViewModels/SettingsViewModel.cs`
-- `ReaDM.Shell/Views/SettingsView.xaml` — categorized list, per‑option row with current value, source chip, read‑back status, "applies to new downloads" badge where applicable
-- `ReaDM.Shell/Views/LineageChip.xaml` — extended from F8
-- `ReaDM.Shell/Views/ReadBackReceiptDrawer.xaml` — extended from F8
+- `Gannet.Shell/ViewModels/SettingsViewModel.cs`
+- `Gannet.Shell/Views/SettingsView.xaml` — categorized list, per‑option row with current value, source chip, read‑back status, "applies to new downloads" badge where applicable
+- `Gannet.Shell/Views/LineageChip.xaml` — extended from F8
+- `Gannet.Shell/Views/ReadBackReceiptDrawer.xaml` — extended from F8
 - On open: getGlobalOption for every option; read‑back committed to evidence; store updated to match (drift detected here is a Doctor finding)
 
 Exit: DP‑78‑01 visual check; unit pins for "open reads back all values" and "missing key = unset."
@@ -137,7 +137,7 @@ Exit: unit pins for each status; DP‑78‑02.
 **R3 — RESTART‑RESUME apply path (the critical phase)**
 
 Deliverables:
-- `ReaDM.Core/Settings/RestartResumeApplier.cs`
+- `Gannet.Core/Settings/RestartResumeApplier.cs`
 - Version gate: getVersion ≥ 1.36.0 (P‑78‑02); else refuse with settings.apply_refused{reason=version_gate}
 - Count preview: enumerate tellActive filtered by classification; exclude Locked overrides, exclude in‑flight magnets (0.73 Accepted/Resolving); count returned to UI before apply
 - Apply flow: for each eligible torrent, Gate.TryAction(restart_apply) → changeOption → read‑back → on success mark restart_applied; on failure mark restart_failed, roll back that torrent's option only
@@ -159,7 +159,7 @@ Exit: unit pins; DP‑78‑05 (refused on active), DP‑78‑06 (applied on next
 **R5 — Apply‑to‑running torrents (batch)**
 
 Deliverables:
-- `ReaDM.Core/Settings/BatchApplyService.cs`
+- `Gannet.Core/Settings/BatchApplyService.cs`
 - Composes per‑option batches: LIVE options applied globally first; RESTART‑RESUME applied per‑torrent; RESTART‑FRESH deferred; ADD‑ONLY marked "new downloads"
 - Count preview uses the same enumeration as R3 (single source of truth)
 - Snapshot before batch (R7)
@@ -171,7 +171,7 @@ Exit: unit pins; DP‑78‑07 (real count), DP‑78‑08 (version gate).
 **R6 — Try‑for‑a‑while**
 
 Deliverables:
-- `ReaDM.Core/Settings/TryForAWhile.cs`
+- `Gannet.Core/Settings/TryForAWhile.cs`
 - Store: try_state{key, scope, original_value, temp_value, expires_at} — persisted
 - On expiry: revert to original value via the appropriate applier (LIVE or RESTART‑RESUME path); journal settings.try_reverted{key, elapsed_s, cause=expiry}
 - UI: timer chip with countdown; cancel restores original value immediately
@@ -181,7 +181,7 @@ Exit: unit pins for persistence, expiry revert, cancel; DP‑78‑09, DP‑78‑
 **R7 — Snapshot + rollback**
 
 Deliverables:
-- `ReaDM.Core/Settings/SnapshotService.cs`
+- `Gannet.Core/Settings/SnapshotService.cs`
 - Snapshot before any apply touching ≥ 1 key (single‑key LIVE apply does not snapshot; multi‑key does)
 - Rollback window: 15 s. User clicks "Keep" or "Revert"; after 15 s the snapshot is discarded (unless the user has not interacted — then auto‑keep and journal settings.snapshot_discarded{reason=timeout})
 - settings.rollback_requested reverts every touched key via the appropriate applier
@@ -193,7 +193,7 @@ Exit: unit pins for snapshot, rollback, timeout; DP‑78‑11.
 
 Deliverables:
 - apply_marker{operation_id, snapshot_id, options_touched[], per_torrent_state{reaadm_id → pending|restarting|restored|failed}, started_at, phase} persisted
-- On ReaDM start, if marker present:
+- On Gannet start, if marker present:
   - phase=completed → discard marker, journal settings.apply_recovered
   - phase=interrupted → for each restarting torrent, query state; if resumed, complete position restore; if paused, restart or roll back per user prompt; journal settings.apply_resumed or settings.apply_rolled_back
 - Marker write is fsync'd before any engine call
@@ -240,7 +240,7 @@ Exit: DP‑78‑13 (Doctor no stall during restart), DP‑78‑17 (queue regress
 | Shell | Views/RollbackPrompt.xaml | New — 15 s keep/revert |
 | Shell | Views/ReadBackReceiptDrawer.xaml | Extended from F8 |
 | Shell | Main window | Settings tab; shortcut F14 (F1–F13 taken; verify not swallowed by WPF before committing) |
-| Tests | ReaDM.Core.Tests/Settings/*, Integration/Settings/* | New |
+| Tests | Gannet.Core.Tests/Settings/*, Integration/Settings/* | New |
 
 ## 5. Unit tests (full name list)
 
@@ -363,12 +363,12 @@ Each ID: DeskPet performs the action; record screenshot, redacted journal slice,
 **Type C — Try‑for‑a‑while**
 
 - **DP‑78‑09 — Try‑for‑a‑while set and revert.** DeskPet: set max-overall-download-limit=500K with try‑for‑15‑min. Expected: value applied; timer chip counts down; after expiry revert journal settings.try_reverted{cause=expiry}; previous value restored via LIVE applier; read‑back confirms.
-- **DP‑78‑10 — Try‑for‑a‑while survives restart.** DeskPet: set max-overall-upload-limit=200K try‑for‑5‑min; kill ReaDM; wait 6 min; restart ReaDM. Expected: on start, the expiry is detected; reverted before any other action; journal settings.try_reverted{cause=expiry, recovered=true}; the original value is applied.
+- **DP‑78‑10 — Try‑for‑a‑while survives restart.** DeskPet: set max-overall-upload-limit=200K try‑for‑5‑min; kill Gannet; wait 6 min; restart Gannet. Expected: on start, the expiry is detected; reverted before any other action; journal settings.try_reverted{cause=expiry, recovered=true}; the original value is applied.
 
 **Type D — Snapshot and rollback**
 
 - **DP‑78‑11 — Snapshot prompt and rollback.** DeskPet: apply a batch of 3 options. Expected: 15 s prompt appears with "Keep / Revert"; clicking Revert restores all 3 to previous values via correct appliers; journal settings.rollback_completed{key_count=3}; no option left changed.
-- **DP‑78‑12 — Crash mid‑apply recovers.** DeskPet: start a batch RESTART‑RESUME apply on 3 torrents; kill ReaDM mid‑batch (after 1 torrent has restarted, before the 3rd). Expected: on restart, apply marker recovered; restarting torrents queried; positions restored if they resumed; journal settings.apply_resumed{tornado_count=2, position_restored=2} OR settings.apply_rolled_back if a failure is detected; no orphaned torrent, no duplicate download row.
+- **DP‑78‑12 — Crash mid‑apply recovers.** DeskPet: start a batch RESTART‑RESUME apply on 3 torrents; kill Gannet mid‑batch (after 1 torrent has restarted, before the 3rd). Expected: on restart, apply marker recovered; restarting torrents queried; positions restored if they resumed; journal settings.apply_resumed{tornado_count=2, position_restored=2} OR settings.apply_rolled_back if a failure is detected; no orphaned torrent, no duplicate download row.
 
 **Type E — Interactions**
 

@@ -3,6 +3,7 @@ name: CI Security, i18n & Full-Solution Supply Chain
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,19 +11,20 @@ permissions:
 jobs:
   full-solution-gates:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: '8.0.x'
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Secret-hygiene gate (SEC-KEY-EXPOSURE)
         shell: pwsh
@@ -37,7 +39,7 @@ jobs:
       - name: Core isolation gate (REQ-ARCH-002)
         shell: pwsh
         run: |
-          $hits = Get-ChildItem 'src/ReaDM.Core' -Recurse -File -Filter '*.cs' |
+          $hits = Get-ChildItem 'src/Gannet.Core' -Recurse -File -Filter '*.cs' |
             Select-String -Pattern 'PresentationFramework|PresentationCore|WindowsBase|System\.Windows'
           if ($hits) {
             $hits | ForEach-Object { Write-Error "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
@@ -47,29 +49,33 @@ jobs:
 
       - name: Full-solution Release build (warnings as errors)
         shell: pwsh
-        run: dotnet build ReaDM.sln -c Release -warnaserror
+        run: dotnet build Gannet.sln -c Release -warnaserror
+
+      - name: Generate Firefox connector build (extension-firefox is gitignored)
+        shell: pwsh
+        run: pwsh -NoProfile -File extension/build-firefox.ps1 -NoZip
 
       - name: Core tests + pseudolocalization CI gate (REQ-I18N-001)
         shell: pwsh
-        run: dotnet test src/ReaDM.Core.Tests/ReaDM.Core.Tests.csproj -c Release --no-build
+        run: dotnet test src/Gannet.Core.Tests/Gannet.Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=core.trx" --results-directory TestResults
 
       - name: Installer tests
         shell: pwsh
-        run: dotnet test src/ReaDM.Installer.Tests/ReaDM.Installer.Tests.csproj -c Release --no-build
+        run: dotnet test src/Gannet.Installer.Tests/Gannet.Installer.Tests.csproj -c Release --no-build --logger "trx;LogFileName=installer.trx" --results-directory TestResults
 
       - name: Shell Core-wiring tests
         shell: pwsh
-        run: dotnet test src/ReaDM.Shell.Tests/ReaDM.Shell.Tests.csproj -c Release --no-build
+        run: dotnet test src/Gannet.Shell.Tests/Gannet.Shell.Tests.csproj -c Release --no-build --logger "trx;LogFileName=shell.trx" --results-directory TestResults
 
       - name: Browser extension tests
         shell: pwsh
-        run: node --test extension/*.test.mjs extension-firefox/*.test.mjs
+        run: node --test "extension/*.test.mjs"
 
       - name: Full-solution SCA gate (REQ-SEC-014)
         shell: pwsh
         run: |
-          dotnet list ReaDM.sln package --include-transitive > dependency-inventory.txt
-          $json = dotnet list ReaDM.sln package --vulnerable --include-transitive --format json | Out-String
+          dotnet list Gannet.sln package --include-transitive > dependency-inventory.txt
+          $json = dotnet list Gannet.sln package --vulnerable --include-transitive --format json | Out-String
           $parsed = $json | ConvertFrom-Json
           $bad = @()
           foreach ($project in $parsed.projects) {
@@ -97,7 +103,36 @@ jobs:
           Write-Host "SCA gate passed: 0 Critical / 0 High across all solution projects."
 
       - name: Upload dependency inventory
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: dependency-inventory
           path: dependency-inventory.txt
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
+
+  android:
+    name: Android analyze and test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.41.4'
+          channel: 'stable'
+          cache: true
+      - name: Pub get, analyze and test
+        working-directory: android-app
+        shell: pwsh
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test

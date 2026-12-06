@@ -42,7 +42,7 @@ R-75-01 OPEN -> live active-torrent GID needed for applied_normalized receipt
 - Production engine call is real; the live apply used a paused/inactive torrent GID in this disposable run, yielding `engine_error`. No production behavior was faked. R-74-01 remains OPEN until an active-GID re-run passes.
 - Linter context in the Shell uses a conservative capability snapshot; full live config/filesystem probes are unit-tested with injected values.
 - V-73 remains FORWARD; R-73-01/02 not closed here.
-- No Git operations; production `%LOCALAPPDATA%\ReaDM` untouched; only disposable profiles.
+- No Git operations; production `%LOCALAPPDATA%\Gannet` untouched; only disposable profiles.
 
 ## Residual risks and forward references
 - R-75-01: active-torrent live GID for normalization receipt.

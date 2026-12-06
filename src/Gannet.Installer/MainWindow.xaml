@@ -1,0 +1,582 @@
+<Window x:Class="Gannet.Installer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gannet Download Manager Setup"
+        Icon="gannet-logo.png"
+        Width="860" Height="640"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        Background="Transparent"
+        Foreground="#FFFFFFFF"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="12"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="44"
+                  ResizeBorderThickness="0"
+                  GlassFrameThickness="-1"
+                  CornerRadius="0"
+                  UseAeroCaptionButtons="False" />
+  </WindowChrome.WindowChrome>
+
+  <Window.Resources>
+    <LinearGradientBrush x:Key="SetupBackgroundBrush" StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#FF0B0F14" Offset="0" />
+      <GradientStop Color="#FF111823" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="SetupRailBrush" Color="#FF090D13" />
+    <SolidColorBrush x:Key="SetupOuterBorderBrush" Color="#26FFFFFF" />
+    <SolidColorBrush x:Key="SetupRailBorderBrush" Color="#18FFFFFF" />
+    <SolidColorBrush x:Key="SetupCardBrush" Color="#FF131B26" />
+    <SolidColorBrush x:Key="SetupCardBorderBrush" Color="#FF222E3D" />
+    <SolidColorBrush x:Key="SetupAccentTealBrush" Color="#FF2DD4BF" />
+    <SolidColorBrush x:Key="SetupAccentTealHoverBrush" Color="#FF5EEAD4" />
+    <SolidColorBrush x:Key="SetupPrimaryTextOnTealBrush" Color="#FF061317" />
+    <SolidColorBrush x:Key="SetupTextPrimaryBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="SetupTextSecondaryBrush" Color="#FF9AA7B8" />
+    <SolidColorBrush x:Key="SetupTextMutedBrush" Color="#FF64748B" />
+    <SolidColorBrush x:Key="SetupProgressTrackBrush" Color="#FF1B2430" />
+    <SolidColorBrush x:Key="SetupSecondaryBorderBrush" Color="#FF2A3645" />
+    <SolidColorBrush x:Key="SetupSecondaryHoverBrush" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="SetupGhostHoverBrush" Color="#10FFFFFF" />
+    <SolidColorBrush x:Key="SetupLogBackgroundBrush" Color="#FF080B10" />
+
+    <Style x:Key="ChromeIconButtonStyle" TargetType="{x:Type Button}">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{StaticResource SetupTextSecondaryBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="6"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#1FFFFFFF" />
+                <Setter Property="Foreground" Value="{StaticResource SetupTextPrimaryBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="PrimaryActionButtonStyle" TargetType="{x:Type Button}">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Padding" Value="20,0" />
+      <Setter Property="Background" Value="{StaticResource SetupAccentTealBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource SetupPrimaryTextOnTealBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SetupAccentTealHoverBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SecondaryActionButtonStyle" TargetType="{x:Type Button}">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Padding" Value="18,0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource SetupTextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SetupSecondaryBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SetupSecondaryHoverBrush}" />
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF3B4B5E" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="GhostActionButtonStyle" TargetType="{x:Type Button}">
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource SetupTextSecondaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SetupGhostHoverBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource SetupTextPrimaryBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SetupProgressBarStyle" TargetType="{x:Type ProgressBar}">
+      <Setter Property="Height" Value="8" />
+      <Setter Property="Minimum" Value="0" />
+      <Setter Property="Maximum" Value="100" />
+      <Setter Property="Foreground" Value="{StaticResource SetupAccentTealBrush}" />
+      <Setter Property="Background" Value="{StaticResource SetupProgressTrackBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type ProgressBar}">
+            <Grid x:Name="PART_Track" SnapsToDevicePixels="True">
+              <Border Background="{TemplateBinding Background}"
+                      CornerRadius="4" />
+              <Border x:Name="PART_Indicator"
+                      HorizontalAlignment="Left"
+                      Background="{TemplateBinding Foreground}"
+                      CornerRadius="4" />
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SetupExpanderStyle" TargetType="{x:Type Expander}">
+      <Setter Property="Foreground" Value="{StaticResource SetupTextSecondaryBrush}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Expander}">
+            <StackPanel>
+              <ToggleButton x:Name="HeaderSite"
+                            Content="{TemplateBinding Header}"
+                            ContentTemplate="{TemplateBinding HeaderTemplate}"
+                            IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                            Foreground="{StaticResource SetupTextSecondaryBrush}"
+                            FontSize="12"
+                            FontWeight="Medium"
+                            Cursor="Hand"
+                            HorizontalAlignment="Left"
+                            Padding="0,4">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="{x:Type ToggleButton}">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path x:Name="Arrow"
+                              Data="M 0,0 L 4,4 L 0,8"
+                              Stroke="{TemplateBinding Foreground}"
+                              StrokeThickness="1.5"
+                              Width="6" Height="8"
+                              Stretch="None"
+                              VerticalAlignment="Center"
+                              Margin="0,0,8,0"
+                              RenderTransformOrigin="0.5,0.5">
+                          <Path.RenderTransform>
+                            <RotateTransform Angle="0" />
+                          </Path.RenderTransform>
+                        </Path>
+                        <ContentPresenter VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Arrow" Property="RenderTransform">
+                          <Setter.Value>
+                            <RotateTransform Angle="90" />
+                          </Setter.Value>
+                        </Setter>
+                      </Trigger>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Foreground" Value="{StaticResource SetupTextPrimaryBrush}" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="ExpandSite"
+                                Visibility="Collapsed"
+                                Margin="0,8,0,0" />
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True">
+                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SetupLogTextBoxStyle" TargetType="{x:Type TextBox}">
+      <Setter Property="Background" Value="{StaticResource SetupLogBackgroundBrush}" />
+      <Setter Property="Foreground" Value="#FFD5DEE9" />
+      <Setter Property="BorderBrush" Value="{StaticResource SetupCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CaretBrush" Value="{StaticResource SetupTextPrimaryBrush}" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type TextBox}">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}">
+              <ScrollViewer x:Name="PART_ContentHost"
+                            Focusable="False"
+                            HorizontalScrollBarVisibility="Hidden"
+                            VerticalScrollBarVisibility="Auto" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Border Background="{StaticResource SetupBackgroundBrush}"
+          BorderBrush="{StaticResource SetupOuterBorderBrush}"
+          BorderThickness="1"
+          CornerRadius="14"
+          SnapsToDevicePixels="True">
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="232" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="44" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <!-- Left Brand Rail -->
+      <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
+              Background="{StaticResource SetupRailBrush}"
+              BorderBrush="{StaticResource SetupRailBorderBrush}"
+              BorderThickness="0,0,1,0"
+              CornerRadius="14,0,0,14"
+              Padding="28,44,24,32">
+        <Grid>
+          <StackPanel VerticalAlignment="Top">
+            <Image Source="{DynamicResource GannetLightLogoImage}"
+                   Width="52" Height="52"
+                   HorizontalAlignment="Left"
+                   Stretch="Uniform"
+                   UseLayoutRounding="True"
+                   SnapsToDevicePixels="True" />
+            <TextBlock Text="Gannet"
+                       FontSize="24"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource SetupTextPrimaryBrush}"
+                       Margin="0,18,0,0" />
+            <TextBlock Text="Setup"
+                       FontSize="14"
+                       Foreground="{StaticResource SetupTextSecondaryBrush}"
+                       Margin="0,2,0,0" />
+            <TextBlock x:Name="SetupVersionText"
+                       Text="Version 1.0.1"
+                       FontSize="12"
+                       Foreground="{StaticResource SetupTextMutedBrush}"
+                       Margin="0,10,0,0" />
+          </StackPanel>
+
+          <StackPanel VerticalAlignment="Bottom">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+              <Ellipse Width="5" Height="5" Fill="{StaticResource SetupAccentTealBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="Per-user install" FontSize="12" Foreground="{StaticResource SetupTextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+              <Ellipse Width="5" Height="5" Fill="{StaticResource SetupAccentTealBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="No administrator rights" FontSize="12" Foreground="{StaticResource SetupTextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Ellipse Width="5" Height="5" Fill="{StaticResource SetupAccentTealBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="Your settings are kept" FontSize="12" Foreground="{StaticResource SetupTextSecondaryBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Custom Title Bar Caption Buttons -->
+      <Grid Grid.Row="0" Grid.Column="1" Background="Transparent">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+          <Button x:Name="MinimizeButton"
+                  Style="{StaticResource ChromeIconButtonStyle}"
+                  Margin="0,0,2,0"
+                  Click="OnMinimizeClick"
+                  ToolTip="Minimize"
+                  AutomationProperties.AutomationId="SetupMinimizeButton"
+                  AutomationProperties.Name="Minimize"
+                  WindowChrome.IsHitTestVisibleInChrome="True">
+            <Path Data="M 0,5 L 10,5"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.2" Width="10" Height="10" Stretch="None" />
+          </Button>
+          <Button x:Name="CloseButton"
+                  Style="{StaticResource ChromeIconButtonStyle}"
+                  Click="OnCloseClick"
+                  ToolTip="Close"
+                  AutomationProperties.AutomationId="SetupCloseButton"
+                  AutomationProperties.Name="Close"
+                  WindowChrome.IsHitTestVisibleInChrome="True">
+            <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                  StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- Right Content Area -->
+      <Grid Grid.Row="1" Grid.Column="1" Margin="38,8,38,28">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- State 1: Ready -->
+        <StackPanel x:Name="ReadyPanel"
+                    Grid.Row="0"
+                    VerticalAlignment="Center"
+                    Visibility="Visible">
+          <TextBlock Text="Install Gannet"
+                     FontSize="28"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource SetupTextPrimaryBrush}" />
+          <TextBlock Text="Fast, per-user download manager with browser integration."
+                     FontSize="13"
+                     Foreground="{StaticResource SetupTextSecondaryBrush}"
+                     TextWrapping="Wrap"
+                     Margin="0,6,0,22" />
+          <Border Background="{StaticResource SetupCardBrush}"
+                  BorderBrush="{StaticResource SetupCardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14,11"
+                  Margin="0,0,0,26">
+            <TextBlock x:Name="InstalledStateText"
+                       Text="Not installed yet."
+                       FontSize="13"
+                       Foreground="{StaticResource SetupTextPrimaryBrush}" />
+          </Border>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="InstallButton"
+                    Style="{StaticResource PrimaryActionButtonStyle}"
+                    Content="Install Gannet"
+                    MinWidth="170"
+                    Margin="0,0,12,0"
+                    Click="OnInstallClick"
+                    AutomationProperties.AutomationId="SetupInstallButton" />
+            <Button x:Name="ConnectorSetupButton"
+                    Style="{StaticResource SecondaryActionButtonStyle}"
+                    Content="Browser connector"
+                    MinWidth="160"
+                    Click="OnConnectorSetupClick"
+                    ToolTip="Load the Gannet connector into your browser"
+                    AutomationProperties.AutomationId="SetupConnectorButton" />
+          </StackPanel>
+          <Button x:Name="UninstallButton"
+                  Style="{StaticResource GhostActionButtonStyle}"
+                  Content="Uninstall Gannet"
+                  HorizontalAlignment="Left"
+                  Margin="-12,14,0,0"
+                  Click="OnUninstallClick"
+                  AutomationProperties.AutomationId="SetupUninstallButton" />
+        </StackPanel>
+
+        <!-- State 2: Progress -->
+        <StackPanel x:Name="ProgressPanel"
+                    Grid.Row="0"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+          <TextBlock x:Name="ActivityText"
+                     Text="Starting installation…"
+                     FontSize="19"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource SetupTextPrimaryBrush}"
+                     AutomationProperties.AutomationId="SetupActivity"
+                     AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="DetailText"
+                     Text=""
+                     FontSize="12"
+                     Foreground="{StaticResource SetupTextSecondaryBrush}"
+                     TextTrimming="CharacterEllipsis"
+                     MinHeight="16"
+                     Margin="0,4,0,16"
+                     AutomationProperties.AutomationId="SetupDetail" />
+          <ProgressBar x:Name="InstallProgressBar"
+                       Style="{StaticResource SetupProgressBarStyle}"
+                       Value="0"
+                       AutomationProperties.AutomationId="SetupProgressBar"
+                       AutomationProperties.Name="Installation progress" />
+          <Grid Margin="0,8,0,24">
+            <TextBlock x:Name="PercentText"
+                       Text="0%"
+                       FontSize="12"
+                       Foreground="{StaticResource SetupTextSecondaryBrush}"
+                       HorizontalAlignment="Left" />
+            <TextBlock x:Name="ElapsedText"
+                       Text="0:00"
+                       FontSize="12"
+                       Foreground="{StaticResource SetupTextMutedBrush}"
+                       HorizontalAlignment="Right" />
+          </Grid>
+
+          <StackPanel x:Name="Step1" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock x:Name="Step1Glyph" Text="○" Width="22" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SetupTextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="Step1Text" Text="Preparing" FontSize="13" Foreground="{StaticResource SetupTextSecondaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel x:Name="Step2" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock x:Name="Step2Glyph" Text="○" Width="22" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SetupTextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="Step2Text" Text="Closing apps and backing up" FontSize="13" Foreground="{StaticResource SetupTextSecondaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel x:Name="Step3" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock x:Name="Step3Glyph" Text="○" Width="22" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SetupTextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="Step3Text" Text="Copying files" FontSize="13" Foreground="{StaticResource SetupTextSecondaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel x:Name="Step4" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock x:Name="Step4Glyph" Text="○" Width="22" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SetupTextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="Step4Text" Text="Registering browser integration" FontSize="13" Foreground="{StaticResource SetupTextSecondaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel x:Name="Step5" Orientation="Horizontal">
+            <TextBlock x:Name="Step5Glyph" Text="○" Width="22" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SetupTextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="Step5Text" Text="Verifying installation" FontSize="13" Foreground="{StaticResource SetupTextSecondaryBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- State 3: Result -->
+        <StackPanel x:Name="ResultPanel"
+                    Grid.Row="0"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+          <TextBlock x:Name="ResultGlyph"
+                     Text="✓"
+                     FontSize="38"
+                     FontWeight="SemiBold"
+                     Foreground="#FF4ADE80"
+                     Margin="0,0,0,10" />
+          <TextBlock x:Name="ResultTitle"
+                     Text=""
+                     FontSize="24"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource SetupTextPrimaryBrush}"
+                     TextWrapping="Wrap"
+                     Margin="0,0,0,8"
+                     AutomationProperties.AutomationId="SetupResultTitle" />
+          <TextBlock x:Name="ResultMessage"
+                     Text=""
+                     FontSize="13"
+                     Foreground="{StaticResource SetupTextSecondaryBrush}"
+                     TextWrapping="Wrap"
+                     Margin="0,0,0,26" />
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="PrimaryResultButton"
+                    Style="{StaticResource PrimaryActionButtonStyle}"
+                    Content="Open Gannet"
+                    MinWidth="140"
+                    Margin="0,0,12,0"
+                    Click="OnPrimaryResultClick"
+                    AutomationProperties.AutomationId="SetupResultPrimary" />
+            <Button x:Name="SecondaryResultButton"
+                    Style="{StaticResource SecondaryActionButtonStyle}"
+                    Content="Browser connector"
+                    MinWidth="156"
+                    Margin="0,0,12,0"
+                    Click="OnSecondaryResultClick"
+                    AutomationProperties.AutomationId="SetupResultSecondary" />
+            <Button x:Name="CloseResultButton"
+                    Style="{StaticResource GhostActionButtonStyle}"
+                    Content="Close"
+                    Click="OnCloseResultClick" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Shared Details Log -->
+        <Expander x:Name="StatusExpander"
+                  Grid.Row="1"
+                  Style="{StaticResource SetupExpanderStyle}"
+                  Header="Show details"
+                  IsExpanded="False"
+                  Margin="0,16,0,0">
+          <TextBox x:Name="StatusBox"
+                   Style="{StaticResource SetupLogTextBoxStyle}"
+                   MaxHeight="150"
+                   MinHeight="96"
+                   TextWrapping="Wrap"
+                   AcceptsReturn="True"
+                   IsReadOnly="True"
+                   VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.AutomationId="SetupStatus"
+                   AutomationProperties.Name="Setup details"
+                   Text="" />
+        </Expander>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

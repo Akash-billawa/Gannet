@@ -3,7 +3,7 @@
 Date: 2026-11-12
 Status: **IN PROGRESS / NOT RELEASE READY**
 
-Pass 10 implements the initial reconciliation layer between the shared aria2 session and ReaDM row state.
+Pass 10 implements the initial reconciliation layer between the shared aria2 session and Gannet row state.
 
 ## Implemented now
 
@@ -14,7 +14,7 @@ Pass 10 implements the initial reconciliation layer between the shared aria2 ses
 All three use authenticated loopback-only JSON-RPC against the owned shared engine.
 
 - Engine is auto-loaded from the session with `--pause=true`, so restored jobs do
-  not resume without ReaDM setting state.
+  not resume without Gannet setting state.
 - Added `TorrentRecoveryService.ReconcileAsync`:
   - enumerates active, waiting and stopped engine jobs,
   - matches torrent rows by canonical infohash,
@@ -38,7 +38,7 @@ All three use authenticated loopback-only JSON-RPC against the owned shared engi
 This pass does **not** produce a complete recovery system yet.
 
 - SQL/persistence recovery intent is not separately re-stored before shutdown. Existing `ManualPause` persistence is used as intended-state signal, but not all states are modelled.
-- Recovered jobs are not automatically resumed by ReaDM after reconciliation.
+- Recovered jobs are not automatically resumed by Gannet after reconciliation.
 - Recovered rows are not re-queried after submission changes.
 - Progress polling for recovered rows is not wired through the app lifecycle yet.
 - Payload/seeding state distinction is not complete.

@@ -7,7 +7,7 @@ Pass 15 adds a verified authenticated WebSocket notification transport to the ow
 
 ## Implemented now
 
-Added `src\ReaDM.Core\Engine\Aria2EngineNotifications.cs`:
+Added `src\Gannet.Core\Engine\Aria2EngineNotifications.cs`:
 
 - `Aria2EngineNotification` connects to the existing engine WebSocket endpoint at `/jsonrpc`.
 - loopback-only WebSocket connection;
@@ -57,5 +57,5 @@ Core suite now: **642/642 passing**.
 - onBtDownloadComplete handling: **FAIL/NOT VERIFIED**
 - onDownloadComplete handling: **FAIL/NOT VERIFIED**
 - Durable notification outbox: **FAIL**
-- Payload/seeding lifecycle integration into ReaDM rows: **FAIL**
+- Payload/seeding lifecycle integration into Gannet rows: **FAIL**
 - AT-01 through AT-14: **NOT RUN**

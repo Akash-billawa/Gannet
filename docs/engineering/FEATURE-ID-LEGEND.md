@@ -10,9 +10,9 @@ Source of truth: the 25-feature readiness table and the C1/C2 specs (`docs/specs
 | F1 | Doctor / health diagnosis source | 0.76 (casebook) |
 | F2 | Self-Healing Swarm & Public DHT Recovery | v1 additive tracker-substitution + PEX/LSD global advisory; per-torrent PEX/LSD toggle deferred - TASK 0.88 (legend amended per CR-88-03 APPROVED) |
 | F3 | Smart Magnet Resolver + metadata cache | 0.73 / 0.70 |
-| F4 | Swarm Balance Controller (formerly "Adaptive Peers"; ReaDM-derived seed/upload balance, SOFT cap contributor `balance.f4`; no peer-level control) | TASK 0.85 foundation slice per AD-85-01; title-anchored — NOT built before 0.85 |
+| F4 | Swarm Balance Controller (formerly "Adaptive Peers"; Gannet-derived seed/upload balance, SOFT cap contributor `balance.f4`; no peer-level control) | TASK 0.85 foundation slice per AD-85-01; title-anchored — NOT built before 0.85 |
 | F5 | Queue / lane of record | 0.77 |
-| F6 | Bitfield Tiers & Streaming Piece Prioritization | v1 head/tail-only; Sequential deferred to head-heavy approximation/v2 - TASK 0.87 (legend amended per CR-87-02 APPROVED) |
+| F6 | Bitfield Tiers & Streaming Piece Prioritization | v1 head/tail-only; strict Sequential unavailable in aria2 1.37.0, but the labelled head-heavy approximation is delivered in the panel (never claimed as strict) - TASK 0.87 (legend amended per CR-87-02 APPROVED) |
 | F7 | Live Settings (global apply paths) | 0.78 |
 | F8 | Per-torrent override store | 0.74 → 0.76 |
 | F9 | Configuration Profiles | 0.79 |
@@ -52,7 +52,7 @@ Source of truth: the original 27-page upgraded spec's feature-by-feature impleme
 1. **F16** — namespace B "Separate torrent engine process" (0.57) vs reviewer's namespace-A "seeding panel / log-tap". Resolution: when the text says "F16 forward" in a 0.81 context it is always the seeding-surface name; the engine-process meaning is pinned with its own title. The stale "F16 forward" forward note was removed from the effective-cap popover in 0.81 (Q-81-02).
 2. **F25** — three meanings: (a) namespace-A 0.80 spec "Resource Protection" (cross-torrent seeding budget); (b) namespace-A 0.81 C1 spec "Watchdog" (SOFT emergency brake); (c) upstream resource-budget forward ref. Resolution: the watchdog contributor owner is the F25 named in the 0.81 C1 spec; the resource-budget meaning is a separate forward ref and is always written as "resource budget (F25/Resource Protection, 0.80 naming)".
 3. **F18 / F19** — namespace B "Watch folder" / "Seed-existing-files" (0.59/0.60, complete) vs namespace-A "Rules" / "Smart Scheduler" (blocked / next). Resolution: task number disambiguates (0.5x vs 0.8x); never write bare "F19" without "Scheduler (0.82)" or "seed-existing-files (0.60)".
-4. **F6** — namespace-A "Bitfield Tiers & Streaming Piece Prioritization" (TASK 0.87, piece-priority actuation) vs the TASK 0.47 code label "Feature F6 / A6 ... Five explicit warning triggers" (`src/ReaDM.Core/Engine/TorrentWarningCopyHelper.cs:3`). Resolution: the 0.87 feature is always written by title + TASK 0.87, never bare "F6"; the warning-trigger meaning is a task-0.47 code label only. Legend row and panel allocation amended per CR-87-02 APPROVED.
+4. **F6** — namespace-A "Bitfield Tiers & Streaming Piece Prioritization" (TASK 0.87, piece-priority actuation) vs the TASK 0.47 code label "Feature F6 / A6 ... Five explicit warning triggers" (`src/Gannet.Core/Engine/TorrentWarningCopyHelper.cs:3`). Resolution: the 0.87 feature is always written by title + TASK 0.87, never bare "F6"; the warning-trigger meaning is a task-0.47 code label only. Legend row and panel allocation amended per CR-87-02 APPROVED.
 5. **F2** — namespace-A "Self-Healing Swarm & Public DHT Recovery" (TASK 0.88, stall-heuristic recovery) vs the upstream spec's F2 "resume re-announce / tracker-flap backoff" (`SPEC-25-P0-FOUNDATION.md:78,117`). Resolution: always title + TASK 0.88 for the self-healing feature; never bare "F2". Legend row and `PANEL-SWARM` allocation amended per CR-88-03 APPROVED.
 
 ## Panel-ID allocations (namespace B panel slots)

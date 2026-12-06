@@ -10,11 +10,14 @@
   <main class="shell">
     <header class="header">
       <div class="brand">
-        <img class="brand-icon" src="icons/icon32.png" alt="Gannet" width="28" height="28" />
+        <picture>
+          <source srcset="icons/icon-light-32.png" media="(prefers-color-scheme: light)" />
+          <img class="brand-icon" src="icons/icon32.png" alt="Gannet" width="28" height="28" />
+        </picture>
         <div class="brand-copy">
           <div class="brand-title-row">
             <h1 class="brand-title">Gannet</h1>
-            <span id="version-badge" class="version-pill">v0.5.11</span>
+            <span id="version-badge" class="version-pill">v1.0.0</span>
           </div>
           <div class="tagline">Dives fast. Brings it back.</div>
           <div class="status-row">
@@ -37,32 +40,6 @@
         <button id="pause-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle browser capture">
           <span class="switch-thumb"></span>
         </button>
-      </div>
-    </section>
-
-    <section class="card tab-card">
-      <div class="card-row">
-        <div class="tab-copy">
-          <div class="section-label">Current Page</div>
-          <div id="tab-host" class="tab-host">—</div>
-        </div>
-        <button id="send-page-btn" class="btn btn-primary btn-sm" type="button">
-          Send URL
-        </button>
-      </div>
-    </section>
-
-    <section class="card media-card">
-      <div class="media-header">
-        <div class="section-label">Detected Media <span id="media-count" class="count-pill">0</span></div>
-        <div class="media-actions">
-          <button id="download-all-btn" class="link-btn" type="button" hidden>Download all</button>
-          <button id="clear-media-btn" class="link-btn link-muted" type="button" hidden>Clear</button>
-        </div>
-      </div>
-      <ul id="media-list" class="media-list" aria-live="polite"></ul>
-      <div id="media-empty" class="media-empty">
-        Play a video or audio stream on this tab to capture it here.
       </div>
     </section>
 

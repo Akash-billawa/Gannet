@@ -1,4 +1,4 @@
-// ReaDM YouTube MAIN-world bridge
+// Gannet YouTube MAIN-world bridge
 // Executes in YouTube's main JavaScript context to extract rich player response
 // and video formats across both full page loads, watch pages, and Shorts SPA navigations.
 (() => {
@@ -165,8 +165,8 @@
       lastBroadcastHadFormats = hadFormats;
       lastBroadcastTitle = title;
 
-      document.documentElement.setAttribute("data-readm-yt", JSON.stringify(summary));
-      window.dispatchEvent(new CustomEvent("readm:yt-data-ready"));
+      document.documentElement.setAttribute("data-gannet-yt", JSON.stringify(summary));
+      window.dispatchEvent(new CustomEvent("gannet:yt-data-ready"));
     } catch (_) {}
   }
 
@@ -198,7 +198,7 @@
   window.addEventListener("yt-page-data-updated", () => {
     setTimeout(broadcastData, 100);
   });
-  window.addEventListener("readm:query-yt-formats", broadcastData);
+  window.addEventListener("gannet:query-yt-formats", broadcastData);
 
   // Light poll: check if videoId, active reel title, or format readiness changed
   let lastBroadcastVideoId = "";

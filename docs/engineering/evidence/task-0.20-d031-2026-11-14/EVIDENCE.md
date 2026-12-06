@@ -8,14 +8,14 @@ Executor: OpenCode. Loopback only; synthetic fixtures.
 
 ## Fixtures
 
-- `readm-d026-big2.torrent` — single-file private, infohash `43d37fab…`, 16 MiB payload,
+- `gannet-d026-big2.torrent` — single-file private, infohash `43d37fab…`, 16 MiB payload,
   payload SHA-256 `689fa60dddd…` (`689FA60D9318B009029A9E75673EA163C9D51F6D411E6AA96F45E9FBC8C1A37D`).
   Loopback passkey tracker 18904; throttled aria2c seeder (`--max-upload-limit=256K/1M`).
   Used in profile `bf7ae5ed…`, `dc912bf5…`, `78cb715a…`, `fb46ccc3…`.
-- `readm-d031-multi2.torrent` — two-file private, info dict name `readm-d031-multi2`,
-  files `readm-payload-multi2-1.bin` / `readm-payload-multi2-2.bin` (8 MiB each),
+- `gannet-d031-multi2.torrent` — two-file private, info dict name `gannet-d031-multi2`,
+  files `gannet-payload-multi2-1.bin` / `gannet-payload-multi2-2.bin` (8 MiB each),
   infohash `fb8a202c…`; throttled seeder. Used for the multi-file leg.
-- `readm-d030-verify-query.torrent` (control payload).
+- `gannet-d030-verify-query.torrent` (control payload).
 
 ## Evidence chain (what each leg showed)
 
@@ -31,7 +31,7 @@ Executor: OpenCode. Loopback only; synthetic fixtures.
 
 ## Implemented guard
 
-`ReaDM.Core.Engine.TorrentControlMarkers.HasControlFile(targetPath, torrentRootFolder)`:
+`Gannet.Core.Engine.TorrentControlMarkers.HasControlFile(targetPath, torrentRootFolder)`:
 
 - single-file or flat out: `targetPath + ".aria2"`;
 - multi-file out: `<dir>/<TorrentRootFolder>.aria2` (row-relative probe).
@@ -59,5 +59,5 @@ remains intact and was verified end-to-end.
   payload SHA-256 `58E496F5…` ≠ fixture `689FA60D…` — NOT Completed, NOT stamped.
 - After Resume: row State=3, stamp set `2026-11-14T01:07:54Z`, payload SHA-256 == fixture
   `689FA60D9318B009029A9E75673EA163C9D51F6D411E6AA96F45E9FBC8C1A37D`; `.aria2` removed by aria2.
-- Suite 840/840; Release build 0/0. Production `%LOCALAPPDATA%\ReaDM` byte-identical (17/17 SAME).
+- Suite 840/840; Release build 0/0. Production `%LOCALAPPDATA%\Gannet` byte-identical (17/17 SAME).
 - Canaries clean (`SYNTHETIC-PASSKEY`, `query-test`, `path-test`) in every verification profile.

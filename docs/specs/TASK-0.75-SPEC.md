@@ -80,7 +80,7 @@ The report is honest, the ledger is truthful, and the read‑back normalization 
 
 **2.1 Engine read‑back normalization is not drift.** The 0.74 capability probe proved that `changeOption` accepts `50K` for `bt-request-peer-speed-limit` and `getOption` reports `51200`. That is a **deliberate normalization**, not drift. The production path must classify it as `applied_normalized{requested=50K, read_back=51200}`, not `drift_detected`. The Linter rule (h) surfaces normalizations to the user so they understand what the engine actually stored.
 
-**2.2 `bt-tracker-interval` overrides the tracker‑returned interval and ignores min‑interval** (manual). A non‑zero value produces predictable tracker rate‑limiting. Rule (a) blocks it in ReaDM configs; only an explicit profile‑level opt‑in (F10's config, not F8's store) can silence the block.
+**2.2 `bt-tracker-interval` overrides the tracker‑returned interval and ignores min‑interval** (manual). A non‑zero value produces predictable tracker rate‑limiting. Rule (a) blocks it in Gannet configs; only an explicit profile‑level opt‑in (F10's config, not F8's store) can silence the block.
 
 **2.3 `remove-control-file` destroys the progress‑resume mechanism** (T1). Rule (c) blocks it before it can appear in any add or `changeOption` payload. This is the second half of the T1 mitigation that F2 will build on.
 
@@ -111,10 +111,10 @@ The report is honest, the ledger is truthful, and the read‑back normalization 
 ### Phase R1 — Linter domain model and registry
 
 **Deliverables**
-- `ReaDM.Core/Linter/LinterRule.cs` — interface: `{RuleId, Severity, Category, EvidenceFields[], OneTest, AutonomySuggestion, Evaluate(Context): LinterFinding?}`
-- `ReaDM.Core/Linter/LinterFinding.cs` — `{RuleId, Severity (Block|Warn|Info), Evidence{}, SuggestedAction, SampleAge}`
-- `ReaDM.Core/Linter/LinterContext.cs` — read‑only snapshot: engine options, global options, override store, torrent list, filesystem metadata, capability probe
-- `ReaDM.Core/Linter/LinterRegistry.cs` — rule registry with categories
+- `Gannet.Core/Linter/LinterRule.cs` — interface: `{RuleId, Severity, Category, EvidenceFields[], OneTest, AutonomySuggestion, Evaluate(Context): LinterFinding?}`
+- `Gannet.Core/Linter/LinterFinding.cs` — `{RuleId, Severity (Block|Warn|Info), Evidence{}, SuggestedAction, SampleAge}`
+- `Gannet.Core/Linter/LinterContext.cs` — read‑only snapshot: engine options, global options, override store, torrent list, filesystem metadata, capability probe
+- `Gannet.Core/Linter/LinterRegistry.cs` — rule registry with categories
 - Journal kinds: `linter.run{started, finished, rule_count, finding_count}`, `linter.finding{rule_id, severity, evidence}`, `linter.dismissed{rule_id, reason}`
 
 **Exit:** registry unit‑tested; a no‑rule run journals `linter.run{rule_count=0, finding_count=0}` cleanly.
@@ -152,11 +152,11 @@ Each stub has a unit test proving it produces a `LinterFinding{rule_id, severity
 ### Phase R3 — Execution engine and UI
 
 **Deliverables**
-- `ReaDM.Core/Linter/LinterExecutor.cs` — on‑demand + periodic (default 300 s, configurable); journal `linter.run{…}` at start and end
-- `ReaDM.Core/Linter/FindingAggregator.cs` — deduplicates identical findings across runs; retains “first seen”, “last seen”, “occurrence count”; dismissal TTL
-- `ReaDM.Shell/ViewModels/LinterPanelViewModel.cs`
-- `ReaDM.Shell/Views/LinterPanel.xaml` — findings list grouped by severity; evidence drawer; suggested action; “open affected torrent” button; **no auto‑fix button**
-- `ReaDM.Shell/Views/StatusBarLinterBadge.xaml` — total findings by severity on the main window status bar
+- `Gannet.Core/Linter/LinterExecutor.cs` — on‑demand + periodic (default 300 s, configurable); journal `linter.run{…}` at start and end
+- `Gannet.Core/Linter/FindingAggregator.cs` — deduplicates identical findings across runs; retains “first seen”, “last seen”, “occurrence count”; dismissal TTL
+- `Gannet.Shell/ViewModels/LinterPanelViewModel.cs`
+- `Gannet.Shell/Views/LinterPanel.xaml` — findings list grouped by severity; evidence drawer; suggested action; “open affected torrent” button; **no auto‑fix button**
+- `Gannet.Shell/Views/StatusBarLinterBadge.xaml` — total findings by severity on the main window status bar
 
 **Behaviour**
 - Dismissing a finding requires a reason (`linter.dismissed{rule_id, reason}`) and a TTL (default 24 h); re‑dismissal is permitted but journals again.
@@ -187,7 +187,7 @@ Each stub has a unit test proving it produces a `LinterFinding{rule_id, severity
 | Shell | `ViewModels/LinterPanelViewModel.cs`, `Views/LinterPanel.xaml`, `Views/StatusBarLinterBadge.xaml` | New |
 | Shell | Main window status bar | Linter badge |
 | Shell | Override panel | Click‑through highlight from Linter panel |
-| Tests | `ReaDM.Core.Tests/Linter/*`, `Integration/Linter/*`, `Overrides/ProductionWiringTests.cs` | New |
+| Tests | `Gannet.Core.Tests/Linter/*`, `Integration/Linter/*`, `Overrides/ProductionWiringTests.cs` | New |
 
 ---
 
@@ -249,7 +249,7 @@ RuleFallocPrivilege
 RuleImplicitSeedRatio
   Rule_SeedRatioEngineDiffersFromStore_Warns
   Rule_SeedRatioMatchesStore_NoFinding
-  Rule_SeedRatioAlwaysCheckedForReaDMManagedTorrents
+  Rule_SeedRatioAlwaysCheckedForGannetManagedTorrents
 
 RulePathApplyIntent
   Rule_PathApplyIntentOnActive_Blocks
@@ -302,7 +302,7 @@ Expected: panel shows “takes effect on next add”; Journal `override.apply_de
 Why live now: T2 safety must be proven on the real path, not the seam.
 
 **DP‑75‑03 — Drift live injection (closes DP‑74‑07 → PASS, closes R‑74‑02)**
-DeskPet: set `max-upload-limit` to `1M` via panel (real engine); then mutate the same option via raw RPC outside ReaDM; wait for drift poll.
+DeskPet: set `max-upload-limit` to `1M` via panel (real engine); then mutate the same option via raw RPC outside Gannet; wait for drift poll.
 Expected: `settings.drift{expected=1M, actual=2M}`; auto re‑apply on public Set; override store value remains `1M`; UI drift badge appears; receipt drawer opens with the drift discrepancy.
 Why live now: drift against the real engine, not the in‑memory mirror.
 

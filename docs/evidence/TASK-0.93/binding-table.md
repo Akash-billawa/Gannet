@@ -15,7 +15,7 @@ Spec v1.1 SHA `7B9CAE4587B858DA3CFA6D1A66C601FCEF3E40273A6A44F912CB6BAC53BD41F3`
 | B9 | PRODUCTION COMPOSITION ROOT (GOV-83-03) | `SettingsService.cs` (SHA `4FD4E2D5…23EBD3`) ctor host instantiations + new `DvrHost`; `MainWindow` subscription to `DvrCaptureRequested` | Host instantiated in shipped composition root; UI publishes; MainWindow drives shipped `AddDownloadAsync` with `StreamType="hls"`. Constructor/test usage alone NOT a pass — DP-07 proves at runtime. | **PASS at source; DP-07 runtime pending** |
 | B10 | C1 no contributor | New Core/Shell files: no `ICapContributor`, no `GlobalApplier`, no caps registration | UI integration only. | **PASS** |
 | B11 | Atomic versioned store + JournalRedactor | New `DvrStore.cs` (mirrors `AudioStore.cs`); `JournalRedactor.cs` | Reused pattern. | **PASS** |
-| B12 | Linter classes F10 | `src/ReaDM.Core/Linter/{LinterDomain,LinterRegistry,LinterRules}.cs` | F10 present; no new class. | **PASS** |
+| B12 | Linter classes F10 | `src/Gannet.Core/Linter/{LinterDomain,LinterRegistry,LinterRules}.cs` | F10 present; no new class. | **PASS** |
 | B13 | TorrentBuildOrder.Phases | `TorrentSharedVocabulary.cs:126-130` (7 phases) | Present; 0.93 UI integration adds no phase. | **PASS (NOTE: no new phase)** |
 | B14 | AT-01 golden-map + exact hint; AT-13 | Standing invariants; new UI uses new AutomationIds only, no rebind | Pins R-93-31/36/37 assert verbatim. | **PASS (pins pending)** |
 | B15 | Test harness / baseline | TRX `TASK-092-core.trx` = **2609/2609**, installer **4/4** | Baseline confirmed (2609 = 2519 + 49 Task092 methods + 41 pre-existing owner tests — carried, not deleted). Post-0.93 expected 2609 + 49 Task093 methods = 2658. | **PASS** |

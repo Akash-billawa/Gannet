@@ -2,7 +2,7 @@ All evidence is gathered. No deskpet calls were made (as you asked) — everythi
 
 # DeskPet — issues found across the sessions
 
-**Sources reviewed** (all `C:/REA/ReaDM`, project `bbd9b558…`): the six sessions in your screenshot — "ReaDM sandbox test 9" (`e4a0c70c0…`), "readm-sandbox-test-9.json session" (`e49cda292…`), "readm-sandbox-test-9 JSON session" (`e49a418d…` / `e4918234…`), "Readm sandbox test 9 session" (`e48f6b06…`), "readm-sandbox-test-9-session-2" (`e48ded60…`) — plus the DeskPet monitoring sessions (`e53350d6…`, `e515abed…`), the two "deskpet terminal window check" sessions (`e5d20441…`, `e5684237…`), and the backlog/FF-0017 sessions (`e571ff5a…`, `e51459be…`).
+**Sources reviewed** (all `C:/REA/Gannet`, project `bbd9b558…`): the six sessions in your screenshot — "Gannet sandbox test 9" (`e4a0c70c0…`), "gannet-sandbox-test-9.json session" (`e49cda292…`), "gannet-sandbox-test-9 JSON session" (`e49a418d…` / `e4918234…`), "Readm sandbox test 9 session" (`e48f6b06…`), "gannet-sandbox-test-9-session-2" (`e48ded60…`) — plus the DeskPet monitoring sessions (`e53350d6…`, `e515abed…`), the two "deskpet terminal window check" sessions (`e5d20441…`, `e5684237…`), and the backlog/FF-0017 sessions (`e571ff5a…`, `e51459be…`).
 
 ---
 
@@ -43,7 +43,7 @@ All evidence is gathered. No deskpet calls were made (as you asked) — everythi
 ## E. UIA inspect (`deskpet_inspect`)
 
 23. **Virtualized controls are silently under-reported** — a multi-tab Windows Terminal reported as **1 TabItem** (virtualized `ListView`, 252px strip); needs a `realize_virtualized`/`ScrollItemPattern (scroll_into_view)` path; at minimum it must *warn* it's partial.
-24. **Electron/Chromium/TUI apps expose nothing to UIA** — the OpenCode desktop content, the ReaDM guest apps in Sandbox, Windows Terminal's TermControl: all invisible except through screenshots; DeskPet gives no clear signal of this dead-end.
+24. **Electron/Chromium/TUI apps expose nothing to UIA** — the OpenCode desktop content, the Gannet guest apps in Sandbox, Windows Terminal's TermControl: all invisible except through screenshots; DeskPet gives no clear signal of this dead-end.
 25. **Stale HWNDs fail blind** — when the desktop is reorganized, the hwnd from earlier is gone; interact/inspect fail without re-enumerating windows or suggesting `list_windows`.
 26. **Element IDs are not stable across inspects** — `el_240`, `el_293`, `el_275` get reassigned between calls; targeting by ID from a previous snapshot is unsafe; agents must re-match by name/bounds every time.
 27. **Full-tree dumps are enormous** — `max_elements: 200/400` produces megabyte-scale JSON with className noise; no compact/diff mode.
@@ -101,12 +101,12 @@ All evidence is gathered. No deskpet calls were made (as you asked) — everythi
 61. **Continuation-by-export pattern** — the task restarted across **6 sessions**, each attaching the previous session's JSON export (with embedded base64); DeskPet's media discipline (#44) is the root fix.
 62. **No compaction help** — image-heavy context blew past limits instead of being auto-offloaded (save-to-disk + thumbnail).
 63. **UTF-8 blindness** — agent watchers crashed on a single `→` (cp1252 stdout); DeskPet/bridge should guarantee UTF-8 emission.
-64. **Concurrent-session sabotage** — one session killed another's `ReaDM.Shell` mid-build (file-lock build failure); DeskPet touches windows without any session-ownership/permit model.
+64. **Concurrent-session sabotage** — one session killed another's `Gannet.Shell` mid-build (file-lock build failure); DeskPet touches windows without any session-ownership/permit model.
 
 ## L. Not DeskPet's bugs (please don't attribute)
 
 - Provider caps: `airlock_error` 64 media-part limit itself; DNS `ENOTFOUND opencode.ai` / `integrate.api.nvidia.com`; NVIDIA endpoint header timeouts; free-model usage limits (429) killing sessions mid-commit (FF-0017).
-- OpenCode CLI breaking change v1→v2; FeatureForge stale-evidence churn; ReaDM app bugs (quota day-roll, clipboard popup deletion bug) — their own defects.
+- OpenCode CLI breaking change v1→v2; FeatureForge stale-evidence churn; Gannet app bugs (quota day-roll, clipboard popup deletion bug) — their own defects.
 - opencode.db is **3.85 GB** — an OpenCode-level scaling issue that DeskPet's giant payloads (#21, #27) contribute to, but didn't cause.
 
 ---

@@ -1,4 +1,4 @@
-# HANDOFF - TASK 0.13: ReaDM v1 Formal Acceptance Campaign (AT-01..AT-14)
+# HANDOFF - TASK 0.13: Gannet v1 Formal Acceptance Campaign (AT-01..AT-14)
 
 Date: 2026-11-13 - Executor: OpenCode - Status: **COMPLETE - control returned to ChatGPT**
 
@@ -43,8 +43,8 @@ Screenshots: `docs/engineering/evidence/v1-acceptance-2026-11-13/AT-xx/`.
 
 ## 3. Evidence for every individual test
 
-- **Isolation:** 14 fresh disposable profiles (`%TEMP%\ReaDM-TestRuns\<32-hex>\`, harness `readm-task-0.13-acceptance`), each with a valid sentinel, dedicated downloads/journal/metadata-cache/session/log/evidence roots, and its own `settings.json`. Every launch: `--test-mode --test-profile <absolute path>`.
-- **Fixtures (loopback only):** tracker 127.0.0.1:18999 (+ a second tracker on 18901 used only for the delayed-response case), fixture HTTP server 127.0.0.1:41802 (read-only over `torrent-testing\fixtures`), local aria2 seeders for the private / public-single / multitier / multi fixtures, plus campaign fixtures generated for this campaign: `readm-at14-reserved-name`, `readm-at14-illegal-chars`, `readm-at14-traversal`, `readm-at14-bidi-name`, `readm-at14-many-files` (150 files), `readm-at14-over-limit-metadata` (4.7 MB), `readm-at12-empty` (0 bytes). No real tracker, no credentials, no host firewall change, no Internet dependency for any assertion.
+- **Isolation:** 14 fresh disposable profiles (`%TEMP%\Gannet-TestRuns\<32-hex>\`, harness `gannet-task-0.13-acceptance`), each with a valid sentinel, dedicated downloads/journal/metadata-cache/session/log/evidence roots, and its own `settings.json`. Every launch: `--test-mode --test-profile <absolute path>`.
+- **Fixtures (loopback only):** tracker 127.0.0.1:18999 (+ a second tracker on 18901 used only for the delayed-response case), fixture HTTP server 127.0.0.1:41802 (read-only over `torrent-testing\fixtures`), local aria2 seeders for the private / public-single / multitier / multi fixtures, plus campaign fixtures generated for this campaign: `gannet-at14-reserved-name`, `gannet-at14-illegal-chars`, `gannet-at14-traversal`, `gannet-at14-bidi-name`, `gannet-at14-many-files` (150 files), `gannet-at14-over-limit-metadata` (4.7 MB), `gannet-at12-empty` (0 bytes). No real tracker, no credentials, no host firewall change, no Internet dependency for any assertion.
 - **Hashes:** every payload compared against the fixture source SHA-256 (`AA3019A6...` private 64 KB, `E0749AC9...` public 600 KB); pre-existing planted files re-hashed after their scenarios.
 - **DeskPet UI:** 21 screenshots in the campaign evidence folder (probe states, 45 s hint, 300 s timeout, duplicate dialog, free-space block, over-limit metadata, pre-existing-file scenario) plus the TASK 0.12 private-torrent/private-magnet screenshots reused for AT-08/AT-09.
 
@@ -54,7 +54,7 @@ Both were re-assessed against the **complete** formal criteria, not the earlier 
 
 **AT-08 (private .torrent):** loaded a `.torrent` whose info dict has `private=1` in a profile where global fallback (`https://at08-fallback...`, `udp://at08-fallback2...`) and excluded (`udp://at08-excluded...`) trackers are configured, and every peer-discovery control is ON. Result: the dialog marks the torrent **Private**; the payload job carries **no** `bt-tracker` / `bt-exclude-tracker` (single emission gate in `TorrentOptionBuilder`, golden-pinned) and forces `enable-dht=false`, `enable-dht6=false`, `enable-peer-exchange=false`, `bt-enable-lpd=false`; the download completed through the torrent's own tracker with the payload hash equal to the fixture; no injected host was ever contacted; no preset/bulk path can reach the gate. The "tracker override is locked" clause holds **by construction** - this build has no per-torrent tracker override control (global boxes are labelled "only public torrents"). **Network-level DHT/PEX/LPD observation remains NOT VERIFIED** (no loopback wiretap permitted).
 
-**AT-09 (private magnet):** probed a private magnet with global DHT/PEX/LPD ON. The probe carried **only** the magnet-provided tracker (no ReaDM fallback injected - pinned by unit test and the probe option map), and the UI distinguished the probe phase ("magnet · fetching file list · aria2c") from the payload phase (amber private notice + file list). After the private flag arrived, the payload job was created with no tracker additions and with DHT/PEX/LPD suppressed; the payload hash equalled the fixture and the row persisted `IsPrivateTorrent=true` with the infohash. **Network-level DHT/PEX/LPD observation remains NOT VERIFIED.**
+**AT-09 (private magnet):** probed a private magnet with global DHT/PEX/LPD ON. The probe carried **only** the magnet-provided tracker (no Gannet fallback injected - pinned by unit test and the probe option map), and the UI distinguished the probe phase ("magnet · fetching file list · aria2c") from the payload phase (amber private notice + file list). After the private flag arrived, the payload job was created with no tracker additions and with DHT/PEX/LPD suppressed; the payload hash equalled the fixture and the row persisted `IsPrivateTorrent=true` with the infohash. **Network-level DHT/PEX/LPD observation remains NOT VERIFIED.**
 
 ## 5. Release build and full-suite results
 
@@ -69,13 +69,13 @@ A successful build/suite is **not** treated as acceptance evidence; every AT ver
 
 | Check | Before | After |
 |---|---|---|
-| `%LOCALAPPDATA%\ReaDM` newest mtime | 17:05:41 (pre-campaign) | 17:05:41 (unchanged; campaign ran 19:2x-21:04) |
-| `com.readm.host.json` | `677876B9...` | `677876B9...` (unchanged) |
-| `com.readm.host.firefox.json` | `206B35A3...` | `206B35A3...` (unchanged) |
+| `%LOCALAPPDATA%\Gannet` newest mtime | 17:05:41 (pre-campaign) | 17:05:41 (unchanged; campaign ran 19:2x-21:04) |
+| `com.gannet.host.json` | `677876B9...` | `677876B9...` (unchanged) |
+| `com.gannet.host.firefox.json` | `206B35A3...` | `206B35A3...` (unchanged) |
 | Real `Downloads` newest | 16:36:55 (user workbook) | unchanged |
-| `HKCU\...\Run\ReaDM` | installed production exe | unchanged |
+| `HKCU\...\Run\Gannet` | installed production exe | unchanged |
 | Fixture files inside prod profile | none | none |
-| ReaDM test processes | none running | none running |
+| Gannet test processes | none running | none running |
 
 Production engine, registry, autostart and browser manifests were never written by this campaign. Nothing was restored or rewritten (per instruction).
 
@@ -120,11 +120,11 @@ Production engine, registry, autostart and browser manifests were never written 
 
 ## 10. Confirmation: no fixes implemented during the campaign
 
-No product source file was modified. The only writes were to `docs/engineering/**` (registers, this handoff, evidence folder) and to **isolated test profiles** under `%TEMP%\ReaDM-TestRuns\` plus disposable fixture files under `%TEMP%\opencode\torrent-testing\`.
+No product source file was modified. The only writes were to `docs/engineering/**` (registers, this handoff, evidence folder) and to **isolated test profiles** under `%TEMP%\Gannet-TestRuns\` plus disposable fixture files under `%TEMP%\opencode\torrent-testing\`.
 
 ## 11. Confirmation: R-01 not actioned
 
-R-01 (unattributed external ReaDM process that rewrote `settings.json` / `store-audit.log` earlier on 2026-11-13) was **not** investigated, attributed, reproduced, or repaired. The pre-campaign prod mtimes (17:05:41) and the post-campaign mtimes (17:05:41) are identical, i.e. this campaign neither caused nor changed it.
+R-01 (unattributed external Gannet process that rewrote `settings.json` / `store-audit.log` earlier on 2026-11-13) was **not** investigated, attributed, reproduced, or repaired. The pre-campaign prod mtimes (17:05:41) and the post-campaign mtimes (17:05:41) are identical, i.e. this campaign neither caused nor changed it.
 
 ## 12. Confirmation: no installer rebuild, no git operations, no commits
 

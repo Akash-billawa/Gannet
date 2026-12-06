@@ -14,7 +14,7 @@ The resolver branched purely on `Content-Type: text/html` → `ResolveLandingAsy
 found no download anchors → `Failed`. A 403 was also mislabelled `AuthenticationRequired` ("Sign-in
 required"), which is wrong for a bot gate.
 
-## Fix (`src/ReaDM.Core/Engine/DownloadResolver.cs`)
+## Fix (`src/Gannet.Core/Engine/DownloadResolver.cs`)
 1. `IsChallengeResponse(response)` — detects `cf-mitigated: challenge` header.
 2. `LooksLikeAntiBotChallengeHtml(html)` — public static detector for interstitial markers
    ("Just a moment", `cf-challenge`, `challenges.cloudflare.com`, "Enable JavaScript and cookies",

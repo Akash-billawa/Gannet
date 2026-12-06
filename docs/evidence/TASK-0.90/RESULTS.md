@@ -19,7 +19,7 @@ Full table with file+line, confirmed shape and full 64-hex SHA256 per key file: 
 |---|---|---|
 | B1 | Legend F24 row / `PANEL-SCANNER` / namespace A | GO after AD-90-06 — title-anchored, new id, no rebind |
 | **B2** | **HoldReason.Scan exists in foundation** | **EXISTS (value 9 / 14 total) with vocabulary + classifier — NO production set/resume call site** (only a comment at `ScannerService.cs:69`). Recorded per Qwen §0; reviewer to judge §2.4 sufficiency |
-| B3 | Quarantine directory | GO — configurable; default `%LOCALAPPDATA%\ReaDM\Quarantine` via `ProfileRoot.Root/Quarantine`; created on demand |
+| B3 | Quarantine directory | GO — configurable; default `%LOCALAPPDATA%\Gannet\Quarantine` via `ProfileRoot.Root/Quarantine`; created on demand |
 | **B4** | **Windows Defender MpCmdRun.exe** | **PRESENT (4.18.25080.5, Qwen-reported); exit codes SPEC-SUPPLIED 0/2/other** — no repo exit-code documentation; OS-side version not independently re-verifiable from repo |
 | **B5** | **Custom scanner command / legacy AV** | GO after AD-90-04 — allowlist `{path}`/`{file}` + `ArgumentList`, no shell. Legacy AV scanner EXISTS (`DownloadModels.cs:302-304`, `MainWindow.RunAvScan`) and is **SUPERSEDED** (AD-90-05; `MainWindow.xaml.cs:3517-3520`); honest gap: no dedicated compat-mapping call site located |
 | B6 | Scan-result observability | GO — engine-actual exit code + stdout, labelled |
@@ -103,13 +103,13 @@ Abbreviations: **U** = `Task090ScannerTests.cs` (41 unit); **I** = `Task090Integ
 | R-90-54 | Scanner_JournalRedactionZeroHits | U:409 | unit | PASS |
 | R-90-55 | Scanner_Guards_At01GoldenMapsByteEqual | U:421 | wired-production | PASS |
 
-55/55 PASS. Count check: 41 unit + 14 integration; 0 missing / 0 duplicate; TRX `testName` prefix `ReaDM.Core.Tests.Scanner.*` = 55 (41 U + 14 I); name-set diff vs 0.89 = +55 / 0 removed.
+55/55 PASS. Count check: 41 unit + 14 integration; 0 missing / 0 duplicate; TRX `testName` prefix `Gannet.Core.Tests.Scanner.*` = 55 (41 U + 14 I); name-set diff vs 0.89 = +55 / 0 removed.
 
 ## §6 DP matrix (20 rows)
 
 Full tiers/reasons/artifacts in `build/dp-matrix.md`. Tally: **6 UI PASS** (DP-01..06, DeskPet foreground) · **5 REAL-ENGINE PENDING ENGINE PACKAGE** (DP-07..11; parent folds in `integration/Q90-engine-proofs.json`) · **9 API PASS** (DP-12..20, pins/stress/scan). Totals 6/5/9 = 20. DP-07 (GOV-83-03/G14) is the load-bearing wired-production item and remains pending runtime consolidation; source-level wiring is recorded.
 
-Test-mode trigger (detected in source, exact names disclosed): `--smoke-scanner-report <path>` (`App.xaml.cs:405`), `--smoke-scanner-scenario <scenario>` (`:406`, default `"threat"` at `:494`), `--smoke-scanner-exe <path>` (`:407`), `--smoke-scanner-quarantine <dir>` (`:408`), gated on both `--test-mode` and `ProfileRoot.TestModeEnabled` (`:184-188,491-495`); normal launches inert. Implementation `src/ReaDM.Shell/ScannerSmoke.cs:30-266`. The scanner command source is an INJECTED test-mode process; the process, exit code, Gate decision, opt-in and file MOVE are real. No real anti-virus engine is claimed.
+Test-mode trigger (detected in source, exact names disclosed): `--smoke-scanner-report <path>` (`App.xaml.cs:405`), `--smoke-scanner-scenario <scenario>` (`:406`, default `"threat"` at `:494`), `--smoke-scanner-exe <path>` (`:407`), `--smoke-scanner-quarantine <dir>` (`:408`), gated on both `--test-mode` and `ProfileRoot.TestModeEnabled` (`:184-188,491-495`); normal launches inert. Implementation `src/Gannet.Shell/ScannerSmoke.cs:30-266`. The scanner command source is an INJECTED test-mode process; the process, exit code, Gate decision, opt-in and file MOVE are real. No real anti-virus engine is claimed.
 
 ## §7 exchanges (2 required) — PENDING
 
@@ -144,7 +144,7 @@ TRX counters: Core `<Counters total="2429" executed="2429" passed="2429" failed=
 
 ## Environment
 
-Windows; TRX run user `ZERO_BOOK_13\Akash`, .NET 8 (`net8.0-windows`); bundled aria2 unchanged. Qwen-reported Windows Defender MpCmdRun.exe version 4.18.25080.5 (OS-side, not checked in). Disposable test profiles only (`--test-mode --test-profile`); production profile untouched. DeskPet foreground UI observation in a disposable profile from an alternate build output to avoid engine-run file locks (disclosed in `deskpet/UI-DP-OBSERVATIONS.md:3`). Engine smoke runs use the shipped `ReaDM.Shell.exe` with a real loopback torrent; the scanner command source is injected and labelled. No Git operations; production code unchanged by this evidence bundle.
+Windows; TRX run user `ZERO_BOOK_13\Akash`, .NET 8 (`net8.0-windows`); bundled aria2 unchanged. Qwen-reported Windows Defender MpCmdRun.exe version 4.18.25080.5 (OS-side, not checked in). Disposable test profiles only (`--test-mode --test-profile`); production profile untouched. DeskPet foreground UI observation in a disposable profile from an alternate build output to avoid engine-run file locks (disclosed in `deskpet/UI-DP-OBSERVATIONS.md:3`). Engine smoke runs use the shipped `Gannet.Shell.exe` with a real loopback torrent; the scanner command source is injected and labelled. No Git operations; production code unchanged by this evidence bundle.
 
 ## Ledger
 

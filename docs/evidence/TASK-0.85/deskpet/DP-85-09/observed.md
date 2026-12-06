@@ -11,11 +11,11 @@
 SHIPPED-app proof complete: real torrent produced 1 connections on the shipped engine with real low-quality narrow keys (numSeeders=0, uploadSpeed=0, downloadSpeed=110138); caps.computed bound balance.f4, caps.applied cause=resolver = 2, settings.global_applied read_back=2, engine -j 5->2, no per-torrent write. Disclosed: only balance.json CONFIG was seeded.
 
 ## measured
-- `shipped_executable`: C:\REA\ReaDM\src\ReaDM.Shell\bin\Release\net8.0-windows\ReaDM.Shell.exe
+- `shipped_executable`: C:\REA\Gannet\src\Gannet.Shell\bin\Release\net8.0-windows\Gannet.Shell.exe
 - `launched`: True
 - `process_id`: 7896
 - `cli`: --test-mode --test-profile <disposable> --smoke-url http://127.0.0.1:<port>/payload.torrent --smoke-dir <profile>/downloads --smoke-info
-- `disposable_profile`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ad8fd7b7b0aa4519b22733cddfc9fea6
+- `disposable_profile`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ad8fd7b7b0aa4519b22733cddfc9fea6
 - `torrent_sha256`: 5B72F55FBF04AE074612499E09A58323700CE036B7F011CA6561F4B28EDD3F6C
 - `torrent_web_seed`: http://127.0.0.1:39819/payload.bin
 - `torrent_tracker`: http://127.0.0.1:39819/announce

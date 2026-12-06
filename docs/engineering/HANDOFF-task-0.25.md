@@ -11,7 +11,7 @@ Clean-profile probe (TEST A) succeeds; the same infohash magnet refuses in the s
 ## 2. Exact reproduction sequence (minimal, fresh disposable profile)
 
 1. Fresh disposable profile; `--test-mode --test-profile <path>` (argvector verified).
-2. Add URL → private magnet `magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=readm-payload-small.bin&tr=http%3A%2F%2F127.0.0.1%3A18904%2Fannounce%3Fpasskey%3DSYNTHETIC-PASSKEY-D030-query-test` (private loopback fixture).
+2. Add URL → private magnet `magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=gannet-payload-small.bin&tr=http%3A%2F%2F127.0.0.1%3A18904%2Fannounce%3Fpasskey%3DSYNTHETIC-PASSKEY-D030-query-test` (private loopback fixture).
 3. Probe resolves (file list rendered; Start enables; `cache\metadata\<hash>.torrent` written, protected via D-029) — first probe only.
 4. Close/Reopen dialog (or press Refresh) → probe re-runs, reaches `complete`, then artifact identification fails on the pre-existing protected descriptor → `magnet · metadata unavailable · retry` + `no identifiable .torrent artifact`.
 5. Repeat forever in that profile: always the same refusal. Survives app restart.
@@ -20,7 +20,7 @@ Clean-profile probe (TEST A) succeeds; the same infohash magnet refuses in the s
 
 **Two-component defect:**
 - aria2's documented `--bt-save-metadata` does not overwrite an existing `<infohash>.torrent`, and the probe dir IS the shared protected-descriptor cache dir → no fresh artifact is ever produced on re-probes.
-- ReaDM's second-chance artifact identification (`MagnetMetadataProbe.PickCachedInfoHashArtifact`) does `TorrentPreview.Parse` on raw bytes — the D-029-protected `readm-descriptor-v1:` blob cannot parse → null → refusal. The authenticated decode path (`TorrentDescriptorStore.TryReadBytes`) is not used there.
+- Gannet's second-chance artifact identification (`MagnetMetadataProbe.PickCachedInfoHashArtifact`) does `TorrentPreview.Parse` on raw bytes — the D-029-protected `gannet-descriptor-v1:` blob cannot parse → null → refusal. The authenticated decode path (`TorrentDescriptorStore.TryReadBytes`) is not used there.
 
 Not a network failure, not a tracker problem (TEST E re-announces prove a full probe occurs), not a persisted GID (fresh engine per retry), not a wrong-`info_hash` (fixture-validated).
 
@@ -30,7 +30,7 @@ Not a network failure, not a tracker problem (TEST E re-announces prove a full p
 
 ## 5. Cache paths, artifact formats, hashes
 
-- Cache: `<profile>\cache\metadata\<infohash-hex>.torrent` (test run 9d9dadc8…, 765 bytes, DPAPI `readm-descriptor-v1:`, sha256 `318dc5ca03b7a64aaa0ef9fbfe5492f79289cee95e4832725e44b4ef7fa635c8`).
+- Cache: `<profile>\cache\metadata\<infohash-hex>.torrent` (test run 9d9dadc8…, 765 bytes, DPAPI `gannet-descriptor-v1:`, sha256 `318dc5ca03b7a64aaa0ef9fbfe5492f79289cee95e4832725e44b4ef7fa635c8`).
 - Journal sibling: `<profile>\journal\<id>.state.json.torrent` (957 bytes, protected).
 - Wrong-passkey contrast log: `tracker-auth.log` line `announce refused (missing or wrong passkey) from 127.0.0.1`.
 

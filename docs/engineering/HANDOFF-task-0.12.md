@@ -12,8 +12,8 @@ Objective: verify that private torrents remain private across metadata discovery
 **VERIFIED (2026-11-13).** The private flag (`info.private=i1e`) is honored end-to-end:
 
 - **Payload jobs** (direct `.torrent` and magnet) emit `enable-dht=false`, `enable-dht6=false`, `enable-peer-exchange=false`, `bt-enable-lpd=false` for private rows even when globally enabled (belt-and-braces over aria2's own private gating).
-- `bt-tracker` / `bt-exclude-tracker` are emitted ONLY by `TorrentOptionBuilder`, and ONLY inside the non-private branch (single emission gate). Private rows cannot receive ReaDM-injected trackers - from presets, bulk edits, global settings, or per-torrent state.
-- **Magnet probe** carries no ReaDM trackers and, after this task, follows the operator's global discovery switches (see section 5 and D-021-class gap note in section 5).
+- `bt-tracker` / `bt-exclude-tracker` are emitted ONLY by `TorrentOptionBuilder`, and ONLY inside the non-private branch (single emission gate). Private rows cannot receive Gannet-injected trackers - from presets, bulk edits, global settings, or per-torrent state.
+- **Magnet probe** carries no Gannet trackers and, after this task, follows the operator's global discovery switches (see section 5 and D-021-class gap note in section 5).
 - The File Info dialog shows an amber **"Private torrent. DHT / PEX / LPD are disabled; trackers come only from this link."** notice for both flows.
 - Private `.torrent` and private magnet flows completed payload downloads through the loopback tracker, payload SHA-256 == fixture source, downloads roots clean, private row restored after hard kill with the private flag intact.
 
@@ -23,15 +23,15 @@ Objective: verify that private torrents remain private across metadata discovery
 
 Source (all uncommitted, nothing committed):
 
-- `src/ReaDM.Core/Engine/TorrentOptionBuilder.cs` - private rows now also force `enable-dht=false`, `enable-dht6=false`, `enable-peer-exchange=false`, `bt-enable-lpd=false` (previously DHT/PEX/LPD indexes were emitted per settings even for private rows).
-- `src/ReaDM.Core/Engine/DownloadResolver.cs` - `DownloadResolution` record gains `IsPrivateTorrent` (bool, default false); `WithTorrentMetadataAsync` threads it from `TorrentPreview.Parse(...).Private` for direct `.torrent` resolutions; both call-sites (Direct + LandingResolved) pass it through named args.
-- `src/ReaDM.Core/Engine/MagnetMetadataProbe.cs` - new `BuildEngineProbeOptions(cacheDir, settings?)`; `ScanWithEngineAsync` accepts `TorrentSettings?` and uses it (probe DHT/PEX/LPD now follow global switches; previously unconditioned aria2 defaults); `ScanAsync` accepts `TorrentSettings?` and appends the matching CLI flags; no tracker keys of any kind are emitted by the probe.
-- `src/ReaDM.Shell/FileInfoDialog.xaml` - new `TorrentPrivateNote` (direct .torrent picker) and `MagnetPrivateNote` (magnet files panel) amber notices, both `Visibility=Collapsed` by default.
-- `src/ReaDM.Shell/FileInfoDialog.xaml.cs` - `_magnetIsPrivate` now set by the direct `.torrent` resolution path (`resolution.IsPrivateTorrent`) in addition to the magnet preview path; new `SyncPrivateNotes()` helper (wired into resolution, magnet reset/timeout paths, `RefreshDeleteUnselectedState`, end of `SyncTorrentMode`); `ProbeMagnetMetadataAsync` passes `_settings.Torrents` to `ScanWithEngineAsync`.
-- `src/ReaDM.Shell/SettingsDialog.xaml` - new helper text beside the DHT/PEX/LPD switches ("During a magnet probe, DHT, PEX and LPD follow these switches; the probe carries only magnet-provided trackers and no ReaDM fallback trackers.").
-- `src/ReaDM.Core.Tests/TorrentOptionBuilderTests.cs` - 2 new tests (`PrivateTorrentSuppressesDhtPerSettingsEvenUnderGlobalDht`, `PublicTorrentRetainsDhtPerSettings`).
-- `src/ReaDM.Core.Tests/TorrentGoldenOptionMapTests.cs` - `Golden_PrivateTorrent_MatchesCapturedBaseline` updated to `enable-dht=false`/`enable-dht6=false`/`enable-peer-exchange=false`.
-- `src/ReaDM.Core.Tests/MagnetProbeOptionTests.cs` - NEW (4 tests: defaults only, global discovery switches followed, no trackers/credentials ever, probe stays bt-metadata-only).
+- `src/Gannet.Core/Engine/TorrentOptionBuilder.cs` - private rows now also force `enable-dht=false`, `enable-dht6=false`, `enable-peer-exchange=false`, `bt-enable-lpd=false` (previously DHT/PEX/LPD indexes were emitted per settings even for private rows).
+- `src/Gannet.Core/Engine/DownloadResolver.cs` - `DownloadResolution` record gains `IsPrivateTorrent` (bool, default false); `WithTorrentMetadataAsync` threads it from `TorrentPreview.Parse(...).Private` for direct `.torrent` resolutions; both call-sites (Direct + LandingResolved) pass it through named args.
+- `src/Gannet.Core/Engine/MagnetMetadataProbe.cs` - new `BuildEngineProbeOptions(cacheDir, settings?)`; `ScanWithEngineAsync` accepts `TorrentSettings?` and uses it (probe DHT/PEX/LPD now follow global switches; previously unconditioned aria2 defaults); `ScanAsync` accepts `TorrentSettings?` and appends the matching CLI flags; no tracker keys of any kind are emitted by the probe.
+- `src/Gannet.Shell/FileInfoDialog.xaml` - new `TorrentPrivateNote` (direct .torrent picker) and `MagnetPrivateNote` (magnet files panel) amber notices, both `Visibility=Collapsed` by default.
+- `src/Gannet.Shell/FileInfoDialog.xaml.cs` - `_magnetIsPrivate` now set by the direct `.torrent` resolution path (`resolution.IsPrivateTorrent`) in addition to the magnet preview path; new `SyncPrivateNotes()` helper (wired into resolution, magnet reset/timeout paths, `RefreshDeleteUnselectedState`, end of `SyncTorrentMode`); `ProbeMagnetMetadataAsync` passes `_settings.Torrents` to `ScanWithEngineAsync`.
+- `src/Gannet.Shell/SettingsDialog.xaml` - new helper text beside the DHT/PEX/LPD switches ("During a magnet probe, DHT, PEX and LPD follow these switches; the probe carries only magnet-provided trackers and no Gannet fallback trackers.").
+- `src/Gannet.Core.Tests/TorrentOptionBuilderTests.cs` - 2 new tests (`PrivateTorrentSuppressesDhtPerSettingsEvenUnderGlobalDht`, `PublicTorrentRetainsDhtPerSettings`).
+- `src/Gannet.Core.Tests/TorrentGoldenOptionMapTests.cs` - `Golden_PrivateTorrent_MatchesCapturedBaseline` updated to `enable-dht=false`/`enable-dht6=false`/`enable-peer-exchange=false`.
+- `src/Gannet.Core.Tests/MagnetProbeOptionTests.cs` - NEW (4 tests: defaults only, global discovery switches followed, no trackers/credentials ever, probe stays bt-metadata-only).
 
 Docs updated: `SECURITY-REGISTER.md` (S-005 -> VERIFIED), `ROADMAP.md`, `TEST-RESULTS.md`, `TEST-ISOLATION.md`, `REQUIREMENTS-TRACEABILITY.md`, `RELEASE-CHECKLIST.md`.
 
@@ -39,25 +39,25 @@ Inspected but intentionally NOT changed: `TorrentPreview.cs` (private parse alre
 
 ## 3. Private `.torrent` evidence (isolated profile P1, `eec42f49688b3430fe8e69bbbc0a0b3d`)
 
-P1 profile: sentinel valid, `settings.json` with `FallbackTrackers=udp://readm-fallback-1.invalid/announce,udp://readm-fallback-2.invalid:2000/announce` + `ExcludedTrackers=udp://readm-excluded-blocked.invalid/announce`. Launch `ReaDM.Shell.exe --test-mode --test-profile <P1>`.
+P1 profile: sentinel valid, `settings.json` with `FallbackTrackers=udp://gannet-fallback-1.invalid/announce,udp://gannet-fallback-2.invalid:2000/announce` + `ExcludedTrackers=udp://gannet-excluded-blocked.invalid/announce`. Launch `Gannet.Shell.exe --test-mode --test-profile <P1>`.
 
-Flow: Add URL -> `http://127.0.0.1:41802/readm-test-private.torrent` -> dialog shows payload row "readm-payload-small.bin - 64.0 KB - 1 file", amber notice "Private torrent notice" (automationId `TorrentPrivateNote`) -> Start Download -> completes.
+Flow: Add URL -> `http://127.0.0.1:41802/gannet-test-private.torrent` -> dialog shows payload row "gannet-payload-small.bin - 64.0 KB - 1 file", amber notice "Private torrent notice" (automationId `TorrentPrivateNote`) -> Start Download -> completes.
 
 Verified:
 - Private notice visible (UIA match + `p1-private-torrent.png` screenshot).
 - `IsPrivateTorrent=true` flows through `DownloadResolution` into the payload job's option map (emission gate).
-- Payload SHA-256 `AA3019A6A8E779A939BB17DC47F8AC3BDB6DA4DAD7AD95A26EFF9A6487D431CD` == fixture source (`seeder-data\private\readm-payload-small.bin`).
-- `downloads\` holds only `Torrents\readm-payload-small.bin`; **no `.torrent` sidecar**, none in destination directories anywhere in the profile.
+- Payload SHA-256 `AA3019A6A8E779A939BB17DC47F8AC3BDB6DA4DAD7AD95A26EFF9A6487D431CD` == fixture source (`seeder-data\private\gannet-payload-small.bin`).
+- `downloads\` holds only `Torrents\gannet-payload-small.bin`; **no `.torrent` sidecar**, none in destination directories anywhere in the profile.
 - Private seeder announced to the payload via the loopback tracker only.
 
 ## 4. Private magnet evidence (isolated profiles P2 `6f94561345f4a9a04204ac5723ad9070`, P2b `3f594c5517352fe4d2c2d4b1678f3345`)
 
-Fixture magnet (private, dn=readm-test-private):
-`magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=readm-test-private&tr=http%3A%2F%2F127.0.0.1%3A18999%2Fannounce`
+Fixture magnet (private, dn=gannet-test-private):
+`magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=gannet-test-private&tr=http%3A%2F%2F127.0.0.1%3A18999%2Fannounce`
 
 **Metadata probe phase (both P2 and P2b):**
 - Engine-backed probe issued via shared `Aria2Engine` with ONLY: `bt-metadata-only=true`, `bt-save-metadata=true`, `dir=<profile metadata root>`, `seed-time=0`, `summary-interval=1`, `console-log-level=warn`, plus (this task) `enable-dht/dht6`, `enable-peer-exchange`, `bt-enable-lpd` mapped to the operator's global switches.
-- **No ReaDM fallback/excluded trackers in the probe, ever** (unit-enforced; fallback/excluded exist in profile settings and would have been emittable under the pre-fix code for payload jobs - but probe code never read them).
+- **No Gannet fallback/excluded trackers in the probe, ever** (unit-enforced; fallback/excluded exist in profile settings and would have been emittable under the pre-fix code for payload jobs - but probe code never read them).
 - Probe does NOT assume the private flag before metadata arrives (it cannot; it has no `private` input).
 - DHT/PEX/LPD during the probe follow the global switches as specified (unit-proven, see tests); before this fix the probe ignored the switches entirely (aria2 defaults, DHT ON).
 - UI honestly presents the probe phase; after metadata arrives the dialog becomes the private file list with the amber notice.
@@ -67,7 +67,7 @@ Fixture magnet (private, dn=readm-test-private):
 - After Start: payload job option map suppresses DHT/PEX/LPD (belt-and-braces) and carries **no** `bt-tracker`/`bt-exclude-tracker` (emission gate).
 - Largest file pre-selected; explicit Start only (no auto-start in these profiles).
 - P2 (defaults ON): "Private torrent notice" matched by UIA wait; payload completes; SHA-256 == fixture (`AA3019A6...`).
-- P2b (all discovery switches globally OFF): fresh profile; probe resolved metadata exclusively from the magnet's own HTTP tracker announce log; notice shown; payload completes; SHA-256 == fixture; downloads root holds only `Other\readm-payload-small.bin`; journal-sibling descriptor `journal\1f4df858...state.json.torrent` written (journal-sibling D-001 primitive) with identical `7:privatei1e` bytes.
+- P2b (all discovery switches globally OFF): fresh profile; probe resolved metadata exclusively from the magnet's own HTTP tracker announce log; notice shown; payload completes; SHA-256 == fixture; downloads root holds only `Other\gannet-payload-small.bin`; journal-sibling descriptor `journal\1f4df858...state.json.torrent` written (journal-sibling D-001 primitive) with identical `7:privatei1e` bytes.
 - Hard kill (forced Stop-Process) of P2b app mid-session; relaunch; private row re-listed in library (state Completed); `downloads.json` retains `IsPrivateTorrent=true`, `TorrentInfoHash=dd3e2370...`, `StreamType=torrent`, `State=3` (Completed). `p2b-pre-kill.png` / `p2b-restored.png`.
 - Note: magnet metadata cache (`cache\metadata\<infohash>.torrent`) is the designed restore primitive, not a leak - it carries the magnet's own metadata only, never payload bytes, and lives under the profile root.
 
@@ -115,7 +115,7 @@ Actual RPC job options are not committed anywhere by design; maps above are the 
 - Local tracker log (`torrent-testing\logs\tracker.log`) shows announce traffic today ONLY for `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435` (event=started left=65536 at probe-completion boundary, left=0 announces, stop) and the unrelated `5ac76ae2...` multi fixture.
 - Fallback/excluded trackers use `.invalid` names - unresolvable; and, for private rows, are never emitted anyway.
 - Probe traffic: magnet's own HTTP tracker at 127.0.0.1:18999 only.
-- Isolated seeders: aria2 `publish_out\aria2c.exe` seeding local fixture dirs (anonymous BitTorrent); private seeder on the private fixture `readm-test-private`, public single seeder on `readm-test-single` (served control payload).
+- Isolated seeders: aria2 `publish_out\aria2c.exe` seeding local fixture dirs (anonymous BitTorrent); private seeder on the private fixture `gannet-test-private`, public single seeder on `gannet-test-single` (served control payload).
 - **NOT VERIFIED (honest):** DHT/PEX/LPD packet observation. No capture tooling on loopback was used or installed (task forbids host firewall changes; sniffing would not distinguish private vs public behavior anyway without a baseline). The probe-follows-switches and payload suppression claims rest on the option map, probe args, and unit/golden tests in combination - not on wire capture.
 - Public `.torrent` row (P3) announced through the same local tracker (control flow passes).
 
@@ -138,13 +138,13 @@ Actual RPC job options are not committed anywhere by design; maps above are the 
 
 ## 9. Isolation and production-integrity checks
 
-- Test launches: exclusively `--test-mode --test-profile %TEMP%\ReaDM-TestRuns\<run-id>`; sentinel-verified by app (P1/P2/P2b/P3 accepted; no prod-profile args used at any point).
-- `%LOCALAPPDATA%\ReaDM` newest mtime 17:05:41 (settings.json/store-audit.log/cli-errors.log) — predates this task's first launch (18:25+); contents of those files correspond to pre-task external attribution (R-01, unchanged, not regressed by this task).
-- Browser native-messaging manifests (`com.readm.host.json`, `com.readm.host.firefox.json`): mtime 13:33:44 — predates task; unchanged.
+- Test launches: exclusively `--test-mode --test-profile %TEMP%\Gannet-TestRuns\<run-id>`; sentinel-verified by app (P1/P2/P2b/P3 accepted; no prod-profile args used at any point).
+- `%LOCALAPPDATA%\Gannet` newest mtime 17:05:41 (settings.json/store-audit.log/cli-errors.log) — predates this task's first launch (18:25+); contents of those files correspond to pre-task external attribution (R-01, unchanged, not regressed by this task).
+- Browser native-messaging manifests (`com.gannet.host.json`, `com.gannet.host.firefox.json`): mtime 13:33:44 — predates task; unchanged.
 - Real Downloads: newest file 2026-11-13 16:36 (user workbook; unrelated) — unchanged.
 - Registry/autostart/ Run key: no writes performed by this task.
-- Production engine `Local\Programs\ReaDM\app\aria2c.exe` pid 21064 untouched; no stray fixture files anywhere under prod roots (verified by recursive name search: none).
-- All test windows closed gracefully; **no test ReaDM.Shell.exe processes remain**; loopback fixture processes (python HTTP fixture, aria2 seeders, tracker) intentionally left running for subsequent tasks.
+- Production engine `Local\Programs\Gannet\app\aria2c.exe` pid 21064 untouched; no stray fixture files anywhere under prod roots (verified by recursive name search: none).
+- All test windows closed gracefully; **no test Gannet.Shell.exe processes remain**; loopback fixture processes (python HTTP fixture, aria2 seeders, tracker) intentionally left running for subsequent tasks.
 
 ## 10. Register / roadmap status
 

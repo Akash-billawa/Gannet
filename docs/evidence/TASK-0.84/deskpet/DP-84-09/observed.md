@@ -12,11 +12,11 @@
 SHIPPED-app proof complete: real torrent produced 1 connections on the shipped engine; all three journal/RPC evidence classes (a) caps.computed binding, (b) caps.applied cause=resolver, (c) engine read-back=2 were captured from the SHIPPED app's own journal/engine. Disclosed: watchdog config (budget/dwell) is pre-seeded test setup; connections and engine state are real.
 
 ## measured
-- `shipped_executable`: C:\REA\ReaDM\src\ReaDM.Shell\bin\Release\net8.0-windows\ReaDM.Shell.exe
+- `shipped_executable`: C:\REA\Gannet\src\Gannet.Shell\bin\Release\net8.0-windows\Gannet.Shell.exe
 - `launched`: True
 - `process_id`: 44812
 - `cli`: --test-mode --test-profile <disposable> --smoke-url http://127.0.0.1:<port>/payload.torrent --smoke-dir <profile>/downloads --smoke-info
-- `disposable_profile`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\c43cc4977dba4dc396e17f62d372680c
+- `disposable_profile`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\c43cc4977dba4dc396e17f62d372680c
 - `torrent_sha256`: 230B5BB4228FD6B33883DA1558495B422F98EFCA51FEFFA9C149C7DCBBA2D8BF
 - `torrent_web_seed`: http://127.0.0.1:39645/payload.bin
 - `torrent_tracker`: http://127.0.0.1:39645/announce

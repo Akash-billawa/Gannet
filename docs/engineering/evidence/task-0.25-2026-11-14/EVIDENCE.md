@@ -1,7 +1,7 @@
 # TASK 0.25 — Magnet Probe / Protected Descriptor Cache Collision — Investigation Evidence (2026-11-14)
 
 Executor: OpenCode — **Investigation only. No source-code modifications were made. No protected descriptors were deleted, modified or replaced. No production profile was touched. No installer rebuild. No Git operations.**
-Environment: disposable sentinel profiles under `%LOCALAPPDATA%\Temp\ReaDM-TestRuns\<run-id>`, synthetic loopback fixtures only (private passkey tracker `local_tracker_auth.py` at 127.0.0.1:18904, anonymous tracker at 18999), private fixture `readm-d030-verify-query.torrent` (infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`, payload SHA-256 `AA3019A6…`), seeder `publish_out\aria2c.exe` (integrity-verified payload).
+Environment: disposable sentinel profiles under `%LOCALAPPDATA%\Temp\Gannet-TestRuns\<run-id>`, synthetic loopback fixtures only (private passkey tracker `local_tracker_auth.py` at 127.0.0.1:18904, anonymous tracker at 18999), private fixture `gannet-d030-verify-query.torrent` (infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`, payload SHA-256 `AA3019A6…`), seeder `publish_out\aria2c.exe` (integrity-verified payload).
 
 ## PHASE 1 — Source investigation (read-only)
 
@@ -11,32 +11,32 @@ The authoritative register was searched for coverage of this behaviour: D-001 (r
 
 ### Source lifecycle (files/methods/paths)
 
-1. `.torrent` entries: file-URL / direct HTTP fetch into a row; descriptor bytes stored in `journal/<id>.state.json.torrent` via `TorrentDescriptorStore.Write(journalPath, bytes)` → DPAPI-protected (`readm-descriptor-v1:`). `TryReadMagnetMetadata` (DownloadManager.cs) reads the sibling first, then `<cache>/<infohash>.torrent` via transparent protected/plaintext decode.
-2. `cache\metadata` population: **only** the magnet probe writes here. `MagnetMetadataProbe.ScanWithEngineAsync` → `SharedAria2Engine.GetProbeEngineAsync` (ephemeral aria2c, no session persistence) → `AddUriAsync(magnet, BuildEngineProbeOptions(cacheDir, settings))` with `bt-metadata-only=true`, `bt-save-metadata=true`, `dir=<cache metadata dir>`. aria2 downloads only the info-dictionary, saves `<infohash>.torrent`, job reaches `complete` (ReaDM polls `TellStatusAsync`).
+1. `.torrent` entries: file-URL / direct HTTP fetch into a row; descriptor bytes stored in `journal/<id>.state.json.torrent` via `TorrentDescriptorStore.Write(journalPath, bytes)` → DPAPI-protected (`gannet-descriptor-v1:`). `TryReadMagnetMetadata` (DownloadManager.cs) reads the sibling first, then `<cache>/<infohash>.torrent` via transparent protected/plaintext decode.
+2. `cache\metadata` population: **only** the magnet probe writes here. `MagnetMetadataProbe.ScanWithEngineAsync` → `SharedAria2Engine.GetProbeEngineAsync` (ephemeral aria2c, no session persistence) → `AddUriAsync(magnet, BuildEngineProbeOptions(cacheDir, settings))` with `bt-metadata-only=true`, `bt-save-metadata=true`, `dir=<cache metadata dir>`. aria2 downloads only the info-dictionary, saves `<infohash>.torrent`, job reaches `complete` (Gannet polls `TellStatusAsync`).
 3. Re-protection: on success the artifact is read and re-protected in place via `TorrentDescriptorStore.WriteAbsolute(artifact, data)` — **the same path aria2 would write next time**. Additionally, `DownloadModels` startup runs `TorrentDescriptorStore.MigratePlaintext(MetaDataCacheDirectory)` which re-protects any stray plaintext there.
-4. Artifact identification: `PickMetadataArtifact(cache, before)` returns only files that are **new** or whose mtime advanced — a pre-existing protected descriptor is never "fresh". `PickCachedInfoHashArtifact(cache, magnet)` — second chance: requires `TorrentPreview.Parse(rawBytes)` on the file — an **encrypted `readm-descriptor-v1:` blob is not bencode and fails parse** → returns null. Result: "Magnet metadata probe completed but produced no identifiable .torrent artifact (refusing to guess between cached torrents)." (MagnetMetadataProbe.cs ~L264–270). The refusal is enforced deterministically, **after** a completed probe.
+4. Artifact identification: `PickMetadataArtifact(cache, before)` returns only files that are **new** or whose mtime advanced — a pre-existing protected descriptor is never "fresh". `PickCachedInfoHashArtifact(cache, magnet)` — second chance: requires `TorrentPreview.Parse(rawBytes)` on the file — an **encrypted `gannet-descriptor-v1:` blob is not bencode and fails parse** → returns null. Result: "Magnet metadata probe completed but produced no identifiable .torrent artifact (refusing to guess between cached torrents)." (MagnetMetadataProbe.cs ~L264–270). The refusal is enforced deterministically, **after** a completed probe.
 5. Journaled magnet jobs: `TorrentRecoveryService.cs` references the same cache path for reattachment decoding (decoded transparently via `TorrentDescriptorStore`), but that path was not implicated in the probe refusal (jobs do not consult the cache for metadata when a journal sibling or the row itself carries it).
 
 ### aria2 behaviour (bundled 1.37.0)
 
 - `--bt-save-metadata` (docs): "Save metadata as .torrent file … **If the same file already exists, metadata is not saved.**" — i.e. once `<infohash>.torrent` exists in the probe dir, aria2 never refreshes it.
-- `--bt-load-saved-metadata` (default false): ReaDM does **not** set it — aria2 fetches from the swarm, and saves metadata only when the file does not exist.
-- ReaDM probe options (engine-backed): `bt-metadata-only=true`, `bt-save-metadata=true`, `dir=<cache metadata dir>`, `seed-time=0`, `summary-interval=1`, `console-log-level=warn`, DHT/PEX/LPD per settings (or aria2 defaults). No per-download overrides for the above three. No `rpc-save-upload-metadata` (irrelevant for `addUri`). CLI path (`ScanAsync`) uses `--dir`=fresh temp dir — **this path never collides**; the engine-backed path does.
+- `--bt-load-saved-metadata` (default false): Gannet does **not** set it — aria2 fetches from the swarm, and saves metadata only when the file does not exist.
+- Gannet probe options (engine-backed): `bt-metadata-only=true`, `bt-save-metadata=true`, `dir=<cache metadata dir>`, `seed-time=0`, `summary-interval=1`, `console-log-level=warn`, DHT/PEX/LPD per settings (or aria2 defaults). No per-download overrides for the above three. No `rpc-save-upload-metadata` (irrelevant for `addUri`). CLI path (`ScanAsync`) uses `--dir`=fresh temp dir — **this path never collides**; the engine-backed path does.
 
 ## PHASE 3 — Controlled reproduction matrix
 
 ### TEST A — Clean profile (`9d9dadc89e551f87ae60769c2f2c3e11`)
 
 1. Baseline: `cache\metadata` empty; launch with `--test-mode --test-profile` (argvector verified).
-2. Add URL → magnet `magnet:?xt=urn:btih:dd3e2370…&dn=readm-payload-small.bin&tr=http%3A%2F%2F127.0.0.1%3A18904%2Fannounce%3Fpasskey%3DSYNTHETIC-PASSKEY-D030-query-test`.
-3. Probe: after one network re-poll (first attempt timed out at 120 s — tracker was down; restarted 18904), refresh → resolved in <60 s: `magnet · 64.0 KB · aria2c`, file list (`readm-payload-small.bin`) rendered, `Magnet link` / `1 file · 64.0 KB · largest selected`, Start/Add Later enabled, private notice shown.
-4. Artifact: `cache\metadata\dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435.torrent` created, 765 bytes, `readm-descriptor-v1:`-protected, sha256 `318dc5ca03b7a64aaa0ef9fbfe5492f79289cee95e4832725e44b4ef7fa635c8`.
+2. Add URL → magnet `magnet:?xt=urn:btih:dd3e2370…&dn=gannet-payload-small.bin&tr=http%3A%2F%2F127.0.0.1%3A18904%2Fannounce%3Fpasskey%3DSYNTHETIC-PASSKEY-D030-query-test`.
+3. Probe: after one network re-poll (first attempt timed out at 120 s — tracker was down; restarted 18904), refresh → resolved in <60 s: `magnet · 64.0 KB · aria2c`, file list (`gannet-payload-small.bin`) rendered, `Magnet link` / `1 file · 64.0 KB · largest selected`, Start/Add Later enabled, private notice shown.
+4. Artifact: `cache\metadata\dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435.torrent` created, 765 bytes, `gannet-descriptor-v1:`-protected, sha256 `318dc5ca03b7a64aaa0ef9fbfe5492f79289cee95e4832725e44b4ef7fa635c8`.
 
 ### TEST B — Descriptor first (`1016b3a499affb597b6ddd33a8046e7d`)
 
-1. Baseline empty. Direct `.torrent` add of `readm-d030-verify-query.torrent` via `http://127.0.0.1:18908/…` → row **Completed** (state 3, gid d869129581567ef4, payload 64 KiB), journal sibling `journal/*.state.json.torrent` written (protected).
+1. Baseline empty. Direct `.torrent` add of `gannet-d030-verify-query.torrent` via `http://127.0.0.1:18908/…` → row **Completed** (state 3, gid d869129581567ef4, payload 64 KiB), journal sibling `journal/*.state.json.torrent` written (protected).
 2. `cache\metadata` remains **EMPTY** — the direct-add path never writes it.
-3. Add the magnet for the **same infohash** → probe resolved in ~2.3 s; dialog blocked by the D-024 duplicate rule with the exact diagnostic `Duplicate torrent: readm-payload-small.bin is already in the list (Completed).` (screenshot `task025-TESTB-duplicate.png`). **Descriptor-first via the `.torrent` path does NOT collision with the magnet probe cache.**
+3. Add the magnet for the **same infohash** → probe resolved in ~2.3 s; dialog blocked by the D-024 duplicate rule with the exact diagnostic `Duplicate torrent: gannet-payload-small.bin is already in the list (Completed).` (screenshot `task025-TESTB-duplicate.png`). **Descriptor-first via the `.torrent` path does NOT collision with the magnet probe cache.**
 
 ### TEST C — Magnet first, probe again (same profile as A)
 
@@ -70,7 +70,7 @@ The authoritative register was searched for coverage of this behaviour: D-001 (r
 **A different mechanism than all 1–7 hypotheses alone — it is a two-component defect:**
 
 1. **Missing namespace separation / filename collision:** the magnet probe writes/expects a plain artifact at `cache\metadata\<infohash>.torrent` — the exact path reserved for the D-029 protected descriptor. aria2 does not overwrite it (documented `bt-save-metadata` behaviour), so the probe fetches metadata successfully yet **never produces a new artifact file**.
-2. **Protected descriptor mistaken for a plain .torrent:** ReaDM's second-chance artifact identification (`PickCachedInfoHashArtifact`) runs `TorrentPreview.Parse` on raw bytes — an encrypted `readm-descriptor-v1:` blob fails to parse → null → refusal. The authenticated decode path (`TorrentDescriptorStore.TryReadBytes`, which validates + checks infohash) is not used there.
+2. **Protected descriptor mistaken for a plain .torrent:** Gannet's second-chance artifact identification (`PickCachedInfoHashArtifact`) runs `TorrentPreview.Parse` on raw bytes — an encrypted `gannet-descriptor-v1:` blob fails to parse → null → refusal. The authenticated decode path (`TorrentDescriptorStore.TryReadBytes`, which validates + checks infohash) is not used there.
 
 Support for each register-numbered explanation:
 1. Physical filename collision — **CONFIRMED** (aria2 will not overwrite; artifact never appears).
@@ -93,5 +93,5 @@ Support for each register-numbered explanation:
 
 - Refusal screenshots: `task025-TESTC-refusal.png` (magnet metadata unavailable state), `task025-TESTB-duplicate.png` (descriptor-first duplicate block — D-024 working), `task025-probe-state.png` (clean-profile resolved state).
 - Test profiles (all disposable): A/C/D/E `9d9dadc89e551f87ae60769c2f2c3e11`, B `1016b3a499affb597b6ddd33a8046e7d`, G `7eb4d96cd4054f9c064d33ccd2abc0a0` — sentinel-only, nothing written to production.
-- Production `%LOCALAPPDATA%\ReaDM`: **no `cache\metadata` directory exists** — the defect does NOT affect the user's live profile today; it activates per-infohash per-profile on first successful magnet probe.
-- The synthetic fixtures used (`readm-d030-verify-query.torrent`) are synthetic loopback fixtures; no production data involved.
+- Production `%LOCALAPPDATA%\Gannet`: **no `cache\metadata` directory exists** — the defect does NOT affect the user's live profile today; it activates per-infohash per-profile on first successful magnet probe.
+- The synthetic fixtures used (`gannet-d030-verify-query.torrent`) are synthetic loopback fixtures; no production data involved.

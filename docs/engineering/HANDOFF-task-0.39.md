@@ -2,7 +2,7 @@
 
 Date: 2026-11-15 - Executor: OpenCode - Status: implementation + live verification complete; **awaiting Gemini re-acceptance. Release NOT GO.**
 
-Restrictions honored: disposable profiles only; all launches `--test-mode --test-profile`; no production-profile launch or write; no Git operations; no installer rebuild; orphan aria2 PIDs 21064/28728/23384 alive and untouched; installer untouched (`dist\SetupReaDM.exe` STALE, never run; no sandbox wrote `%LOCALAPPDATA%` by construction). Production spot-check: **13/17 byte-identical** vs `task023-prod-baseline.json`; 4 user-launch files unchanged since 2026-11-14 21:49–22:10 with zero task-0.39 markers; sentinels NONE; fixture-infohash/passkey hits 0. Suite **931/931** (Release net8.0); build **0 warnings / 0 errors** (Shell + Core + Installer).
+Restrictions honored: disposable profiles only; all launches `--test-mode --test-profile`; no production-profile launch or write; no Git operations; no installer rebuild; orphan aria2 PIDs 21064/28728/23384 alive and untouched; installer untouched (`dist\SetupGannet.exe` STALE, never run; no sandbox wrote `%LOCALAPPDATA%` by construction). Production spot-check: **13/17 byte-identical** vs `task023-prod-baseline.json`; 4 user-launch files unchanged since 2026-11-14 21:49–22:10 with zero task-0.39 markers; sentinels NONE; fixture-infohash/passkey hits 0. Suite **931/931** (Release net8.0); build **0 warnings / 0 errors** (Shell + Core + Installer).
 
 Requirement (Gemini Architectural Roadmap, TASK 0.39): (1) Diagnose & fix D-045 (duplicate "Download Complete" dialogs across restart). (2) Close D-004 honestly in `docs/evidence/torrent-v1/implementation-pass-16.md` (dated 2026-11-15, not backdated). (3) Verify AT-01 against a sandboxed installer surface via non-breaking `InstallOptions` overloads; no registry/shortcuts/process-kill; nothing written into production.
 
@@ -23,10 +23,10 @@ Requirement (Gemini Architectural Roadmap, TASK 0.39): (1) Diagnose & fix D-045 
 Existing pass files audited (`docs/evidence/torrent-v1/implementation-pass-*.md`, dated 2026-11-12). **`implementation-pass-16.md` authored 2026-11-15** — explicitly dated, explicitly scoped as the verification-and-release-gate campaign record; documents the AT-01..AT-15 matrix after 0.38/0.39, and — on its face — the residual gates (AT-15 v1.1 not started; AT-01 production install NOT EXECUTED). Not backdated; not a scope expansion. DEFECT-REGISTER: **D-004 → VERIFIED (TASK 0.39)**.
 
 ### Phase 3 - AT-01 sandboxed InstallerOps verification (zero production impact)
-- `src\ReaDM.Installer\InstallerOps.cs`: additive `InstallOptions(InstallRoot, DataRoot, SkipProcessKill, SkipShellIntegration, ExtensionIds)` — production paths unchanged when options is null; `Install()` / `VerifyInstall()` gained the overloads; shortcut/registry/Run key/uninstall writes are executed only when integration is not skipped (production unaffected).
-- `src\ReaDM.Installer\App.xaml.cs`: `--sandbox-root <dir>` couples the existing `--smoke-install` harness to a disposable root (`<sandbox>\install`, `<sandbox>\data`).
-- **Sandbox run report** (`evidence/task-0.39-2026-11-15/sandbox-install-report.txt`): all 12 checks PASS/PASS-SKIP — app+host deployed, `com.readm.host.json` valid (name `com.readm.host`, `path` = disposable host, allowed_origins `[chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/]`), no registry/shortcut/process side effects (PASS-SKIP lines by construction). Exit code 0.
-- **Boot proof**: sandbox-installed `install\app\ReaDM.Shell.exe` launched with `--test-mode --test-profile <disposable 0.39 profile>` — clean boot, main window, clean close. Screenshot non-blank (`readm-0.39-sandbox-installed.png`).
+- `src\Gannet.Installer\InstallerOps.cs`: additive `InstallOptions(InstallRoot, DataRoot, SkipProcessKill, SkipShellIntegration, ExtensionIds)` — production paths unchanged when options is null; `Install()` / `VerifyInstall()` gained the overloads; shortcut/registry/Run key/uninstall writes are executed only when integration is not skipped (production unaffected).
+- `src\Gannet.Installer\App.xaml.cs`: `--sandbox-root <dir>` couples the existing `--smoke-install` harness to a disposable root (`<sandbox>\install`, `<sandbox>\data`).
+- **Sandbox run report** (`evidence/task-0.39-2026-11-15/sandbox-install-report.txt`): all 12 checks PASS/PASS-SKIP — app+host deployed, `com.gannet.host.json` valid (name `com.gannet.host`, `path` = disposable host, allowed_origins `[chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/]`), no registry/shortcut/process side effects (PASS-SKIP lines by construction). Exit code 0.
+- **Boot proof**: sandbox-installed `install\app\Gannet.Shell.exe` launched with `--test-mode --test-profile <disposable 0.39 profile>` — clean boot, main window, clean close. Screenshot non-blank (`gannet-0.39-sandbox-installed.png`).
 - **Production install NOT EXECUTED.** The exact authorization needed + steps are unchanged from HANDOFF-task-0.38.md §4.
 
 ### Phase 4 - Live DeskPet verification (fresh disposable profile `e6d1096b…`)
@@ -37,7 +37,7 @@ Existing pass files audited (`docs/evidence/torrent-v1/implementation-pass-*.md`
 - **TEST E** PASS: production 13/17 byte-identical; 4 user-launch files unchanged since 2026-11-14 21:49–22:10 (zero task-0.39 markers); sentinels NONE; fixture/passkey hits 0; orphans untouched; 0.39 PNGs non-blank (magic + size).
 
 ### Phase 5 - Documentation
-RELEASE-CHECKLIST (AT-01 row + verdict header), TEST-RESULTS (0.39 block), DEFECT-REGISTER (D-045 added+VERIFIED; D-004 closed; zero open P0/P1/P2), REQUIREMENTS-TRACEABILITY (AT-01 row + 0.39 addendum), ROADMAP (0.39 line), this file, `evidence/task-0.39-2026-11-15/` (EVIDENCE.md; `readm-0.39-sandbox-installed.png`, `readm-0.39-row.png` non-blank; `sandbox-install-report.txt`; `com.readm.host.json`; `d045-readbacks-0.39.txt`; `tracker-auth-0.39.txt`).
+RELEASE-CHECKLIST (AT-01 row + verdict header), TEST-RESULTS (0.39 block), DEFECT-REGISTER (D-045 added+VERIFIED; D-004 closed; zero open P0/P1/P2), REQUIREMENTS-TRACEABILITY (AT-01 row + 0.39 addendum), ROADMAP (0.39 line), this file, `evidence/task-0.39-2026-11-15/` (EVIDENCE.md; `gannet-0.39-sandbox-installed.png`, `gannet-0.39-row.png` non-blank; `sandbox-install-report.txt`; `com.gannet.host.json`; `d045-readbacks-0.39.txt`; `tracker-auth-0.39.txt`).
 
 ## 2. Complete release-readiness matrix (AT-01 through AT-15), as of 2026-11-15 + TASK 0.39
 
@@ -64,14 +64,14 @@ RELEASE-CHECKLIST (AT-01 row + verdict header), TEST-RESULTS (0.39 block), DEFEC
 ## 3. Honest incidents & boundaries (nothing hidden)
 1. Clean-exit events ×2 this session (same pattern as 0.36–0.38); rows restored deterministically on every relaunch.
 2. The loopback passkey-auth seeder died silently twice; relaunched with `--check-integrity=true`; the app's announce was accepted each time (`08:49:46` and `08:54:39 started` lines in `tracker-auth-0.39.txt`).
-3. The 0.38 "duplicate dialog" framing was refined on audit: the second window on that run belonged to a different completing row (readm-empty). The true defect was the stale window surviving row deletion - fixed in 0.39 and live-verified explicitly.
+3. The 0.38 "duplicate dialog" framing was refined on audit: the second window on that run belonged to a different completing row (gannet-empty). The true defect was the stale window surviving row deletion - fixed in 0.39 and live-verified explicitly.
 4. Sandbox self-copy intentionally skipped in sandbox mode (the verified layout is the app+host pair only); production paths byte-identical when options=null.
 5. The outbox "at-least-once" delivery policy for `CompletionDialog` after a crash boundary is deliberate and unchanged; restart replay remains at-most-one per cycle across any number of relaunches.
 6. AT-15 stays NOT RUN by policy; no v1.1 item was fabricated; the audits only assert what exists.
 
 ## 4. State of the repo after this task
 - Suite **931/931** (Release net8.0); `dotnet build -c Release` Shell + Core + Installer: 0/0.
-- Evidence: `docs/engineering/evidence/task-0.39-2026-11-15/` (EVIDENCE.md, 2 verified PNGs, `sandbox-install-report.txt`, `com.readm.host.json`, `d045-readbacks-0.39.txt`, `tracker-auth-0.39.txt`).
+- Evidence: `docs/engineering/evidence/task-0.39-2026-11-15/` (EVIDENCE.md, 2 verified PNGs, `sandbox-install-report.txt`, `com.gannet.host.json`, `d045-readbacks-0.39.txt`, `tracker-auth-0.39.txt`).
 - Docs updated: RELEASE-CHECKLIST, TEST-RESULTS, DEFECT-REGISTER, REQUIREMENTS-TRACEABILITY, ROADMAP, HANDOFF-task-0.39.md, implementation-pass-16.md.
 - No installer rebuild; no production writes; no Git operations; all launches test-mode; disposable profiles only.
 

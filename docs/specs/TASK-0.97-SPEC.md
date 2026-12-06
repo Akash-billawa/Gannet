@@ -16,7 +16,7 @@ B1 FEATURE-ID-LEGEND.md F27 row, namespace A — Title anchoring; allocate PANEL
 B2 Existing notification infrastructure — CompletionOutbox, CompletionActionPolicy, F25 effective-cap popover toast, ShowToast in MainWindow — Determines what is reused
 B3 No new notification framework — CORRECTED by AD-97-01: no native Windows toast API shipped (grep ZERO); reuse existing in-app `ShowToast` + `CompletionOutbox`/`CompletionActionDispatcher` (pre-existing DispatcherTimer — hook it, no second loop). Native OS toast CANNOT / RES-97-02 — Determines scope limitation
 B4 No new polling loop — toast delivery strictly event-driven from existing completion/outbox events — 0.85-0.96 discipline
-B5 No bypass of OQ7 "runs only while ReaDM runs" — no post-close delivery — Determines safety semantics
+B5 No bypass of OQ7 "runs only while Gannet runs" — no post-close delivery — Determines safety semantics
 B6 User-initiated display preference only — toast visibility is explicitly toggled, not automatic — Determines safety semantics
 B7 No AT-13 rebind — existing AutomationIds preserved — Determines UI safety
 B8 No fabricated notification state — toasts reflect only real events — Determines honesty
@@ -48,7 +48,7 @@ ToastNotificationConfig: master enable, per-event-type toggles (completion, erro
 Event-driven delivery: toasts dispatched strictly on existing CompletionOutbox / CompletionActionPolicy events.
 User-initiated display preference: explicit user control over per-event-type toast visibility.
 State persistence: reuse existing settings store for display preferences (no new schema).
-No post-close delivery: toasts only delivered while ReaDM runs (OQ7).
+No post-close delivery: toasts only delivered while Gannet runs (OQ7).
 Production composition root (B9 / DP-07).
 UI: per-event-type toggles, toast rendering, honest-limits text.
 Doctor cases, journal, redaction, guards.
@@ -56,7 +56,7 @@ Evidence: 50 pins, 20 DPs, 2 §7 exchanges, bounded stress, TRX arithmetic.
 §1.3 Non-goals
 N1 New notification framework — Reuse existing toast infrastructure (B3).
 N2 New polling loop — Strictly event-driven from existing events (B4).
-N3 Post-close delivery — OQ7 limit — runs only while ReaDM runs (B5).
+N3 Post-close delivery — OQ7 limit — runs only while Gannet runs (B5).
 N4 Automatic display mutation — User-initiated toggles only (B6).
 N5 Rebind of existing AutomationIds — AT-13 compliance strictly enforced (B7).
 N6 Fabricated notification state — Toasts reflect only real events (B8).
@@ -77,7 +77,7 @@ Validation: enums valid. Invalid config ⇒ inert + Doctor + journal, never a si
 §2.2 Toast semantics (load-bearing)
 Event-driven only: toast delivery is triggered strictly by existing CompletionOutbox / CompletionActionPolicy events. No timers or polling loops.
 User-initiated visibility: per-event-type toast display is explicitly toggled by the user.
-No post-close delivery: toasts are only delivered while ReaDM runs. If ReaDM closes, no further toasts are queued or delivered.
+No post-close delivery: toasts are only delivered while Gannet runs. If Gannet closes, no further toasts are queued or delivered.
 No fabricated state: toasts reflect only real events from the existing pipeline.
 §2.3 Integration with existing path
 Reuse: hooks the existing `CompletionOutbox` / `CompletionActionDispatcher` delivery (pre-existing guarded `DispatcherTimer`, no new loop) and gates the existing in-app `ShowToast` (MainWindow.xaml.cs:6299-6311) per event type.
@@ -86,13 +86,13 @@ State: persists display preferences via existing settings store.
 §2.4 State persistence
 Reuse existing settings store to persist the per-event-type display preferences across restarts. No new schema fields.
 §2.5 Honest limits
-On the in-app path — and in the default state where the F29 native-toast opt-in is OFF — no native Windows toast framework is shipped. 0.97 adds preferences over the existing in-app toast/outbox path only. Notifications on that path appear inside ReaDM, not in the Windows Action Center, and are never delivered after ReaDM closes. (AD-97-01 / RES-97-02 — native OS toast was a v1 CANNOT: package identity/COM activation + new dependency. Owner subsequently authorized implementation as F29 / TASK 0.99; see amendment A-97-02 below.)
+On the in-app path — and in the default state where the F29 native-toast opt-in is OFF — no native Windows toast framework is shipped. 0.97 adds preferences over the existing in-app toast/outbox path only. Notifications on that path appear inside Gannet, not in the Windows Action Center, and are never delivered after Gannet closes. (AD-97-01 / RES-97-02 — native OS toast was a v1 CANNOT: package identity/COM activation + new dependency. Owner subsequently authorized implementation as F29 / TASK 0.99; see amendment A-97-02 below.)
 No new notification framework — reuses the existing in-app `ShowToast` surface.
 No continuous polling loop — strictly event-driven from existing completion/outbox events.
-No post-close delivery — toasts only delivered while ReaDM runs (OQ7).
+No post-close delivery — toasts only delivered while Gannet runs (OQ7).
 No fabricated notification state — toasts reflect only real events.
 No breaking of pinned UI — existing AutomationIds and customization flows are preserved (AT-13).
-Runs only while ReaDM runs (settled OQ7).
+Runs only while Gannet runs (settled OQ7).
 §3 — Gates and invariants
 G1 No new notification framework. Reuse existing toast infrastructure or Windows toast API.
 G2 No post-close delivery. OQ7 limit strictly enforced.
@@ -200,7 +200,7 @@ Totals: 6 UI / 6 REAL-ENGINE / 8 API = 20.
 Format: claim / manual_check / decision / expected_failure_class / transcript / journal. Oracle independence required.
 Pre-run — semantics. Claim: toast delivery is event-driven only; no automatic display mutation; no new notification framework; no post-close delivery; AT-13 compliance preserved.
 expected_failure_class: automatic_display_mutation (secondary new_notification_framework, post_close_delivery).
-manual_check: R-97-09/10/11/19/22 pins + two discriminating cases — (a) completion events arrive but no user display toggle ⇒ existing UI continues, no automatic display mutation; (b) existing AutomationIds are preserved, no rebind; (c) ReaDM closes ⇒ no post-close toast delivery.
+manual_check: R-97-09/10/11/19/22 pins + two discriminating cases — (a) completion events arrive but no user display toggle ⇒ existing UI continues, no automatic display mutation; (b) existing AutomationIds are preserved, no rebind; (c) Gannet closes ⇒ no post-close toast delivery.
 Post-run — wiring and integration. Claim: the toast logic is instantiated and subscribed in the shipped app; toast delivery drives existing Windows toast rendering from completion/outbox events; no new polling loop occurs.
 expected_failure_class: unwired_production_entry_point (secondary new_polling_loop, ui_not_driven).
 manual_check: DP-07 (shipped composition root + real UI integration), DP-18 (0 background polling). A harness-only trace does not satisfy this exchange (G13).
@@ -221,4 +221,4 @@ Implementer notes: (1) Run §0 before feature code; B2/B3 confirm what the exist
 
 ## Amendment A-97-02 (2026-11-23, per AD-F29-03 / CR-F29-03 APPROVED Option 1)
 
-The owner accepted the backlog through TASK 0.98 and explicitly authorized implementing native Windows toast notifications as F29 / TASK 0.99, overturning the earlier deferral of RES-97-02. To keep the spec corpus truthful, the four previously absolute assertions ("no new notification framework", "not in the Windows Action Center", "never delivered after ReaDM closes", "no new rendering path") are now explicitly scoped to the in-app toast path and to the default state where the F29 opt-in is OFF. A matching amendment was applied to `ToastFacts.HonestLimitsDisclosure`; all frozen F27 pin substrings are preserved verbatim and the 49 toast tests still pass. F29 carries its own honest-limits disclosure and is off by default. No F27 verdict or acceptance is changed by this amendment.
+The owner accepted the backlog through TASK 0.98 and explicitly authorized implementing native Windows toast notifications as F29 / TASK 0.99, overturning the earlier deferral of RES-97-02. To keep the spec corpus truthful, the four previously absolute assertions ("no new notification framework", "not in the Windows Action Center", "never delivered after Gannet closes", "no new rendering path") are now explicitly scoped to the in-app toast path and to the default state where the F29 opt-in is OFF. A matching amendment was applied to `ToastFacts.HonestLimitsDisclosure`; all frozen F27 pin substrings are preserved verbatim and the 49 toast tests still pass. F29 carries its own honest-limits disclosure and is off by default. No F27 verdict or acceptance is changed by this amendment.

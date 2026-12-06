@@ -1,6 +1,6 @@
 # TASK 0.47 (Feature F6/A6, spec page 4 — "Five explicit warning triggers") - evidence (2026-11-15)
 
-Release stays **NOT GO**. All verification ran inside a disposable `--test-mode --test-profile` profile (`C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ebba63a0e5b3409489935d4f0afd0850`, `readm-task-0.47-f6-run1-2026-11-15`) against loopback fixture infrastructure only (fixture HTTP 127.0.0.1:41802, tracker 18999, v1 seeder 6977, hybrid seeder 6980). No production profile launched or written. Protected orphans 21064 / 28728 / 23384 never touched (re-verified alive). No Git operations. `dist\SetupReaDM.exe` untouched.
+Release stays **NOT GO**. All verification ran inside a disposable `--test-mode --test-profile` profile (`C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ebba63a0e5b3409489935d4f0afd0850`, `gannet-task-0.47-f6-run1-2026-11-15`) against loopback fixture infrastructure only (fixture HTTP 127.0.0.1:41802, tracker 18999, v1 seeder 6977, hybrid seeder 6980). No production profile launched or written. Protected orphans 21064 / 28728 / 23384 never touched (re-verified alive). No Git operations. `dist\SetupGannet.exe` untouched.
 
 ## What shipped (Phases 1-5)
 - **Core `TorrentWarningCopyHelper.cs` (new)** — central, zero spec-Core-UI drift:
@@ -21,18 +21,18 @@ Fixture infra relaunched + verified before the run (HTTP 41802, tracker 18999, v
 
 **TEST A - Live DHT-Off Warning Toggle & Reset - PASS.**
 - Default (DHT on): `aid:TorrentDhtOffWarningText` NOT present in UIA (Collapsed).
-- Unchecked Enable DHT (clicked checkbox directly — the DeskPet `toggle` action on this WPF checkbox is unreliable; click-to-toggle worked): `TorrentDhtOffWarningText` IMMEDIATELY appears with the exact spec text (UIA Name readback == the constant byte-for-byte) AND the F1 "Restart engine to apply" bar lights up (UIA find on `TorrentEngineRestartConfirmButton` succeeds; screenshot `readm-0.47-testA-bar.png` with the exact amber spec copy). Evidence `readm-0.47-testA-dhtoff4.png`, `readm-0.47-testA-bar.png`.
-- Individual `Reset Enable DHT`: Enable DHT re-checked; the warning collapses (UIA find no longer matches). `readm-0.47-testA-reset.png`.
+- Unchecked Enable DHT (clicked checkbox directly — the DeskPet `toggle` action on this WPF checkbox is unreliable; click-to-toggle worked): `TorrentDhtOffWarningText` IMMEDIATELY appears with the exact spec text (UIA Name readback == the constant byte-for-byte) AND the F1 "Restart engine to apply" bar lights up (UIA find on `TorrentEngineRestartConfirmButton` succeeds; screenshot `gannet-0.47-testA-bar.png` with the exact amber spec copy). Evidence `gannet-0.47-testA-dhtoff4.png`, `gannet-0.47-testA-bar.png`.
+- Individual `Reset Enable DHT`: Enable DHT re-checked; the warning collapses (UIA find no longer matches). `gannet-0.47-testA-reset.png`.
 
 **TEST B - Live Encryption Warning Across 3 Modes - PASS.**
 - Default `Allow legacy handshakes`: `TorrentEncryptedPayloadWarningText` hidden (UIA no match).
 - Switched to `Require obfuscated handshake`: still hidden.
-- Switched to `Require encrypted payload (RC4)`: the warning appears with the exact spec text (UIA Name readback byte-for-byte), rendered in amber directly below the combo (evidence `readm-0.47-testB-warning3.png`).
+- Switched to `Require encrypted payload (RC4)`: the warning appears with the exact spec text (UIA Name readback byte-for-byte), rendered in amber directly below the combo (evidence `gannet-0.47-testB-warning3.png`).
 - Individual `Reset Connection encryption`: reverts to `Allow legacy handshakes`; the warning hides again (UIA no match).
 
 **TEST C - Live Unlimited-Upload-While-Seeding Warning - PASS.**
 - Default (Seeding goal = `Don't seed`): `TorrentUnlimitedUploadSeedingWarningText` hidden.
-- Seeding goal set to `Until I stop it` with both upload limits 0: the warning appears with the exact spec text (UIA Name readback byte-for-byte; renders below the combo, evidence `readm-0.47-testC-warning3.png`).
+- Seeding goal set to `Until I stop it` with both upload limits 0: the warning appears with the exact spec text (UIA Name readback byte-for-byte; renders below the combo, evidence `gannet-0.47-testC-warning3.png`).
 - Entered `256` in `Overall upload limit (KB/s)`: the warning collapses IMMEDIATELY (live re-eval on TextChanged, UIA no match).
 - Set it back to `0`: the warning re-appears immediately (UIA readback verified twice).
 - Individual `Reset Seeding goal`: restores `Don't seed`; the warning collapses (UIA no match).
@@ -40,7 +40,7 @@ Fixture infra relaunched + verified before the run (HTTP 41802, tracker 18999, v
 **TEST D - Test-harness cleanup & production integrity - PASS.**
 - Disposable app closed; fixture HTTP/tracker/seeders stopped; `netstat` clean (two TIME_WAIT remnants); protected orphans 21064/28728/23384 ALIVE and untouched; BT job completed (State=3).
 - Persisted settings UNCHANGED through the interactive session (Cancel-path works: EnableDht=true, EncryptionMode=0/legacy, SeedGoal=0, both upload limit bytes = 0).
-- Production `%LOCALAPPDATA%\ReaDM`: **13/17 byte-identical** vs `task023-prod-baseline.json` (4 changed = the same user-launch files unchanged since 2026-11-14); `test-run.json` sentinel absent; marker scan (`SECRET_TOKEN_037`, fixture names, profile hash, warning-text fragments) **NONE**; `dist\SetupReaDM.exe` untouched; all 17 evidence PNGs carry valid `89 50 4E 47` magic; suite 999/999; build 0/0; no Git operations.
+- Production `%LOCALAPPDATA%\Gannet`: **13/17 byte-identical** vs `task023-prod-baseline.json` (4 changed = the same user-launch files unchanged since 2026-11-14); `test-run.json` sentinel absent; marker scan (`SECRET_TOKEN_037`, fixture names, profile hash, warning-text fragments) **NONE**; `dist\SetupGannet.exe` untouched; all 17 evidence PNGs carry valid `89 50 4E 47` magic; suite 999/999; build 0/0; no Git operations.
 
 ## Environment incidents (honest)
 - The `toggle` action on this WPF CheckBox (deskpet Tier5_KeyboardNav family) fails to flip it (the same mnemonic family that derailed the `select` on the Encryption ComboBox); both were driven by a raw checkbox click / ListItem click respectively. No product defect.

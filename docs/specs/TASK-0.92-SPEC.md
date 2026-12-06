@@ -98,7 +98,7 @@ Format conversion is ALREADY SHIPPED via bundled ffmpeg — the selector only ga
 With bundled ffmpeg present `.mp3` genuinely encodes via the shipped `DashMuxer.ExtractAudio` libmp3lame branch (AD-92-05 fixed a pre-existing temp-name defect in the shipped path — no new converter). Known shipped limitation retained: if ffmpeg is UNAVAILABLE the existing path writes m4a bytes to a `.mp3`-named target — the UI discloses this and never offers `.mp3` in that state.
 No mid-download switching — pre-download selection only.
 No automatic extraction — user must invoke.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §3 — Gates and invariants
 G1 No new muxer/probe. Reuse existing audio-only path.
 G2 No DRM bypass. DRM-protected streams cannot be extracted.

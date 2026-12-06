@@ -1,6 +1,6 @@
 # TASK 0.96 — UI DP observations (DeskPet foreground)
 
-Disposable profile `%TEMP%\ReaDM-TestRuns\60260720d3614a4c91e4ef946875689e`. App built from repo source into an alternate output (`%TEMP%\opencode\r96ui-build\ReaDM.Shell.exe`) to avoid file locks held by the parallel engine-evidence build — disclosed, no different composition. DeskPet foreground used for every observation. No user-owned process stopped.
+Disposable profile `%TEMP%\Gannet-TestRuns\60260720d3614a4c91e4ef946875689e`. App built from repo source into an alternate output (`%TEMP%\opencode\r96ui-build\Gannet.Shell.exe`) to avoid file locks held by the parallel engine-evidence build — disclosed, no different composition. DeskPet foreground used for every observation. No user-owned process stopped.
 
 Path: main window "…" (`OverflowButton`) → "Advanced Panels" → "Speed Graph" (`PANEL-SPEED-GRAPH-MENU`, scrolled into view — initially below the screen edge; all existing ids untouched, AT-13). Panel "Speed Graph" (hwnd 7540628) opened; `SpeedGraphDialog` AutomationId confirmed. Capture `r96-panel.png` 2026-11-22T21:39:23Z (full 720×500), copied into `DP-96-01/`..`DP-96-06/` as `panel.png`.
 

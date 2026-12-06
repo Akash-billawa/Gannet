@@ -36,7 +36,7 @@ The shipped test-mode hook was **genuinely insufficient** for three load-bearing
 A **TEST-MODE-ONLY** extension was therefore added. Exactly **one production file** was touched by
 this package:
 
-1. **`src/ReaDM.Shell/SpeedGraphSmoke.cs`** — SHA-256 before
+1. **`src/Gannet.Shell/SpeedGraphSmoke.cs`** — SHA-256 before
    `1238F6CBC117C8F61BC80EA47FAF166FC73A1CB8E2858908901DFF194740812D`, after
    `117B9F3847C23CA604956734B39E1C70A6554C8EAE6463CC7C0EA3599FE8F9BD`. All additions live inside
    the already-gated `AutoSmokeSpeedGraphReport`:
@@ -55,7 +55,7 @@ this package:
      and the pre-existing 250 ms row-refresh cadence cannot emit further no-sample rows;
    - the `INJECTED_SOURCE` string was updated to describe the real-value-only injection accurately.
 
-**`src/ReaDM.Shell/App.xaml.cs` was NOT modified by this package** (SHA-256 unchanged at
+**`src/Gannet.Shell/App.xaml.cs` was NOT modified by this package** (SHA-256 unchanged at
 `F6F1DB73FDA70AFF36AD30F7689A1C7FE68D0A80A7F379DC895EA2BACAEF4BCC`). Its existing TEST-MODE-ONLY
 dispatch (declarations `:219-223`, parser arms `:489-494`, gated call `:584-597`) was used
 unchanged. No other production file was edited, added or deleted by this package. Git was used
@@ -70,13 +70,13 @@ call, no timer, no polling loop, no new charting engine, no MainWindow.xaml rewr
 ## Exact CLI switches (verbatim from the raw witnesses)
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> --smoke-speedgraph-report <root>\<scenario>-report.json --smoke-speedgraph-sample 1572864 --smoke-speedgraph-display on
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> --smoke-speedgraph-report <root>\<scenario>-report.json --smoke-speedgraph-sample 1572864 --smoke-speedgraph-display on
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> --smoke-speedgraph-report <root>\<scenario>-report.json --smoke-speedgraph-sample 524288 --smoke-speedgraph-display off
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> --smoke-speedgraph-report <root>\<scenario>-report.json --smoke-speedgraph-sample 524288 --smoke-speedgraph-display off
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> --smoke-speedgraph-report <root>\<scenario>-report.json --smoke-speedgraph-display on     [no --sample: zero fabricated samples]
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> --smoke-speedgraph-report <root>\<scenario>-report.json --smoke-speedgraph-display on     [no --sample: zero fabricated samples]
 
-ReaDM.Shell.exe --test-mode --test-profile <ui-profile> --smoke-speedgraph-report <root>\ui-report.json --smoke-speedgraph-sample 1048576 --smoke-speedgraph-display on     [kept open for DeskPet foreground UIA]
+Gannet.Shell.exe --test-mode --test-profile <ui-profile> --smoke-speedgraph-report <root>\ui-report.json --smoke-speedgraph-sample 1048576 --smoke-speedgraph-display on     [kept open for DeskPet foreground UIA]
 ```
 
 All `--smoke-speedgraph-*` switches were already present in the shipped hook and were used
@@ -87,17 +87,17 @@ through the shipped static edge.
 
 ## Fresh Release build
 
-`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\ReaDM\ReaDM.sln -c Release -o
+`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\Gannet\Gannet.sln -c Release -o
 C:\Users\Akash\AppData\Local\Temp\opencode\q96-engine-shipped` — **0 errors** (only pre-existing
 nullable/test warnings and the expected solution-level `-o` notice). The binary below is the one used
 for every artifact in this package. No process not started by the harness was stopped. Unrelated
-ReaDM/OpenCode/Edge windows were observed but never touched.
+Gannet/OpenCode/Edge windows were observed but never touched.
 
 | Artifact | SHA-256 |
 |---|---|
-| `ReaDM.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
-| `ReaDM.Shell.dll` | `5317e6d792df012226b337ff36d7933cfdb40f049f0596808d576865eeb36e0c` |
-| `ReaDM.Core.dll` | `e52dae0df74a8635da24c9631af3cd226c2971e63b793ab9e371d06cb9a40ac8` |
+| `Gannet.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
+| `Gannet.Shell.dll` | `5317e6d792df012226b337ff36d7933cfdb40f049f0596808d576865eeb36e0c` |
+| `Gannet.Core.dll` | `e52dae0df74a8635da24c9631af3cd226c2971e63b793ab9e371d06cb9a40ac8` |
 
 ## Harness and profiles
 
@@ -108,14 +108,14 @@ ReaDM/OpenCode/Edge windows were observed but never touched.
   plus DeskPet foreground UIA inspection. Journal counts were snapshotted at report time and again
   after a 3 s idle window following process stop; a polling loop would have appended rows, but none did.
 - Profiles created with `dotnet run --project ...\mkprofile\mkprofile.csproj -c Release -- <name>`.
-  `%LOCALAPPDATA%\ReaDM` (production) was never opened.
+  `%LOCALAPPDATA%\Gannet` (production) was never opened.
 
 | Scenario | mkprofile name | Disposable profile root |
 |---|---|---|
-| scenario-wired | `q96f-wired` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\2319e1187c08408dbafbff857c51dbdf` |
-| scenario-display-off | `q96f-display-off` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\d46a9358816d45549d8e0b29a132749b` |
-| scenario-no-sample | `q96f-no-sample` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\09961ce89d694df1a9ddb17e48f5360f` |
-| scenario-ui-observation | `q96-ui-obs` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\08997a749d2e47da9259027c40ff57ba` |
+| scenario-wired | `q96f-wired` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\2319e1187c08408dbafbff857c51dbdf` |
+| scenario-display-off | `q96f-display-off` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\d46a9358816d45549d8e0b29a132749b` |
+| scenario-no-sample | `q96f-no-sample` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\09961ce89d694df1a9ddb17e48f5360f` |
+| scenario-ui-observation | `q96-ui-obs` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\08997a749d2e47da9259027c40ff57ba` |
 
 - Three earlier throwaway profiles (`q96e-*`) were used for dry runs before the final capture; they
   are not referenced by the evidence package.

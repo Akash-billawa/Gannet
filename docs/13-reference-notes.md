@@ -1,4 +1,4 @@
-# ReaDM reference notes (IDM -> our independent implementation)
+# Gannet reference notes (IDM -> our independent implementation)
 
 Source: owner-provided local IDM 6.43.15 install. Boundaries (user-set 2026-10-22): use IDM as a technical
 reference for features/workflows/architecture/implementation APPROACH; investigate before implementing;
@@ -11,21 +11,21 @@ NAMES and factual paths/version numbers. Per-feature template: OBSERVED / INFERR
 OBSERVED
 - Per-machine install at `Program Files (x86)\Internet Download Manager` (74 files, 2 subdirs), main exe ~5.9 MB native Win32, OpenSSL bundled (libcrypto/libssl). Not our model: we keep the agreed per-user, no-admin install.
 - Browser capture stack (from file inventory only): kernel network drivers `idmwfp64.sys` (WFP) + `idmtdi64.sys` (TDI) for app-independent capture, per-browser injectors (IE COM/exe monitors, Firefox xpi, "cc handler" + toolbar-button DLLs) - this is the v2 "any-app capture" domain we already deferred with security-friction notes (docs/02 risk 5).
-- Modern browser bridge: `com.tonec.idm` registered under HKCU NativeMessagingHosts for both Chrome and Edge - i.e. modern IDM ALSO uses the extension + native-messaging-host pattern we chose for ReaDM in M2 (independent confirmation of the architecture, not a copy).
-- Everything integration/config related sits per-user in HKCU even though program files are per-machine: config root `HKCU\Software\DownloadManager` (17 subkeys: FoldersTree, Queue, Scheduler, ProxyServers, ProxyPac, WBProxy, Passwords, menuExt, ListSettings, DwnlPanel, IDMBI, maxID, MCN, ConfigTime, SpecialData, SpecialKeys + root values incl. EnableDriver, AppDataIDMFolder, ExceptionServers, per-browser extension tip flags, Firefox extension version markers). Our equivalents live in `%LOCALAPPDATA%\ReaDM\{settings,downloads}.json` (own schema). Their models (folder tree per category, queue, scheduler, proxy profile sets, saved site logins, custom context-menu entries) = future ReaDM feature backlog to implement our own way.
+- Modern browser bridge: `com.tonec.idm` registered under HKCU NativeMessagingHosts for both Chrome and Edge - i.e. modern IDM ALSO uses the extension + native-messaging-host pattern we chose for Gannet in M2 (independent confirmation of the architecture, not a copy).
+- Everything integration/config related sits per-user in HKCU even though program files are per-machine: config root `HKCU\Software\DownloadManager` (17 subkeys: FoldersTree, Queue, Scheduler, ProxyServers, ProxyPac, WBProxy, Passwords, menuExt, ListSettings, DwnlPanel, IDMBI, maxID, MCN, ConfigTime, SpecialData, SpecialKeys + root values incl. EnableDriver, AppDataIDMFolder, ExceptionServers, per-browser extension tip flags, Firefox extension version markers). Our equivalents live in `%LOCALAPPDATA%\Gannet\{settings,downloads}.json` (own schema). Their models (folder tree per category, queue, scheduler, proxy profile sets, saved site logins, custom context-menu entries) = future Gannet feature backlog to implement our own way.
 - Autostart: one HKCU Run value pointing at the main exe. No App Paths entry (HKCU absent). No idm-named scheduled task.
 - Start Menu: per-user Programs folder with app shortcut + help/tutorial/license shortcuts.
 - Uninstall entry: HKCU `...\Uninstall\<product name>`; value names observed: UninstallString, DisplayName, DisplayVersion, DisplayIcon, Publisher, URLInfoAbout, HelpLink.
 
 INFERRED (for our one-click per-user product bar)
-- Per-user install is viable and cleaner: no UAC, config and binaries share a user scope, uninstall is silent. Per Barclays-plan design: install to `%LOCALAPPDATA%\Programs\ReaDM` with `app\` + `host\` subdirs; keep user data at `%LOCALAPPDATA%\ReaDM` across upgrades (keep data on uninstall, their installer offers that choice too - ours defaults to keep).
-- M6's integration core = NM host keys for every DETECTED Chromium-family browser (Chrome, Edge; Firefox later via AMO owner task) + stable extension ids in the generated manifest. We validated our store-id mechanism by reading nothing of theirs: we pin ids via `%LOCALAPPDATA%\ReaDM\extension-ids.json` (owner can add store ids without a rebuild).
+- Per-user install is viable and cleaner: no UAC, config and binaries share a user scope, uninstall is silent. Per Barclays-plan design: install to `%LOCALAPPDATA%\Programs\Gannet` with `app\` + `host\` subdirs; keep user data at `%LOCALAPPDATA%\Gannet` across upgrades (keep data on uninstall, their installer offers that choice too - ours defaults to keep).
+- M6's integration core = NM host keys for every DETECTED Chromium-family browser (Chrome, Edge; Firefox later via AMO owner task) + stable extension ids in the generated manifest. We validated our store-id mechanism by reading nothing of theirs: we pin ids via `%LOCALAPPDATA%\Gannet\extension-ids.json` (owner can add store ids without a rebuild).
 - Desktop surface expected by users: Start Menu folder (app shortcut + uninstall shortcut), Run-key autostart, Apps & Features entry (NoModify/NoRepair, UninstallString -> installed uninstaller, DisplayIcon). All strings ours.
 - `README-recovery.md` in the install dir documents what got installed where + how to fix integration (search order: NM manifest path, HKCU keys, extension presence, shell running) and how to uninstall - dev instructions (register-host.ps1) stay dev-only per product bar.
 
 PLAN
-- `src\ReaDM.Installer` (WPF, net8.0-windows): two-choice minimal window (Install / Uninstall + status log). Ops in `InstallerOps`:
-  Install(layoutDirs) = stop running shell/host; deploy app+host layouts; self-copy installer exe to install root; write NM manifest (host path = installed host exe; allowed_origins from extension-ids.json); register HKCU NM keys per detected browser; Start Menu folder + ReaDM.lnk + Uninstall ReaDM.lnk; HKCU Run value `ReaDM`; HKCU Uninstall\ReaDM (NoModify/NoRepair, UninstallString = `"<installed>\ReaDM.Installer.exe" --uninstall`); write README-recovery.md.
+- `src\Gannet.Installer` (WPF, net8.0-windows): two-choice minimal window (Install / Uninstall + status log). Ops in `InstallerOps`:
+  Install(layoutDirs) = stop running shell/host; deploy app+host layouts; self-copy installer exe to install root; write NM manifest (host path = installed host exe; allowed_origins from extension-ids.json); register HKCU NM keys per detected browser; Start Menu folder + Gannet.lnk + Uninstall Gannet.lnk; HKCU Run value `Gannet`; HKCU Uninstall\Gannet (NoModify/NoRepair, UninstallString = `"<installed>\Gannet.Installer.exe" --uninstall`); write README-recovery.md.
   Uninstall(sync) = stop processes; remove Run value, NM keys (ours only), uninstall entry, Start Menu folder, NM manifest + extension-ids.json; delete install dir synchronously (smoke) or self-locked-aware delayed rmdir (product run); USER DATA KEPT.
 - Scripted checks: `--smoke-install --app-layout <dir> --host-layout <dir> --report <file>` and `--smoke-uninstall --report <file>` write PASS/FAIL per assertion (files, manifest content incl. host path + allowed_origins, per-detected-browser registry default value, lnk, Run value, uninstall entry / their absence).
 - Browser detection: standard Program Files paths for chrome.exe / msedge.exe (registry App Paths fallback); register only detected browsers; verify separates detected-but-unregistered (FAIL) from not-detected (SKIP PASS line).
@@ -249,7 +249,7 @@ runtime reset afterwards.
 ## M11 - scheduler after-action / batch wizard (chunk 12: 2026-10-22)
 OBSERVED (behavioral, local IDM 6.43 technical reference - no code/assets examined this round): the local install demonstrably resolves the scheduler's after-completion action from in-app settings - when a scheduled queue drains, the app continues running with the completed list in view (a do-nothing path exists), and an option exists for the application to terminate itself once the scheduler-triggered work finishes once. The Queue/Scheduler registry subtrees stay empty across these actions on this box, so mapping remains purely in-app state (consistent with the M6/M7 findings: export/import is a user feature, runtime behavior is store-driven). On the batch side, behavior is defined by the documented feature surface (Add batch download): a url template with a literal * where the number range belongs, numeric from..to bounds, digit padding, a preview list, and intake from the clipboard and text files, enqueued as one batch.
 INFERRED (own design): the after-action must be anchored to the scheduler itself, not to the download list: a plain list full of Completed rows from manual adds must never terminate the app. Only a scheduler trigger that actually started work arms the exit decision, and it fires when the afternoon observation tick sees all rows Completed. Batch intake funnels every accession (wizard commit, clipboard import, file import) through the same AddFromUrlAsync path the Add URL button uses, so category routing, target planning and the concurrency gate behave identically; the wizard expands the template by replacing the first * with the range number (optionally zero-padded) and validates each expanded line as an http(s) or ftp URL before offering it.
-PLAN: settings field ScheduleAfterAction (none|exit), applied from Settings > Scheduler (combo When scheduler downloads are done: Do nothing / Exit ReaDM); MainWindow _afterActionEligible armed in TriggerSchedule and consumed in the OnScheduleTick all-Completed branch, appending AFTER_ACTION=exit to the smoke schedule report and issuing a graceful Close() for the window (through OnClosing's normal save path). BatchWizardDialog with template/range/pad inputs, live preview with count and validation, clipboard and text-file import buttons appending to the extra-URLs box; Tasks menu (Add batch download Ctrl+Shift+B wired via PreviewKeyDown, Import from clipboard, Import from text file); App smoke flags --smoke-batch-template/-template-from/-template-to/-pad (pre-filled dialog with a 1.5 s self-commit reproducing press-Add-all exactly) and --smoke-import-file (scripted walk of the real import path without the file picker). E2E readm-sched-batch-e2e.ps1 modes batch-template (port 32410), batch-import (32411), sched-after (paired ports 32412/32413), all asserting on the on-disk store States and served-payload byte equality.
+PLAN: settings field ScheduleAfterAction (none|exit), applied from Settings > Scheduler (combo When scheduler downloads are done: Do nothing / Exit Gannet); MainWindow _afterActionEligible armed in TriggerSchedule and consumed in the OnScheduleTick all-Completed branch, appending AFTER_ACTION=exit to the smoke schedule report and issuing a graceful Close() for the window (through OnClosing's normal save path). BatchWizardDialog with template/range/pad inputs, live preview with count and validation, clipboard and text-file import buttons appending to the extra-URLs box; Tasks menu (Add batch download Ctrl+Shift+B wired via PreviewKeyDown, Import from clipboard, Import from text file); App smoke flags --smoke-batch-template/-template-from/-template-to/-pad (pre-filled dialog with a 1.5 s self-commit reproducing press-Add-all exactly) and --smoke-import-file (scripted walk of the real import path without the file picker). E2E gannet-sched-batch-e2e.ps1 modes batch-template (port 32410), batch-import (32411), sched-after (paired ports 32412/32413), all asserting on the on-disk store States and served-payload byte equality.
 VERIFY: three E2Es green - batch-template: wizard smoke self-committed 3 rows from f*.bin (1..3), f1/f2/f3.bin all State=3 byte-equal to the served payload; batch-import: a list containing one junk line + 2 valid URLs produced exactly two rows (junk filtered by the http(s)/ftp pre-filter), one.bin/two.bin State=3 byte-equal; sched-after: two seeded Paused rows with junk journals were restored, the idle trigger fired at the 4 s override (TRIGGER idle rows=2), both rows reached State=3 byte-exact, the report shows FINAL rows=2 plus AFTER_ACTION=exit and the shell exited itself (elapsed 11 s, waited as an un-killed pass-through process). One harness-side test defect fixed during the run: the exit-watcher grabbed the shell by name and returned null if it checked too early, immediately reporting a false exit - fixed by launching with -PassThru and refreshing the exact process object. Suite 17/17 re-run after the settings field landed; runtime reset afterwards.
 
 ## M12 - task table / context menu / column layout
@@ -273,7 +273,7 @@ PLAN (independent design):
   - RedownloadRow: cancel path for active rows; terminal rows reload fresh (delete journal + NeedsFreshProbe=true + ForceOverwrite one-shot so UniquifyTargetForFreshRun does NOT rename the redownload target).
   - OnLoaded restore gains Description/Referrer/ParentUrl/LastAttemptUtc mapping; PersistedDownload grows those fields.
 
-VERIFY (e2e readm-table-e2e.ps1):
+VERIFY (e2e gannet-table-e2e.ps1):
   - mode layout: colorder+toggle+sort+width smoke report SORT/VIEW/HIDDEN/TOGGLE/SETW/ROW0/ROW1/W + settings.json `"file": 333` all PASS.
   - mode redown: 32768-byte payload A; junk the target with 49152 bytes; --smoke-redownload rdsmall.bin re-probes; PASS_TRUNCATE final=32768 hash-eQUAL payload A (fresh-run rename avoided via ForceOverwrite; old junk got truncated).
   - mode props: --smoke-prop-desc gd_small.bin:smoke-desc updates the store description and report PROP line PASS.
@@ -290,7 +290,7 @@ INFERRED (own design):
 
 PLAN: TrayIconService (P/Invoke Shell_NotifyIcon over a message-only HwndSource; 32bpp ICO bytes built in memory bottom-up + CreateIconFromResourceEx so WinForms never enters the project; floating WPF ContextMenu on WM_CONTEXTMENU/WM_RBUTTONUP, WM_LBUTTONDBLCLK reopens the window). DropTargetWindow 120x120 borderless topmost; MainWindow.ToggleDropTarget flips both the tray check and DropButton; OnClosing branches close-to-tray (hide) vs real close (pause running rows, dispose tray + basket, persist). Smoke: --smoke-tray [report] (+--smoke-tray-close simulating the real menu-toggle path) and --smoke-drop-target report --smoke-drop-target-url url.
 
-VERIFY (e2e readm-tray-e2e.ps1):
+VERIFY (e2e gannet-tray-e2e.ps1):
   - mode tray: report TRAY=True and after Close() CLOSE_ISVISIBLE=False + HIDDEN_TO_TRAY=True + C2T_after=True, settings.json "CloseToTray": true, app alive while hidden - 13/13 PASS.
   - mode drop: harness payload 33792 bytes on 32415; basket visible; SimulateDrop sfida-commits the File Info dialog (probe passes; row added; State=3 Completed); saved file byte-equal at the preseeded DefaultDirectory; settings.json "DropTargetVisible": true - 10/10 PASS.
   - Two e2e-side defects fixed while wiring: the drop URL must ride --smoke-drop-target-url (positional args after the report are ignored by the flag parser, which made the dialog probe a dead port and stall), and the preseeded save dir must use the AppSettings key DefaultDirectory (the earlier DefaultSavePath key was silently dropped and files landed in %USERPROFILE%\Downloads).
@@ -313,7 +313,7 @@ PLAN (implemented):
   - Row context menu gains a _Queue submenu built on every open (UpdateQueueMenu from KnownQueues): checkable lane names wired to OnQueueMove (EnsureQueue + SetQueue over the real selection), _New queue... opens the own QueueNameDialog (tiny input dialog, OK/Enter/Cancel), and when the selection shares exactly one lane, _Pause queue/_Res_ume queue act over that lane name.
   - Smoke: --smoke-queues-report <file> [--smoke-queues-name smokeQ]; AutoSmokeQueues walks: EnsureQueue + SetQueue all rows (MOVED/QROWALL/STORE_Q/STATE_START written at once), Resume both rows, +2.5s PauseQueue (PAUSE_RUNNING/PAUSE_QUEUED/STATE_PAUSEQ), +2.5s ResumeQueue (RESUMED), +30s finals (STATE_FINAL/ERR/FILE_ALL/STORE_FINAL/MENU).
 
-VERIFY (e2e readm-queues-e2e.ps1, harness 4 MiB payload + --delay-ms 80 on port 32416, two junk-journal paused rows a.bin/b.bin, MaxConcurrentDownloads=1):
+VERIFY (e2e gannet-queues-e2e.ps1, harness 4 MiB payload + --delay-ms 80 on port 32416, two junk-journal paused rows a.bin/b.bin, MaxConcurrentDownloads=1):
   - MOVED=2, QROWALL=smokeQ|smokeQ, STORE_Q=smokeQ|smokeQ (downloads.json carries the lane), STATE_START=2|2, PAUSE_RUNNING=1 + PAUSE_QUEUED=1 + STATE_PAUSEQ=1|2, RESUMED=2, STATE_FINAL=3|3, FILE_ALL=True|True, STORE_FINAL=smokeQ:3|smokeQ:3, MENU=General|smokeQ, settings.json NamedQueues contains smokeQ, both targets byte-size-equal the payload - 15/15 PASS.
   - Three e2e-side defects fixed while wiring: the first walk used raw Enqueue and both rows instant-errored on their junk journals (STATE_PAUSEQ=5|5; switched to the Resume path which qualifies journals); the settings NamedQueues assertion first expected "General" inside the array although General stays implicit; the final tick needed a 30s window because both re-run rows finish lane-sequentially (row0 ~+10s, row1 ~+16s).
   - Suite 17/17 re-run after the model/manager/UI changes; runtime reset afterwards.
@@ -330,7 +330,7 @@ INFERRED (own design):
 
 PLAN (implemented): a 220px SearchBox TextBox on the toolbar (OnSearchChanged > _searchText.Trim() > _view.Refresh(); OnSearchKeyDown clears on Escape; MatchesSearch concatenates FileNameText/Url/Description/Category/Queue). Smoke: --smoke-search-report <file> --smoke-search-text <term>; AutoSmokeSearch drives the real TextChanged path for one term (VISIBLE/WHO lines), then clears via SearchBox.Text = "" and reports VISIBLE_CLEAR/WHO_CLEAR.
 
-VERIFY (e2e readm-search-e2e.ps1, three junk-journal paused rows alpha/bravo/charlie, charlie carrying Queue=smokeQ + description "smoky smoke page"):
+VERIFY (e2e gannet-search-e2e.ps1, three junk-journal paused rows alpha/bravo/charlie, charlie carrying Queue=smokeQ + description "smoky smoke page"):
   - term br: VISIBLE=1 + WHO=bravo.bin (file name match), clear: VISIBLE_CLEAR=3 with all three rows - PASS.
   - term smoky: VISIBLE=1 + WHO=charlie.bin (description-only match; queue in the haystack too), clear restores all - PASS.
   - Note: terms are single tokens in Start-Process ArgumentList (PS joins array elements with spaces and never quotes them; space-bearing values must be embedded with explicit quotes or reach the app split - proven by the appearance font bug below).
@@ -347,7 +347,7 @@ INFERRED (own design):
 
 PLAN (implemented): File>_Appearance... opens AppearanceDialog (family ComboBox [Segoe UI/Consolas/Courier New/Arial], size TextBox 8..32, theme ComboBox [dark/light]); OK persists via Commit + _settings.Save() + ApplyAppearance(); OnLoaded applies saved appearance before FirstRunSetup. Smoke: --smoke-appearance-report <file> [--smoke-appearance-font --smoke-appearance-size --smoke-appearance-theme]; the hook SmokeFill()s the dialog fields, Calls Commit+Save+Apply and reports FONT/SIZE/THEME/WINBG/LISTBG/STATUSFG (color hex strings).
 
-VERIFY (e2e readm-mean-e2e.ps1, two runs):
+VERIFY (e2e gannet-mean-e2e.ps1, two runs):
   - dark defaults: FONT=Segoe UI, SIZE=12, WINBG=#FF0D1117, LISTBG=#FF161B22, STATUSFG=#FF8B949E, settings.json persisted - PASS.
   - light + Courier New 14: FONT=Courier New, SIZE=14, WINBG=#FFFAFBFC, LISTBG=#FFEAEEF2, STATUSFG=#FF57606A, persisted `"AppearanceTheme": "light"` + `"AppearanceFontSize": 14` - 12/12 PASS.
   - One e2e-side defect fixed while wiring: Start-Process -ArgumentList does NOT quote array elements - "Courier New" arrived as two argv tokens and the flag parser consumed only "Courier" (argLen=7 debug proved it); values with spaces must be embedded with explicit `"Courier New"` quotes in the element. The combo TryPick fallback (SelectedIndex=0) masked the mismatch as "attempted Segoe UI" until the arg-length debug line isolated the harness.
@@ -369,7 +369,7 @@ VERIFY (e2e readm-mean-e2e.ps1, two runs):
 - `DownloadManager`: `AddPendingRow` gains `queue` param -> row.Queue; `AddFromUrlAsync(queue)`; new `AddFromUrlDeferredAsync` + `EnqueueDeferred` (no Pump). `Resume(row)` extended: Queued-state rows now jump front + Pump (start-now; also the missing Start-Now for preexisting queued rows).
 - `MainWindow.RunFileInfoResult(result, startNow)`: CommitUrlHistory (dedupe, insert-0, cap), `EnsureQueue(result.Queue)`, deferred vs immediate add call. `CommitUrlHistory` helper private; `_settings.Save()` on commit.
 - Smoke: `AutoSmokeAddDialog(report,url,mode,queue)` + flags `--smoke-add-report/url/mode/queue`: dialog auto-closes on probe (Start-now or Later per smokeMode deferred by ctor), reads last row state; later-mode asserts Queued(6) then drives `_manager.Resume(row)` (the user path); polls max 60 s for completion; reports URL/STATE_ADD/LATER_OK/STATE_FINAL/ERR/FILE_ALL/STORE_Q/URLHIST/HIST0.
-- E2E `readm-add-e2e.ps1` (port 32418, 256 KiB payload, no delay; ONE runtime reused across 3 runs so settings history accumulates): run1 Start URLHIST=1; run2 Later (LATER_OK + STATE_ADD=6 unpumped, then completes); run3 Start + queue smokeQ (STORE_Q=smokeQ); settings asserts: UrlHistory count=3 exact order [run3, run2, run1], NamedQueues has smokeQ.
+- E2E `gannet-add-e2e.ps1` (port 32418, 256 KiB payload, no delay; ONE runtime reused across 3 runs so settings history accumulates): run1 Start URLHIST=1; run2 Later (LATER_OK + STATE_ADD=6 unpumped, then completes); run3 Start + queue smokeQ (STORE_Q=smokeQ); settings asserts: UrlHistory count=3 exact order [run3, run2, run1], NamedQueues has smokeQ.
 
 ### VERIFY (18/18 asserts, 2020-10-22 session)
 - e2e ALL PASS: rep1 STATE_ADD=0..STATE_FINAL=3 FILE_ALL True URLHIST=1 HIST0=addhist1.bin STORE_Q=General; rep2 STATE_ADD=6 LATER_OK=True STATE_FINAL=3 URLHIST=2 HIST0=addlate2.bin; rep3 STORE_Q=smokeQ URLHIST=3 HIST0=addqueue3.bin; settings UrlHistory 3 in order + smokeQ lane.
@@ -395,7 +395,7 @@ Todo list screen replacement—visit the blades: next chunk M18 delete semantics
 - MainWindow row context menu: "_Delete File" (Shift+Del) after Remove; handler OnDeleteFileFromDisk (prompt Yes/No/Cancel per INFERRED; eligible = Completed rows whose file exists; File.Delete failures surface in StatusLine; all selected rows then RemoveAt).
 - MainWindow OnRefreshTick: _completedSeen HashSet edge; InvokeCompletedAction honors the setting; OpenCompletedHook internal seam records instead of shelling.
 - Smoke: AutoSmokeDeleteOpen(report,url,mode) + flags --smoke-del-report/url/mode: sets CompletedFileAction=mode + ConfirmDeleteFiles=false (prompt path documented manual), adds a real row via AddFromUrlAsync, waits for Completed (1 s ticks, cap 45), reports MODE/STATE_FINAL/OPENED/DIR, selects the row and drives the REAL OnDeleteFileFromDisk, then reports DEL_FILE_GONE/ROWS_REMAIN/STORE_ROWS.
-- E2E readm-del-e2e.ps1 (port 32419, 256 KiB payload, shared runtime): run1 open-file (OPENED must equal DIR\file), run2 open-folder (OPENED must equal DIR exactly), run3 none (OPENED=none); every run asserts file deleted + rows/store emptied; final settings.json asserts both keys persisted.
+- E2E gannet-del-e2e.ps1 (port 32419, 256 KiB payload, shared runtime): run1 open-file (OPENED must equal DIR\file), run2 open-folder (OPENED must equal DIR exactly), run3 none (OPENED=none); every run asserts file deleted + rows/store emptied; final settings.json asserts both keys persisted.
 
 ### VERIFY (19/19 asserts, 2026-10-22)
 - e2e ALL PASS. Rows land in the real default Downloads dir; each run: STATE_FINAL=3, action recorder exact, DEL_FILE_GONE=True, ROWS_REMAIN=0, STORE_ROWS=0. Settings: CompletedFileAction persisted (run3 "none" last), ConfirmDeleteFiles=false (set by the helper).
@@ -420,7 +420,7 @@ Todo list screen replacement—visit the blades: next chunk M18 delete semantics
 - InvokeCompletedAction: stamp (HEAD via _manager.Http, Content.Headers.LastModified -> File.SetLastWriteTimeUtc) -> RunAvScan -> sound (SystemSounds.Asterisk.Play behind hook) -> M18 switch.
 - Smoke: AutoSmokeExport(report,path,deferredUrl) creates a real deferred row, then exports all/queued/selected reporting ROWS/EXPORT_*/URL lists; AutoSmokeFinishers(report,url,proof) enables all three extras (cmd.exe /c echo {file} > proof), waits for Completed plus extra ticks for the async HEAD, reports STATE_FINAL/STAMPED/SOUND/AV_RAN/AV_PROOF. Flags: --smoke-export-report/path/url, --smoke-finishers-report/url/proof.
 - Harness: fixed Last-Modified "Wed, 21 Oct 2026 12:00:00 GMT" on download responses (HEAD + GET).
-- E2E readm-cluster-e2e.ps1 (port 32420): run1 preseeded 2 completed rows (junk journals required by restore) + real deferred row; run2 finishers; final settings.json asserts all five keys.
+- E2E gannet-cluster-e2e.ps1 (port 32420): run1 preseeded 2 completed rows (junk journals required by restore) + real deferred row; run2 finishers; final settings.json asserts all five keys.
 
 ### VERIFY (18/18 asserts, 2026-10-23)
 - e2e ALL PASS: run1 ROWS=3, EXPORT_ALL=3 (a|b|deferred), EXPORT_QUEUED=1 (=deferred), EXPORT_SELECTED=1 (=first row) and the on-disk file exact; run2 STATE_FINAL=3, STAMPED=2026-10-21T12:00:00.0000000Z, SOUND=True, AV_RAN=True, AV_PROOF contains the target; 5 settings keys persisted.
@@ -431,7 +431,7 @@ Todo list screen replacement—visit the blades: next chunk M18 delete semantics
 - Next chunk: M20 eager pre-transfer (CONNECT at transfer start), then M21 per-connection details, M22 ZIP preview.
 ## M20 - Eager pre-transfer while the File Info dialog is open
 
-Status: CLOSED (e2e readm-eager-e2e.ps1, 19/19 asserts, port 32421; suite 17/17)
+Status: CLOSED (e2e gannet-eager-e2e.ps1, 19/19 asserts, port 32421; suite 17/17)
 
 - OBSERVED (spec docs/01-idm-parity-spec.md line 105): the reference starts the
   download while the Download File Info dialog is still open ("Start download
@@ -471,7 +471,7 @@ Status: CLOSED (e2e readm-eager-e2e.ps1, 19/19 asserts, port 32421; suite 17/17)
 
 ## M21 - Per-connection details dialog
 
-Status: CLOSED (e2e readm-conn-e2e.ps1, 12/12 asserts, port 32422; suite 17/17)
+Status: CLOSED (e2e gannet-conn-e2e.ps1, 12/12 asserts, port 32422; suite 17/17)
 
 - OBSERVED (row 13 of the reference capability table): the download can be
   inspected per connection, i.e. the progress view breaks the transfer down by
@@ -506,7 +506,7 @@ Status: CLOSED (e2e readm-conn-e2e.ps1, 12/12 asserts, port 32422; suite 17/17)
 
 ## M22 - ZIP preview
 
-Status: CLOSED (e2e readm-zip-e2e.ps1, 15/15 asserts, port 32423; suite 17/17)
+Status: CLOSED (e2e gannet-zip-e2e.ps1, 15/15 asserts, port 32423; suite 17/17)
 
 - OBSERVED (row 14 of the reference capability table): archives can be inspected
   before downloading - a preview lists the ZIP's contents without pulling the
@@ -538,7 +538,7 @@ Status: CLOSED (e2e readm-zip-e2e.ps1, 15/15 asserts, port 32423; suite 17/17)
 
 ## M23 - Download this video/music or both (browser panel)
 
-Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
+Status: CLOSED (e2e gannet-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 17/17; M17/M20/M21/M22 re-ran green; Playwright panel check passed)
 
 - OBSERVED (row 20 of the reference capability table; reference build
@@ -566,9 +566,9 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   rows + Video (n) / Music (n) / Both (n), dedupe, debounced MutationObserver,
   URL-change reset). `background.js` validates the batch, injects
   `referrer` from `sender.tab.url`, caps 64 and forwards it via
-  `chrome.runtime.sendNativeMessage` to the host. `ReaDM.Host` grew the batch
+  `chrome.runtime.sendNativeMessage` to the host. `Gannet.Host` grew the batch
   protocol (`{items:[…]}` in, normalized/deduped/validated, forwarded to the
-  `ReaDM.Capture` pipe, camelCase ack out) while keeping the legacy `{url}`
+  `Gannet.Capture` pipe, camelCase ack out) while keeping the legacy `{url}`
   path. Shell `CaptureService` routes a batch straight to `CaptureMedia` (no
   dialog - the panel is the consent surface); the legacy single-URL path keeps
   the File Info dialog. `DownloadManager` gained an optional referrer that is
@@ -608,7 +608,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `chrome.webRequest.onBeforeRequest` (host permissions already covered
   http/https; registry capped at 32, deduped by URL, cleared on the tab's
   main_frame request and on tab close). `media.js` polls that registry every
-  2.5 s (`readm-streams` / `readm-streams-clear`), merges entries into the same
+  2.5 s (`gannet-streams` / `gannet-streams-clear`), merges entries into the same
   chooser as DOM candidates (`kind:"stream"`, `stream:"hls"|"dash"`, teal
   badge, video counts), and sends `stream` through the existing batch protocol.
   Shell rows gained `StreamType` (`Row` + persisted store) and the queue routes
@@ -628,7 +628,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   BYTES/HASH), `--smoke-hls-restore-report` reports restored rows. Harness
   `--serve-hls <dir>` serves fixtures with Range + optional
   `--require-referer`, logging every `HLS_REQ`.
-- VERIFY: `readm-hls-e2e.ps1` (ports 32427/32428) builds an AES-128 fMP4 720p
+- VERIFY: `gannet-hls-e2e.ps1` (ports 32427/32428) builds an AES-128 fMP4 720p
   fixture (init 512 B; segments 120016/127008/134016 cipher bytes; IV
   DEADBEEF00112233445566778899AABB), lists a clear TS 360p variant at lower
   bandwidth, and a SAMPLE-AES DRM playlist. Run A downloaded the 720p variant
@@ -636,12 +636,12 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   Video, store StreamType hls, no `.part`, harness log proves the 360p variant
   was never touched, key/init/three segments all fetched, zero 403s; the DRM
   row ended Error with the DRM message and wrote no file. Run B fed the same
-  two items through the real `ReaDM.Host` native-messaging binary and repeated
+  two items through the real `Gannet.Host` native-messaging binary and repeated
   the assertions (ack ok, 2 rows, referrer persisted). Run C restarted the
   shell and confirmed both stream rows restore from downloads.json alone
   (2 rows, states 3|2 - restore policy maps error to retryable Paused, names
   and stream types intact). 41/41 asserts pass.
-  `readm-ext-e2e.cjs` (Playwright + Edge loading the unpacked 0.3.0 extension)
+  `gannet-ext-e2e.cjs` (Playwright + Edge loading the unpacked 0.3.0 extension)
   fetched one HLS URL twice plus a second HLS and a DASH URL from a page: the
   panel showed exactly 3 rows (dedupe), badges hls/hls/dash, names
   master/drm/manifest, footer `Video (3)`, and a navigation cleared the list
@@ -694,14 +694,14 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `background.js` cannot use `DOMParser` in an MV3 service worker, so it fetches
   the MPD text with `credentials:"include"`, `cache:"no-store"` and the page as
   referrer (retrying without the referrer on failure) under a 4 MiB cap via
-  `readm-dash-manifest`; `media.js` parses it, expands one row per clear video
+  `gannet-dash-manifest`; `media.js` parses it, expands one row per clear video
   representation (ascending bandwidth, highest checked) with the clear main-role
   audio auto-selected (highest bitrate within that role; otherwise highest clear
   audio), hides protected video rows, dedupes by URL plus both
   representation ids, and retries a failed fetch after 30 s. Smoke flags
   `--smoke-dash-report/url/referrer/video/audio/drm/dir` and
   `--smoke-dash-restore-report` drive the headless path.
-- VERIFY: `readm-dash-e2e.ps1` (port 32431) serves a trimmed `e2e.mpd`
+- VERIFY: `gannet-dash-e2e.ps1` (port 32431) serves a trimmed `e2e.mpd`
   (`PT7S`, two 4 s video segments and two audio segments), a `drm.mpd` with
   `ContentProtection`, and a referrer-gated logging server. Run A (direct
   capture) ended `STATES=3|5`, `NAMES=dash-sample.mp4|dash-drm`,
@@ -712,11 +712,11 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   supported)` with no file. The server log proves manifest, video init/two
   segments and audio init/two segments were fetched, the DRM manifest was
   fetched, every request carried the referrer, and there were no `DENY`/`MISS`.
-  Run B fed one item through the real `ReaDM.Host` framing: ack
+  Run B fed one item through the real `Gannet.Host` framing: ack
   `{"ok":true,"count":1}`, terminal row with both ids and a 276818-byte MP4.
   Run C restarted the shell and restored that row from downloads.json alone
   with `STREAMTYPES=dash`, `CATEGORIES=Video` and both ids. 50/50 asserts pass.
-  First run exposed a stale `ReaDM.Host.dll` (built before the DASH fields);
+  First run exposed a stale `Gannet.Host.dll` (built before the DASH fields);
   rebuilding the host fixed the four Run B/C id assertions. Regressions: Core
   30/30 (7 DASH tests), HLS e2e 41/41, add 18/18, media 26/26, extension 8/8.
 - NOTE: this is not a DRM bypass; protected representations are rejected at
@@ -737,7 +737,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - OBSERVED: the signed manifest is
   `https://hses4-vod-jiol.cdn.hotstar.com/videos/hotstarint/thelegendbegins/1260052109/1260052204/master-3b03972c39-1685525737234.mpd?hdnea=exp=1792753430~acl=/videos/hotstarint/thelegendbegins/1260052109/1260052204~ttl=1800~...`
   (HMAC omitted). The `acl` covers the relative segment paths. The cached MPD
-  (`%TEMP%\readm-cache-mpd-0.xml`) has no `BaseURL`; its video/audio templates
+  (`%TEMP%\gannet-cache-mpd-0.xml`) has no `BaseURL`; its video/audio templates
   are relative (`video/avc1/8/init.mp4`, `.../seg-N.m4s`, etc.).
 - OBSERVED: video bandwidths are `307428, 532500, 742046, 1725117, 2372543,
   4408552`; `floor(B/1024)` gives `300, 520, 724, 1684, 2316, 4305` kbps, matching
@@ -764,7 +764,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   precedence, IDM binary kbps, main-role audio preference). A one-off parser run
   against the real cached MPD with a synthetic signed URI returned 6 videos / 21
   audios, `audio/hi/mp4a/3` first, and the synthetic `hdnea` on every init and
-  segment URI. `dotnet build ReaDM.sln` succeeded with 0 errors (4 pre-existing
+  segment URI. `dotnet build Gannet.sln` succeeded with 0 errors (4 pre-existing
   nullable warnings); `node --check extension\media.js` passed. Live segment
   fetch remains pending a fresh signed token.
 - NOTE: existing rows retain their old targets
@@ -797,7 +797,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   intercepts trusted left-clicks on `a[href]` with a capturable path or
   `download` attribute, prevents the browser navigation, and asks the worker to
   send the URL. Ctrl/Meta force capture; Alt/Shift bypass. On host failure it
-  reports `readm-fallback`, then navigates so the browser download still starts.
+  reports `gannet-fallback`, then navigates so the browser download still starts.
   `background.js` adds `cookies`/`downloads` permissions, `captureAuth()` using
   `chrome.cookies.getAll({url})` (30 s exact-URL cache, 64-cookie / 64 KiB
   caps), and `downloads.onCreated` interception that cancels the browser copy
@@ -822,7 +822,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `Cookie: sid=abc` and `User-Agent: TestUA/1.0` are present. The row ended
   Completed with a byte-identical 65536-byte file; the server log showed the
   cookie and UA on both the HEAD probe and the GET. A reflection harness over
-  the real `ReaDM.Host.dll` proved batched items inherit top-level
+  the real `Gannet.Host.dll` proved batched items inherit top-level
   cookies/UA, per-item auth overrides it, and the legacy `{url}` path inherits
   both (PASS). Earlier host pipe smoke also passed with per-item auth. Shell
   build green (only the four pre-existing nullable warnings); `node --check`
@@ -905,7 +905,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   log recorded exactly `SHUTDOWN /s /t 0` (no `/f` because `ForceClose=false`).
   Live app data was backed up and restored afterwards (2 user rows preserved),
   the shim and HTTP server were removed, and no real shutdown occurred.
-  Evidence: `%TEMP%\opencode\readm-fake-shutdown.log`; backup
+  Evidence: `%TEMP%\opencode\gannet-fake-shutdown.log`; backup
   `%TEMP%\opencode\shutdown-smoke-backup-20261025-174802`.
 
 ## M28 - Download Progress and Download Complete dialogs (2026-10-24)
@@ -1004,7 +1004,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `UpdateProperties`, but were silently dropped on startup before this chunk.
 - VERIFY: build green with only the two pre-existing `CS8625` warnings at
   `MainWindow.xaml.cs(2617)`. A safe smoke backed up/restored the whole
-  `%LOCALAPPDATA%\ReaDM` tree, seeded a completed row with old credentials,
+  `%LOCALAPPDATA%\Gannet` tree, seeded a completed row with old credentials,
   and confirmed: the 680x500 dialog prefilled URL, save path, username, and
   password; `urlReadOnly=False` for a completed row; a colliding target became
   `props-new (1).bin`; description/user/password and the applied path reached
@@ -1030,7 +1030,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   integration controls. Exact IDM geometry, strings, and defaults were not
   observed in this chunk; layout and wording remain our own clean-room design.
 - PLAN (auto-start): `StartupRegistration` owns the per-user
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value named `ReaDM`.
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value named `Gannet`.
   `BuildCommand` quotes the running apphost; when the host is `dotnet.exe`, it
   emits a quoted `dotnet "<entry.dll>"` command instead. The Settings General
   tab's `AutoStartWithWindows` checkbox is initialized from the registry, not
@@ -1050,7 +1050,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   the monitor, so re-enabling can reuse the same instance. The installer's
   existing Run value remains untouched by this dialog except when the user
   changes the checkbox.
-- VERIFY: a safe smoke backed up/restored the whole `%LOCALAPPDATA%\ReaDM`
+- VERIFY: a safe smoke backed up/restored the whole `%LOCALAPPDATA%\Gannet`
   tree and the HKCU Run value, then drove the real dialog in two phases.
   Phase 1 (`autostart=true`, `clipboard=false`) reported
   `SETTINGS_DIALOG=width=600 height=660 tab=0`, `AUTOSTART_BEFORE=False`,
@@ -1096,17 +1096,17 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   HttpClient defaults and yt-dlp behavior untouched. Browser captures always
   pass their own UA and win over the setting.
 - VERIFY: `ua-settings-smoke.ps1` backed up/restored app data and the HKCU Run
-  value, seeded `ReaDM-Prefill-UA/2.0`, and drove the real dialog. Reports:
+  value, seeded `Gannet-Prefill-UA/2.0`, and drove the real dialog. Reports:
   `MANUAL_UA_UI_MATCH=True`, `MANUAL_UA_SAVED_MATCH=True`,
   `SETTINGS_UA_MATCH=True`, `SETTINGS_DIALOG=width=600 height=660 tab=0`,
   `AUTOSTART_BEFORE=True`, `AUTOSTART_UI=False`, `CLIPBOARD_UI=False`,
-  `MANUAL_UA_UI=ReaDM-Prefill-UA/2.0`, `COMMIT=True`,
+  `MANUAL_UA_UI=Gannet-Prefill-UA/2.0`, `COMMIT=True`,
   `AUTOSTART_REG=False`, `SHOT=True`, `AUTOSTART_SAVED=False`,
-  `CLIPBOARD_SAVED=False`, `MANUAL_UA_SAVED=ReaDM-Prefill-UA/2.0`,
+  `CLIPBOARD_SAVED=False`, `MANUAL_UA_SAVED=Gannet-Prefill-UA/2.0`,
   `CLIPBOARD_ACTIVE=False`, `UA_SETTINGS_SMOKE=PASS`.
-  `ua-smoke.ps1` then seeded `ReaDM-UA-Smoke/1.0` and served a 65,536-byte
+  `ua-smoke.ps1` then seeded `Gannet-UA-Smoke/1.0` and served a 65,536-byte
   file on port 32433: `REQUESTS=3`, `EXPECTED_UA_HITS=3`,
-  `OTHER_UA_COUNT=0`, `ROW_UA=ReaDM-UA-Smoke/1.0`, `ROW_STATE=3`,
+  `OTHER_UA_COUNT=0`, `ROW_UA=Gannet-UA-Smoke/1.0`, `ROW_STATE=3`,
   `FILE_LENGTH=65536`, `FILE_NAME=ua.bin`, `UA_SMOKE=PASS`; app data was
   restored afterward. Build was green after refreshing the shared Core
   assembly and adding `SiteLoginEditDialog` to the manual XAML compile
@@ -1160,7 +1160,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   persisted value. `dup-policy-smoke.ps1` used a completed seed row and
   `--smoke-dup-report/--smoke-dup-policy`: Skip reported `ADDED=False`,
   `SEED_REMAINS=True`, `SEED_FILE_AFTER=True`, `ROWS=1`; Rename reported
-  `ADDED=True`, target `readm-dup (1).bin`, `RENAMED=True`, `ROWS=2`;
+  `ADDED=True`, target `gannet-dup (1).bin`, `RENAMED=True`, `ROWS=2`;
   Overwrite reported `ADDED=True`, target equal to the seed path,
   `SEED_REMAINS=False`, `SEED_FILE_AFTER=False`, `ROWS=1`. Deferred adds
   reported `ADD_STATE=6` (Queued). Build was green with only the two
@@ -1184,7 +1184,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   the leading hypothesis is pre-existing queued rows in a running app's
   memory. The 08:32 writer is unknown; `OnClosing` ordering is compatible but
   PID timing is inconsistent. A snapshot of the post-clear state is preserved
-  under `...\readm-snapshot-20261025-0832\ReaDM\`; 64 journals remain.
+  under `...\gannet-snapshot-20261025-0832\Gannet\`; 64 journals remain.
 - PLAN (store guard): `DownloadStore.Save(ObservableCollection<DownloadRow>
   rows, bool allowEmpty = false)` returns `bool`. When the list is empty and
   `allowEmpty` is false, it never writes: `StoreHasRows()` selects
@@ -1225,7 +1225,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   Resume, Resume All, Resume Queue, Start Queue, redownload, and normal adds
   release it. This closes the earlier gap where held rows were Paused and the
   idle scheduler could re-enqueue them.
-- PLAN (host/extension): `ReaDM.Host` now distinguishes single legacy captures
+- PLAN (host/extension): `Gannet.Host` now distinguishes single legacy captures
   from batches. A single message emits `CaptureBatch` with `url`, optional
   referrer/name/kind/stream/dash ids, user agent, and cookies, `items: null`,
   `autoStart: false`; the Shell opens File Info. A batch emits `items` plus
@@ -1266,7 +1266,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `HELD=1|0`. `HELD_SCHEDULER_SMOKE=PASS`; restored from
   `...\capture-held-scheduler-backup-20261025-112710`.
 - VERIFY (deployment): `packaging\build-installer.ps1` (SDK 8.0.426) produced
-  `dist\SetupReaDM.exe`; `--smoke-install` passed every check and installed
+  `dist\SetupGannet.exe`; `--smoke-install` passed every check and installed
   the Shell 11:44 build (531,456-byte DLL) and Host 11:33 build, with the NM
   manifest, Chrome + Edge keys, shortcuts, Run value, uninstall entry, and
   recovery guide. The installed-host routing smoke also passed all three
@@ -1282,18 +1282,18 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `BAK_AFTER_ALLOWED=False`; `EMPTY_SAVE_GUARD=PASS`. Restored from
   `...\empty-save-backup-20261025-115612`.
 - VERIFY (extension E2E): a fresh temporary Edge profile loaded the unpacked
-  extension from `C:\REA\ReaDM\extension` and evaluated `onMediaBatch` through
+  extension from `C:\REA\Gannet\extension` and evaluated `onMediaBatch` through
   CDP. The installed native host forwarded the batch to a listening
-  `ReaDM.Capture` pipe; the native reply was
+  `Gannet.Capture` pipe; the native reply was
   `{"ok":true,"count":1,"error":null}` and the pipe payload had one item with
   `autoStart:true`; `EXTENSION_E2E=PASS` after the final install.
 - VERIFY (build/syntax): manual Shell compile green with only the two
   pre-existing `CS8625` warnings at `MainWindow.xaml.cs(2872,34)` and
   `(2872,40)`; the final `dotnet publish` build is also green. `node --check`
   passes for `extension/background.js` and `extension/media.js`;
-  `manifest.json` parses as ReaDM connector 0.5.0.
+  `manifest.json` parses as Gannet connector 0.5.0.
 - NOTE: the 2026-10-25 11:44 installer deployment is live under
-  `%LOCALAPPDATA%\Programs\ReaDM`; the registered host is installed and the
+  `%LOCALAPPDATA%\Programs\Gannet`; the registered host is installed and the
   NM manifest/Run key point at it. An already-open Edge profile may still need
   an extension reload/restart if its service worker predates the new
   `background.js`; the fresh-profile E2E proves the on-disk extension. Root
@@ -1341,7 +1341,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   remembered without a host call, and a fresh id is remembered before
   `sendCapture` so a failed host attempt is not replayed later. Manifest bumped
   to 0.5.1. This is extension-only; no shell rebuild or reinstall is needed.
-- VERIFY (VM): `readm-download-guard-test.js` stubs `chrome.storage.local`
+- VERIFY (VM): `gannet-download-guard-test.js` stubs `chrome.storage.local`
   across two worker loads. Evidence: historical complete 0 calls, fresh 1,
   same-worker replay 0, old in-progress 0, worker-restart replay 0,
   worker-restart complete 0, fresh-after-restart 1, extension-owned 0;
@@ -1355,18 +1355,18 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `SHOWSTART_UI/SAVED` and `QUEUEONLY_UI/SAVED`; capture smoke is
   `--smoke-capture-report/--smoke-capture-url/--smoke-capture-dir` with
   `--smoke-settings-queue-only`.
-- VERIFY (M34 E2E, `readm-capture-e2e.ps1` port 32434): safe backup/restore of
-  `%LOCALAPPDATA%\ReaDM` and the HKCU Run value. Settings committed
+- VERIFY (M34 E2E, `gannet-capture-e2e.ps1` port 32434): safe backup/restore of
+  `%LOCALAPPDATA%\Gannet` and the HKCU Run value. Settings committed
   `SHOWSTART_SAVED=False`, `QUEUEONLY_SAVED=True`. Start mode: State=3,
   262,144 bytes, hash-equal, target `startdir\browser-name.bin`, no modal.
   Queue mode: State=6, no file, no journal. `CAPTURE_SMOKE=PASS` 16/16. The
-  installed shell was restarted from `%LOCALAPPDATA%\Programs\ReaDM\app`.
+  installed shell was restarted from `%LOCALAPPDATA%\Programs\Gannet\app`.
 - BUILD: Shell Debug green, only the two pre-existing CS8625 warnings at
   `MainWindow.xaml.cs(2961)`; Core suite 54/54.
 - OPEN: the live store remains 5 rows (four completed YouTube + one GitHub
   State=5) after restore; the `.bak` was rotated to the same 5 rows by the
   installed shell's normal startup save. The old 6-row `.bak` is still in
-  `%TEMP%\readm-live-backup-20261026-082909` if ever needed.
+  `%TEMP%\gannet-live-backup-20261026-082909` if ever needed.
 - OPEN: the replay guard is on disk but each already-open Edge/Brave profile
   must reload the unpacked extension (or restart the browser) to pick up
   connector 0.5.1. M34 is not yet in the installed shell until the installer
@@ -1375,7 +1375,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 ## 2026-10-26 - M35 File types automatic-capture policy
 
 - DESIGN (Options -> File types): automatic browser download takeover and
-  clipboard URLs now share `ReaDM.Core.Models.CaptureRuleSet`: a normalized
+  clipboard URLs now share `Gannet.Core.Models.CaptureRuleSet`: a normalized
   extension allow-list (defaults mirror the connector), excluded sites
   (exact host / subdomain suffix / `*` `?` globs), excluded address fragments
   (substring, or wildcard glob anywhere in the URL), MIME fallback, and one
@@ -1398,8 +1398,8 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `download` attribute still force through the type filter as before.
 - FIX (guard test accounting): the earlier `fresh-in-progress nativeCalls=2`
   was a mock bug. Chrome calls `runtime.sendNativeMessage(application,
-  message)`; `readm-download-guard-test.js` treated the first argument
-  (`"com.readm.host"`) as the message, so the `readm-config` fetch incremented
+  message)`; `gannet-download-guard-test.js` treated the first argument
+  (`"com.gannet.host"`) as the message, so the `gannet-config` fetch incremented
   the capture counter. After the two-argument signature fix the evidence is
   exactly one host call per fresh id and zero for every replay.
 - FIX (first-start seed): a 0.5.0 profile that never ran the replay guard has
@@ -1420,31 +1420,31 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   excluded-address list; `AppSettings.CaptureRules` persists in settings.json.
   `AutoSmokeSettings` now selects tab 1 when any of the three policy fields is
   supplied so `settings.png` proves the new UI. The reviewed screenshot is
-  `%TEMP%\readm-m35-smoke\settings.png` (600x660).
-- HOST/CONNECTOR: `ReaDM.Host` answers `{"type":"readm-config"}` by reading
-  `%LOCALAPPDATA%\ReaDM\settings.json` and replying `ok`, `version`, `fileTypes`
+  `%TEMP%\gannet-m35-smoke\settings.png` (600x660).
+- HOST/CONNECTOR: `Gannet.Host` answers `{"type":"gannet-config"}` by reading
+  `%LOCALAPPDATA%\Gannet\settings.json` and replying `ok`, `version`, `fileTypes`
   (null when absent, empty when explicitly disabled), `excludedSites`, and
   `excludedAddresses`. Connector 0.5.2 added the policy cache (0.5.3 carries
   the takeover prefilter fix) and caches it in `chrome.storage.local`
   under `captureRules` (60 s TTL, 15 s failure retry), applies the rules in
   `onBrowserDownload` using browser filename first then URL extension then
-  MIME, filters `readm-takeover` requests, and treats Ctrl/Cmd as an explicit
+  MIME, filters `gannet-takeover` requests, and treats Ctrl/Cmd as an explicit
   force gesture. Config changes reach a running worker on the next TTL expiry.
-- VERIFY (policy VM, `readm-capture-policy-test.js`): 18/18 PASS. Custom type
+- VERIFY (policy VM, `gannet-capture-policy-test.js`): 18/18 PASS. Custom type
   allowed; unlisted type ignored; exact and wildcard site ignored; address
   fragment ignored; suggested filename and MIME allow-listed; policy persisted;
   config-request reply carries all three lists; takeover allow/filter/force;
   worker restart reuses the persisted cache without a config fetch; empty list
   disables and round-trips as `[]`; host-down falls back to built-in defaults
   while still rejecting unknown types.
-- VERIFY (takeover VM, `readm-takeover-test.js`): 11/11 PASS. Config is
+- VERIFY (takeover VM, `gannet-takeover-test.js`): 11/11 PASS. Config is
   requested on install; allowed target intercepted; excluded target site,
   excluded target address, unlisted type, and wildcard-excluded site left to
   the browser; Ctrl forces a normal and an excluded target; a `download`
   attribute forces an unknown type; an excluded page no longer blocks an
   allowed target; empty `fileTypes` disables link takeover.
-- VERIFY (M35 E2E, `readm-m35-e2e.ps1` + `readm-host-config.js`): safe
-  backup/restore of `%LOCALAPPDATA%\ReaDM` and the HKCU Run value. With no
+- VERIFY (M35 E2E, `gannet-m35-e2e.ps1` + `gannet-host-config.js`): safe
+  backup/restore of `%LOCALAPPDATA%\Gannet` and the HKCU Run value. With no
   settings file the real host replied `fileTypes:null`, empty site/address
   lists. The real Settings dialog committed `zip,exe,mp4,foo`,
   `blocked.test,*.camp.test`, and `allowed.test/private/*`; settings.json and
@@ -1457,11 +1457,11 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   CA1416 + 4 CS8625 at `MainWindow.xaml.cs(3005)`); Core suite 88/88;
   `node --check` passes `background.js`, `takeover.js`, and `media.js`.
 - DEPLOY: `packaging\build-installer.ps1` produced a 256 MB
-  `dist\SetupReaDM.exe`; `--smoke-install` passed every assertion (app/host
+  `dist\SetupGannet.exe`; `--smoke-install` passed every assertion (app/host
   files, NM manifest name/path/origins, Chrome + Edge NM keys, shortcuts,
   autostart, uninstall entry, recovery guide, `INSTALL-OK`). The existing
   `extension-ids.json` was preserved. Installed Shell/Host are dated 09:14; the
-  installed host answered `readm-config` with `fileTypes:null` against the
+  installed host answered `gannet-config` with `fileTypes:null` against the
   restored live settings, the live store stayed at 5 rows, and the installed
   Shell was restarted at 09:17.
 - OPEN: connector 0.5.3 requires a full restart of each open Edge/Brave
@@ -1499,7 +1499,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   then appends `SOUND_EVENTS`, `SOUND_NAMES`, and `SEEN_COMPLETED` to the
   report (`ROWS` and `COMPLETED_ROWS` are written first). `SEEN_COMPLETED`
   proves the edge still fired; the verdict is that no sound event fired.
-- VERIFY (red/green, `readm-restore-sound-e2e.ps1` with live-data backup and
+- VERIFY (red/green, `gannet-restore-sound-e2e.ps1` with live-data backup and
   restore): red run on the unfixed build produced `SOUND_EVENTS=3`,
   `SOUND_NAMES=DownloadComplete|DownloadComplete|DownloadComplete`,
   `SEEN_COMPLETED=3`. Green run on the fixed build produced
@@ -1514,7 +1514,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - BUILD: solution green, 0 errors; this working tree's only warnings are the
   pre-existing `DashMuxer` `CA1416` set (3), with no `CS8625` remaining.
 - DEPLOY: `packaging\build-installer.ps1` produced a 256 MB
-  `dist\SetupReaDM.exe`; `--smoke-install` passed every assertion
+  `dist\SetupGannet.exe`; `--smoke-install` passed every assertion
   (`INSTALL-OK`, 13/13 PASS lines including browser registration, shortcuts,
   autostart, uninstall entry, and recovery guide). The installed shell then ran
   `--smoke-restore-sound-report` against the real five-row store:
@@ -1532,12 +1532,12 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 
 ## 2026-10-27 - M35b browser-download history replay fix (connector 0.5.4 + shell gate)
 
-- SYMPTOM: shortly after ReaDM started, opening Edge or Brave queued and
+- SYMPTOM: shortly after Gannet started, opening Edge or Brave queued and
   downloaded a long list of files the user had downloaded days earlier (VSCode
   setup, platform-tools, npcap, python, java, Qoder, nmap, ...). The rows
   matched the browser's download history, not anything new. The user's screen
   recording (`Recordings\20261027-0329-59.4102964.mp4`) showed 20+ such rows
-  arriving in one burst while ReaDM was idle.
+  arriving in one burst while Gannet was idle.
 - ROOT CAUSE: both profiles still ran connector **0.5.0**. Their
   `Secure Preferences` reported
   `service_worker_registration_info.version = "0.5.0"` and no local-extension
@@ -1550,9 +1550,9 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - DATA RECOVERY: the replay had grown the live store to 45 rows while the
   interrupted downloads were still retried on each shell start. The replay
   store was backed up to
-  `%TEMP%\readm-replay-corrupt-20261027-091627`; the live store and journals
+  `%TEMP%\gannet-replay-corrupt-20261027-091627`; the live store and journals
   were restored from the known-good five-row backup
-  `%TEMP%\readm-sound-backup-20261027-085857` (4 completed, 1 paused).
+  `%TEMP%\gannet-sound-backup-20261027-085857` (4 completed, 1 paused).
 - FIX (two independent layers):
   - Connector 0.5.4 (`extension/background.js`, `manifest.json`) labels each
     intake with `source`: browser takeover `"browser"` plus the real
@@ -1567,12 +1567,12 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
     (or more than six in 15 s) drops the whole pending burst and suppresses
     unlabelled singles for 60 s (`legacy-replay-suppressed`). Real explicit
     link clicks stay unaffected.
-  - `ReaDM.Host` forwards `source`, `browserStartedAt`, and
+  - `Gannet.Host` forwards `source`, `browserStartedAt`, and
     `browserDownloadId` after validating them (source token, UTC round-trip
     timestamp, positive id), so the pipe contract stays canonical.
   - The shell shows one status-line notice for a dropped replay and points at
     the connector restart; it never opens a dialog for a rejected capture.
-- DIAGNOSTICS: decisions append to `%LOCALAPPDATA%\ReaDM\capture-guard.log`
+- DIAGNOSTICS: decisions append to `%LOCALAPPDATA%\Gannet\capture-guard.log`
   (`browser-accepted`, `browser-stale`, `explicit-accepted`,
   `legacy-accepted`, `legacy-suppressed`, `legacy-replay-suppressed`) with
   source, host, and file name only — never a full URL. The log rotates at
@@ -1582,12 +1582,12 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
     connector test now asserts the fresh-browser payload carries
     `source=browser`, the item's `startTime`, and its download id:
     `FRESH_PAYLOAD={"source":"browser",...}`, `GUARD_TEST=PASS`.
-  - `readm-capture-replay-e2e.ps1` drives the real named pipe against the dev
+  - `gannet-capture-replay-e2e.ps1` drives the real named pipe against the dev
     shell: `ROWS_BEFORE=5`, `ROWS_AFTER=5`, `BURST_SUPPRESSED=True`,
     `SUPPRESSION_HELD=True`, `STALE_REJECTED=True`, `FRESH_ACCEPTED=True`,
     `EXPLICIT_ACCEPTED=True`, `STORE_UNCHANGED=True`,
     `CAPTURE_REPLAY_E2E=PASS`.
-  - `readm-host-replay-e2e.ps1` drives native-messaging frames through the real
+  - `gannet-host-replay-e2e.ps1` drives native-messaging frames through the real
     host: `HOST_FRESH_ACCEPTED=True`, `HOST_STALE_REJECTED=True`,
     `HOST_LEGACY_FORWARDED=True`, `HOST_FRESH_STARTED_PRESENT=True`,
     `HOST_REPLAY_E2E=PASS`.
@@ -1631,7 +1631,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   the page video element, so an ad cannot inherit the episode length. DASH and
   HLS segment-stream sizes are labelled `up to ...` because manifest bandwidth
   is a peak, not a promise. The panel does not send this estimate to the host;
-  ReaDM's queue total is the measured value.
+  Gannet's queue total is the measured value.
 - VERIFY: `SegmentSizeProbeTests` 3/3. A synthetic 24-segment DASH track with
   the first eight at 100 B and the last sixteen at 10,000 B asserts 160,900 B
   (first-eight sampling would have said 2,400 B); the same manifest with HEAD
@@ -1662,15 +1662,15 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   spread of the whole track. `DashDownloader.PrepareAsync`/`ProbeAsync` and
   `HlsDownloader.PrepareAsync`/`ProbeAsync` thread `probeBudget` through;
   the larger HLS `ProbeAsync` overload is now `async`.
-- FIX (host): new native-messaging `readm-measure` handler. It builds its own
+- FIX (host): new native-messaging `gannet-measure` handler. It builds its own
   `HttpClient` with the browser's cookies, user agent, and `Referer` (plus
   `Accept: */*`, since some CDNs key the range response on it), calls
   `DashDownloader.PrepareAsync`/`HlsDownloader.PrepareAsync` with a 12 s
   per-track budget and a 42 s total cap, and replies
   `{ok,totalBytes,quality,durationSec,error}`. Errors are generic and never
   echo the manifest URL. `BuildCookieHeader` rejects names containing header
-  delimiters. The Host now references `ReaDM.Core`; it previously did not.
-- FIX (background, connector 0.5.6): `readm-measure-media` resolves the
+  delimiters. The Host now references `Gannet.Core`; it previously did not.
+- FIX (background, connector 0.5.6): `gannet-measure-media` resolves the
   request against the captured auth for that URL, dedupes in-flight requests
   per variant, caches successes for 10 minutes (64 entries), validates
   `url`/`stream`, and forwards to the host. Failures are not cached, so a
@@ -1694,7 +1694,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   2.5 s against a 1 s budget, and a 24-segment HLS track with a stalled last
   segment resolves to 120,000 B (23 answered + one filled from the 5,000 B
   sample mean). Core suite 91/91. Host stdio e2e
-  (`readm-host-measure-e2e.ps1` + local DASH/HLS origin):
+  (`gannet-host-measure-e2e.ps1` + local DASH/HLS origin):
   `HOST_MEASURE_E2E=PASS` - DASH 160,900 B, duration 96, HLS 160,800 B,
   cookie/UA/Referer forwarded, invalid URL and unknown stream rejected without
   leaking the URL. Headless Edge run of the real `media.js`: 37/37 checks,
@@ -1718,7 +1718,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 - FEATURE: `ftp://` joins HTTP(S) as a first-class download protocol. The
   engine keeps its journal, dynamic segmentation, pause/resume, retry, quota,
   and UI behavior unchanged because the protocol dependency moved behind
-  `IFileRangeSource` in `ReaDM.Core.Engine.FileRangeSource`. `HttpFileRangeSource`
+  `IFileRangeSource` in `Gannet.Core.Engine.FileRangeSource`. `HttpFileRangeSource`
   preserves the old Range, status, and `Content-Range` checks; the new
   `FtpFileRangeSource` in `Engine.FtpProtocol` opens an inclusive range over a
   fresh FTP data connection.
@@ -1764,7 +1764,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 
 ## 2026-10-28 - M37 HTTP/2 preferred for range downloads
 
-- FEATURE: `ReaDM.Core.Engine.HttpProtocol` applies one HTTP version policy to
+- FEATURE: `Gannet.Core.Engine.HttpProtocol` applies one HTTP version policy to
   every production client: `DefaultRequestVersion = HttpVersion.Version20`
   and `DefaultVersionPolicy = RequestVersionOrLower`. HTTPS origins that
   advertise h2 over ALPN now carry the probe and the concurrent range
@@ -1776,7 +1776,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   than serializing segments behind one connection.
 - FIX (call sites): `DownloadManager.BuildClient` (the probe, File Info,
   Properties redownload, ZIP preview, downloads, HLS/DASH, and browser media
-  captures) and the native Host's `readm-measure` client both configure their
+  captures) and the native Host's `gannet-measure` client both configure their
   `HttpClient` through the helper. No request-level version branch was needed:
   Range and Content-Range semantics are identical on h1 and h2, and FTP is
   untouched.
@@ -1843,18 +1843,18 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   start/stop times and overwrite, after-actions, and only two download
   attempts per file. Grabber settings control explore/download concurrency,
   description-from-link-text, and IE-cache lookup.
-- INFERRED (our design): the crawler is UI-neutral in `ReaDM.Core.Grabber`,
+- INFERRED (our design): the crawler is UI-neutral in `Gannet.Core.Grabber`,
   uses the same HTTP client policy as downloads, explores only HTTP(S) pages,
   treats `ftp://` links as files, and never writes payloads itself. HTML links
   are extracted by a small tolerant tokenizer (`href`, `src`, `srcset`,
   `poster`, `action`, `<base>`, CSS `url()`, entity decoding), because the
   project ships no third-party parser. Depth 0 means the start page itself;
   other-site pages use their own level counter. Robots.txt is honored by
-  default for `ReaDM-Grabber`, with an option to disable it. Files are probed
+  default for `Gannet-Grabber`, with an option to disable it. Files are probed
   with HEAD (Range-GET fallback) for size/type/time, deduped by canonical URL
   and optionally by name+size, and filtered by masks and size. Projects store
   definitions in settings.json and crawl results under
-  `%LOCALAPPDATA%\ReaDM\grabber\<id>.json`; checked files enter the normal
+  `%LOCALAPPDATA%\Gannet\grabber\<id>.json`; checked files enter the normal
   `DownloadManager`, so segmentation, resume, queues, and duplicate policy
   stay identical.
 - PLAN: M38a = Core project model, HTML link extractor, polite crawler,
@@ -1895,7 +1895,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   path. M38c keeps relative-subfolder mapping, offline link rewriting,
   overwrite / `name_2` collision naming, and the modeless Grabber window.
 - VERIFY (M38b, 2026-10-29): `GrabberProjectStore` writes each project's crawl
-  result to `%LOCALAPPDATA%\ReaDM\grabber\<id>.json` via a temp file and move,
+  result to `%LOCALAPPDATA%\Gannet\grabber\<id>.json` via a temp file and move,
   regenerates unique project names, and deletes results with the project;
   definitions live in `AppSettings.GrabberProjects` in settings.json.
   `GrabberWizardDialog` implements the four documented steps: start page /
@@ -1942,7 +1942,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   fragment-free absolute form is in the downloaded-target map; mapped URLs
   become percent-encoded paths relative to the saved page, fragments survive,
   and unmapped links are left absolute. `RewriteFile` round-trips Latin-1 bytes
-  so UTF-8 content stays byte-identical, and inserts a `readm-offline` marker
+  so UTF-8 content stays byte-identical, and inserts a `gannet-offline` marker
   into `<head>` after a conversion; a marked page is skipped on later passes
   because generated flat-layout links would otherwise resolve against a
   different URL and be repointed to the wrong local file. `GrabberTargetPlanner`
@@ -1965,7 +1965,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   case, plus the long-name collision test).
 - LIMIT (M38c): only HTML pages are converted; linked `.css` files are not
   rewritten, and JavaScript-generated URLs are untouched. A page is converted
-  once per project: the `readm-offline` marker makes later passes skip it, so
+  once per project: the `gannet-offline` marker makes later passes skip it, so
   files downloaded after that page was converted are not linked into it. Offline
   conversion is best-effort (a locked page is retried on the next completion).
   The Grabber scheduler remains M38d.
@@ -1977,7 +1977,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `OverwriteExisting = true`. `ScheduleLastRun` persists across restarts and
   guards both modes (one-time never repeats; periodic waits out its period).
   `GrabberSync` records per-URL remote size, ETag, and Last-Modified in
-  `%LOCALAPPDATA%\ReaDM\grabber\<id>.sync.json`. A periodic pass always
+  `%LOCALAPPDATA%\Gannet\grabber\<id>.sync.json`. A periodic pass always
   downloads a missing local file or a file with unknown remote size, compares
   size/ETag/Last-Modified when a stamp exists, and otherwise compares the local
   size and seeds the stamp. `GrabberScheduler` is a 1-second dispatcher loop:
@@ -2004,7 +2004,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   the project. It also captured the schedule dialog. No live network scheduled
   run is attempted. The full Core suite passed 180/180 (19 focused schedule and
   sync tests).
-- LIMIT (M38d): scheduled projects run only while ReaDM is running; there is no
+- LIMIT (M38d): scheduled projects run only while Gannet is running; there is no
   Windows service, and a one-time start missed while the app was closed runs
   late (until its stop window passes) rather than being replayed at boot.
   Grabber downloads use `DownloadManager`, so they inherit its retry policy
@@ -2026,7 +2026,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   signed CDN URLs can rotate). A changed signature clears stale parts. Both
   downloaders seed their progress from the surviving parts and skip every part
   that already exists. `DownloadManager` derives one stable directory per row
-  (`%LOCALAPPDATA%\ReaDM\streams\stream-<journal-guid>`) and passes it to both
+  (`%LOCALAPPDATA%\Gannet\streams\stream-<journal-guid>`) and passes it to both
   downloaders. Pause and transient failures keep the directory; completion,
   Cancel, Remove, and Redownload delete it. Removing a running/probing row sets
   `DiscardStreamWorkOnFinish`, so the active run deletes its own directory when
@@ -2101,7 +2101,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   produced `.vtt` into the planned target through `.part`; plain `<track>` or
   sidecar URLs on a YouTube page keep the ordinary file path. The language is
   read from the `lang`/`tlang` query and defaults to `en`. A real app-level run
-  through the `ReaDM.Capture` pipe on `Me at the zoo` on 2026-10-30 completed
+  through the `Gannet.Capture` pipe on `Me at the zoo` on 2026-10-30 completed
   the 240p MP4 at 533,932 bytes (SHA-256 `12499E5A...148D75`) and the English
   VTT at 440 bytes / 6 cues with a `WEBVTT` header (SHA-256
   `5C7FCF32...C392EC71`), with no `.part` or temp subtitle directories left;
@@ -2138,10 +2138,10 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   the payload, writes `THIRD-PARTY-NOTICES.txt` (yt-dlp Unlicense; FFmpeg
   GPLv3), and fails the build if either tool is missing. This keeps a clean
   install self-sufficient instead of relying on the `publish_out` fallback.
-  The rebuilt artifact (`payload.zip` 184 MB, `SetupReaDM.exe` 338 MB) embedded
-  both tools plus the notices; `SetupReaDM.exe --smoke-install` reported
+  The rebuilt artifact (`payload.zip` 184 MB, `SetupGannet.exe` 338 MB) embedded
+  both tools plus the notices; `SetupGannet.exe --smoke-install` reported
   `INSTALL-OK`, and the installed Release build then passed the same
-  `ReaDM.Capture` YouTube run from its own `app\yt-dlp.exe`/`app\ffmpeg.exe`:
+  `Gannet.Capture` YouTube run from its own `app\yt-dlp.exe`/`app\ffmpeg.exe`:
   533,932-byte MP4 and 440-byte / 6-cue VTT with the same SHA-256 values, no
   `.part` or temp directories, 28-row live store unchanged by the installer.
 
@@ -2160,7 +2160,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   every successful field, forces `export=download&confirm=t`, and sends the
   canonical `drive.usercontent.google.com/download?...` URL as a forced
   capture with the page Referer and the `.uc-name-size` name. On host failure
-  it posts `readm-fallback` and submits the original form. `background.js`
+  it posts `gannet-fallback` and submits the original form. `background.js`
   polls an opaque download for up to 1.5 s so `Content-Disposition` can supply
   the name/MIME, treats Drive `/uc` and `/download` URLs as files after the
   normal site/address exclusions, and derives `kind` from the capture name
@@ -2178,10 +2178,10 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   download; the fallback left a normal `fallback-drive.zip` browser download.
   An opaque Drive URL with no content script produced a capture named
   `download` (the expected shell-rename case).
-- VERIFY (shell): `readm-drive-shell-e2e.js` started the built shell, sent a
-  browser-labelled capture named `download` over `ReaDM.Capture`, and the row
+- VERIFY (shell): `gannet-drive-shell-e2e.js` started the built shell, sent a
+  browser-labelled capture named `download` over `Gannet.Capture`, and the row
   completed as
-  `...\readm-drive-shell-save\drive-shell-name.zip` (State 3) with the file
+  `...\gannet-drive-shell-save\drive-shell-name.zip` (State 3) with the file
   present. The script restored `settings.json` and `downloads.json`
   byte-for-byte and removed its save directory; the test journal was deleted.
 - VERIFY (regressions): Core 193/193 (including the two new
@@ -2250,7 +2250,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   line. The subtitle path passes the same JS-runtime flag.
 - VERIFY: the installed app (old Shell code + the 2026.10.26 binary) completed
   the previously failing `uYnHi42lHpw` Short at 1080p through a
-  `ReaDM.Capture` pipe capture: 9,040,806 bytes, `ftypisom` header, SHA-256
+  `Gannet.Capture` pipe capture: 9,040,806 bytes, `ftypisom` header, SHA-256
   `763AA839...09425ED4`, State=Completed, no `.part`; the test row was removed
   surgically and the user's 30-row store (including the seven failed rows
   ready for Retry) was untouched.
@@ -2259,7 +2259,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   yt-dlp binary alone (proven sufficient for this failure). The repo's
   installer rebuild was deferred on purpose: the working tree currently holds
   the user's in-progress UI work (MainWindow.xaml, QueueScheduler,
-  ScheduleGrid.cs, ...), and the `dist\SetupReaDM.exe` built at 11:14 embeds
+  ScheduleGrid.cs, ...), and the `dist\SetupGannet.exe` built at 11:14 embeds
   it, so it must not be smoke-installed or shipped until that work is
   committed. The JS-runtime flag and cookie-stale retry land with that build.
 
@@ -2341,7 +2341,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   block click), with PNG screenshots in `.featureforge/evidence/FF-0006/`.
   FIX (Shell): the week-start/Monday normalization and the midnight
   splitting + week clipping of schedule windows moved into
-  `ReaDM.Core.Scheduling.ScheduleTimeline`, so the canvas, the queue scheduler,
+  `Gannet.Core.Schedules.ScheduleTimeline` (then `Gannet.Core.Scheduling`; the scheduler merged into one module on 2026-12-02), so the canvas, the queue scheduler,
   and the unit tests all reason about one implementation
   (`WeekStartFor`/`AddScheduleSegments` now delegate to it).
 
@@ -2424,7 +2424,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   `--smoke-*` harness arguments stay outside the slash namespace and are
   ignored.
 - FEAT (Shell, `App.OnStartup`): an invalid slash-flag command line writes one
-  timestamped line to `%LOCALAPPDATA%\ReaDM\cli-errors.log`, calls
+  timestamped line to `%LOCALAPPDATA%\Gannet\cli-errors.log`, calls
   `Shutdown(2)`, and returns before `base.OnStartup` creates the shell window,
   before the single-instance mutex, and before any pipe signal, so a malformed
   launch neither opens a window nor activates a running instance. A log write
@@ -2458,13 +2458,13 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
 
 - CONTEXT: row 28 of the reference capability table - a `.torrent` file can be
   opened and its contents listed before download; there is no torrent engine in
-  the reference either, so the listing is metadata-only. ReaDM follows
+  the reference either, so the listing is metadata-only. Gannet follows
   exactly that scope: parse bencode, show the file inventory, nothing else.
 - NOT IMPLEMENTED (by design): tracker or peer communication, DHT, payload
   download, magnet URI resolution, piece hashing, Torrent category default
   (spec section 7 defers it until the reference is observed). No BitTorrent
-  code exists in ReaDM; `TorrentPreview` is a container reader, not a client.
-- IN THE BUILD: `ReaDM.Core.Engine.TorrentPreview.Parse(byte[])` strictly
+  code exists in Gannet; `TorrentPreview` is a container reader, not a client.
+- IN THE BUILD: `Gannet.Core.Engine.TorrentPreview.Parse(byte[])` strictly
   decodes bencode (4 MiB input cap, 64-level nesting cap, 50,000-file cap,
   100,000 container items); rejects non-dictionary roots, duplicate keys,
   leading-zero integers, negative lengths, truncated values, path-traversal
@@ -2510,7 +2510,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   and can crawl a whole site including FTP trees. Our implementation takes the
   owner-approved reduced scope: one read-only directory listing per ftp:// start.
 - PLAN (approved, supersedes the earlier recursive-crawl note):
-  ReaDM.Core.Engine.FtpListing carries a pure parser (`FtpListingParser`, MLSD
+  Gannet.Core.Engine.FtpListing carries a pure parser (`FtpListingParser`, MLSD
   facts plus Unix and Windows/IIS LIST, malformed lines as issues, 5000-entry
   and 8 KiB-line caps) and `FtpListingClient` over the existing
   `FtpControlConnection`/`FtpDataChannel`, MLSD first and LIST only on 500/502/504.
@@ -2520,7 +2520,7 @@ Status: CLOSED (e2e readm-media-e2e.ps1, 26/26 asserts, ports 32424/32425; suite
   and size range. Directories are never followed; symlinks never download; an
   unreadable listing is an issue, not an empty success.
 - PLAN (scheduler): `ResumeAfterQuotaDayRoll` delegates to
-  `ReaDM.Core.Engine.QuotaResumePolicy.ShouldResumeOnWindowRoll`, which requires a
+  `Gannet.Core.Engine.QuotaResumePolicy.ShouldResumeOnWindowRoll`, which requires a
   tracked, present, still-paused row that is neither ManualPause nor IsHeld and
   only when the quota freed. `PersistedDownload.ManualPause` (additive) is
   restored by `OnLoaded` only for Paused rows.

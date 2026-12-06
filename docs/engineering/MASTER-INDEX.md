@@ -1,4 +1,4 @@
-# ReaDM evidence master index
+# Gannet evidence master index
 
 | Task | Date | Status | Spec | Results | Suite |
 |---|---|---|---|---|---|
@@ -7,7 +7,7 @@
 | TASK 0.72 | 2026-11-17 | COMPLETE / accepted | docs/specs/TASK-0.72-SPEC.md | docs/evidence/TASK-0.72/RESULTS.md | 1304 |
 | TASK 0.73 | 2026-11-18 | PARTIAL / handed to DeepSeek | docs/specs/TASK-0.73-SPEC.md | docs/evidence/TASK-0.73/RESULTS.md | 1361 |
 
-Residuals: R-73-01 (live swarm GID remap), R-73-02 (live fault injection), R-73-03 (30-min soak). Closed: R-72-01/02/03, R-73-04 (this index — located at `docs/engineering/MASTER-INDEX.md`; the 0.79 report's "absent from repo" claim was a root-only search error, corrected here).
+Residuals: none from R-73 (R-73-01/02/03 closed 2026-11-28; R-73-04 closed earlier). Other open residuals: R-76-04/05/06 (admin-blocked) and R-77-03 (accepted caveat). This index is located at `docs/engineering/MASTER-INDEX.md`; the 0.79 report's "absent from repo" claim was a root-only search error, corrected here.
 | TASK 0.74 | 2026-11-18 | PARTIAL / handed to DeepSeek | docs/specs/TASK-0.74-SPEC.md | docs/evidence/TASK-0.74/RESULTS.md | 1423 |
 | TASK 0.75 | 2026-11-18 | PARTIAL / handed to DeepSeek | docs/specs/TASK-0.75-SPEC.md | docs/evidence/TASK-0.75/RESULTS.md | 1481 |
 | TASK 0.76 | 2026-11-18 | PARTIAL / handed to DeepSeek | docs/specs/TASK-0.76-SPEC.md | docs/evidence/TASK-0.76/RESULTS.md | 1539 |

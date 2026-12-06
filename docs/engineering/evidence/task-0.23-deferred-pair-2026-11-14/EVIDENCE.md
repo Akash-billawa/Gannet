@@ -12,7 +12,7 @@ When a magnet-mode torrent start is blocked by preflight — duplicate infohash,
 
 **Actual behavior (before this fix):** `StartButton.IsEnabled = _resolutionOk && MagnetPreflightError() is null;` — buttons disabled, but the reason only printed (a) on Start-click (impossible to click), and (b) in the direct-`.torrent` path at row submission (not inline).
 
-**Affected component:** `src/ReaDM.Shell/FileInfoDialog.xaml.cs`, `UpdateResolutionButtons()`.
+**Affected component:** `src/Gannet.Shell/FileInfoDialog.xaml.cs`, `UpdateResolutionButtons()`.
 
 **Root cause:** UpdateResolutionButtons set Start/Later visibility but never surfaced the MagnetPreflightError into the dialog surface.
 
@@ -37,7 +37,7 @@ private void UpdateResolutionButtons()
 
 The surface prints the preflight diagnostic inline (inline `Hint` panel) and in the selection summary line + tooltip whenever it becomes non-null. The same surface is refreshed on every magnet state refresh.
 
-**Disposition: implemented + code review + suite regression. Live UI screenshot capture for this fixture was attempted and blocked:** the private single-file magnet fixture (`readm-d030-verify-query` / `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`) probe did not complete in this session's retry budget, so the exact "disabled Start + inline reason" visual capture is NOT reproduced this session (see limitations). The code path itself — `MagnetPreflightError()` — is unit-uncovered by design (UI codebehind); the behavior is reached on every magnet diagnostic refresh and also on the Start-click path (that path was already emitting the reason for `.torrent` rows).
+**Disposition: implemented + code review + suite regression. Live UI screenshot capture for this fixture was attempted and blocked:** the private single-file magnet fixture (`gannet-d030-verify-query` / `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`) probe did not complete in this session's retry budget, so the exact "disabled Start + inline reason" visual capture is NOT reproduced this session (see limitations). The code path itself — `MagnetPreflightError()` — is unit-uncovered by design (UI codebehind); the behavior is reached on every magnet diagnostic refresh and also on the Start-click path (that path was already emitting the reason for `.torrent` rows).
 
 ## D-025 - no 259-char long-path warning
 
@@ -54,10 +54,10 @@ if (estimatedLength > 259)
     return $"The target path is too long ({estimatedLength} characters). Use a shorter save folder or file name.";
 ```
 
-File `src/ReaDM.Core/Engine/TorrentPreflight.cs`, same return path as the existing
+File `src/Gannet.Core/Engine/TorrentPreflight.cs`, same return path as the existing
 "Selected file is larger than the FAT32 limit" warning. No other rule changed.
 
-**New test:** `ReaDM.Core.Tests.TorrentPreflightTests.RejectsTargetPathExceedingMaxPath` — creates a 5-component deep directory chain (`<temp>/<40>/<40>/<40>/<40>/<40>/file.bin`) inside a temp folder, invokes the preflight and asserts the diagnostic contains "too long". Suite 850/850.
+**New test:** `Gannet.Core.Tests.TorrentPreflightTests.RejectsTargetPathExceedingMaxPath` — creates a 5-component deep directory chain (`<temp>/<40>/<40>/<40>/<40>/<40>/file.bin`) inside a temp folder, invokes the preflight and asserts the diagnostic contains "too long". Suite 850/850.
 
 **Disposition: implemented + unit-tested. Live long-path target driven to completion remains NOT VERIFIED** for the original note ("confirm the payload still starts when long paths are enabled" — no fixture with a >259-char target path was driven to completion in the isolated harness; the warning itself is verified at unit-test level).
 

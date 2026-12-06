@@ -25,7 +25,7 @@ TASK 0.31 — AT-06 Final Verification (requirement-by-requirement, spec page 22
 ## 3. Implementation details
 
 Verification-only. No source modified. Design artifacts used:
-`readm-ghost6-zeropieces.torrent` (new fixture, information for reuse: single file `readm-ghost6-benign.bin`, 65 536 B, piece 16 KiB, **empty pieces layer**, tracker `http://127.0.0.1:18999/announce`) — this created the genuinely engine-failing Error row with a fully benign member name. Authorized "explicitly authorized to create a genuinely failing benign-member torrent fixture."
+`gannet-ghost6-zeropieces.torrent` (new fixture, information for reuse: single file `gannet-ghost6-benign.bin`, 65 536 B, piece 16 KiB, **empty pieces layer**, tracker `http://127.0.0.1:18999/announce`) — this created the genuinely engine-failing Error row with a fully benign member name. Authorized "explicitly authorized to create a genuinely failing benign-member torrent fixture."
 
 ## 4. Exact source files changed
 
@@ -68,9 +68,9 @@ None — no source changed. All prior fixes (D-024..D-034) untouched; the produc
 
 - One operator error this session: "**Cancel & remove**" chosen on a ghost6 Error row instead of Escape; one disposable-profile row was deleted; no impact — no second submission was ever produced against the same infohash after that (the remaining rows were kept; the profile closed cleanly).
 - `18908` HTTP fixture server died repeatedly this session (most recently crashing mid-probe); every .torrent leg restarted with a fresh server; no fixture was regenerated.
-- Two test instances disappeared silently this session (profile E's first launch pid; profile B's mid-session); both disposable; no data lost; no ReaDM crash dump harvested; suspected host/hostile-desktop intervention — for investigation, not for ReaDM scope.
-- "Mister Download Manager" (user-owned) was observed on the desktop during the audit and left alone; a ReaDM "Download Complete" notification popup re-appears on each app relaunch (normal behavior) and was dismissed via OK.
-- The failed-twin fixture pair is deliberate: `readm-ghost6-zeropieces.torrent` is only usable against a profile that has never seen the ghost6 infohash — fresh fixture, unique infohash, benign member, engine-side refusal.
+- Two test instances disappeared silently this session (profile E's first launch pid; profile B's mid-session); both disposable; no data lost; no Gannet crash dump harvested; suspected host/hostile-desktop intervention — for investigation, not for Gannet scope.
+- "Mister Download Manager" (user-owned) was observed on the desktop during the audit and left alone; a Gannet "Download Complete" notification popup re-appears on each app relaunch (normal behavior) and was dismissed via OK.
+- The failed-twin fixture pair is deliberate: `gannet-ghost6-zeropieces.torrent` is only usable against a profile that has never seen the ghost6 infohash — fresh fixture, unique infohash, benign member, engine-side refusal.
 - Manager-side duplicate refusals are the .torrent-path enforcement route (no magnet dialog exists): duplicates there are persisted as Error rows with the truthful `Duplicate torrent: ... already in the list as '<name>' (<State>).` message.
 
 ## 13. Recommended next task

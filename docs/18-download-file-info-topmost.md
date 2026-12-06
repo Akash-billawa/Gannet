@@ -11,14 +11,14 @@ Date: 2026-11-10. Baseline preserved: `67eeed4` (shared resolver),
 
 Download File Info is shown with `ShowDialog()` and was previously only
 *activated* on open (the FF-0013 `850a529` fix restores and activates
-ReaDM before the browser-triggered dialog opens). Once the user switched
+Gannet before the browser-triggered dialog opens). Once the user switched
 to another application, the dialog sank behind it in z-order like any
 normal window — it was not a persistent floating download dialog.
 
 ## The fix (smallest correct change)
 
 `FileInfoDialog` now carries `Topmost="True"` in XAML
-(`src/ReaDM.Shell/FileInfoDialog.xaml`). WPF maps that to `WS_EX_TOPMOST`
+(`src/Gannet.Shell/FileInfoDialog.xaml`). WPF maps that to `WS_EX_TOPMOST`
 for the lifetime of the window:
 
 - set before first paint (XAML-time), independent of show path;
@@ -32,7 +32,7 @@ for the lifetime of the window:
 - closed normally (Cancel/Start/Add Later/close) — WPF destroys the HWND,
   so no orphan topmost window remains.
 
-No other window became topmost. The main ReaDM window is unchanged;
+No other window became topmost. The main Gannet window is unchanged;
 `DropTargetWindow` keeps its pre-existing (separate) topmost policy.
 
 The previously implemented positioning work is untouched:
@@ -60,9 +60,9 @@ script launches Explorer and Edge and asserts with Win32:
 - dialog is above Edge in the z-order — **PASS** (Edge brought to foreground at 09:15, dialog stays z=2 vs Edge z=8)
 - Notepad — **SKIPPED** (the sandbox base image ships no Notepad)
 
-Evidence: `ReaDM-Manual-Testing/Results/Topmost/topmost-report.txt`
+Evidence: `Gannet-Manual-Testing/Results/Topmost/topmost-report.txt`
 (session log lines prefixed `topmost:` in `Results/sandbox-session.log`).
-Package rebuilt from this tree: `Results/ReaDM-Portable-topmost.zip`,
+Package rebuilt from this tree: `Results/Gannet-Portable-topmost.zip`,
 477 entries, SHA-256
 `31E3F796079FE22BCA060DD77B4EE6EC2FCC2F10F453A3301032A0E77764874C`.
 

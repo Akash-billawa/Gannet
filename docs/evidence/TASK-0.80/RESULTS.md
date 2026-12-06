@@ -38,8 +38,8 @@ DeepSeek review found and fixed a real correctness gap (persisted payload-comple
 `seed-time`). Remaining gap: several DPs are pinned rather than live (see DP matrix status).
 
 ## Build / preflight
-- Build `ReaDM.sln -c Release`: **0 warnings / 0 errors**. Engine: aria2 1.37.0.
-- `ReaDM.Core.Tests`: **1781 passed / 0 failed** (46 §5 pins); Installer **4/4**.
+- Build `Gannet.sln -c Release`: **0 warnings / 0 errors**. Engine: aria2 1.37.0.
+- `Gannet.Core.Tests`: **1781 passed / 0 failed** (46 §5 pins); Installer **4/4**.
 - P-80-01 green. P-80-02 proven via local tracker+seeder (`build/P-80-02-lifecycle.json`).
 - P-80-03 green (getOption readback, `integration/dp80live.json`).
 - P-80-04 green (pause → front of queue → resume with PositionRestorer).

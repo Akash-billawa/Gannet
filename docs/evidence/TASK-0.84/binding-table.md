@@ -9,7 +9,7 @@ uses full hashes from that file.
 | B2 | TorrentSettings.cs:178; TorrentLiveOptions.cs:70; OptionClassification.cs:23-27,118; TorrentSharedVocabulary.cs:112-120; golden :36 | bt-max-peers default **55**, live via changeOption; bundled 1.37.0 readback bt-max-peers=55 | (manifest) |
 | B3 | TorrentSettings.cs:179; golden :38 | bt-request-peer-speed-limit default 50K→51200 on bundled 1.37.0. Honesty: causal wording only in spec, not independently re-proven | (manifest) |
 | B4 | No .cc/.cpp in repo; aria2c.exe binaries only; R-77-03 DP-77-01:7 | **UNVERIFIABLE from repo** — no bundled C++ source; R-77-03 precedent of bundle divergence; honest residual R-84-05 | n/a |
-| B5 | OptionClassification.cs:61-89 | AllGlobalOptions has NO global connection option; budget is ReaDM policy | (manifest) |
+| B5 | OptionClassification.cs:61-89 | AllGlobalOptions has NO global connection option; budget is Gannet policy | (manifest) |
 | B6 | ObserverPollScheduler.cs:10-19; TorrentSharedVocabulary.cs:94-98,145-150 | connections key present, per-torrent read, cadence 1500/5000 ms, no new polling | (manifest) |
 | B7 | repo-wide grep WorkingSet64/PrivateMemorySize → zero matches | **GO/NO-GO: NO provider** → memory ladder ships DISABLED-AND-DISCLOSED (§2.4); workingSetBytes=Unknown (never zero/healthy); pins R-84-12/17; DP-13 Unknown-path | n/a |
 | B8 | Aria2Engine.cs:289-291; spec 0.78:27/0.83:125 | getOption omits unset; unset→55 default-derived vs read-failure→Unknown distinction is F25's job | (manifest) |

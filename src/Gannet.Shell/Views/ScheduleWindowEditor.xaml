@@ -1,0 +1,176 @@
+<Window x:Class="Gannet.Shell.Views.ScheduleWindowEditor"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.schedule-window}" Height="560" Width="520"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource DialogWindowStyle}">
+
+    <Border Style="{DynamicResource GlassStageStyle}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.schedule-window}"
+                           Style="{DynamicResource DialogTitleTextStyle}"
+                           Margin="16,0,44,0" TextTrimming="CharacterEllipsis" />
+                <Button Style="{DynamicResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" Click="OnCancel" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close"
+                        AutomationProperties.AutomationId="SchedEditorClose">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Body -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="16,4,16,12">
+                <StackPanel>
+                    <Border Style="{DynamicResource GlassSectionCardStyle}" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource loc.name-2}"
+                                       Style="{DynamicResource DialogFieldLabelStyle}" />
+                            <TextBox x:Name="NameBox"
+                                     Style="{DynamicResource DialogTextBoxStyle}"
+                                     MaxLength="120"
+                                     AutomationProperties.AutomationId="SchedEditorName" />
+
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <CheckBox x:Name="EnabledCheck"
+                                          Content="{DynamicResource loc.enabled}"
+                                          IsChecked="True"
+                                          Margin="0,0,20,0"
+                                          AutomationProperties.AutomationId="SchedEditorEnabled" />
+                                <CheckBox x:Name="AllDayCheck"
+                                          Content="{DynamicResource loc.all-day}"
+                                          Checked="OnAllDayChanged"
+                                          Unchecked="OnAllDayChanged"
+                                          AutomationProperties.AutomationId="SchedEditorAllDay" />
+                            </StackPanel>
+
+                            <TextBlock Text="{DynamicResource loc.days}"
+                                       Style="{DynamicResource DialogFieldLabelStyle}"
+                                       Margin="0,14,0,6" />
+                            <WrapPanel Orientation="Horizontal">
+                                <CheckBox x:Name="MonCheck" Content="{DynamicResource loc.mon}" Margin="0,0,12,6"
+                                          AutomationProperties.AutomationId="SchedEditorDayMon" />
+                                <CheckBox x:Name="TueCheck" Content="{DynamicResource loc.tue}" Margin="0,0,12,6"
+                                          AutomationProperties.AutomationId="SchedEditorDayTue" />
+                                <CheckBox x:Name="WedCheck" Content="{DynamicResource loc.wed}" Margin="0,0,12,6"
+                                          AutomationProperties.AutomationId="SchedEditorDayWed" />
+                                <CheckBox x:Name="ThuCheck" Content="{DynamicResource loc.thu}" Margin="0,0,12,6"
+                                          AutomationProperties.AutomationId="SchedEditorDayThu" />
+                                <CheckBox x:Name="FriCheck" Content="{DynamicResource loc.fri}" Margin="0,0,12,6"
+                                          AutomationProperties.AutomationId="SchedEditorDayFri" />
+                                <CheckBox x:Name="SatCheck" Content="{DynamicResource loc.sat}" Margin="0,0,12,6"
+                                          AutomationProperties.AutomationId="SchedEditorDaySat" />
+                                <CheckBox x:Name="SunCheck" Content="{DynamicResource loc.sun}" Margin="0,0,0,6"
+                                          AutomationProperties.AutomationId="SchedEditorDaySun" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{DynamicResource InvertedCardStyle}" Padding="16" Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0" Grid.Column="0">
+                                <TextBlock Text="{DynamicResource loc.start-time-hh-mm}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                <TextBox x:Name="StartLocalBox"
+                                         Style="{DynamicResource DialogMonoInputStyle}"
+                                         MaxLength="5"
+                                         AutomationProperties.AutomationId="SchedEditorStart" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="0" Grid.Column="2">
+                                <TextBlock Text="{DynamicResource loc.end-time-hh-mm}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                <TextBox x:Name="EndLocalBox"
+                                         Style="{DynamicResource DialogMonoInputStyle}"
+                                         MaxLength="5"
+                                         AutomationProperties.AutomationId="SchedEditorEnd" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,12,0,0">
+                                <TextBlock Text="{DynamicResource loc.download-limit-bytes}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                <TextBox x:Name="DownloadLimitBox"
+                                         Style="{DynamicResource DialogMonoInputStyle}"
+                                         AutomationProperties.AutomationId="SchedEditorDownloadLimit" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
+                                <TextBlock Text="{DynamicResource loc.upload-limit-bytes}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                <TextBox x:Name="UploadLimitBox"
+                                         Style="{DynamicResource DialogMonoInputStyle}"
+                                         AutomationProperties.AutomationId="SchedEditorUploadLimit" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,12,0,0">
+                                <TextBlock Text="{DynamicResource loc.max-concurrent-torrents}"
+                                           Style="{DynamicResource DialogFieldLabelStyle}"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                <TextBox x:Name="MaxConcurrentBox"
+                                         Style="{DynamicResource DialogMonoInputStyle}"
+                                         AutomationProperties.AutomationId="SchedEditorMaxConcurrent" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock x:Name="ValidationText"
+                               Text=""
+                               Style="{DynamicResource DialogHelperTextStyle}"
+                               Foreground="{DynamicResource AmberBrush}"
+                               Margin="4,10,4,0"
+                               AutomationProperties.AutomationId="SchedEditorValidation" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <Border Style="{DynamicResource GlassCommandDeckStyle}" HorizontalAlignment="Right">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="CancelButton"
+                                Content="{DynamicResource loc.cancel}"
+                                Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                MinWidth="84" Margin="0,0,8,0"
+                                IsCancel="True" Click="OnCancel"
+                                AutomationProperties.AutomationId="SchedEditorCancel" />
+                        <Button x:Name="SaveButton"
+                                Content="{DynamicResource loc.save}"
+                                Style="{DynamicResource DialogPrimaryButtonStyle}"
+                                MinWidth="84"
+                                IsDefault="True" Click="OnSave"
+                                AutomationProperties.AutomationId="SchedEditorSave" />
+                    </StackPanel>
+                </Border>
+            </Border>
+            <Border Height="1" VerticalAlignment="Top" Margin="18,0,18,0" IsHitTestVisible="False" Background="{DynamicResource GlassHighlightBrush}" />
+        </Grid>
+    </Border>
+</Window>

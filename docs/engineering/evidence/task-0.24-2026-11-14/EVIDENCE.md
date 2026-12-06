@@ -1,12 +1,12 @@
 # TASK 0.24 — D-024 / D-025 End-to-End Verification and Closure (2026-11-14)
 
-Executor: OpenCode — Scope: D-024 and D-025 only — Restrictions honored (no installer rebuild, no Git operations, no production-profile modifications, no unrelated defects). All live runs happened in disposable sentinel profiles under `%LOCALAPPDATA%\Temp\ReaDM-TestRuns\<run-id>` with synthetic loopback fixtures.
+Executor: OpenCode — Scope: D-024 and D-025 only — Restrictions honored (no installer rebuild, no Git operations, no production-profile modifications, no unrelated defects). All live runs happened in disposable sentinel profiles under `%LOCALAPPDATA%\Temp\Gannet-TestRuns\<run-id>` with synthetic loopback fixtures.
 
 ## 1. D-024 — Blocked Magnet UI (VERIFIED, live UI captured)
 
 ### 1.1 Deterministic fixture
 
-Synthetic single-file private fixture `readm-d024-contxt.torrent` (infohash `e5e8402e541383c74dfcc7400e571b4538311e9b`, info name `CON.txt`, announce `http://127.0.0.1:18904/announce?passkey=SYNTHETIC-PASSKEY-D030-query-test`, piece length 65536), seeded via `publish_out\aria2c.exe` from `seeder-data\d024-contxt\CON.txt` (64 KiB zeros).
+Synthetic single-file private fixture `gannet-d024-contxt.torrent` (infohash `e5e8402e541383c74dfcc7400e571b4538311e9b`, info name `CON.txt`, announce `http://127.0.0.1:18904/announce?passkey=SYNTHETIC-PASSKEY-D030-query-test`, piece length 65536), seeded via `publish_out\aria2c.exe` from `seeder-data\d024-contxt\CON.txt` (64 KiB zeros).
 
 ### 1.2 Live reproduction in a fresh disposable profile (`a4b62df2ab99b284a975807c917cdf52`)
 
@@ -21,7 +21,7 @@ The File name box showed `_CON.txt` (the derived/sanitized name), so the block e
 
 ### 1.3 Direct .torrent path remains correct (live)
 
-Fresh profile `e3f2c2e39ecd2d57b2ca97645efbef17`; URL `http://127.0.0.1:18908/readm-d024-contxt.torrent`. Row submitted → refused at preflight with state **Error** (5), diagnostic `The selected path component 'CON.txt' uses a reserved Windows name.` (persisted `downloads.json`), no `aria2` job, nothing created on disk (`downloads\Torrents` never created). Unchanged from the accepted AT-06/AT-07 behavior.
+Fresh profile `e3f2c2e39ecd2d57b2ca97645efbef17`; URL `http://127.0.0.1:18908/gannet-d024-contxt.torrent`. Row submitted → refused at preflight with state **Error** (5), diagnostic `The selected path component 'CON.txt' uses a reserved Windows name.` (persisted `downloads.json`), no `aria2` job, nothing created on disk (`downloads\Torrents` never created). Unchanged from the accepted AT-06/AT-07 behavior.
 
 ### 1.4 Selection-state caveat — investigated and corrected
 
@@ -35,8 +35,8 @@ Same midname dialog, Save switched from the 97-char default (`downloads\Other` u
 
 ### 2.1 Runtime investigation (Phase 2.1)
 
-- **ReaDM.Shell.exe** (Release net8.0-windows): application manifest embedded (`asInvoker`, uiAccess=false); **no `longPathAware`** element. The app is NOT long-path aware.
-- **aria2c.exe** (`publish_out` and the installed `%LOCALAPPDATA%\Programs\ReaDM\app\aria2c.exe`): PE has **no resource directory** (`rsrc` rva/size = 0) → no manifest → NOT long-path aware.
+- **Gannet.Shell.exe** (Release net8.0-windows): application manifest embedded (`asInvoker`, uiAccess=false); **no `longPathAware`** element. The app is NOT long-path aware.
+- **aria2c.exe** (`publish_out` and the installed `%LOCALAPPDATA%\Programs\Gannet\app\aria2c.exe`): PE has **no resource directory** (`rsrc` rva/size = 0) → no manifest → NOT long-path aware.
 - **Windows**: `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled = 0x1` — OS opt-in available but unused by both processes.
 - Conclusion: the application (deliberately or by default) enforces the legacy 259-character boundary regardless of the OS setting; aria2 (also unaware) would fail on long paths anyway. **The original product requirement stands unchanged** — no manifest or OS change was made.
 - Save-folder normalization: `Path.Combine(SaveDirBox, name)` (`\` separator). Torrent member paths use `/` in metadata, normalized to `\` in the estimate; single separator throughout, `TrimEnd` applied at the save-dir boundary.
@@ -50,13 +50,13 @@ The existing expression `rootPath.Length + 1 + fileName` only considered `<save 
 - direct `.torrent` single-file: also correct;
 - **multi-file torrent**: the real deepest destination is `<dir>\<root folder>\<member path>` — the old expression **omitted `<root folder>` and the member path** → under-counted (would miss warnings for nested member paths).
 
-Corrected in `src/ReaDM.Core/Engine/TorrentPreflight.cs`: the estimate now takes the max of the root-level `<dir>\<root>` and each selected member `<dir>\<root folder>\<member>` (single-file member == root name is counted once; no double separator; `TrimEnd` on the save dir; `/` → `\` normalization). No arbitrary offsets. The boundary semantics (258/259 accepted, 260/261 rejected) are unchanged — same threshold, correct arithmetic.
+Corrected in `src/Gannet.Core/Engine/TorrentPreflight.cs`: the estimate now takes the max of the root-level `<dir>\<root>` and each selected member `<dir>\<root folder>\<member>` (single-file member == root name is counted once; no double separator; `TrimEnd` on the save dir; `/` → `\` normalization). No arbitrary offsets. The boundary semantics (258/259 accepted, 260/261 rejected) are unchanged — same threshold, correct arithmetic.
 
 Drive-root save folders (`C:\<name>`) verified via unit test (258 accepted, 260 rejected; `CreateDirectory` is a no-op on `C:\` so nothing is written).
 
 ### 2.3 Boundary tests (Phase 2.3) — VERIFIED with actual path strings
 
-New tests in `src/ReaDM.Core.Tests/TorrentPreflightTests.cs` (UTF-16 code units, `TempFolder` chains):
+New tests in `src/Gannet.Core.Tests/TorrentPreflightTests.cs` (UTF-16 code units, `TempFolder` chains):
 
 | Path length | Expected | Result |
 |---|---|---|
@@ -71,7 +71,7 @@ Plus `RejectsTargetPathExceedingMaxPathViaTorrentMemberPath` (deepest member >25
 
 ### 2.4 Live preflight test (Phase 2.4) — VERIFIED with a controlled fixture
 
-Synthetic single-file private fixture `readm-d025-midname.torrent` (infohash `07caf88ab3ef9b67ea92d17845c603600a027a26`, info name = 196 `m` + `.bin` (200 chars), announce `http://127.0.0.1:18904/announce?passkey=SYNTHETIC-PASSKEY-D030-query-test`), seeded in `…\sd\mn\<200-char .bin>`.
+Synthetic single-file private fixture `gannet-d025-midname.torrent` (infohash `07caf88ab3ef9b67ea92d17845c603600a027a26`, info name = 196 `m` + `.bin` (200 chars), announce `http://127.0.0.1:18904/announce?passkey=SYNTHETIC-PASSKEY-D030-query-test`), seeded in `…\sd\mn\<200-char .bin>`.
 
 Fresh disposable profile `a4b62df2ab99b284a975807c917cdf52`:
 
@@ -92,7 +92,7 @@ In the blocked state, Start and Add Later are disabled, so no row is created and
 - D-025 boundary tests: **PASS** (§2.3).
 - D-025 live preflight regression: **PASS** (§2.4).
 - D-026 recovery gate / D-031 piece-verification: no source changes; suite coverage intact (all 857 pass).
-- D-001/D-029/D-030 canaries in `%LOCALAPPDATA%\ReaDM` (recursive): **NONE**.
+- D-001/D-029/D-030 canaries in `%LOCALAPPDATA%\Gannet` (recursive): **NONE**.
 
 ## 4. Production integrity (Phase 4)
 
@@ -101,11 +101,11 @@ In the blocked state, Start and Add Later are disabled, so no row is created and
 
 ## 5. Newly discovered defect (evidence, not fixed — out of D-024/D-025 scope)
 
-**Magnet probe is single-shot per infohash per profile when any protected descriptor exists for that infohash (cache-shadowing).** ReaDM's aria2 probe writes `<infohash>.torrent` into `cache\metadata\`, but ReaDM D-029 re-protects that file in place as an encrypted `readm-descriptor-v1` blob immediately; aria2 never overwrites an existing metadata file, so on any later magnet resolve of the same infohash (or any direct-`.torrent` add earlier re-protecting the artifact) the probe reaches `status=complete` yet produces **no identifiable artifact**, and the dialog shows `Magnet metadata probe completed but produced no identifiable .torrent artifact (refusing to guess between cached torrents).` — "magnet · metadata unavailable · retry", permanently. Reproduced live: one probe succeeded (file list rendered); the same magnet in the same profile later (or a previously-imported `.torrent`'s infohash) always fails artifact selection. Not opened or fixed (not D-024/D-025; needs its own reproduction + fix task).
+**Magnet probe is single-shot per infohash per profile when any protected descriptor exists for that infohash (cache-shadowing).** Gannet's aria2 probe writes `<infohash>.torrent` into `cache\metadata\`, but Gannet D-029 re-protects that file in place as an encrypted `gannet-descriptor-v1` blob immediately; aria2 never overwrites an existing metadata file, so on any later magnet resolve of the same infohash (or any direct-`.torrent` add earlier re-protecting the artifact) the probe reaches `status=complete` yet produces **no identifiable artifact**, and the dialog shows `Magnet metadata probe completed but produced no identifiable .torrent artifact (refusing to guess between cached torrents).` — "magnet · metadata unavailable · retry", permanently. Reproduced live: one probe succeeded (file list rendered); the same magnet in the same profile later (or a previously-imported `.torrent`'s infohash) always fails artifact selection. Not opened or fixed (not D-024/D-025; needs its own reproduction + fix task).
 
 ## 6. Files changed in TASK 0.24
 
-- `src/ReaDM.Core/Engine/TorrentPreflight.cs` — member-path-aware 259 estimate (not a new rule; no threshold change; no weakening).
-- `src/ReaDM.Shell/FileInfoDialog.xaml.cs` — `_magnetPreflightBlockShown` state; clear path restores success surface (D-024 state-transition correction).
-- `src/ReaDM.Core.Tests/TorrentPreflightTests.cs` — boundary + member-path + drive-root tests.
+- `src/Gannet.Core/Engine/TorrentPreflight.cs` — member-path-aware 259 estimate (not a new rule; no threshold change; no weakening).
+- `src/Gannet.Shell/FileInfoDialog.xaml.cs` — `_magnetPreflightBlockShown` state; clear path restores success surface (D-024 state-transition correction).
+- `src/Gannet.Core.Tests/TorrentPreflightTests.cs` — boundary + member-path + drive-root tests.
 - Docs: this evidence, `HANDOFF-task-0.24.md`, `DEFECT-REGISTER.md`, `TEST-RESULTS.md`.

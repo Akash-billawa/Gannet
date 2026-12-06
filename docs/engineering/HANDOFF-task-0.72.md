@@ -5,9 +5,9 @@ Date 2026-11-17. Status: COMPLETE (Core runtime + read-only UI + 31 unit pins + 
 Authoritative spec: `docs/specs/TASK-0.72-SPEC.md` (obtained from DeepSeek via the per-reply Copy button). DeepSeek replaced Gemini as the loop handshake tool this session.
 
 ## Implemented
-- Journal (`ReaDM.Core/Journal/`): `JournalEvent` (ULID, schema v1), `TorrentJournal` (SQLite WAL, append-only, indexes, idempotency dedupe), `JournalRedactor`, `JournalRetention` (7-day replay, env thinning 1/min 24h, 1/5min 7d, hourly 90d, 50 MiB cap), `JournalExporter` (redacted by default).
-- Observer (`ReaDM.Core/Observer/`, `Identity/`): `TorrentObserver`, `TorrentStateTransitionEngine` (debounce, flap, seeder filter, allocating/verifying), `ObserverPollScheduler` (1500/5000, narrow keys, no bitfield), `ObserverStartupReconciler`, `TorrentLogTap`, `TorrentIdentityMap` (GID history).
-- Casebook (`ReaDM.Core/Casebook/`): 15 codes + code-2 placeholder, `DoctorCardFactory`.
+- Journal (`Gannet.Core/Journal/`): `JournalEvent` (ULID, schema v1), `TorrentJournal` (SQLite WAL, append-only, indexes, idempotency dedupe), `JournalRedactor`, `JournalRetention` (7-day replay, env thinning 1/min 24h, 1/5min 7d, hourly 90d, 50 MiB cap), `JournalExporter` (redacted by default).
+- Observer (`Gannet.Core/Observer/`, `Identity/`): `TorrentObserver`, `TorrentStateTransitionEngine` (debounce, flap, seeder filter, allocating/verifying), `ObserverPollScheduler` (1500/5000, narrow keys, no bitfield), `ObserverStartupReconciler`, `TorrentLogTap`, `TorrentIdentityMap` (GID history).
+- Casebook (`Gannet.Core/Casebook/`): 15 codes + code-2 placeholder, `DoctorCardFactory`.
 - Shell: `ObserverService` (read-only bridge), `Views/ObserverWindow.xaml[.cs]` read-only Live + Timeline, F9 hotkey + overflow menu.
 - 31 unit pins; SQLite package `Microsoft.Data.Sqlite` 8.0.10 (cached) added to Core.
 

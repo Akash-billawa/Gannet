@@ -36,7 +36,7 @@ Option B is therefore selected as the foundation for v1 completion.
 
 ## Implemented in this pass
 
-New type: `src\ReaDM.Core\Engine\Aria2Engine.cs`
+New type: `src\Gannet.Core\Engine\Aria2Engine.cs`
 
 It implements a controlled shared-engine client:
 
@@ -61,7 +61,7 @@ It implements a controlled shared-engine client:
 
 ## Verification against the actual bundled binary
 
-Using `C:\REA\ReaDM\publish_out\aria2c.exe`:
+Using `C:\REA\Gannet\publish_out\aria2c.exe`:
 
 ```text
 aria2 version 1.37.0

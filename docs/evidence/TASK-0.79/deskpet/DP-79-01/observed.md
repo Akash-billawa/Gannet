@@ -1,7 +1,7 @@
 # DP-79-01 — Profiles panel and editor — observed
 
 Driven in **foreground** DeskPet mode (per owner instruction) against a disposable test-mode
-ReaDM (pid 8024, `--test-mode --test-profile`), owner's production ReaDM untouched.
+Gannet (pid 8024, `--test-mode --test-profile`), owner's production Gannet untouched.
 
 Steps:
 - Dismissed "Tip of the Day" via UIA Invoke on Close.

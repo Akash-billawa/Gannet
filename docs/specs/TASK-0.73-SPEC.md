@@ -25,7 +25,7 @@
 |---|---|
 | **Resolver state machine** | `Accepted → Resolving → Cached → Scanned → Released / Rejected / TimedOut(Parked)` with crash‑safe persisted timers |
 | **Add path** | Magnet classification (xt‑only, tr‑bearing, malformed), option composition for the metadata phase, `pause-metadata=true`, `bt-save-metadata=true`, explicit `bt-stop-timeout`, `dir` pinned at add, explicit seed options |
-| **Resolution detection** | Event **and** state truth (T4 pattern): `followedBy` on metadata GID **or** `bittorrent` section on payload GID; never rely on a single event that can be missed while ReaDM is closed |
+| **Resolution detection** | Event **and** state truth (T4 pattern): `followedBy` on metadata GID **or** `bittorrent` section on payload GID; never rely on a single event that can be missed while Gannet is closed |
 | **GID remap** | Metadata GID → payload GID linked to one stable `reaadm_id`; `gid_history` row; Timeline continuity (C4 applied) |
 | **Metadata cache** | Copy **before** any destination rule and **before** unpause; parse + infohash‑match verification; DPAPI‑encrypted at rest (Windows‑only scope); 90‑day eviction inherited from T0.70 with journaled `metadata.evicted` |
 | **Engine‑native fallback** | `bt-load-saved-metadata=true` at startup; four `source` values; cache repair event |
@@ -61,11 +61,11 @@ Each is a design constraint, not a comment.
 
 **2.1 `bt-save-metadata` writes `<infohash>.torrent` into `dir` and does not overwrite** (manual). This is the T12 trap: a stale file with the same name silently suppresses the save. Resolver must verify presence **and** parse/infohash‑match; if the on‑disk file pre‑existed it cannot be trusted as fresh, and the resolver must obtain bytes from a trustworthy source (engine fallback, forced‑disk path) or fail to Parked — never silently release.
 
-**2.2 `bt-load-saved-metadata` default `false`** (manual): when true, engine reads saved file before DHT. Resolver sets this at startup as the second path; not a substitute for the ReaDM cache, the fallback when the ReaDM cache is missing/corrupt.
+**2.2 `bt-load-saved-metadata` default `false`** (manual): when true, engine reads saved file before DHT. Resolver sets this at startup as the second path; not a substitute for the Gannet cache, the fallback when the Gannet cache is missing/corrupt.
 
 **2.3 `pause-metadata=true`** pauses the download created from resolved metadata. Enables the scanner checkpoint: `getFiles` on the paused **payload** download before any bytes land. Effective only with RPC enabled (already invariant).
 
-**2.4 `follow-torrent` modes (`true|false|mem`)** — T0.70 accepted all three. With `mem`, the `.torrent` is kept in memory and **not written to disk**, so there are no bytes to copy. **Accepted decision D‑73‑01:** when the user’s mode is `mem` and no verified ReaDM cache row exists for the infohash, the resolver adds the magnet with `follow-torrent=true` + `bt-save-metadata=true` for the metadata phase only, copies and verifies bytes into the cache, then cleans the on‑disk `.torrent` using the existing T0.69 metadata‑cleanliness component (journal `metadata.file_cleaned{reason=user_mode_mem}`). If the cache row already exists and verifies, `mem` is honored as‑is. Journaled per magnet.
+**2.4 `follow-torrent` modes (`true|false|mem`)** — T0.70 accepted all three. With `mem`, the `.torrent` is kept in memory and **not written to disk**, so there are no bytes to copy. **Accepted decision D‑73‑01:** when the user’s mode is `mem` and no verified Gannet cache row exists for the infohash, the resolver adds the magnet with `follow-torrent=true` + `bt-save-metadata=true` for the metadata phase only, copies and verifies bytes into the cache, then cleans the on‑disk `.torrent` using the existing T0.69 metadata‑cleanliness component (journal `metadata.file_cleaned{reason=user_mode_mem}`). If the cache row already exists and verifies, `mem` is honored as‑is. Journaled per magnet.
 
 **2.5 Metadata GID ≠ payload GID.** Magnet add returns the metadata download GID; on completion, aria2 creates a new download exposed via `followedBy` on the metadata GID. Resolver must link both GIDs to one `reaadm_id`; Timeline must not show two torrents.
 
@@ -88,13 +88,13 @@ Exit: all five green or a precise block event.
 **R1 — Domain model and stores.**
 
 Deliverables:
-- `ReaDM.Core/Resolver/MagnetResolverState.cs` — enum + transition table
-- `ReaDM.Core/Resolver/MagnetResolver.cs` — orchestrator (event‑driven + one persisted timer)
-- `ReaDM.Core/Resolver/MagnetAddComposer.cs` — option set for the metadata phase (dir, bt‑save‑metadata, pause‑metadata, bt‑stop‑timeout, follow‑torrent policy, explicit seed options — seed‑ratio never implicit, T8)
-- `ReaDM.Core/Resolver/MetadataCacheStore.cs` — DPAPI‑encrypted blob + `sha256` + `infohash` + `source` + `saved_at` + ACL path
-- `ReaDM.Core/Resolver/MetadataCacheVerifier.cs` — parse + infohash match (reuses P‑73‑05 parser)
-- `ReaDM.Core/Resolver/ResolverTimeoutTimer.cs` — persisted deadline; survives restart
-- `ReaDM.Core/Resolver/MagnetRedactor.cs` — infohash‑only storage, `tr` reduction, screenshot‑safe strings
+- `Gannet.Core/Resolver/MagnetResolverState.cs` — enum + transition table
+- `Gannet.Core/Resolver/MagnetResolver.cs` — orchestrator (event‑driven + one persisted timer)
+- `Gannet.Core/Resolver/MagnetAddComposer.cs` — option set for the metadata phase (dir, bt‑save‑metadata, pause‑metadata, bt‑stop‑timeout, follow‑torrent policy, explicit seed options — seed‑ratio never implicit, T8)
+- `Gannet.Core/Resolver/MetadataCacheStore.cs` — DPAPI‑encrypted blob + `sha256` + `infohash` + `source` + `saved_at` + ACL path
+- `Gannet.Core/Resolver/MetadataCacheVerifier.cs` — parse + infohash match (reuses P‑73‑05 parser)
+- `Gannet.Core/Resolver/ResolverTimeoutTimer.cs` — persisted deadline; survives restart
+- `Gannet.Core/Resolver/MagnetRedactor.cs` — infohash‑only storage, `tr` reduction, screenshot‑safe strings
 
 Data model additions:
 
@@ -114,7 +114,7 @@ Exit: add‑composer unit tests green (including `mem` policy and explicit seed 
 **R3 — Resolution detection and cache copy (ordering is the feature).**
 
 Behaviour:
-1. Detect resolution by **state truth first**: on‑demand `tellStatus` of the metadata GID; if `followedBy` present → payload GID. If event arrived, same check. If ReaDM was closed, startup reconciler finds the payload GID in `tellActive`/`tellWaiting` by matching infohash from the metadata file/attempt row.
+1. Detect resolution by **state truth first**: on‑demand `tellStatus` of the metadata GID; if `followedBy` present → payload GID. If event arrived, same check. If Gannet was closed, startup reconciler finds the payload GID in `tellActive`/`tellWaiting` by matching infohash from the metadata file/attempt row.
 2. Read `.torrent` from expected `dir` path; if absent (stale suppression or `mem`), follow `mem` policy §2.4 or engine fallback §2.2.
 3. Verify parse + infohash. Only then write encrypted cache row and journal `metadata.resolved{source, sha256, infohash}`.
 4. **Only after** cache write commits: transition to `Scanned` (call scanner checkpoint) then request release.
@@ -165,7 +165,7 @@ Run full DeskPet matrix, 100‑magnet soak, redaction byte scan; assemble §9 tr
 | Core | `Observer/TorrentObserver.cs` | Consume `followedBy`; expose payload‑GID link; no new polling loop |
 | Shell | `ViewModels/ResolverCardViewModel.cs`, `Views/ResolverCard.xaml` | New card + three buttons |
 | Shell | `TimelineViewModel` | Render new kinds; mask magnet URIs |
-| Tests | `ReaDM.Core.Tests/Resolver/*`, `Integration/Resolver/*` | New |
+| Tests | `Gannet.Core.Tests/Resolver/*`, `Integration/Resolver/*` | New |
 
 ---
 
@@ -293,11 +293,11 @@ Expected: state `Parked`, hold reason `no_metadata_source`; **no** `error` state
 DeskPet: make the cache store read‑only; add a magnet that resolves; observe card; then press “Continue without cache” and confirm the gated override.
 Expected: first state `Parked{metadata_cache_failed}`, download still paused, payload size 0; Journal `gate.decision` for the override; after override, release proceeds and journals `metadata.cache_failed_user_override`.
 
-**DP‑73‑11 — Engine restart: ReaDM cache source, no DHT re‑query**
-DeskPet: resolve a magnet; confirm cache; kill engine (not ReaDM); restart and restore session.
+**DP‑73‑11 — Engine restart: Gannet cache source, no DHT re‑query**
+DeskPet: resolve a magnet; confirm cache; kill engine (not Gannet); restart and restore session.
 Expected: `metadata.resolved{source=reaadm_cache}`; no DHT fetch for that infohash in log‑tap window; same `reaadm_id`; Timeline continuous.
 
-**DP‑73‑12 — Delete ReaDM cache → engine fallback repairs it**
+**DP‑73‑12 — Delete Gannet cache → engine fallback repairs it**
 DeskPet: resolve; delete `metadata_cache` row via debug action; restart engine with `bt-load-saved-metadata=true`.
 Expected: `source=engine_saved_fallback`, then `metadata.cache_repaired`; no DHT fetch; cache row restored with `verified=true`.
 

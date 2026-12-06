@@ -1,4 +1,4 @@
-# TEST-ISOLATION.md — ReaDM Fail-Closed Test Profile Isolation (TASK 0.6, D-017 hardened TASK 0.7)
+# TEST-ISOLATION.md — Gannet Fail-Closed Test Profile Isolation (TASK 0.6, D-017 hardened TASK 0.7)
 
 **Status:** IMPLEMENTED AND VERIFIED (application-level positive path + unit-level negative paths + strict destination containment, TASK 0.7).
 **Scope:** All application-level test launches. Production launches unchanged.
@@ -6,17 +6,17 @@
 ## Why
 
 TASK 0.5 found that an application-level verification run could accidentally target the
-user's `%LOCALAPPDATA%\ReaDM` store (and `Downloads\Other`) — a P1 incident (D-017).
+user's `%LOCALAPPDATA%\Gannet` store (and `Downloads\Other`) — a P1 incident (D-017).
 The recovery was pristine: restored from the 13-file SHA-256 manifest and re-verified.
 This document is the permanent guard so that event can never recur.
 
 ## How to invoke
 
-    ReaDM.Shell.exe --test-mode --test-profile <absolute isolated profile path>
+    Gannet.Shell.exe --test-mode --test-profile <absolute isolated profile path>
 
 The profile must be under the canonical authorized root:
 
-    %TEMP%\ReaDM-TestRuns\<32-hex run-id>\
+    %TEMP%\Gannet-TestRuns\<32-hex run-id>\
 
 and must contain the isolation sentinel `test-run.json` created by
 `IsolationGuard.CreateIsolatedProfile`.
@@ -60,7 +60,7 @@ no mutex, no window, no engine, no store writes):
 
 1. Missing/invalid `--test-mode` or `--test-profile`.
 2. Sentinel missing, unreadable, wrong schema, wrong TestMode, malformed RunId, missing harness, implausible CreatedUtc.
-3. Profile path mismatch vs authorized run root (must exactly equal `%TEMP%\ReaDM-TestRuns\<runId>\`).
+3. Profile path mismatch vs authorized run root (must exactly equal `%TEMP%\Gannet-TestRuns\<runId>\`).
 4. Any reparse-point component in the resolved path (junction/symlink rejected).
 5. Path resolves to production profile, contains production profile, or is contained by it.
 6. Path resolves inside a protected user or system directory (Downloads/Documents/Desktop/Program Files/Windows).
@@ -103,8 +103,8 @@ central validator for every effective destination:
 
 ## Process single-instance safety
 
-- Production mutex: `Local\ReaDM.SingleInstance` (unchanged).
-- Test mutex: `Local\ReaDM.Test.<16-hex prefix of SHA-256 of the isolated profile root>`.
+- Production mutex: `Local\Gannet.SingleInstance` (unchanged).
+- Test mutex: `Local\Gannet.Test.<16-hex prefix of SHA-256 of the isolated profile root>`.
   Two concurrent launches of the same test profile are refused; a test instance never
   takes over, signals or kills a production instance; a production instance never
   shares state with a test run.
@@ -120,7 +120,7 @@ the user's Downloads.
 
 ## Protected-data manifest
 
-Before and after every app-level test, compare `%LOCALAPPDATA%\ReaDM` and the
+Before and after every app-level test, compare `%LOCALAPPDATA%\Gannet` and the
 destination parent folder (usually the user's Downloads) against the pre-test snapshot
 (file list + SHA-256). Any deviation aborts the test immediately and preserves
 deltas for investigation.
@@ -148,17 +148,17 @@ TASK 0.7 (D-017 hardening):
 - **TASK 0.8 (D-021):** browser-native-messaging registration is now test-mode aware.
   An isolated run records `browser-registration repair skipped… (D-021)` and
   `Windows startup registration toggle skipped…; the Windows registry is not modified`
-  in its OWN `logs\browser-registration.log`; the production `com.readm.host*.json`
+  in its OWN `logs\browser-registration.log`; the production `com.gannet.host*.json`
   and the HKCU Run key are never written by an isolated run. Verified on 2 isolated
   DeskPet-driven launches; bad/malformed sentinel launches exit 2 with no writes.
 - **TASK 0.9 (D-022):** Windows autostart (HKCU Run key) is preference-gated and
   test-mode aware. Unrelated saves perform **zero** registry writes (`SettingsDialog`
   skips the registry entirely when the autostart preference is unchanged); explicit
   enable registers **only** the verified installed production executable (dev builds
-  refused); explicit disable removes only ReaDM's entry; test mode never
+  refused); explicit disable removes only Gannet's entry; test mode never
   writes/removes the Run key (skip logged to `logs\startup-registration.log`).
   The Run value itself was restored to the installed production executable
-  (authorized selective restore; only the ReaDM value changed). DeskPet-verified
+  (authorized selective restore; only the Gannet value changed). DeskPet-verified
   byte-identical registry across test-mode saves. Suite **750/750**.
 - `DestinationGuardTests`: 17/17 pass — authorized root, outside-profile,
   inside-profile-but-outside-downloads, user-Downloads, junction escape,
@@ -169,14 +169,14 @@ TASK 0.7 (D-017 hardening):
 - DeskPet UI verification (isolated instance, real built app): controlled HTTP
   fixture downloaded into the isolated `downloads\Documents\` tree; SHA-256
   byte-identical; NOTHING written outside the isolated profile (user's
-  Downloads untouched); "ReaDM Configuration" Save with an unauthorized
+  Downloads untouched); "Gannet Configuration" Save with an unauthorized
   `DefaultDirectory` refused with a visible warning; seeded-`DefaultDirectory`
   instance refused to start (exit code 2, stderr diagnostic); live store
   examined (see below).
-- **Forensic finding (TASK 0.7):** `%LOCALAPPDATA%\ReaDM\com.readm.host.json`
-  and `com.readm.host.firefox.json` now point at the DEV build
-  `C:\REA\ReaDM\src\ReaDM.Host\bin\Debug\net8.0\ReaDM.Host.exe` instead of the
-  installed `…\Programs\ReaDM\host\ReaDM.Host.exe`; mtime 2026-11-13T12:35:27,
+- **Forensic finding (TASK 0.7):** `%LOCALAPPDATA%\Gannet\com.gannet.host.json`
+  and `com.gannet.host.firefox.json` now point at the DEV build
+  `C:\REA\Gannet\src\Gannet.Host\bin\Debug\net8.0\Gannet.Host.exe` instead of the
+  installed `…\Programs\Gannet\host\Gannet.Host.exe`; mtime 2026-11-13T12:35:27,
   the launch window of an isolated app instance. Every other of the 13
   protected files is SHA-256 identical to the pristine backup (downloads.json,
   downloads.json.bak, settings.json, store-audit.log, capture-guard.log,
@@ -210,8 +210,8 @@ TASK 0.10 (D-006 destructive per-torrent option):
 - Destructive opt-in (armed confirmation -> Start Download) completed in the
   isolated island only; the shared aria2 engines involved were the island
   engines; the local swarm tracker/seeder on 127.0.0.1:18999 and disposable
-  local fixture files only (`readm-test-multi` fixtures, byte-identical).
-- No test touched the user's production profile (`%LOCALAPPDATA%\ReaDM`),
+  local fixture files only (`gannet-test-multi` fixtures, byte-identical).
+- No test touched the user's production profile (`%LOCALAPPDATA%\Gannet`),
   the user's real Downloads, or any external torrent source.
 - Scenario B: pre-existing user-like files (204800/65536 B, SHA-256 logged)
   were preserved byte-identical across refusal + aria2 error 13; scenario B/C
@@ -249,8 +249,8 @@ TASK 0.12 (S-005 private-torrent protections):
   magnet with EnableDht/EnableDht6/EnablePeerExchange/EnableLocalPeerDiscovery
   all false globally), `128670297a3d2966d9401861f40d833c` (P3, public
   .torrent control) - each holds its own sentinel `test-run.json`, isolated
-  `settings.json` (fallback `udp://readm-fallback-1.invalid`, excluded
-  `udp://readm-excluded-blocked.invalid` deliberately configured in all
+  `settings.json` (fallback `udp://gannet-fallback-1.invalid`, excluded
+  `udp://gannet-excluded-blocked.invalid` deliberately configured in all
   profiles to prove the private bypass), `downloads/`, `journal/`,
   `cache/metadata/`, `sessions/`, `logs/`, `evidence/`; no other directory
   was read or written by these launches.
@@ -268,7 +268,7 @@ TASK 0.12 (S-005 private-torrent protections):
 - Hard kill (Stop-Process) of the P2b instance, relaunch, private row
   re-listed Completed; `downloads.json` in-profile retains
   IsPrivateTorrent=true and TorrentInfoHash.
-- Production fleet at close of TASK 0.12: `%LOCALAPPDATA%\ReaDM` newest mtime
+- Production fleet at close of TASK 0.12: `%LOCALAPPDATA%\Gannet` newest mtime
   17:05:41 (predates this task's launches; R-01 unchanged); real Downloads
   newest mtime 2026-11-13 16:36 (user file; unrelated); browser host
   manifests mtime 13:33:44 unchanged; registry/autostart untouched;
@@ -277,8 +277,8 @@ TASK 0.12 (S-005 private-torrent protections):
 
 TASK 0.13 (v1 formal acceptance campaign, 2026-11-13):
 - 14 disposable isolated profiles created for the campaign (harness
-  `readm-task-0.13-acceptance`): ATC-01..ATC-14 under
-  `%TEMP%\ReaDM-TestRuns\<32-hex run-id>\`, each with a valid isolation
+  `gannet-task-0.13-acceptance`): ATC-01..ATC-14 under
+  `%TEMP%\Gannet-TestRuns\<32-hex run-id>\`, each with a valid isolation
   sentinel (`test-run.json`), its own `downloads\`, `cache\metadata\`,
   `sessions\`, `journal\`, `logs\`, `evidence\` roots and its own
   `settings.json`. Every application launch used
@@ -295,9 +295,9 @@ TASK 0.13 (v1 formal acceptance campaign, 2026-11-13):
 - Production integrity (read-only checks, before and after): prod profile
   newest mtime 17:05:41 vs campaign start 19:2x (no prod writes); browser
   host manifests hash-identical (`677876B9...` / `206B35A3...`); real
-  Downloads newest mtime 16:36 (user workbook, untouched); `HKCU\...\Run\ReaDM`
-  still points at the installed production exe; no `readm-*` fixture file
-  anywhere under `%LOCALAPPDATA%\ReaDM`; no ReaDM test process left running.
+  Downloads newest mtime 16:36 (user workbook, untouched); `HKCU\...\Run\Gannet`
+  still points at the installed production exe; no `gannet-*` fixture file
+  anywhere under `%LOCALAPPDATA%\Gannet`; no Gannet test process left running.
 - R-01 was NOT investigated, attributed or actioned during the campaign.
 - Two environment-only incidents (not app defects) were observed and
   recorded: the public fixture seeder and the fixture HTTP server each
@@ -305,32 +305,32 @@ TASK 0.13 (v1 formal acceptance campaign, 2026-11-13):
   engine replacement at startup is the documented D-020 orphan cleanup
   (`sessions\engine-orphan-log.txt`), not a crash.
 TASK 0.14 (D-027 tracker-passkey persistence, 2026-11-13):
-- One disposable isolated profile used: `%TEMP%\ReaDM-TestRuns\e12ac9a415fc745feef4fc46cf1dd28f`
-  (harness `readm-task-0.14-d027`, valid 32-hex sentinel `test-run.json`, dedicated
+- One disposable isolated profile used: `%TEMP%\Gannet-TestRuns\e12ac9a415fc745feef4fc46cf1dd28f`
+  (harness `gannet-task-0.14-d027`, valid 32-hex sentinel `test-run.json`, dedicated
   downloads/cache-metadata/sessions/journal/logs/evidence roots). Every application
   launch used `--test-mode --test-profile <absolute path>`; no launch used the
   production profile or the user's real Downloads directory.
 - Fixtures stayed on loopback: passkey-requiring tracker `local_tracker_auth.py`
   (127.0.0.1:18903, 403 on missing/wrong passkey - verified by direct probe),
-  local aria2c seeders, and the generated `readm-d027-auth.torrent` (same `info`
-  dict as `readm-test-private.torrent`; announce rewritten). No real tracker, no
+  local aria2c seeders, and the generated `gannet-d027-auth.torrent` (same `info`
+  dict as `gannet-test-private.torrent`; announce rewritten). No real tracker, no
   real credentials, no host firewall change.
 - All synthetic tokens: `<synthetic token>`,
   `<synthetic token>`, `<synthetic token>`.
 - Legacy plaintext migration exercised ONLY inside this disposable profile
   (planted via a pre-migration build of this task); the user's production
-  `%LOCALAPPDATA%\ReaDM` was NOT read for migration testing, NOT migrated, and
+  `%LOCALAPPDATA%\Gannet` was NOT read for migration testing, NOT migrated, and
   NOT modified. Post-fix launches in the disposable profile rewrote only its own
   `downloads.json` / `downloads.json.bak` / `settings.json`.
 - Production-integrity spot checks (read-only, before/after): real Downloads
   directory untouched; browser host manifests and the HKCU Run key untouched;
-  no ReaDM test process left running afterwards; no installer rebuilt; R-01
+  no Gannet test process left running afterwards; no installer rebuilt; R-01
   NOT investigated, attributed or actioned.
 
 **ISOLATION INCIDENT (honest record):** two `--test-mode --test-profile`
 launches from this task carried an INVALID isolation sentinel (runId not 32 hex
 - a harness mistake) and were refused by the app. The refusal path wrote into
-the PRODUCTION profile (`%LOCALAPPDATA%\ReaDM`) anyway: 2 appended lines in
+the PRODUCTION profile (`%LOCALAPPDATA%\Gannet`) anyway: 2 appended lines in
 `cli-errors.log` (refusal text + temp path; pids 34744/25656, 21:33:38 /
 21:34:00 local), 2 appended `skip-empty` lines in `store-audit.log`
 (16:03:38Z / 16:04:01Z), and bumped `settings.json` LastWriteTime to 21:34:01
@@ -385,9 +385,9 @@ TASK 0.15 (D-028 test-mode refusal path, 2026-11-14 local):
   deleted or cleaned up at any point (both contain the 0.14 refusal lines and,
   for store-audit, the accidental-boot `skip-empty` lines from this task).
 - No installer rebuilt, no git operations, R-01 NOT investigated/actioned;
-  fixture paths remain inside `%TEMP%\ReaDM-TestRuns` and `%TEMP%\opencode`.
+  fixture paths remain inside `%TEMP%\Gannet-TestRuns` and `%TEMP%\opencode`.
 TASK 0.16 (D-029 descriptors + session artifacts, 2026-11-14):
-- Fresh disposable profiles (harness `readm-task-0.16-d029[-path2|-fresh2]`):
+- Fresh disposable profiles (harness `gannet-task-0.16-d029[-path2|-fresh2]`):
   `57a63952191238febb763558a945ad9d` (query-canary),
   `178392551f78879d667c5ef2bf69e5bf` (path-canary, migrated),
   `0f03237115a8bc6821e87b4a38dbb0d4` (path-canary, fresh) - each with a valid
@@ -397,13 +397,13 @@ TASK 0.16 (D-029 descriptors + session artifacts, 2026-11-14):
   profile path before each launch (learned from the TASK 0.15 harness bug).
 - Fixtures on loopback only: passkey-requiring tracker `local_tracker_auth.py`
   (18903, 403 on missing/wrong passkey - verified by direct probe), fixtures
-  `readm-d029-query.torrent` / `readm-d029-path.torrent` (infohash
+  `gannet-d029-query.torrent` / `gannet-d029-path.torrent` (infohash
   `dd3e2370...`, announce rewritten), local aria2c seeder. No real tracker, no
   real credentials, no firewall changes.
 - Synthetic canaries (never shown in artifacts after fix):
   `SYNTHETIC-PASSKEY-D029-query-cafe`, `SYNTHETIC-PASSKEY-D029-path-babe`.
 - Legacy-plaintext descriptors/stores migrated ONLY in disposable profiles;
-  the user's production `%LOCALAPPDATA%\ReaDM` was NOT migrated, NOT read for
+  the user's production `%LOCALAPPDATA%\Gannet` was NOT migrated, NOT read for
   migration testing, and was verified byte-identical to the task-start
   baseline at task end (all 17 tracked files SAME).
 - TASK 0.14/0.15 incident evidence preserved (cli-errors.log, store-audit.log
@@ -420,13 +420,13 @@ TASK 0.17 (D-030 active session window, 2026-11-14):
   `--test-mode --test-profile <abs path>` and argument vector asserted before
   each launch.
 - Loopback-only trackers (18904 query canary, 18905 path canary), passkey-
-  requiring; local aria2c seeder; fixtures `readm-d030-verify-query.torrent` /
-  `readm-d030-verify-path.torrent` (infohash `dd3e2370…`).
+  requiring; local aria2c seeder; fixtures `gannet-d030-verify-query.torrent` /
+  `gannet-d030-verify-path.torrent` (infohash `dd3e2370…`).
 - Canaries (`SYNTHETIC-PASSKEY-D030-query-test`, `SYNTHETIC-PASSKEY-D030-path-test`)
   used with raw-byte scans (percent-encoded forms included).
 - Background session-file watchers ran for the full probe+download cycles of
   both profiles (749 samples each); both found the session MISSING/empty only.
-- Production `%LOCALAPPDATA%\ReaDM` NOT migrated or rewritten; byte-identical
+- Production `%LOCALAPPDATA%\Gannet` NOT migrated or rewritten; byte-identical
   to task-start baseline after all work (all 17 tracked files SAME).
 - TASK 0.14/0.15/0.16 incident files untouched. No installer; no git operations;
   R-01 not actioned.
@@ -438,8 +438,8 @@ TASK 0.18 (D-008 resume-flow descriptor interplay, 2026-11-14):
 - Loopback passkey tracker (18904) with local aria2c seeder; synthetic canaries only
   (`SYNTHETIC-PASSKEY-D030-query-test`); raw-byte scans clean everywhere.
 - Standalone binary probes for aria2's default sidecar behaviour (separate throwaway engine,
-  temp experiment dir; never any ReaDM process or production file).
-- Production `%LOCALAPPDATA%\ReaDM` NOT migrated/rewritten; byte-identical to task-start
+  temp experiment dir; never any Gannet process or production file).
+- Production `%LOCALAPPDATA%\Gannet` NOT migrated/rewritten; byte-identical to task-start
   baseline (17/17 SAME). TASK 0.14/0.15/0.16/0.17 incident files untouched.
 TASK 0.19 (D-026 refused-row gate poison + verification, 2026-11-14):
 - Fresh disposable profiles `89ce22a2df7f2ea33c348af75769c77f` (pre-fix reproduction; rows persisted
@@ -449,7 +449,7 @@ TASK 0.19 (D-026 refused-row gate poison + verification, 2026-11-14):
 - Loopback-only fixtures served by a throwaway HTTP fixture server on 127.0.0.1:18908 and the
   loopback passkey tracker on 127.0.0.1:18904 (synthetic passkey); aria2c seeders on loopback
   (d026-big2 throttled upload for the interrupted leg). No real trackers/credentials.
-- Production `%LOCALAPPDATA%\ReaDM` NOT migrated/rewritten; byte-identical to task-start baseline
+- Production `%LOCALAPPDATA%\Gannet` NOT migrated/rewritten; byte-identical to task-start baseline
   (17/17 SAME). TASK 0.14/0.15/0.16/0.17/0.18 incident files untouched.
 TASK 0.20 (D-031 false completion on preallocated partial payloads, 2026-11-14):
 - Fresh disposable profiles `6fa9b957...` (repro single-file), `dc912bf5...` (two-seam repro),
@@ -458,5 +458,5 @@ TASK 0.20 (D-031 false completion on preallocated partial payloads, 2026-11-14):
   argument vector verified before every launch.
 - Loopback-only fixtures and seeders (throttled `--max-upload-limit` for interruptible legs);
   synthetic passkey tracker; fixtures served from a throwaway HTTP fixture server on 127.0.0.1:18908.
-- Production `%LOCALAPPDATA%\ReaDM` NOT migrated/rewritten; byte-identical to task-start baseline
+- Production `%LOCALAPPDATA%\Gannet` NOT migrated/rewritten; byte-identical to task-start baseline
   (17/17 SAME). TASK 0.14/0.15/0.16/0.17/0.18/0.19 incident files untouched.

@@ -1,13 +1,13 @@
 # TASK 0.39 - D-045 (Duplicate "Download Complete" Dialogs on Restart) + D-004 Closure + AT-01 Sandboxed InstallerOps Verification - EVIDENCE
 
 **Date:** 2026-11-15
-**Profile:** disposable `%TEMP%\ReaDM-TestRuns\e6d1096b940c44c5af24175e6a78409c` (sentinel `readm-task-0.39-d045-at01-2026-11-15`); launches exclusively `--test-mode --test-profile`. Production `%LOCALAPPDATA%\ReaDM` never launched or written; no Git operations; installer untouched; orphan aria2 PIDs (21064/28728/23384) alive & untouched throughout.
-**Sandbox (AT-01):** `%TEMP%\opencode\readm-sandbox-0.39\` - disposable `install\` + `data\` roots hosting the file-layout + NM manifest; never resolves to `%LOCALAPPDATA%\Programs\ReaDM` / `%LOCALAPPDATA%\ReaDM`; process-kill and ALL registry/shortcut writes skipped (`InstallOptions(InstallRoot=…, DataRoot=…, SkipProcessKill=true, SkipShellIntegration=true)`).
+**Profile:** disposable `%TEMP%\Gannet-TestRuns\e6d1096b940c44c5af24175e6a78409c` (sentinel `gannet-task-0.39-d045-at01-2026-11-15`); launches exclusively `--test-mode --test-profile`. Production `%LOCALAPPDATA%\Gannet` never launched or written; no Git operations; installer untouched; orphan aria2 PIDs (21064/28728/23384) alive & untouched throughout.
+**Sandbox (AT-01):** `%TEMP%\opencode\gannet-sandbox-0.39\` - disposable `install\` + `data\` roots hosting the file-layout + NM manifest; never resolves to `%LOCALAPPDATA%\Programs\Gannet` / `%LOCALAPPDATA%\Gannet`; process-kill and ALL registry/shortcut writes skipped (`InstallOptions(InstallRoot=…, DataRoot=…, SkipProcessKill=true, SkipShellIntegration=true)`).
 **Suite:** Release net8.0 - **931/931** (930 + 1 new `RestartIdempotency...` fact). Build: **0 warnings / 0 errors** (Shell + Core + Installer).
 
 ## Phase 1 - Root cause & D-045 fix (shipped)
 
-**Observed (TASK 0.38 TEST A2):** two "Download Complete" windows visible at the end of the run (one per distinct row that completed: passkey-two + readm-empty). One window belonged to a row already **removed** from the store - its completion dialog persisted past the delete (the row-removal path never closed open completion windows). The completion-dialog path also used an unsynchronized check-then-add across two call sites (inline refresh tick `_completedSeen` → ShowCompleteDialog, and outbox dispatcher `ShowCompleteDialogHandler`) with a dictionary overwrite on collision.
+**Observed (TASK 0.38 TEST A2):** two "Download Complete" windows visible at the end of the run (one per distinct row that completed: passkey-two + gannet-empty). One window belonged to a row already **removed** from the store - its completion dialog persisted past the delete (the row-removal path never closed open completion windows). The completion-dialog path also used an unsynchronized check-then-add across two call sites (inline refresh tick `_completedSeen` → ShowCompleteDialog, and outbox dispatcher `ShowCompleteDialogHandler`) with a dictionary overwrite on collision.
 
 **Disposition (honest):** the multi-row completion volume was by design (two lifecycles, two dialogs, deduped per session). The DEFECT is twofold:
 1. `ShowCompleteDialog` - guard + creation ran outside a lock; `_completeDialogs[row] = dialog` could silently overwrite an existing entry leaking the first window; and a dialog could be created for a row that no longer exists in the store.
@@ -28,12 +28,12 @@
 - **`docs/evidence/torrent-v1/implementation-pass-16.md` created 2026-11-15**, explicitly scoped as the dedicated verification-and-release-gate campaign record (not backdated; states so on its face). Documents the AT-01..AT-15 matrix results, evidence-sweep outcome (65/65 PNGs), and explicit limits (AT-15 v1.1 not started; AT-01 production install NOT EXECUTED). Register updated: **D-004 → VERIFIED (TASK 0.39, 2026-11-15).**
 
 ## Phase 3 - AT-01 Sandboxed InstallerOps verification (zero production impact)
-- `src\ReaDM.Installer\InstallerOps.cs`: added `public sealed record InstallOptions(InstallRoot?, DataRoot?, SkipProcessKill, SkipShellIntegration, ExtensionIds?)` - non-breaking additive surface (all existing callers unchanged). `Install`/`VerifyInstall` gained the overloads; production paths are byte-identical when `options` is null (shortcuts, registry, Run key, NM keys, `SelfCopy`, process kills - all still executed as before).
-- `src\ReaDM.Installer\App.xaml.cs`: `--sandbox-root <dir>` flag on the smoke-install harness; passes `InstallOptions(SkipProcessKill=true, SkipShellIntegration=true, ExtensionIds=null (defaults))`.
+- `src\Gannet.Installer\InstallerOps.cs`: added `public sealed record InstallOptions(InstallRoot?, DataRoot?, SkipProcessKill, SkipShellIntegration, ExtensionIds?)` - non-breaking additive surface (all existing callers unchanged). `Install`/`VerifyInstall` gained the overloads; production paths are byte-identical when `options` is null (shortcuts, registry, Run key, NM keys, `SelfCopy`, process kills - all still executed as before).
+- `src\Gannet.Installer\App.xaml.cs`: `--sandbox-root <dir>` flag on the smoke-install harness; passes `InstallOptions(SkipProcessKill=true, SkipShellIntegration=true, ExtensionIds=null (defaults))`.
 - **Live sandbox run** (report at `evidence/task-0.39-2026-11-15/sandbox-install-report.txt`):
   `PASS app exe deployed`, `PASS host exe deployed`, `PASS NM manifest exists`, `PASS manifest name`, `PASS manifest host path` (points at the disposable sandbox host path), `PASS manifest allowed_origins`, `PASS recovery guide shipped` - plus five `PASS-SKIP … (sandbox - … untouched)` lines for registry/shortcuts/Run/uninstall. Exit code 0; `INSTALL-OK (sandbox)`.
-- **Layout on disk verified**: `install\app\` (incl. `ReaDM.Shell.exe`, `aria2c.exe`, `ffmpeg.exe`, FFmpeg/x64 DLLs), `install\host\` (`ReaDM.Host.exe`), `data\com.readm.host.json` - JSON validated: name `com.readm.host`, `path` = disposable sandbox host, allowed_origins `["chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/"]`.
-- **Boot proof**: sandbox-installed `install\app\ReaDM.Shell.exe` launched `--test-mode --test-profile <disposable 0.39 profile>` - Tip of the Day opened, main window restored, clean close (`pid=9752`; screenshot `readm-0.39-sandbox-installed.png`).
+- **Layout on disk verified**: `install\app\` (incl. `Gannet.Shell.exe`, `aria2c.exe`, `ffmpeg.exe`, FFmpeg/x64 DLLs), `install\host\` (`Gannet.Host.exe`), `data\com.gannet.host.json` - JSON validated: name `com.gannet.host`, `path` = disposable sandbox host, allowed_origins `["chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/"]`.
+- **Boot proof**: sandbox-installed `install\app\Gannet.Shell.exe` launched `--test-mode --test-profile <disposable 0.39 profile>` - Tip of the Day opened, main window restored, clean close (`pid=9752`; screenshot `gannet-0.39-sandbox-installed.png`).
 - **Production install NOT EXECUTED** (by design, per policy). Command/authorization for the final check remains in HANDOFF-task-0.38.md §4.
 
 ## Phase 4 - Live DeskPet verification (disposable profile only)
@@ -41,7 +41,7 @@
 
 **TEST B (Redownload reset check) - PASS.** After each Redownload, exactly one `"Download Complete"` window appeared (hwnd 26805962, then 21235164). After the second Redownload completed, **deleting the row via "Delete file from disk" (ConfirmDeleteYes) auto-closed that still-open dialog** (the delete-confirm action's `closedWindowHwnds` reported hwnd 21235164 closed - the new `CloseCompletionDialogForRow` path, owned-window teardown, zero stale windows after row deletion).
 
-**TEST C (AT-01 sandboxed layout & manifest) - PASS.** See Phase 3: sandbox layout complete; manifest valid (name/path/origins); sandbox-installed binary boots and closes cleanly (`readm-0.39-sandbox-installed.png`).
+**TEST C (AT-01 sandboxed layout & manifest) - PASS.** See Phase 3: sandbox layout complete; manifest valid (name/path/origins); sandbox-installed binary boots and closes cleanly (`gannet-0.39-sandbox-installed.png`).
 
 **TEST D (D-004 / register zero-open-audit) - PASS.** `implementation-pass-16.md` exists on disk (dated 2026-11-15, not backdated); D-004 and D-045 both marked VERIFIED in DEFECT-REGISTER.md; **zero open P0/P1/P2 defects remain** (programmatic scan of every `D-*` row with a P0/P1/P2 severity). D-003 stays MITIGATED (docs-pointer only).
 
@@ -58,4 +58,4 @@
 AT-01 → golden + migration + Reset legs live-verified (0.28/0.32), staged publish boot + legacy seed round-trip (0.38), **sandboxed installer verification (0.39)**; production install still NOT EXECUTED (requires explicit user authorization). AT-11 → PASS (0.38). AT-13/AT-14 → PASS (0.37). AT-07/AT-12 → PASS (0.36). AT-06, AT-10 → PASS/VERIFIED. AT-15 → matrix sweep + audits complete; v1.1 legs NOT RUN (v1.1 not started). **Zero open P0/P1/P2 defects. Suite 931/931; build 0/0. Release NOT GO** (gates remaining: AT-15 v1.1 execution; user-authorized AT-01 production install).
 
 ### Evidence files
-`readm-0.39-sandbox-installed.png` (sandbox-installed layout booted, non-blank 33 KB), `readm-0.39-row.png` (live row context menu, non-blank 34 KB), `sandbox-install-report.txt` (12 checks PASS/PASS-SKIP), `com.readm.host.json` (disposable manifest), `d045-readbacks-0.39.txt`, `tracker-auth-0.39.txt`.
+`gannet-0.39-sandbox-installed.png` (sandbox-installed layout booted, non-blank 33 KB), `gannet-0.39-row.png` (live row context menu, non-blank 34 KB), `sandbox-install-report.txt` (12 checks PASS/PASS-SKIP), `com.gannet.host.json` (disposable manifest), `d045-readbacks-0.39.txt`, `tracker-auth-0.39.txt`.

@@ -10,8 +10,8 @@ Second-chance artifact lookup (`PickCachedInfoHashArtifact`) verified the filena
 
 ## 2. Source files changed
 
-- `src/ReaDM.Core/Engine/MagnetMetadataProbe.cs` — new `TryReadCachedArtifact(cacheDirectory, magnetUri) : byte[]?`; removed fragile `PickCachedInfoHashArtifact` raw-parse path; both artifact-preference paths now decode through the authenticated descriptor reader. No other code path touched.
-- `src/ReaDM.Core.Tests/MagnetMetadataProbeArtifactTests.cs` — 6 new D-032 tests:
+- `src/Gannet.Core/Engine/MagnetMetadataProbe.cs` — new `TryReadCachedArtifact(cacheDirectory, magnetUri) : byte[]?`; removed fragile `PickCachedInfoHashArtifact` raw-parse path; both artifact-preference paths now decode through the authenticated descriptor reader. No other code path touched.
+- `src/Gannet.Core.Tests/MagnetMetadataProbeArtifactTests.cs` — 6 new D-032 tests:
   - `D032_ProtectedArtifact_IsAcceptedWhenInfohashMatches`
   - `D032_ProtectedArtifact_WrongInfohash_IsRejected`
   - `D032_ProtectedArtifact_GarbageBytes_AreRejected`
@@ -23,7 +23,7 @@ No other source changes (R1 only; R2 and out-of-scope changes not made — evide
 
 ## 3. How authenticated decoding works in this path
 
-`TryReadCachedArtifact(cache, magnet)` resolves the magnet's requested infohash, locates `<cache>/<InfoHash>.torrent` (lowercased, filename never trusted by itself), reads the bytes, and passes them to `TorrentDescriptorStore.TryReadBytes(bytes, expectedInfoHash: hash)`. `TryReadBytes` validates the `readm-descriptor-v1:` marker (or legacy plaintext), DPAPI-unprotects, parses fail-closed, and verifies the parsed infohash equals the requested infohash. Only then do callers see decoded bytes — never DPAPI ciphertext.
+`TryReadCachedArtifact(cache, magnet)` resolves the magnet's requested infohash, locates `<cache>/<InfoHash>.torrent` (lowercased, filename never trusted by itself), reads the bytes, and passes them to `TorrentDescriptorStore.TryReadBytes(bytes, expectedInfoHash: hash)`. `TryReadBytes` validates the `gannet-descriptor-v1:` marker (or legacy plaintext), DPAPI-unprotects, parses fail-closed, and verifies the parsed infohash equals the requested infohash. Only then do callers see decoded bytes — never DPAPI ciphertext.
 
 ## 4. Infohash validation evidence
 
@@ -33,7 +33,7 @@ Live TEST G (wrong filename for a valid descriptor — parse/hash mismatch) refu
 
 - Cached payload: reuse of the descriptor never leaks magnet tracker/passkey — trackers come from the submitted magnet at download time. Verified live (TEST H): same infohash with `tr=18999/announce` probed against the anonymous tracker while `tr=18904/announce?passkey=SYNTHETIC-PASSKEY-D030-query-test` probed against the authenticated one — both resolved instantly from the cached descriptor. The probe announce for the 18999-magnet appeared on the 18999 tracker (peer `6be1ab05…` `event=started`), the 18904-magnet's on 18904.
 - Wrong-passkey magnet: tracker logs `announce refused (missing or wrong passkey) from 127.0.0.1` — no passkey material recorded; failure class is network-level, never cache-collision.
-- Canary scans (`SYNTHETIC-PASSKEY`, `query-test`, `path-test`) recursive over `%LOCALAPPDATA%\ReaDM`: **NONE**.
+- Canary scans (`SYNTHETIC-PASSKEY`, `query-test`, `path-test`) recursive over `%LOCALAPPDATA%\Gannet`: **NONE**.
 - Reused metadata does not alter the infohash; file list identical across reuses.
 
 ## 6. TEST A–I results
@@ -71,8 +71,8 @@ Trackers/passkeys flow only from the explicit magnet at submit time; the reused 
 
 ## 10. Files changed
 
-- `src/ReaDM.Core/Engine/MagnetMetadataProbe.cs`
-- `src/ReaDM.Core.Tests/MagnetMetadataProbeArtifactTests.cs`
+- `src/Gannet.Core/Engine/MagnetMetadataProbe.cs`
+- `src/Gannet.Core.Tests/MagnetMetadataProbeArtifactTests.cs`
 - Docs: `DEFECT-REGISTER.md` (D-032 row), `TEST-RESULTS.md`, this file, `evidence/task-0.26-2026-11-14/EVIDENCE.md`.
 
 ## 11. Final disposition

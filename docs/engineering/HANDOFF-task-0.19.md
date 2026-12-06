@@ -14,7 +14,7 @@ Exact root cause (established by inspection + live reproduction):
 - A preflight refusal terminates the row as `State=Error` with the refusal diagnostic persisted before any engine job exists. The row still carries `TorrentInfoHash` (direct-file flow: assigned at preview; magnet flow: parsed from `xt`).
 - At relaunch, `OnLoaded` restores the row faithfully (transient Paused in the object initializer, then `SetTerminated(Error, saved.Error)` reinstates the diagnostic).
 - `RunTorrentRecoveryAsync` → `TorrentRecoveryService.ReconcileAsync` re-enters the row through the hash bucket: no engine job ever matched (never submitted with `rpc-save-upload-metadata=false` — payload jobs are never in `--save-session`), the payload never verifies (nothing ever downloaded — preallocation aside, the file does not even exist at the expected path), so the row was counted as **`missing engine job(s)`** and unconditionally `SetTerminated(Paused, "Torrent job not retained...")` — **replacing the refusal diagnostic**, and making `missing.Count >= 1`, i.e. `Recovery incomplete`. Rows that failed even earlier (no infohash) fed **`missingNoHash.Count >= 1`** with the same gate effect.
-- `AddDownloadAsync` (every new torrent payload, 15 s + one re-reconciliation + 15 s) then silently refuses: `StatusLine.Text = "Torrent recovery is incomplete; ReaDM will not start a new torrent job until recovery succeeds."` and **no row is created** — the failure mode is invisible in the downloads list.
+- `AddDownloadAsync` (every new torrent payload, 15 s + one re-reconciliation + 15 s) then silently refuses: `StatusLine.Text = "Torrent recovery is incomplete; Gannet will not start a new torrent job until recovery succeeds."` and **no row is created** — the failure mode is invisible in the downloads list.
 
 ## 2. Before/after state transitions
 
@@ -29,7 +29,7 @@ After (post-fix, profile `9017cc77…`):
 ## 3. Exact files changed
 
 Source (the smallest safe correction — one method + one filter, no redesign):
-- `src/ReaDM.Shell/TorrentRecoveryService.cs` — new private predicate `IsNeverSubmittedTerminal(DownloadRow)`; `rowsWithHash` and `missingNoHash` now computed from `candidatesAll = rows.Where(!IsNeverSubmittedTerminal)`; gate formula untouched.
+- `src/Gannet.Shell/TorrentRecoveryService.cs` — new private predicate `IsNeverSubmittedTerminal(DownloadRow)`; `rowsWithHash` and `missingNoHash` now computed from `candidatesAll = rows.Where(!IsNeverSubmittedTerminal)`; gate formula untouched.
 
 Documentation: `DEFECT-REGISTER.md` (D-026 → VERIFIED; new D-031 row), `TEST-RESULTS.md` (TASK 0.19), `TEST-ISOLATION.md`, `ROADMAP.md`, `RELEASE-CHECKLIST.md`, `REQUIREMENTS-TRACEABILITY.md`, `HANDOFF-task-0.19.md` (this file), `docs/engineering/evidence/task-0.19-d026-2026-11-14/EVIDENCE.md` (new).
 
@@ -46,7 +46,7 @@ State=5 Error + the exact refusal diagnostic persist across 3 restart cycles. Ne
 
 ## 6. Genuine interrupted-download recovery behaviour (post-fix)
 
-Partial single-file private payload (`readm-d026-big2`, 16 MiB, aria2 **preallocated** full declared size, interrupted at ~5–50%, `.aria2` present): at relaunch the row re-entered recovery as **gid d7fd7bc… persisted** → `IsRecoverableRow` → entered `rowsWithHash` unchanged by the fix. **But see §9-① / D-031:** the size-based `VerifyPayloadSelection` reported the preallocated partial file as complete; recovery re-marked the row Completed and stamped `PayloadCompleteAtUtc`, although the bytes are preallocation garbage (payload SHA-256 `D5C4F4A6…` ≠ fixture `689fa60d…`). The row never poisoned anything afterward (it became Completed); the behaviour at that seam is a separate defect.
+Partial single-file private payload (`gannet-d026-big2`, 16 MiB, aria2 **preallocated** full declared size, interrupted at ~5–50%, `.aria2` present): at relaunch the row re-entered recovery as **gid d7fd7bc… persisted** → `IsRecoverableRow` → entered `rowsWithHash` unchanged by the fix. **But see §9-① / D-031:** the size-based `VerifyPayloadSelection` reported the preallocated partial file as complete; recovery re-marked the row Completed and stamped `PayloadCompleteAtUtc`, although the bytes are preallocation garbage (payload SHA-256 `D5C4F4A6…` ≠ fixture `689fa60d…`). The row never poisoned anything afterward (it became Completed); the behaviour at that seam is a separate defect.
 
 ## 7. New payload submission after restart (post-fix)
 
@@ -58,7 +58,7 @@ Three restart cycles; refused (Error) × completed (query, d008 big) × interrup
 
 ## 9. Test-suite, build, remaining limitations
 
-Suite **836/836**; Release build **0/0**. Production `%LOCALAPPDATA%\ReaDM` 17/17 byte-identical. Test-mode launches with argument vector asserted before each launch; disposable profiles only.
+Suite **836/836**; Release build **0/0**. Production `%LOCALAPPDATA%\Gannet` 17/17 byte-identical. Test-mode launches with argument vector asserted before each launch; disposable profiles only.
 
 ① **D-031 (OPEN, P1) — discovered during the interrupted leg, NOT fixed (out of scope).** `VerifyPayloadSelection` is size-based; an aria2 preallocated partial payload falsely verifies complete at relaunch (→ re-marked Completed, stamped, completion dialog replays, corrupt bytes served as complete). Multi-file is the same class. Fix candidates: honor the `.aria2` piece bitmap / require `check-integrity=true` re-add before adopting preallocated single-file payloads; piece-level verification for multi-file.
 

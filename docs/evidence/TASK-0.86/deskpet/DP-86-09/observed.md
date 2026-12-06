@@ -9,7 +9,7 @@
 - **verdict**: PASS
 
 ## Claim
-DP-09: real torrent numSeeders/connections from aria2 tellActive/tellStatus is reflected in the ReaDM score's seed factor and weighted contribution; no fabricated seed count.
+DP-09: real torrent numSeeders/connections from aria2 tellActive/tellStatus is reflected in the Gannet score's seed factor and weighted contribution; no fabricated seed count.
 
 ## measured
 - `real_narrow_keys`: [{"Key":"utc","Value":"2026-11-22T05:43:33.9839933\u002B00:00"},{"Key":"gid","Value":"7381911c3b3ca328"},{"Key":"numSeeders","Value":0},{"Key":"connections","Value":4},{"Key":"seeder","Value":false},{"Key":"status","Value":"active"},{"Key":"downloadSpeed","Value":461985},{"Key":"uploadSpeed","Value":0},{"Key":"completedLength","Value":458752},{"Key":"totalLength","Value":8388608}]
@@ -28,7 +28,7 @@ DP-09: real torrent numSeeders/connections from aria2 tellActive/tellStatus is r
 
 ## readback
 - `source`: REAL bundled aria2c tellStatus narrow keys (numSeeders, connections)
-- `derivation`: ReaDM HealthEvaluator seed factor (labelled derivation, not an aria2 fact)
+- `derivation`: Gannet HealthEvaluator seed factor (labelled derivation, not an aria2 fact)
 
 ## Reason (honest)
 Real measured seed ratio drives the seed factor normalization and contribution; score decomposition reconciles exactly.

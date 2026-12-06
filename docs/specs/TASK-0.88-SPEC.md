@@ -16,7 +16,7 @@ B1 FEATURE-ID-LEGEND.md F2 row, namespace A; collision check with upstream F2 (r
 B2 Detection path (load-bearing). Confirm announce success/failure and tracker-error count are absent from Observer narrow keys; confirm the stall signals (status, completedLength, downloadSpeed, connections, numSeeders) are present. Validates option (b). — The heuristic's inputs exist; the precise signal does not
 B3 Stall signals available at Observer cadence, no new RPC — Narrow keys only
 B4 PEX/LSD options — real keys `enable-peer-exchange` / `bt-enable-lpd` (spec v1.0 names `bt-enable-peer-exchange`/`bt-enable-lsd` do not exist on aria2 1.37.0; AD-88-01 correction). Both are global ADD_ONLY (OptionClassification.cs:40-46,93-101), no per-torrent slot — Determines the apply mechanism: advisory/Doctor only, not a per-torrent recovery action
-B5 Tracker substitution (bt-tracker) — RESTART_RESUME confirmed (OptionClassification.cs:140-144). aria2 help: `bt-tracker` appends to embedded announce URIs; AD-88-02: "substitute" = append the ReaDM fallback list, never remove embedded URIs — Determines the apply mechanism via RestartTorrentRowAsync
+B5 Tracker substitution (bt-tracker) — RESTART_RESUME confirmed (OptionClassification.cs:140-144). aria2 help: `bt-tracker` appends to embedded announce URIs; AD-88-02: "substitute" = append the Gannet fallback list, never remove embedded URIs — Determines the apply mechanism via RestartTorrentRowAsync
 B6 DHT visibility — confirm no RPC exposes DHT routing table / bootstrap nodes / node count (CANNOT) — Per Z.ai Table 2; scopes §2.4
 B7 Private-torrent detection (isPrivate) source — For the safety gate (§2.3)
 B8 Gate API: Evaluate, cool-down 300 s, daily cap 6, flap guard, autonomy, private→AskFirst — Applies to every recovery restart
@@ -69,7 +69,7 @@ N8 New TorrentHoldReason, lane mutation — Not applicable; need one ⇒ CR.
 N9 Payload deletion — Never. Restart preserves files.
 N10 Changes to AT-01 maps, factory follow-torrent=mem, exact hint — Standing invariants.
 §1.4 Measurement discipline
-Stall detection is a ReaDM heuristic over narrow keys, labelled as such, never presented as ground-truth swarm health. numSeeders/connections are among connected peers, not swarm truth. Recovery outcomes are engine-actual and read-back-labelled. A signal that is Unknown is never rendered as healthy, stalled, or "all clear". F2 never claims to know a specific tracker failed — it knows the torrent stopped making progress.
+Stall detection is a Gannet heuristic over narrow keys, labelled as such, never presented as ground-truth swarm health. numSeeders/connections are among connected peers, not swarm truth. Recovery outcomes are engine-actual and read-back-labelled. A signal that is Unknown is never rendered as healthy, stalled, or "all clear". F2 never claims to know a specific tracker failed — it knows the torrent stopped making progress.
 §2 — Model and semantics
 §2.1 Configuration
 SwarmRecoveryConfig {
@@ -91,7 +91,7 @@ A torrent is a candidate when: status is active/downloading, not complete, and o
 isPrivate is detected from torrent metadata (B7), labelled as metadata-derived. For private torrents: no PEX/LSD enablement (private trackers forbid it), no tracker substitution (privacy + ToS), and any recovery is Ask-first. For public torrents: the recovery ladder applies. A torrent whose privacy status is Unknown is treated as private for safety (fail-safe), never auto-recovered.
 §2.4 Recovery action ladder
 Escalation per stalled public torrent, each step a Gate-routed restart via RestartTorrentRowAsync (B9), with restart_required=true journaled:
-Step 1 — Substitute trackers (AD-88-02): replace ReaDM's fallback announce list with the validated substitute list; aria2 `bt-tracker` APPENDS these to the torrent's embedded announce URIs. It never removes embedded trackers (full removal via `bt-exclude-tracker=*` is out of scope).
+Step 1 — Substitute trackers (AD-88-02): replace Gannet's fallback announce list with the validated substitute list; aria2 `bt-tracker` APPENDS these to the torrent's embedded announce URIs. It never removes embedded trackers (full removal via `bt-exclude-tracker=*` is out of scope).
 Step 2 — Circuit-break: after MaxRecoveryAttempts with no improvement, stop auto-recovery and raise a Doctor case.
 PEX/LSD (AD-88-01): advisory/Doctor only ("PEX/LSD is disabled globally; enabling it may improve swarm health"), never a per-torrent action — the real options are global ADD_ONLY with no per-torrent slot.
 DHT: F2 checks whether DHT is enabled globally; if disabled it surfaces an advisory/Doctor case recommending enablement. It does not restart aria2 to enable DHT and does not rotate bootstrap nodes (B6 CANNOT).
@@ -102,10 +102,10 @@ Stall detection rides the Observer cadence using narrow keys only — no new pol
 Detection is a stall heuristic, not tracker-failure truth. Precise announce-failure detection needs F16 (deferred, privacy-gated).
 DHT rotation/inspection is an aria2 CANNOT; F2 only checks/recommends DHT-enabled state.
 Recovery is restart-scoped — a restart resets peer connections; latency bounded by Gate cool-down (300 s) + restart time. Not instant, not reactive-per-second.
-Tracker substitution is public-torrent-only; never applied to private or Unknown-privacy torrents. "Substitution" is additive: ReaDM fallback trackers are appended to the torrent's embedded announce list; embedded trackers are never removed (AD-88-02). PEX/LSD are global add-time options and are advisory only — F2 never toggles them per torrent (AD-88-01).
+Tracker substitution is public-torrent-only; never applied to private or Unknown-privacy torrents. "Substitution" is additive: Gannet fallback trackers are appended to the torrent's embedded announce list; embedded trackers are never removed (AD-88-02). PEX/LSD are global add-time options and are advisory only — F2 never toggles them per torrent (AD-88-01).
 Recovery is rate-limited by the Gate and by F2's circuit breaker; a genuinely dead swarm will exhaust attempts and surface a Doctor case, not loop.
 False positives are possible (a slow-but-healthy swarm can look stalled); mitigated by dwell + multi-signal, disclosed rather than hidden.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 The substitute-tracker list is policy/data — user-configurable with a bundled default, well-formedness validated, never injected on private torrents.
 §3 — Gates and invariants
 G1 Payload files never deleted; restart preserves files.
@@ -164,7 +164,7 @@ R-88-29 Restart uses shipped RestartTorrentRowAsync — Swarm_RestartUsesShipped
 R-88-30 Journal every recovery with reason — Swarm_RecoveryJournaledWithReason
 5.5 PEX/LSD & tracker substitution & DHT
 R-88-31 PEX/LSD advisory only (AD-88-01): real keys `enable-peer-exchange` / `bt-enable-lpd` are global ADD_ONLY; never auto-enabled, never a per-torrent write — Swarm_PexLsdPerBinding
-R-88-32 Substitute trackers via bt-tracker per B5, public only; ADDITIVE (AD-88-02: append ReaDM fallback list to embedded URIs, never remove embedded) — Swarm_TrackerSubstitutionPerBinding
+R-88-32 Substitute trackers via bt-tracker per B5, public only; ADDITIVE (AD-88-02: append Gannet fallback list to embedded URIs, never remove embedded) — Swarm_TrackerSubstitutionPerBinding
 R-88-33 Use validated substitute-tracker list (bundled + user); appended semantics disclosed (AD-88-02) — Swarm_SubstituteListValidated
 R-88-34 Check DHT-enabled; advise if disabled; never rotate/inspect routing — Swarm_DhtCheckAndAdviseOnly
 R-88-35 Never claim runtime DHT rotation — Swarm_NoDhtRotationClaim
@@ -237,7 +237,7 @@ End of TASK-0.88-SPEC v1.1.
 
 ## Amendment log (v1.0 → v1.1)
 - **AD-88-01** (CR-88-01 APPROVED): real PEX/LSD keys `enable-peer-exchange` / `bt-enable-lpd` are global ADD_ONLY with no per-torrent slot. PEX/LSD become advisory/Doctor only; v1 ladder = {SubstituteTrackers, CircuitBreak}. Applied to B4, §1.2, N5, §2.1, §2.4, R-88-22/31.
-- **AD-88-02** (CR-88-02 APPROVED): `bt-tracker` is additive — append ReaDM's validated fallback list to the torrent's embedded announce URIs; never remove embedded trackers; `bt-exclude-tracker=*` out of scope. Applied to B5, §2.4, §2.6, R-88-32/33.
+- **AD-88-02** (CR-88-02 APPROVED): `bt-tracker` is additive — append Gannet's validated fallback list to the torrent's embedded announce URIs; never remove embedded trackers; `bt-exclude-tracker=*` out of scope. Applied to B5, §2.4, §2.6, R-88-32/33.
 - **AD-88-03** (CR-88-03 APPROVED): legend F2 re-scoped, `PANEL-SWARM` allocated, §C upstream-F2 collision added — applied to FEATURE-ID-LEGEND.md.
 - **AD-88-04** (CR-88-04 APPROVED): F2-local `TorrentPrivacy {Public, Private, Unknown}`; absent metadata ⇒ Unknown ⇒ fail-safe private (no auto recovery, Ask-first); Unknown also degrades stall to "cannot determine". Applied to B7, §2.3, R-88-16/17/21.
 - **AD-88-05** (CR-88-05 APPROVED): B15 NOTE — Phase 2 by code range; ROADMAP label corrected; no code impact.

@@ -4,10 +4,10 @@ No self-acceptance. These are measured evidence artifacts only; owner acceptance
 
 ## Production files touched (exactly two)
 
-1. `src/ReaDM.Shell/ScannerSmoke.cs` — **new file**. `partial class MainWindow` with `internal async void AutoSmokeScanner(...)`. Contains the test-mode-only trigger and the injected scanner command source. No `using` or call site outside the gated dispatch below.
-2. `src/ReaDM.Shell/App.xaml.cs` — three edits: four local variables for the new switches; four `switch` cases in the existing `--smoke-*` argument loop; one dispatch branch inside the `url is not null` block, **before** all other smoke hooks.
+1. `src/Gannet.Shell/ScannerSmoke.cs` — **new file**. `partial class MainWindow` with `internal async void AutoSmokeScanner(...)`. Contains the test-mode-only trigger and the injected scanner command source. No `using` or call site outside the gated dispatch below.
+2. `src/Gannet.Shell/App.xaml.cs` — three edits: four local variables for the new switches; four `switch` cases in the existing `--smoke-*` argument loop; one dispatch branch inside the `url is not null` block, **before** all other smoke hooks.
 
-No other production file was edited for this evidence package. `src/ReaDM.Core/Scanner/*`, `src/ReaDM.Shell/ScannerHost.cs`, `DownloadManager.cs`, `SettingsService.cs`, `MainWindow.xaml.cs`, and the UI files were read only.
+No other production file was edited for this evidence package. `src/Gannet.Core/Scanner/*`, `src/Gannet.Shell/ScannerHost.cs`, `DownloadManager.cs`, `SettingsService.cs`, `MainWindow.xaml.cs`, and the UI files were read only.
 
 ## Exact CLI switches added (all TEST-MODE-ONLY)
 
@@ -18,12 +18,12 @@ No other production file was edited for this evidence package. `src/ReaDM.Core/S
 | `--smoke-scanner-exe <path>` | Controlled REAL scanner process (the harness exe in `--scanner-exit` mode). |
 | `--smoke-scanner-quarantine <dir>` | Disposable quarantine directory inside the isolated profile. |
 
-Inert gate: `AutoSmokeScanner` is reachable only from `App.OnStartup` when **both** `smokeScannerReport is not null` **and** `ReaDM.Core.Engine.ProfileRoot.TestModeEnabled` (which itself requires a validated `--test-mode --test-profile <disposable>` launch). Normal launches never enter this branch; no Timer, polling loop, C1 registration or Gate bypass is added.
+Inert gate: `AutoSmokeScanner` is reachable only from `App.OnStartup` when **both** `smokeScannerReport is not null` **and** `Gannet.Core.Engine.ProfileRoot.TestModeEnabled` (which itself requires a validated `--test-mode --test-profile <disposable>` launch). Normal launches never enter this branch; no Timer, polling loop, C1 registration or Gate bypass is added.
 
 ## Invocation shape used by the harness
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <disposable> \
+Gannet.Shell.exe --test-mode --test-profile <disposable> \
   --smoke-url http://127.0.0.1:<port>/payload.torrent \
   --smoke-dir <disposable> \
   --smoke-scanner-report <disposable> \
@@ -37,7 +37,7 @@ ReaDM.Shell.exe --test-mode --test-profile <disposable> \
 ## Disposable tooling (not production)
 
 - Harness: `C:\Users\Akash\AppData\Local\Temp\opencode\scannerengine\` (`Program.cs`, `scannerengine.csproj`). In `--scanner-exit N` mode it is the controlled real scanner: writes a start marker, prints a threat line, exits `N`.
-- All profiles: `%LOCALAPPDATA%\Temp\ReaDM-TestRuns\q90-*` created by `IsolationGuard.CreateIsolatedProfile`. The production profile `%LOCALAPPDATA%\ReaDM` was never used by any of these launches; no `scanner.json` was created there.
+- All profiles: `%LOCALAPPDATA%\Temp\Gannet-TestRuns\q90-*` created by `IsolationGuard.CreateIsolatedProfile`. The production profile `%LOCALAPPDATA%\Gannet` was never used by any of these launches; no `scanner.json` was created there.
 
 ## Artifacts
 

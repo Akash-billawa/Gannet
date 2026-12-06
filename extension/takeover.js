@@ -1,5 +1,5 @@
 // Automatic link-download handoff. Runs at document_start in every frame so a
-// trusted left-click on a downloadable link is offered to ReaDM before the
+// trusted left-click on a downloadable link is offered to Gannet before the
 // browser starts its own download. Options -> General -> Keys chooses the
 // modifiers that force a capture (default Ctrl / Cmd) or pass the click to the
 // browser (default Alt). The Options -> File types policy is fetched from the
@@ -7,8 +7,8 @@
 // If the native host is unavailable the click falls back to normal navigation
 // instead of losing the download.
 (() => {
-  if (window.__readmTakeoverInstalled) return;
-  window.__readmTakeoverInstalled = true;
+  if (window.__gannetTakeoverInstalled) return;
+  window.__gannetTakeoverInstalled = true;
 
   const isWhatsAppPage = (() => {
     try {
@@ -189,7 +189,7 @@
   }
 
   try {
-    chrome.runtime.sendMessage({ type: "readm-config-request" }, (reply) => {
+    chrome.runtime.sendMessage({ type: "gannet-config-request" }, (reply) => {
       void chrome.runtime.lastError;
       applyConfig(reply);
     });
@@ -198,9 +198,64 @@
   }
 
   if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage && typeof chrome.runtime.onMessage.addListener === "function") {
-    chrome.runtime.onMessage.addListener((message) => {
-      if (message && message.type === "readm-paused-changed") {
+    const pendingTriggers = new Map();
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("message", (event) => {
+        if (event.source !== window || !event.data || event.data.__gannetStreamCtrl !== "trigger-result") return;
+        const fn = pendingTriggers.get(event.data.triggerId);
+        if (fn) {
+          pendingTriggers.delete(event.data.triggerId);
+          fn({ ok: !!event.data.ok, name: event.data.name || "", error: event.data.error || "" });
+        }
+      });
+    }
+
+    function triggerStreamInPage(url, name) {
+      return new Promise((resolve) => {
+        if (typeof window === "undefined" || typeof window.postMessage !== "function") {
+          resolve({ ok: false, error: "Page bridge unavailable" });
+          return;
+        }
+        const triggerId = "trg_" + Math.random().toString(36).slice(2) + "_" + Date.now();
+        const timer = setTimeout(() => {
+          pendingTriggers.delete(triggerId);
+          resolve({ ok: false, error: "Stream bridge timed out" });
+        }, 8000);
+        pendingTriggers.set(triggerId, (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        });
+        window.postMessage({
+          __gannetStreamTrigger: { triggerId, url, name: name || "" }
+        }, "*");
+      });
+    }
+
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message && message.type === "gannet-paused-changed") {
         capturePaused = message.paused === true;
+        return;
+      }
+      if (message && message.type === "gannet-trigger-browser-stream") {
+        // Only the top-level document handles tab-level triggers so subframes do not duplicate.
+        const isTop = typeof window === "undefined" || typeof window.top === "undefined" || window === window.top;
+        if (!isTop) return;
+        const items = Array.isArray(message.items) ? message.items : [];
+        if (!items.length) {
+          sendResponse({ ok: false, error: "No stream items" });
+          return false;
+        }
+        Promise.all(items.map((it) => triggerStreamInPage(it.url, it.name || ""))).then((results) => {
+          const okCount = results.filter((r) => r && r.ok).length;
+          const firstErr = (results.find((r) => r && !r.ok) || {}).error || "";
+          sendResponse({
+            ok: okCount > 0,
+            count: okCount,
+            name: (results.find((r) => r && r.ok) || {}).name || "",
+            error: okCount > 0 ? "" : (firstErr || "Could not capture stream in page")
+          });
+        });
+        return true;
       }
     });
   }
@@ -220,7 +275,7 @@
   // ---- Google Drive virus-scan warning page -----------------------------
   // A large shared file shows an interstitial whose "Download anyway" button
   // submits a form. Chrome would start its own download from that submit; hand
-  // the equivalent GET URL to ReaDM instead. The form carries the file id,
+  // the equivalent GET URL to Gannet instead. The form carries the file id,
   // export flag, confirm token, and sometimes uuid/at/authuser fields.
   function driveTarget(rawHref) {
     try {
@@ -339,11 +394,11 @@
   function driveFallback(form, href, url, reason) {
     const submit = () => submitDriveForm(form, href);
     try {
-      console.info("[ReaDM] drive takeover handoff failed, falling back",
+      console.info("[Gannet] drive takeover handoff failed, falling back",
         JSON.stringify({ decision: "fallback-pass", reason: reason || "native messaging unavailable", host: redactHost(url) }));
     } catch (_) { /* diagnostics must never break the fallback */ }
     try {
-      chrome.runtime.sendMessage({ type: "readm-fallback", url }, () => {
+      chrome.runtime.sendMessage({ type: "gannet-fallback", url }, () => {
         void chrome.runtime.lastError;
         submit();
       });
@@ -356,7 +411,7 @@
     const name = driveFileName();
     try {
       chrome.runtime.sendMessage({
-        type: "readm-takeover",
+        type: "gannet-takeover",
         url,
         referrer: location.href,
         name,
@@ -465,7 +520,7 @@
 
   function fallback(anchor, url) {
     try {
-      chrome.runtime.sendMessage({ type: "readm-fallback", url }, () => {
+      chrome.runtime.sendMessage({ type: "gannet-fallback", url }, () => {
         void chrome.runtime.lastError;
         navigate(anchor, url);
       });
@@ -599,7 +654,7 @@
 
     try {
       chrome.runtime.sendMessage({
-        type: "readm-takeover",
+        type: "gannet-takeover",
         url: targetUrl,
         referrer: location.href,
         name: "",
@@ -632,7 +687,7 @@
 
     try {
       chrome.runtime.sendMessage({
-        type: "readm-takeover",
+        type: "gannet-takeover",
         url,
         referrer: location.href,
         name,
@@ -644,7 +699,7 @@
             ? String(chrome.runtime.lastError.message || "native messaging unavailable").slice(0, 120)
             : (reply && reply.error) ? String(reply.error).slice(0, 120) : "empty host reply";
           try {
-            console.info("[ReaDM] takeover handoff failed, falling back",
+            console.info("[Gannet] takeover handoff failed, falling back",
               JSON.stringify({ decision: "fallback-pass", reason, host: redactHost(anchor.href) }));
           } catch (_) { /* diagnostics never break the fallback */ }
           fallback(anchor, url);
@@ -694,23 +749,23 @@
 
     function ensureStreamPort() {
       if (streamPort) return streamPort;
-      streamPort = chrome.runtime.connect({ name: "readm-stream-port" });
+      streamPort = chrome.runtime.connect({ name: "gannet-stream-port" });
       streamPort.onMessage.addListener((reply) => {
         if (!reply || !reply.id) return;
         if (reply.action === "opened") {
           if (!reply.ok) activeStreamIds.delete(reply.id);
-          window.postMessage({ __readmStreamCtrl: "opened", id: reply.id, ok: !!reply.ok }, "*");
+          window.postMessage({ __gannetStreamCtrl: "opened", id: reply.id, ok: !!reply.ok }, "*");
         } else if (reply.action === "ack") {
           if (!reply.ok) activeStreamIds.delete(reply.id);
-          window.postMessage({ __readmStreamCtrl: "ack", id: reply.id, ok: !!reply.ok }, "*");
+          window.postMessage({ __gannetStreamCtrl: "ack", id: reply.id, ok: !!reply.ok }, "*");
         }
       });
       streamPort.onDisconnect.addListener(() => {
         void chrome.runtime.lastError;
         streamPort = null;
         for (const id of activeStreamIds) {
-          window.postMessage({ __readmStreamCtrl: "opened", id, ok: false }, "*");
-          window.postMessage({ __readmStreamCtrl: "ack", id, ok: false }, "*");
+          window.postMessage({ __gannetStreamCtrl: "opened", id, ok: false }, "*");
+          window.postMessage({ __gannetStreamCtrl: "ack", id, ok: false }, "*");
         }
         activeStreamIds.clear();
       });
@@ -718,12 +773,12 @@
     }
 
     window.addEventListener("message", (event) => {
-      if (event.source !== window || !event.data || !event.data.__readmStream) return;
+      if (event.source !== window || !event.data || !event.data.__gannetStream) return;
       const msg = event.data;
       if (typeof msg.id !== "string" || !msg.id) return;
       try {
         const port = ensureStreamPort();
-        if (msg.__readmStream === "open") {
+        if (msg.__gannetStream === "open") {
           activeStreamIds.add(msg.id);
           port.postMessage({
             action: "open",
@@ -734,13 +789,20 @@
             mime: typeof msg.mime === "string" ? msg.mime : "",
             referrer: typeof msg.referrer === "string" ? msg.referrer : location.href
           });
-        } else if (msg.__readmStream === "chunk") {
+        } else if (msg.__gannetStream === "chunk") {
           if (!activeStreamIds.has(msg.id)) return;
-          const isAb = msg.buf && typeof msg.buf.byteLength === "number";
-          const bytes = isAb ? new Uint8Array(msg.buf) : null;
-          const b64 = bytes ? uint8ToBase64(bytes) : "";
+          let b64 = typeof msg.b64 === "string" ? msg.b64 : "";
+          if (!b64 && msg.buf && typeof msg.buf.byteLength === "number" && msg.buf.byteLength > 0) {
+            b64 = uint8ToBase64(new Uint8Array(msg.buf));
+          }
+          if (!b64) {
+            activeStreamIds.delete(msg.id);
+            window.postMessage({ __gannetStreamCtrl: "ack", id: msg.id, ok: false }, "*");
+            port.postMessage({ action: "finish", id: msg.id, error: "Empty chunk payload" });
+            return;
+          }
           port.postMessage({ action: "chunk", id: msg.id, b64 });
-        } else if (msg.__readmStream === "finish") {
+        } else if (msg.__gannetStream === "finish") {
           activeStreamIds.delete(msg.id);
           port.postMessage({
             action: "finish",
@@ -750,8 +812,8 @@
         }
       } catch (_) {
         activeStreamIds.delete(msg.id);
-        window.postMessage({ __readmStreamCtrl: "opened", id: msg.id, ok: false }, "*");
-        window.postMessage({ __readmStreamCtrl: "ack", id: msg.id, ok: false }, "*");
+        window.postMessage({ __gannetStreamCtrl: "opened", id: msg.id, ok: false }, "*");
+        window.postMessage({ __gannetStreamCtrl: "ack", id: msg.id, ok: false }, "*");
       }
     });
   }

@@ -1,7 +1,7 @@
 # DP-12 — REAL-ENGINE observed
 
 - **tier**: REAL-ENGINE
-- **tier_qualifier**: SHIPPED composition root of the freshly built source: ReaDM.sln -c Release -> temp -o q93-shipped; ReaDM.Shell.exe SHA256 8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606 (launcher stub, unchanged), ReaDM.Shell.dll SHA256 1d92d56d6b948ab15a81fd16f917be22f9c26cac001e56ca9c0becd753aeab24, ReaDM.Core.dll SHA256 47fa1d0015af335d4ce6af2f1dc6abe0274fe012a687d92898ffef5558069b8c. TEST-MODE-ONLY --test-mode --test-profile launches against NEW disposable profiles only; the production profile %LOCALAPPDATA%\ReaDM is never opened. REAL locally-served LIVE HLS media playlists (no #EXT-X-ENDLIST) with REAL MPEG-TS bytes from the shipped ffmpeg. Composition qualifier 'shipped' describes the build and the intake, not an assumption that each DP passed.
+- **tier_qualifier**: SHIPPED composition root of the freshly built source: Gannet.sln -c Release -> temp -o q93-shipped; Gannet.Shell.exe SHA256 8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606 (launcher stub, unchanged), Gannet.Shell.dll SHA256 1d92d56d6b948ab15a81fd16f917be22f9c26cac001e56ca9c0becd753aeab24, Gannet.Core.dll SHA256 47fa1d0015af335d4ce6af2f1dc6abe0274fe012a687d92898ffef5558069b8c. TEST-MODE-ONLY --test-mode --test-profile launches against NEW disposable profiles only; the production profile %LOCALAPPDATA%\Gannet is never opened. REAL locally-served LIVE HLS media playlists (no #EXT-X-ENDLIST) with REAL MPEG-TS bytes from the shipped ffmpeg. Composition qualifier 'shipped' describes the build and the intake, not an assumption that each DP passed.
 - **composition**: shipped
 - **composition_qualifier**: shipped
 - **timestamp (UTC)**: 2026-11-22T18:57:38Z
@@ -23,13 +23,13 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `source`: SHIPPED app's own --smoke-dvr-* JSON witness + its own persisted downloads.json + journal/observer-journal.db dvr.* rows + produced-file bytes + bundled-ffmpeg probe + loopback HTTP request counters, read back by the harness from the disposable profiles. Cases: dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot.
 - `composition`: shipped
 
-### case: dp12_snapshot_exhausted (profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421, app_pid 36560, cli `--test-mode --test-profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421 --smoke-dvr-report C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/hls/live-a.m3u8 --smoke-dvr-variant variant-live-a --smoke-dvr-stop-reason snapshot_exhausted`)
+### case: dp12_snapshot_exhausted (profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421, app_pid 36560, cli `--test-mode --test-profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421 --smoke-dvr-report C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/hls/live-a.m3u8 --smoke-dvr-variant variant-live-a --smoke-dvr-stop-reason snapshot_exhausted`)
 
 #### hook report + readback (verbatim fields)
 
 - `hook_report.HOOK`: DvrSmoke/AutoSmokeDvr
 - `hook_report.HOOK_REVISION`: TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason + file/journal readback)
-- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421
+- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421
 - `hook_report.TEST_MODE_ENABLED`: True
 - `hook_report.INJECTED_SOURCE`: test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real — no new muxer, probe, download path, refresh loop or rolling DVR
 - `hook_report.URL`: http://127.0.0.1:21979/hls/live-a.m3u8
@@ -41,7 +41,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `hook_report.MASTER_ENABLED`: True
 - `hook_report.CONFIG_VALID`: True
 - `hook_report.STORE_EXISTS`: False
-- `hook_report.HONEST_LIMITS_VERBATIM`: This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type="dynamic" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.
+- `hook_report.HONEST_LIMITS_VERBATIM`: This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type="dynamic" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after Gannet closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.
 - `hook_report.STARTED_JOURNAL_BEFORE`: 0
 - `hook_report.PLAYLIST_FETCHED`: True
 - `hook_report.PLAYLIST_FETCH_ERROR`: 
@@ -69,13 +69,13 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `hook_report.ROW_STREAM_TYPE`: hls
 - `hook_report.ROW_CATEGORY`: Videos
 - `hook_report.ROW_DASH_VIDEO_ID`: variant-live-a
-- `hook_report.ROW_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421\downloads\Videos\dvr-a3efc6318d524c0591b392399f03e9f4.mp4
+- `hook_report.ROW_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421\downloads\Videos\dvr-a3efc6318d524c0591b392399f03e9f4.mp4
 - `hook_report.TARGET_EXTENSION_READBACK`: .mp4
 - `hook_report.TARGET_EXTENSION_OK`: True
 - `hook_report.STREAM_TYPE_HLS_CONFIRMED`: True
 - `hook_report.FINAL_WAIT_TICKS`: 1
 - `hook_report.ROW_FINAL_STATE`: Completed
-- `hook_report.ROW_FINAL_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421\downloads\Videos\dvr-a3efc6318d524c0591b392399f03e9f4.mp4
+- `hook_report.ROW_FINAL_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421\downloads\Videos\dvr-a3efc6318d524c0591b392399f03e9f4.mp4
 - `hook_report.ROW_FINAL_EXTENSION`: .mp4
 - `hook_report.ROW_FINAL_ERROR`: 
 - `hook_report.PRODUCED_EXISTS`: True
@@ -114,7 +114,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 {
   "HOOK": "DvrSmoke/AutoSmokeDvr",
   "HOOK_REVISION": "TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason \u002B file/journal readback)",
-  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ee1063966f694ea49ce1ed812063f421",
+  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\ee1063966f694ea49ce1ed812063f421",
   "TEST_MODE_ENABLED": true,
   "INJECTED_SOURCE": "test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real \u2014 no new muxer, probe, download path, refresh loop or rolling DVR",
   "URL": "http://127.0.0.1:21979/hls/live-a.m3u8",
@@ -126,7 +126,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
   "MASTER_ENABLED": true,
   "CONFIG_VALID": true,
   "STORE_EXISTS": false,
-  "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot \u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \u2014 the shipped parser rejects type=\u0022dynamic\u0022 \u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \u2014 you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
+  "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot \u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \u2014 the shipped parser rejects type=\u0022dynamic\u0022 \u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \u2014 you must explicitly invoke it. No mid-capture switching; no capture after Gannet closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
   "STARTED_JOURNAL_BEFORE": 0,
   "PLAYLIST_FETCHED": true,
   "PLAYLIST_FETCH_ERROR": "",
@@ -154,13 +154,13 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
   "ROW_STREAM_TYPE": "hls",
   "ROW_CATEGORY": "Videos",
   "ROW_DASH_VIDEO_ID": "variant-live-a",
-  "ROW_TARGET_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ee1063966f694ea49ce1ed812063f421\\downloads\\Videos\\dvr-a3efc6318d524c0591b392399f03e9f4.mp4",
+  "ROW_TARGET_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\ee1063966f694ea49ce1ed812063f421\\downloads\\Videos\\dvr-a3efc6318d524c0591b392399f03e9f4.mp4",
   "TARGET_EXTENSION_READBACK": ".mp4",
   "TARGET_EXTENSION_OK": true,
   "STREAM_TYPE_HLS_CONFIRMED": true,
   "FINAL_WAIT_TICKS": 1,
   "ROW_FINAL_STATE": "Completed",
-  "ROW_FINAL_TARGET_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ee1063966f694ea49ce1ed812063f421\\downloads\\Videos\\dvr-a3efc6318d524c0591b392399f03e9f4.mp4",
+  "ROW_FINAL_TARGET_PATH": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\ee1063966f694ea49ce1ed812063f421\\downloads\\Videos\\dvr-a3efc6318d524c0591b392399f03e9f4.mp4",
   "ROW_FINAL_EXTENSION": ".mp4",
   "ROW_FINAL_ERROR": "",
   "PRODUCED_EXISTS": true,
@@ -201,7 +201,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 
 #### persisted rows readback (verbatim)
 
-- `persisted.persisted_rows`: [{"Url": "http://127.0.0.1:21979/hls/live-a.m3u8", "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ee1063966f694ea49ce1ed812063f421\\downloads\\Videos\\dvr-a3efc6318d524c0591b392399f03e9f4.mp4", "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\ee1063966f694ea49ce1ed812063f421\\journal\\42c72248798e4964a824b1e22d8be93c.state.json", "CycleId": "56df2c60e4a54cd3a6fc42c832a6c2a6", "FileName": "dvr-a3efc6318d524c0591b392399f03e9f4.mp4", "TotalSize": 59220, "Connections": 8, "Category": "Videos", "Queue": "General", "SourceProject": "", "AllowOverwrite": false, "Description": "DVR", "ProxyProfile": "", "AuthUser": "", "AuthPass": "", "Referrer": "", "ParentUrl": "", "SourceUrl": "", "BrowserCookies": null, "UserAgent": "", "LastAttemptUtc": "2026-11-22T18:53:22.4931092Z", "StartedUtc": "2026-11-22T18:53:22.4773865Z", "CompletedUtc": "2026-11-22T18:53:22.7008087Z", "ActiveMilliseconds": 160.2552, "State": 3, "Error": null, "StreamType": "hls", "TorrentPayloadIndex": null, "TorrentFileSelection": null, "TorrentRecoveryIntent": "RecoveryRequired", "PayloadCompleteAtUtc": null, "TorrentTrackers": null, "SeedingActive": false, "SeedingStopped": false, "PriorSessionUploadedBytes": 0, "PayloadCompletionNotifiedAtUtc": null, "IsPrivateTorrent": false, "TorrentInfoHash": "", "TorrentRemoveUnselectedFiles": false, "SeedExistingFiles": false, "TorrentAllFiles": null, "TorrentRootFolder": "", "Aria2Gid": "", "TorrentOverrides": null, "TorrentSelectedFiles": null, "DashVideoId": "variant-live-a", "DashAudioId": "", "DashTextId": "", "Held": false, "ManualPause": false, "IsDeferred": false, "ConnectionsUseGlobal": false, "SpeedLimitKbPerSec": null, "ShutdownOnComplete": false, "ShowCompletionDialog": null, "TorrentJobOptionsSnapshot": null}]
+- `persisted.persisted_rows`: [{"Url": "http://127.0.0.1:21979/hls/live-a.m3u8", "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\ee1063966f694ea49ce1ed812063f421\\downloads\\Videos\\dvr-a3efc6318d524c0591b392399f03e9f4.mp4", "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\ee1063966f694ea49ce1ed812063f421\\journal\\42c72248798e4964a824b1e22d8be93c.state.json", "CycleId": "56df2c60e4a54cd3a6fc42c832a6c2a6", "FileName": "dvr-a3efc6318d524c0591b392399f03e9f4.mp4", "TotalSize": 59220, "Connections": 8, "Category": "Videos", "Queue": "General", "SourceProject": "", "AllowOverwrite": false, "Description": "DVR", "ProxyProfile": "", "AuthUser": "", "AuthPass": "", "Referrer": "", "ParentUrl": "", "SourceUrl": "", "BrowserCookies": null, "UserAgent": "", "LastAttemptUtc": "2026-11-22T18:53:22.4931092Z", "StartedUtc": "2026-11-22T18:53:22.4773865Z", "CompletedUtc": "2026-11-22T18:53:22.7008087Z", "ActiveMilliseconds": 160.2552, "State": 3, "Error": null, "StreamType": "hls", "TorrentPayloadIndex": null, "TorrentFileSelection": null, "TorrentRecoveryIntent": "RecoveryRequired", "PayloadCompleteAtUtc": null, "TorrentTrackers": null, "SeedingActive": false, "SeedingStopped": false, "PriorSessionUploadedBytes": 0, "PayloadCompletionNotifiedAtUtc": null, "IsPrivateTorrent": false, "TorrentInfoHash": "", "TorrentRemoveUnselectedFiles": false, "SeedExistingFiles": false, "TorrentAllFiles": null, "TorrentRootFolder": "", "Aria2Gid": "", "TorrentOverrides": null, "TorrentSelectedFiles": null, "DashVideoId": "variant-live-a", "DashAudioId": "", "DashTextId": "", "Held": false, "ManualPause": false, "IsDeferred": false, "ConnectionsUseGlobal": false, "SpeedLimitKbPerSec": null, "ShutdownOnComplete": false, "ShowCompletionDialog": null, "TorrentJobOptionsSnapshot": null}]
 - `persisted.persisted_row_label`: Completed
 
 #### produced file readback (verbatim)
@@ -219,13 +219,13 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `http_playlist_gets_at_report`: {"/hls/live-a.m3u8": 4}
 - `http_playlist_gets_after_3s_idle`: {"/hls/live-a.m3u8": 4}
 
-### case: ctrl_nonlive_refusal (profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf, app_pid 43208, cli `--test-mode --test-profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf --smoke-dvr-report C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/hls/nonlive.m3u8 --smoke-dvr-variant variant-nonlive --smoke-dvr-stop-reason user_stop`)
+### case: ctrl_nonlive_refusal (profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf, app_pid 43208, cli `--test-mode --test-profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf --smoke-dvr-report C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/hls/nonlive.m3u8 --smoke-dvr-variant variant-nonlive --smoke-dvr-stop-reason user_stop`)
 
 #### hook report + readback (verbatim fields)
 
 - `hook_report.HOOK`: DvrSmoke/AutoSmokeDvr
 - `hook_report.HOOK_REVISION`: TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason + file/journal readback)
-- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf
+- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf
 - `hook_report.TEST_MODE_ENABLED`: True
 - `hook_report.INJECTED_SOURCE`: test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real — no new muxer, probe, download path, refresh loop or rolling DVR
 - `hook_report.URL`: http://127.0.0.1:21979/hls/nonlive.m3u8
@@ -237,7 +237,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `hook_report.MASTER_ENABLED`: True
 - `hook_report.CONFIG_VALID`: True
 - `hook_report.STORE_EXISTS`: False
-- `hook_report.HONEST_LIMITS_VERBATIM`: This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type="dynamic" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.
+- `hook_report.HONEST_LIMITS_VERBATIM`: This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type="dynamic" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after Gannet closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.
 - `hook_report.STARTED_JOURNAL_BEFORE`: 0
 - `hook_report.PLAYLIST_FETCHED`: True
 - `hook_report.PLAYLIST_FETCH_ERROR`: 
@@ -263,7 +263,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 {
   "HOOK": "DvrSmoke/AutoSmokeDvr",
   "HOOK_REVISION": "TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason \u002B file/journal readback)",
-  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\6287262e9b0848eaaf51ceb9e8f409bf",
+  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\6287262e9b0848eaaf51ceb9e8f409bf",
   "TEST_MODE_ENABLED": true,
   "INJECTED_SOURCE": "test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real \u2014 no new muxer, probe, download path, refresh loop or rolling DVR",
   "URL": "http://127.0.0.1:21979/hls/nonlive.m3u8",
@@ -275,7 +275,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
   "MASTER_ENABLED": true,
   "CONFIG_VALID": true,
   "STORE_EXISTS": false,
-  "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot \u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \u2014 the shipped parser rejects type=\u0022dynamic\u0022 \u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \u2014 you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
+  "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot \u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \u2014 the shipped parser rejects type=\u0022dynamic\u0022 \u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \u2014 you must explicitly invoke it. No mid-capture switching; no capture after Gannet closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
   "STARTED_JOURNAL_BEFORE": 0,
   "PLAYLIST_FETCHED": true,
   "PLAYLIST_FETCH_ERROR": "",
@@ -317,13 +317,13 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `http_playlist_gets_at_report`: {"/hls/nonlive.m3u8": 1}
 - `http_playlist_gets_after_3s_idle`: {"/hls/nonlive.m3u8": 1}
 
-### case: ctrl_dash_live_cannot (profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\c681f7070156457e83793d64d56f036c, app_pid 17252, cli `--test-mode --test-profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\c681f7070156457e83793d64d56f036c --smoke-dvr-report C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\c681f7070156457e83793d64d56f036c\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/dash/live.mpd --smoke-dvr-variant variant-dash --smoke-dvr-stop-reason user_stop`)
+### case: ctrl_dash_live_cannot (profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\c681f7070156457e83793d64d56f036c, app_pid 17252, cli `--test-mode --test-profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\c681f7070156457e83793d64d56f036c --smoke-dvr-report C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\c681f7070156457e83793d64d56f036c\dvr-report.json --smoke-dvr-url http://127.0.0.1:21979/dash/live.mpd --smoke-dvr-variant variant-dash --smoke-dvr-stop-reason user_stop`)
 
 #### hook report + readback (verbatim fields)
 
 - `hook_report.HOOK`: DvrSmoke/AutoSmokeDvr
 - `hook_report.HOOK_REVISION`: TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason + file/journal readback)
-- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\c681f7070156457e83793d64d56f036c
+- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\c681f7070156457e83793d64d56f036c
 - `hook_report.TEST_MODE_ENABLED`: True
 - `hook_report.INJECTED_SOURCE`: test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real — no new muxer, probe, download path, refresh loop or rolling DVR
 - `hook_report.URL`: http://127.0.0.1:21979/dash/live.mpd
@@ -335,7 +335,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 - `hook_report.MASTER_ENABLED`: True
 - `hook_report.CONFIG_VALID`: True
 - `hook_report.STORE_EXISTS`: False
-- `hook_report.HONEST_LIMITS_VERBATIM`: This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type="dynamic" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.
+- `hook_report.HONEST_LIMITS_VERBATIM`: This is a ONE-SHOT capture of the current HLS playlist snapshot — NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported — the shipped parser rejects type="dynamic" — and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture — you must explicitly invoke it. No mid-capture switching; no capture after Gannet closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.
 - `hook_report.STARTED_JOURNAL_BEFORE`: 0
 - `hook_report.PLAYLIST_FETCHED`: False
 - `hook_report.PLAYLIST_FETCH_ERROR`: 
@@ -361,7 +361,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
 {
   "HOOK": "DvrSmoke/AutoSmokeDvr",
   "HOOK_REVISION": "TASK-0.93/REAL-ENGINE-v1 (test-mode-only: stop-reason \u002B file/journal readback)",
-  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\c681f7070156457e83793d64d56f036c",
+  "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\c681f7070156457e83793d64d56f036c",
   "TEST_MODE_ENABLED": true,
   "INJECTED_SOURCE": "test-mode injected live HLS playlist URL via --smoke-dvr-url (real locally-served one-shot HLS fixture); one read-only playlist fetch, host/AddDownloadAsync/row/journal readback are real \u2014 no new muxer, probe, download path, refresh loop or rolling DVR",
   "URL": "http://127.0.0.1:21979/dash/live.mpd",
@@ -373,7 +373,7 @@ dp12_snapshot_exhausted, ctrl_nonlive_refusal, ctrl_dash_live_cannot
   "MASTER_ENABLED": true,
   "CONFIG_VALID": true,
   "STORE_EXISTS": false,
-  "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot \u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \u2014 the shipped parser rejects type=\u0022dynamic\u0022 \u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \u2014 you must explicitly invoke it. No mid-capture switching; no capture after ReaDM closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
+  "HONEST_LIMITS_VERBATIM": "This is a ONE-SHOT capture of the current HLS playlist snapshot \u2014 NOT a true or rolling DVR. There is no rolling buffer, no playlist refresh/re-fetch loop, and no EXT-X-ENDLIST handling; capture covers only the finite segment list available when you start. Capture stops when that list is exhausted (a snapshot-exhaustion event, NOT a stream-end signal) or when you press Stop. Live DASH (dynamic MPD) is NOT supported \u2014 the shipped parser rejects type=\u0022dynamic\u0022 \u2014 and no new parser path or bypass is added. No new muxer, probe, download path or background polling is added: capture drives the existing HLS segment path and existing remuxing. No automatic capture \u2014 you must explicitly invoke it. No mid-capture switching; no capture after Gannet closes; non-live HLS playlists (with EXT-X-ENDLIST) are refused.",
   "STARTED_JOURNAL_BEFORE": 0,
   "PLAYLIST_FETCHED": false,
   "PLAYLIST_FETCH_ERROR": "",
@@ -439,4 +439,4 @@ PASS: finite snapshot exhaustion is journaled via the shipped host with endlist_
 
 ## Trigger disclosure
 
-No DeskPet UI gesture was used. The TEST-MODE-ONLY --smoke-dvr-* switches drove the shipped composition root; they are inert unless --test-mode AND ProfileRoot.TestModeEnabled AND --smoke-dvr-report are present. Two production files were changed by this evidence package: src/ReaDM.Shell/DvrSmoke.cs and src/ReaDM.Shell/App.xaml.cs (one new switch). INJECTED_SOURCE is a source label, never a tier. NO self-acceptance; owner acceptance pending.
+No DeskPet UI gesture was used. The TEST-MODE-ONLY --smoke-dvr-* switches drove the shipped composition root; they are inert unless --test-mode AND ProfileRoot.TestModeEnabled AND --smoke-dvr-report are present. Two production files were changed by this evidence package: src/Gannet.Shell/DvrSmoke.cs and src/Gannet.Shell/App.xaml.cs (one new switch). INJECTED_SOURCE is a source label, never a tier. NO self-acceptance; owner acceptance pending.

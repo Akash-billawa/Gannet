@@ -58,7 +58,7 @@ path in `SettingsService.cs` during 0.82 (driver gated by `UseCapResolver`, not 
 0.81's owner acceptance stands; this annotation corrects only the evidence character.
 
 ## Build / preflight
-- Build `ReaDM.sln -c Release`: **0 warnings / 0 errors**. Engine aria2 1.37.0.
+- Build `Gannet.sln -c Release`: **0 warnings / 0 errors**. Engine aria2 1.37.0.
 - Core tests **1842 passed / 0 failed** (60 §5 pins); Installer **4/4**.
 - P-81-01 baseline green; P-81-02 read-back confirmed; P-81-03 `cause=resolver` seam added to
   `GlobalApplier`; P-81-04 `ProfileService.GetActiveCaps()` + `FeatureFlags.UseCapResolver=true` and
@@ -110,7 +110,7 @@ Reviewer handoff: DeepSeek hit its 22:30 usage limit; owner directed that the fu
 - **Q‑81‑05 ("accepted‑path noted").** Phrase struck from all records (it could imply self‑acceptance). The resolver‑as‑source‑of‑truth restart‑reconcile policy — spec silent beyond §2.8 — is logged as decision note **R‑81‑02 (NOTE, pending owner)** in the residual ledger; not owner‑accepted.
 - **Q‑81‑06 (truncated hashes).** Truncated 59‑char strings replaced. Primary byte‑identity evidence is the golden‑map byte‑equality pins (`TorrentGoldenOptionMapTests`, 4 pins) + 49/49 guard pins. Full 64‑hex current SHA256 posted as supplementary, current‑only, no baseline pair claimed: `TorrentSettings.cs`=`35EC14977A1E10320D7E46F2BF541FD88089C0F25E891FE3A71C6C8EF783F312`, `BitTorrentDownloader.cs`=`3030C9B2E2148C2B2E74289A3B1FD3878D7DE9D9398F83D31C1C82F97B471CAE` (see `qwen/bundle.md` V‑81‑10).
 - **Q‑81‑07 (per‑DP tier reasons).** "SYNTHETIC" is a contributor source, not an evidence tier; 11 non‑UI DP notes normalized to API / REAL‑ENGINE (or API+REAL‑ENGINE) with a one‑line reason each (appended to `deskpet/DP-81-xx/observed.md`). DP‑81‑13: API (sanitization pins + zero‑hit byte scan `DP-81-14-redaction-scan.json`). DP‑81‑14: UI, dual evidence — corrected forward‑note screenshot + the redaction scan artifact it shares a filename prefix with.
-- **Q‑81‑08 (counts / status line).** Status line updated to "posted to Qwen" (below). Count arithmetic: the 60 §5 pins are inside the Core assembly, not a separate harness — `dotnet test --list-tests` shows exactly 60 `Task081*` methods in `ReaDM.Core.Tests.dll` (30 `Task081ResolverTests` + 30 `Task081IntegrationTests`). 0.80 baseline 1781 + 60 pins = 1841; the 1842nd is one additional non‑C1 test added in the 0.81 window; authoritative executed total is 1842 passed. This classification filed under `qwen/round2-review.txt` and `qwen/bundle.md`.
+- **Q‑81‑08 (counts / status line).** Status line updated to "posted to Qwen" (below). Count arithmetic: the 60 §5 pins are inside the Core assembly, not a separate harness — `dotnet test --list-tests` shows exactly 60 `Task081*` methods in `Gannet.Core.Tests.dll` (30 `Task081ResolverTests` + 30 `Task081IntegrationTests`). 0.80 baseline 1781 + 60 pins = 1841; the 1842nd is one additional non‑C1 test added in the 0.81 window; authoritative executed total is 1842 passed. This classification filed under `qwen/round2-review.txt` and `qwen/bundle.md`.
 
 Loop state (Qwen): 0.81 IN PROGRESS, owner acceptance pending; Q‑81‑02 was the only edit‑bearing item, the rest were evidence/wording/records. 0.82 F19 remains gated on owner confirmation.
 

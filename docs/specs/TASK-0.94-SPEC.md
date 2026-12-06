@@ -88,12 +88,12 @@ State: sets a "crawling" flag that keeps the crawl loop active until explicitly 
 Reuse existing GrabberProjectStore to persist the crawl state and discovered URLs across restarts. No new schema fields.
 §2.5 Honest limits
 No new crawler engine — reuses existing GrabberProjectStore/crawler paths.
-Bounded by ReaDM run — if ReaDM closes, crawl stops (settled OQ7).
+Bounded by Gannet run — if Gannet closes, crawl stops (settled OQ7).
 Bounded by scope — depth/breadth limits enforced; if scope exhausted, crawl stops.
 No mid-crawl mutation — pre-crawl scope only.
 No automatic crawling — user must explicitly invoke.
 robots.txt respected — if RespectRobotsTxt=true, disallowed paths are not crawled.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §3 — Gates and invariants
 G1 No new crawler engine. Reuse existing GrabberProjectStore/crawler paths.
 G2 No mid-crawl mutation. Pre-crawl scope only.

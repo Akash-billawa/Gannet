@@ -38,9 +38,9 @@ Its six-item closure list has now been executed:
 Both hard invariants now have end-to-end evidence. Do not start TASK 0.80 until owner acceptance.
 
 ## Build / preflight
-- Build `ReaDM.sln -c Release`: **0 warnings / 0 errors**.
-- `ReaDM.Core.Tests --no-build`: **1735 passed / 0 failed** (1665 pre-0.79 baseline + 70 §5 pins).
-- `ReaDM.Installer.Tests --no-build`: **4 passed / 0 failed**. Total **1739 green**.
+- Build `Gannet.sln -c Release`: **0 warnings / 0 errors**.
+- `Gannet.Core.Tests --no-build`: **1735 passed / 0 failed** (1665 pre-0.79 baseline + 70 §5 pins).
+- `Gannet.Installer.Tests --no-build`: **4 passed / 0 failed**. Total **1739 green**.
 - P-79-01 baseline green. P-79-06 R-77-03 re-verification done (`build/P-79-06.md`, `build/dp7701-reverify.json`):
   X=Y (`from_pos=3`, `to_pos=3`), front-jump not reproduced on bundled aria2 1.37.0.
 - P-79-02…05/07 seams probed via pins: F7 appliers callable from the switcher (P-79-02), F8
@@ -88,7 +88,7 @@ Tests: `Settings/Profiles/Task079ProfileTests` (46) + `Task079PinTests` (24) = 7
   now carry 0.72–0.79 rows; R-73-04 is recorded closed.
 - DeskPet is running in **foreground** mode per owner instruction ("use in foreground, you are
   struggling in background"). All DP runs used disposable `--test-mode --test-profile` profiles;
-  production `%LOCALAPPDATA%\ReaDM` and the owner's windows were never touched.
+  production `%LOCALAPPDATA%\Gannet` and the owner's windows were never touched.
 - Disk-full incident during verification caused transient mass test failures; 3.2 GB of disposable
   TEMP artifacts were reclaimed and the suite returned to green. Documented in `build/P-79-BASELINE.md`.
 

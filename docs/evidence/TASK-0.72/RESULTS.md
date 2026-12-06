@@ -14,8 +14,8 @@ COMPLETE (Core runtime, read-only UI, unit tests, live journal/panel proof). For
 - Soak: 100-torrent / 30-min not executed in this session (environment time) — forward risk R-72-01
 
 ## Scope delivered
-- [x] Journal store + retention + redaction + export (`ReaDM.Core/Journal/`)
-- [x] Observer state machine + poll tiers + GID remap + reconciliation + narrow keys (`ReaDM.Core/Observer/`, `Identity/`)
+- [x] Journal store + retention + redaction + export (`Gannet.Core/Journal/`)
+- [x] Observer state machine + poll tiers + GID remap + reconciliation + narrow keys (`Gannet.Core/Observer/`, `Identity/`)
 - [x] Log-tap with redaction and rate limit (`TorrentLogTap.cs`)
 - [x] Casebook codes 9,10,11,12,13,14,15,16,17,18,19,25,26,27,28 (+ code 2 placeholder)
 - [x] Read-only Live + Timeline UI (`Views/ObserverWindow.xaml`, F9 / overflow menu)

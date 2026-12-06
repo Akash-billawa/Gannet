@@ -1,13 +1,13 @@
 # TASK 0.14 (D-027) — Evidence: Before/After Persistence & Runtime Verification
 
-Date: 2026-11-13 — Executor: OpenCode — Profile: `%TEMP%\ReaDM-TestRuns\e12ac9a415fc745feef4fc46cf1dd28f` (harness `readm-task-0.14-d027`, valid isolation sentinel).
+Date: 2026-11-13 — Executor: OpenCode — Profile: `%TEMP%\Gannet-TestRuns\e12ac9a415fc745feef4fc46cf1dd28f` (harness `gannet-task-0.14-d027`, valid isolation sentinel).
 All credentials used here are synthetic (`<synthetic token>`, second `<synthetic token>`). No real credentials were used; no passkey appears in any screenshot, report, log or handoff.
 
 ## Loopback fixture
 
 - Passkey-requiring tracker `local_tracker_auth.py` on 127.0.0.1:18903: refuses any announce whose `passkey` query parameter is missing or wrong (HTTP 403, verified by direct probe with a wrong passkey), returns 200 with compact peers otherwise.
-- Seeder: local aria2c seeding `readm-d027-auth.torrent` (private fixture, `info` dict identical to `readm-test-private.torrent`; `announce` rewritten to `http://127.0.0.1:18903/announce?passkey=<synthetic>`). Infohash (unchanged): `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`.
-- Payload: `readm-payload-small.bin`, 65,536 bytes, SHA-256 `AA3019A6A8E779A939BB17DC47F8AC3BDB6DA4DAD7AD95A26EFF9A6487D431CD`.
+- Seeder: local aria2c seeding `gannet-d027-auth.torrent` (private fixture, `info` dict identical to `gannet-test-private.torrent`; `announce` rewritten to `http://127.0.0.1:18903/announce?passkey=<synthetic>`). Infohash (unchanged): `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`.
+- Payload: `gannet-payload-small.bin`, 65,536 bytes, SHA-256 `AA3019A6A8E779A939BB17DC47F8AC3BDB6DA4DAD7AD95A26EFF9A6487D431CD`.
 - NOTE on fixture bug (not product): the shared `local_tracker.py` encodes compact peers via `bytes(int(x))`, which yields zero-filled arrays; `local_tracker_auth.py` uses `bytes([int(a),int(b),int(c),int(d)])` and is correct.
 
 ## 1. Persistence before / after migration (the AT-14 finding)
@@ -40,7 +40,7 @@ The row was deleted from disk and re-added via the UI / "Redownload" row action 
 `downloads.json` (row `Url`, truncated prefix):
 
 ```
-magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=readm-test-private&tr=http%3A%2F%2F127.0.0.1%3A18903%2Fannounce%3Fpasskey%3Ddpapi-v1%2F...
+magnet:?xt=urn:btih:dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435&dn=gannet-test-private&tr=http%3A%2F%2F127.0.0.1%3A18903%2Fannounce%3Fpasskey%3Ddpapi-v1%2F...
 ```
 
 `plaintext = False`, `protected (dpapi-v1) = True`. Same result for a second save cycle. The in-memory row keeps the clear URL (engine auth + duplicate detection work on the clear value; DPAPI ciphertext is randomised so it is never compared for equality).
@@ -86,4 +86,4 @@ Everything above was executed inside the isolated profile only: dedicated downlo
 
 ## 8. Unit tests
 
-New focused suite `src/ReaDM.Core.Tests/TrackerSecretTests.cs` (15 tests; synthetic credentials only; exact secret strings asserted; escape-aware assertions for percent-encoded nesting). Full suite: 801/801 passed (net8.0). See `TEST-RESULTS.md` TASK 0.14 entry for counts.
+New focused suite `src/Gannet.Core.Tests/TrackerSecretTests.cs` (15 tests; synthetic credentials only; exact secret strings asserted; escape-aware assertions for percent-encoded nesting). Full suite: 801/801 passed (net8.0). See `TEST-RESULTS.md` TASK 0.14 entry for counts.

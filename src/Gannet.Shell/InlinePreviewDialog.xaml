@@ -1,0 +1,53 @@
+<Window x:Class="Gannet.Shell.InlinePreviewDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Preview" Height="480" Width="640" ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource ModalCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{DynamicResource UiFontFamily}"
+        FontSize="{DynamicResource UiFontSize}"
+        AutomationProperties.Name="Inline Preview">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBox x:Name="DetailText" Grid.Row="0"
+                     IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Disabled"
+                     Background="{DynamicResource ModalSurface1Brush}"
+                     Foreground="{DynamicResource TextPrimaryBrush}"
+                     BorderBrush="{DynamicResource ModalInputBorderBrush}"
+                     BorderThickness="1" Padding="10"
+                     AutomationProperties.Name="Preview Details" />
+
+            <Image x:Name="PreviewImage" Grid.Row="0"
+                   Stretch="Uniform" Visibility="Collapsed"
+                   AutomationProperties.Name="Preview Image" />
+
+            <TextBlock x:Name="ImageNoteText" Grid.Row="1" Margin="0,8,0,0"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       FontSize="11" TextWrapping="Wrap" Visibility="Collapsed" />
+        </Grid>
+
+        <Border Grid.Row="1" Background="{DynamicResource ModalFooterBrush}"
+                BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                Padding="16,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CloseButton" Content="Close"
+                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                        Width="84" IsCancel="True"
+                        AutomationProperties.Name="Close" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

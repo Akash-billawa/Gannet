@@ -1,6 +1,6 @@
-# ReaDM — Architecture & Features
+# Gannet — Architecture & Features
 
-> **Purpose.** A single, self-contained reference for what ReaDM is, how it is
+> **Purpose.** A single, self-contained reference for what Gannet is, how it is
 > built, and what it does. This document is a *consolidation* of the more
 > detailed, authoritative sources listed in [§13 References](#13-references);
 > where they disagree, those sources win.
@@ -11,13 +11,13 @@
 
 ## 1. Product at a glance
 
-ReaDM is a **free, open-source Internet Download Manager for Windows** with
+Gannet is a **free, open-source Internet Download Manager for Windows** with
 IDM-style behaviour plus a large torrent/BitTorrent feature set. It is a
 single, shared, long-lived application (not one process per download), with:
 
 - **Two interface modes.** `Normal` (HTTP/FTP/media/downloads) and `Torrent`
   (BitTorrent/magnet/seeding). Mode is a pure, persisted policy
-  (`ReaDM.Core.Ui.UiModePolicy`); it changes which surfaces are visible, never
+  (`Gannet.Core.Ui.UiModePolicy`); it changes which surfaces are visible, never
   engine/queue/caps behaviour. `Normal` is the default.
 - **One protocol-neutral segmented engine** for ordinary downloads and
   **one shared application-owned aria2 engine** for torrents.
@@ -42,35 +42,35 @@ single, shared, long-lived application (not one process per download), with:
 | Persistence | JSON stores (`settings.json`, `downloads.json`, journals) + SQLite WAL event journal |
 | Security | DPAPI for secrets at rest, loopback-only RPC with per-session secret |
 | Tests | xUnit (Core), harness/loopback servers, scripted runtime "smoke" suites |
-| Packaging | WiX-style `SetupReaDM.exe` installer + portable output |
+| Packaging | WiX-style `SetupGannet.exe` installer + portable output |
 | i18n | Five locale catalogs (`en`, `es`, `de`, `fr`, `ru`) |
 
-### 2.2 Projects (`ReaDM.sln`)
+### 2.2 Projects (`Gannet.sln`)
 
 | Project | Target | Type | Role |
 |---|---|---|---|
-| `ReaDM.Core` | `net8.0` | library | Engine, models, policies, persistence, protocols, torrent logic |
-| `ReaDM.Core.Tests` | `net8.0` | tests | Unit + integration tests (loopback HTTP/FTP servers, crash-kill harness) |
-| `ReaDM.Harness` | `net8.0` | exe | Test servers & child-process crash/resume harness |
-| `ReaDM.Shell` | `net8.0-windows` | WinExe | WPF application — main window, dialogs, services, tray |
-| `ReaDM.Host` | `net8.0` | exe | Native messaging host (browser extension ↔ app bridge) |
-| `ReaDM.Installer` | `net8.0-windows` | WinExe | Installer / setup authoring |
-| `ReaDM.Installer.Tests` | `net8.0-windows` | tests | Installer smoke/assertion tests |
+| `Gannet.Core` | `net8.0` | library | Engine, models, policies, persistence, protocols, torrent logic |
+| `Gannet.Core.Tests` | `net8.0` | tests | Unit + integration tests (loopback HTTP/FTP servers, crash-kill harness) |
+| `Gannet.Harness` | `net8.0` | exe | Test servers & child-process crash/resume harness |
+| `Gannet.Shell` | `net8.0-windows` | WinExe | WPF application — main window, dialogs, services, tray |
+| `Gannet.Host` | `net8.0` | exe | Native messaging host (browser extension ↔ app bridge) |
+| `Gannet.Installer` | `net8.0-windows` | WinExe | Installer / setup authoring |
+| `Gannet.Installer.Tests` | `net8.0-windows` | tests | Installer smoke/assertion tests |
 
 > Note: the CLI contract is **not a separate project** — it is implemented by
-> `ReaDM.Core.CommandLine.IdmCliArgs` and dispatched in `App.OnStartup`, so the
+> `Gannet.Core.CommandLine.IdmCliArgs` and dispatched in `App.OnStartup`, so the
 > single Shell binary accepts IDM-style `/d`, `/s`, `/a`, `/h`, `/n`, `/q`, `/f`, `/p`.
 
 ### 2.3 Dependency graph
 
 ```mermaid
 graph TD
-    Shell[ReaDM.Shell (WPF app)] --> Core[ReaDM.Core]
-    Host[ReaDM.Host (native msg host)] --> Core
-    Harness[ReaDM.Harness (test servers)] --> Core
-    CoreTests[ReaDM.Core.Tests] --> Core
+    Shell[Gannet.Shell (WPF app)] --> Core[Gannet.Core]
+    Host[Gannet.Host (native msg host)] --> Core
+    Harness[Gannet.Harness (test servers)] --> Core
+    CoreTests[Gannet.Core.Tests] --> Core
     CoreTests --> Harness
-    InstallerTests[ReaDM.Installer.Tests] --> Installer[ReaDM.Installer]
+    InstallerTests[Gannet.Installer.Tests] --> Installer[Gannet.Installer]
     Ext[Browser extension JS] <-->|native messaging stdio| Host
     Host <-->|loopback| Shell
     Shell -->|JSON-RPC + WS| Aria2[(aria2 engine)]
@@ -84,15 +84,15 @@ graph TD
 
 ```mermaid
 graph TB
-    subgraph Presentation["Presentation — ReaDM.Shell (WPF)"]
+    subgraph Presentation["Presentation — Gannet.Shell (WPF)"]
         MW[MainWindow / grid / dialogs]
         SVC[Shell services: DownloadManager, CaptureService,<br/>QueueService, QueueScheduler, TrayIcon, Sound, Toast]
     end
     subgraph Integration["Integration"]
         EXT[Browser extension]
-        HOST[ReaDM.Host]
+        HOST[Gannet.Host]
     end
-    subgraph Domain["Domain / Engine — ReaDM.Core"]
+    subgraph Domain["Domain / Engine — Gannet.Core"]
         ENG[Download engine]
         TOR[Torrent subsystems]
         POL[Policies: caps, scheduler, rules, watchdog, etc.]
@@ -124,7 +124,7 @@ graph TB
 
 ---
 
-## 4. Download engine (`ReaDM.Core.Engine`)
+## 4. Download engine (`Gannet.Core.Engine`)
 
 ### 4.1 Segmented HTTP(S) engine
 
@@ -135,7 +135,7 @@ graph TB
   abstraction. `HttpFileRangeSource` validates `Content-Range`;
   `MultiMirrorFileRangeSource` supports mirrors; FTP has its own implementation.
 - **Resume & crash safety** — JSON **crash journal** under
-  `%LOCALAPPDATA%\ReaDM\journal` with atomic replace and ~15 s flush cadence;
+  `%LOCALAPPDATA%\Gannet\journal` with atomic replace and ~15 s flush cadence;
   journal `written` can never exceed bytes on disk. `ResumeGuard` decides
   Continue vs Restart using size/ETag/Last-Modified and range-support changes
   (option `IgnoreModificationTimeOnResume`).
@@ -182,7 +182,7 @@ graph TB
 
 ## 5. Torrent engine (aria2)
 
-ReaDM drives a **single shared aria2** process (`SharedAria2Engine` in Shell,
+Gannet drives a **single shared aria2** process (`SharedAria2Engine` in Shell,
 `Aria2Engine` in Core) via loopback JSON-RPC, with `Aria2EngineNotifications`
 over WebSocket and a single listener enforced by `TorrentEngineCoordinator`.
 
@@ -208,10 +208,10 @@ over WebSocket and a single listener enforced by `TorrentEngineCoordinator`.
 |---|---|---|
 | **Effective caps resolver** | `Caps/` — `CapResolver`, `CapReconciler`, contributor providers | One resolved limit from user, profiles, scheduler, rules, watchdog, swarm balance, etc. |
 | **Overrides** | `Overrides/` — `OverrideStore`, `OverrideApplier`, `LineageResolver` | Per-torrent option overrides with locked-option guards and drift detection |
-| **Smart Scheduler (F19)** | `Scheduling/` | Time-window caps; persisted schedule with wake timers |
+| **Smart Scheduler (F19)** | `Schedules/` (one merged module) | Time-window caps; persisted schedule with wake timers; queue runs, periodic sync and power actions |
 | **Rules (F18)** | `Rules/` | Snapshot-based rule evaluation |
 | **Resource Protection / Watchdog (F25)** | `Watchdog/` — `BrakeEvaluator`, `WatchdogService` | SOFT emergency-brake cap contributor |
-| **Swarm Balance (F4)** | `Balance/` — `BalanceEvaluator`, `BalanceService` | ReaDM-derived seed/upload balance (no peer-level control) |
+| **Swarm Balance (F4)** | `Balance/` — `BalanceEvaluator`, `BalanceService` | Gannet-derived seed/upload balance (no peer-level control) |
 | **Health Score & Swarm Analytics (F12)** | `Health/` | Narrow-key diagnostics (bitfield analytics deferred) |
 | **Bitfield Tiers & Piece Priority (F6)** | `PiecePriority/` | Head/tail streaming piece prioritization |
 | **Self-Healing Swarm & DHT Recovery (F2)** | `SwarmRecovery/` | Stall heuristic + additive tracker/PEX/LSD recovery |
@@ -236,8 +236,8 @@ over WebSocket and a single listener enforced by `TorrentEngineCoordinator`.
   `background.js` (connector, currently ~0.5.6), `takeover.js` (trusted-click
   interception), `media.js` (DASH/HLS variant panel), `media-policy.js`,
   `special-keys.js`, `yt_main.js`.
-- **Native host** (`ReaDM.Host`) — stdio JSON bridge (`com.readm.host.json`),
-  answers `readm-config` (file types / special keys), `readm-measure`, forwards
+- **Native host** (`Gannet.Host`) — stdio JSON bridge (`com.gannet.host.json`),
+  answers `gannet-config` (file types / special keys), `gannet-measure`, forwards
   captures and cookies to the Shell.
 - **Shell capture** — `CaptureService`, `BrowserCookieStore`, `BrowserIntegration`,
   `ClipboardMonitor`, `DropTargetWindow`.
@@ -262,7 +262,7 @@ over WebSocket and a single listener enforced by `TorrentEngineCoordinator`.
 
 ---
 
-## 7. User interface (`ReaDM.Shell`)
+## 7. User interface (`Gannet.Shell`)
 
 - **Main window** — downloads grid (File / Size / Progress / Speed / Connections /
   Status / Category), category rail, search/filter/sort, Pause/Resume/Cancel/
@@ -288,10 +288,10 @@ over WebSocket and a single listener enforced by `TorrentEngineCoordinator`.
 
 | Store | Location / format | Purpose |
 |---|---|---|
-| `settings.json` | `%LOCALAPPDATA%\ReaDM` | App settings, profiles, proxy profiles, capture rules, scheduler, sound, UI mode |
+| `settings.json` | `%LOCALAPPDATA%\Gannet` | App settings, profiles, proxy profiles, capture rules, scheduler, sound, UI mode |
 | `downloads.json` (+ `.bak`) | same | Download rows; guarded against empty-overwrite loss; atomic temp+replace |
 | Journal files | `journal` / configured temp dir | Per-download crash/resume journal (atomic replace) |
-| `sessions\` | `%LOCALAPPDATA%\ReaDM\sessions` | aria2 `--save-session` for infohash-anchored restore |
+| `sessions\` | `%LOCALAPPDATA%\Gannet\sessions` | aria2 `--save-session` for infohash-anchored restore |
 | SQLite WAL event journal | Core (`Microsoft.Data.Sqlite`) | Append-only event/outbox journal |
 | Logs | same root | `store-audit.log`, `capture-guard.log`, `cli-errors.log`, `*.log` |
 | `local/<locale>.json` | beside exe | Localization catalogs (shipped) |
@@ -410,18 +410,18 @@ legacy plaintext limitation is documented and being replaced incrementally.
 
 ## 11. Build, test & verification
 
-- **Build:** `ReaDM.sln`, .NET 8 SDK; Release build is the shipping configuration.
-- **Unit/integration:** `ReaDM.Core.Tests` (xUnit) — Core suite grew from 14 →
+- **Build:** `Gannet.sln`, .NET 8 SDK; Release build is the shipping configuration.
+- **Unit/integration:** `Gannet.Core.Tests` (xUnit) — Core suite grew from 14 →
   2,975+ tests alongside the task backlog; includes in-process FTP/HTTP servers,
   DASH/HLS fixtures, policy matrices, and crash-kill resume tests.
-- **Harness:** `ReaDM.Harness` serves loopback content, flaky/range servers, and
+- **Harness:** `Gannet.Harness` serves loopback content, flaky/range servers, and
   kill-at-70% child-process resume proof.
 - **Runtime smokes:** scripted `--smoke-*` seams across the Shell, Host and
   extension, producing assertion reports (URLs, settings round-trips, sounds,
   capture replay, dialog flows) under backup/restore of live app data.
 - **Evidence:** results and screenshots under `docs/evidence/` and
   `.featureforge/evidence/`; task status in `docs/engineering/MASTER-INDEX.md`.
-- **Installer:** `dist/SetupReaDM.exe`, validated with `--smoke-install`.
+- **Installer:** `dist/SetupGannet.exe`, validated with `--smoke-install`.
 
 ---
 
@@ -451,5 +451,5 @@ Authoritative sources this document consolidates:
 - `docs/engineering/MASTER-INDEX.md` — task status and evidence links.
 - `docs/engineering/DEFECT-REGISTER.md`, `SECURITY-REGISTER.md`, `REQUIREMENTS-TRACEABILITY.md`.
 - `docs/specs/`, `docs/evidence/`, `.featureforge/evidence/` — per-task specs and proofs.
-- Source tree: `src/ReaDM.Core/**`, `src/ReaDM.Shell/**`, `src/ReaDM.Host/**`,
-  `src/ReaDM.Harness/**`, `extension/**`.
+- Source tree: `src/Gannet.Core/**`, `src/Gannet.Shell/**`, `src/Gannet.Host/**`,
+  `src/Gannet.Harness/**`, `extension/**`.

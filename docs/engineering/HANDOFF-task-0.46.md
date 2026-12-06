@@ -2,7 +2,7 @@
 
 Date: 2026-11-15 - Executor: OpenCode (Gemini-driven loop; Feature F5 of the Spec-Complete Feature-by-Feature Implementation Loop; TASK 0.45 ACCEPTED) - Status: implementation + live verification complete; **awaiting Gemini re-acceptance. Release NOT GO.**
 
-Restrictions honored: `--test-mode` + disposable profile `553665291b2547dea729db7dd17d05c5` (`readm-task-0.46-f5-run1-2026-11-15`) only; no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **991/991**; build **0 warnings / 0 errors** incl. Installer.
+Restrictions honored: `--test-mode` + disposable profile `553665291b2547dea729db7dd17d05c5` (`gannet-task-0.46-f5-run1-2026-11-15`) only; no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **991/991**; build **0 warnings / 0 errors** incl. Installer.
 
 Requirement (Gemini roadmap, TASK 0.46): Feature F5 of the spec-complete loop, end-to-end (unit + live), with evidence to `docs/engineering/evidence/task-0.46-2026-11-15/`.
 
@@ -18,7 +18,7 @@ Requirement (Gemini roadmap, TASK 0.46): Feature F5 of the spec-complete loop, e
 - **TEST A PASS** - Range: helper text absent from UIA (panel Collapsed). Fixed: panel visible, UIA Name = `Forward TCP 6881 and UDP 6881 on your router`; the F1 engine-restart bar appeared (baseline exists after the BT fixture job spawned the engine).
 - **TEST B PASS** - `FixedTcpPortBox=51413`, `FixedUdpPortBox=51414` -> helper text live-updates to `Forward TCP 51413 and UDP 51414 on your router`; TextBlock UIA `Name` tracks `.Text` exactly; Copy click -> Windows clipboard contains exactly that string; audit `port-forward-copied: Forward TCP 51413 and UDP 51414 on your router`.
 - **TEST C PASS** - "Restart engine to apply" (F1): audit `oldPid=8040 newPid=5144 resumed=0 reattached=0`; new child spawn args AND RPC `aria2.getGlobalOption` both report `listen-port=51413`, `dht-listen-port=51414`; persisted `PortMode=1/51413/51414`; reopened dialog's helper note reads back the exact 51413/51414 string; individual `Reset Port mode` restores Range + hides the panel (UIA no-match) + re-lights the F1 bar (staged diff); dialog closed with Cancel.
-- **TEST D PASS** - harness stopped; `netstat` clean; production `%LOCALAPPDATA%\ReaDM` **13/17 byte-identical**; sentinel absent; markers NONE; orphans untouched; installer untouched; 6 evidence PNGs valid magic.
+- **TEST D PASS** - harness stopped; `netstat` clean; production `%LOCALAPPDATA%\Gannet` **13/17 byte-identical**; sentinel absent; markers NONE; orphans untouched; installer untouched; 6 evidence PNGs valid magic.
 
 ### Honest incidents
 - The `select` (Tier5_KeyboardNav) action on the WPF ComboBox flips the page to "File Types & Rules" via the dialog's mnemonic instead of picking the combo item; the combo was driven by click-to-expand + ListItem click (the reliable path). No product defect.

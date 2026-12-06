@@ -62,7 +62,7 @@ N4 Background variant polling — No new polling loop. Picker is event-driven (d
 N5 C1 cap contribution — Variant picker is UI integration, not caps (B11).
 N6 Changes to AT-01 maps, factory follow-torrent=mem, exact hint — Standing invariants.
 §1.4 Measurement discipline
-Variant selection is user state, labelled as such. Pipeline behavior is engine-actual, labelled. A variant that is unavailable is never rendered as selected. Selection persistence is ReaDM state, not engine state.
+Variant selection is user state, labelled as such. Pipeline behavior is engine-actual, labelled. A variant that is unavailable is never rendered as selected. Selection persistence is Gannet state, not engine state.
 §2 — Model and semantics
 §2.1 Configuration
 VariantPickerConfig {
@@ -97,7 +97,7 @@ No automatic selection — user must interact with picker.
 DASH/HLS only — other stream formats not supported.
 Variant availability depends on manifest/playlist — if manifest doesn't expose variants, picker shows none.
 Audio extraction reuses existing path — no new muxer/probe.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §3 — Gates and invariants
 G1 No automatic variant switching. User-initiated only.
 G2 No mid-download switching. Pre-download selection only.

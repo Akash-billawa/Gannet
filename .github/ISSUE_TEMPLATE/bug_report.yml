@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a problem with Gannet (desktop app, connector or Android app)
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please redact credentials, cookies, tokenised URLs and personal paths before pasting logs.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and its impact.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, including any sample URL shape (no real tokens).
+    validations:
+      required: true
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: input
+    id: gannet-version
+    attributes:
+      label: Gannet version
+      description: Latest published release (for example 0.5.11) or your source version if you built it yourself. Note where you got the build (release installer or local build).
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2 (build 26100) / Windows 10 22H2 (build 19045)"
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser (if the connector is involved)
+      options:
+        - Chrome
+        - Edge
+        - Opera
+        - Brave
+        - Vivaldi
+        - Firefox
+        - Not applicable / desktop app only
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output (optional)
+      description: Redact credentials, cookies, tokenised URLs and personal paths. Never attach keys, tokens or databases.
+      render: text

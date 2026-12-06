@@ -4,7 +4,7 @@
 Honest answer: **the actuator was unwired in the report as posted — and I have now fixed it.**
 `RulesService.Evaluate()` produced decisions but nothing routed a True rule to a real Gate call and
 engine action — exactly the R-81-05 pattern the reviewer flagged. Per Q-83-01's instruction ("fix it,
-don't ledger it"), `src/ReaDM.Shell/RulesService.cs` now has `Apply(EvaluationResult, now)`:
+don't ledger it"), `src/Gannet.Shell/RulesService.cs` now has `Apply(EvaluationResult, now)`:
 - each non-dry-run action request → `TorrentActionGatePolicy.Evaluate(level, PrivacyToGateBool(privacy),
   false, now, lastUtc, actionsToday, null)` (shared Gate, no bypass);
 - allowed → `Aria2Engine.PauseAsync / UnpauseAsync / ChangeOptionAsync` with read-back via

@@ -2,7 +2,7 @@
 
 Date: 2026-11-15 - Executor: OpenCode (Gemini-driven loop; Feature F6 of the Spec-Complete Feature-by-Feature Implementation Loop; TASK 0.46 ACCEPTED 2026-11-15T11:40Z) - Status: implementation + live verification complete; **awaiting Gemini re-acceptance. Release NOT GO.**
 
-Restrictions honored: `--test-mode` + disposable profile `ebba63a0e5b3409489935d4f0afd0850` (`readm-task-0.47-f6-run1-2026-11-15`) only; no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **999/999** (+8 task pins); build **0 warnings / 0 errors** incl. Installer.
+Restrictions honored: `--test-mode` + disposable profile `ebba63a0e5b3409489935d4f0afd0850` (`gannet-task-0.47-f6-run1-2026-11-15`) only; no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **999/999** (+8 task pins); build **0 warnings / 0 errors** incl. Installer.
 
 Requirement (Gemini roadmap, TASK 0.47): Feature F6 of the spec-complete loop, end-to-end (unit + live), with evidence to `docs/engineering/evidence/task-0.47-2026-11-15/`.
 

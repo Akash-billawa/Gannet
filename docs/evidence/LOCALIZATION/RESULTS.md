@@ -1,10 +1,10 @@
-# ReaDM Shell localization sweep — evidence
+# Gannet Shell localization sweep — evidence
 
 Status: implemented and verified; no self-acceptance. Owner acceptance pending.
 
 ## Scope (owner-directed: all Shell UI strings)
 
-Localize every hardcoded user-facing string in `ReaDM.Shell` (XAML + C#) in place, using the existing catalog system: `local/{en,de,es,fr,ru}.json`, `ReaDM.Core.Localization.StringCatalog`, and the `ReaDM.Shell.Strings` bridge (`Strings.Get` / `Strings.Format` / `GetOr`; XAML `{DynamicResource loc.<key>}`). No new localization framework was introduced.
+Localize every hardcoded user-facing string in `Gannet.Shell` (XAML + C#) in place, using the existing catalog system: `local/{en,de,es,fr,ru}.json`, `Gannet.Core.Localization.StringCatalog`, and the `Gannet.Shell.Strings` bridge (`Strings.Get` / `Strings.Format` / `GetOr`; XAML `{DynamicResource loc.<key>}`). No new localization framework was introduced.
 
 ## What changed
 
@@ -19,8 +19,8 @@ Six frozen pins require literal XAML text and were left as literals (or given no
 
 ## Verification
 
-- `dotnet build ReaDM.sln -c Release` → 0 errors.
+- `dotnet build Gannet.sln -c Release` → 0 errors.
 - Core test suite: **2976 / 2976 PASS**; Installer **4 / 4 PASS**; TASK 0.98 filter **49 / 49 PASS**.
-- Runtime localization smoke (`--smoke-localization`, shipped `ReaDM.Shell.exe`, disposable `--test-mode --test-profile`): `CATALOG_COUNT=5`, `KEY_COUNT=1370`, `COVERAGE_*=0` for all five locales, `COVERAGE_COMPLETE=True`, `FALLBACK_HUMAN=True`, `ES_LABEL=Configuración`, `DE_LABEL=Einstellungen`, `SWITCH_ES/SWITCH_DE/RESTORE_EN=True`, `PICKER_OPTIONS=5`, `LITERALS=0`, `ZERO_LITERALS=True`, **`RESULT=pass`** → `smoke-final.json`. Visual witness `localization-de.png` shows the shipped main window rendered in German. No mojibake/replacement characters in any catalog or XAML file.
+- Runtime localization smoke (`--smoke-localization`, shipped `Gannet.Shell.exe`, disposable `--test-mode --test-profile`): `CATALOG_COUNT=5`, `KEY_COUNT=1370`, `COVERAGE_*=0` for all five locales, `COVERAGE_COMPLETE=True`, `FALLBACK_HUMAN=True`, `ES_LABEL=Configuración`, `DE_LABEL=Einstellungen`, `SWITCH_ES/SWITCH_DE/RESTORE_EN=True`, `PICKER_OPTIONS=5`, `LITERALS=0`, `ZERO_LITERALS=True`, **`RESULT=pass`** → `smoke-final.json`. Visual witness `localization-de.png` shows the shipped main window rendered in German. No mojibake/replacement characters in any catalog or XAML file.
 
 Standing rules held: no Git operations used for changes; production profile untouched (all smoke runs used disposable profiles); no fabricated state; no self-acceptance; owner acceptance pending.

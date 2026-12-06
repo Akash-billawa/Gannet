@@ -11,7 +11,7 @@ Nothing is removed; everything is organised.
 
 ### 1.1 Where the options actually live
 
-All main-window chrome is in `src/ReaDM.Shell/MainWindow.xaml`; behaviour is in
+All main-window chrome is in `src/Gannet.Shell/MainWindow.xaml`; behaviour is in
 `MainWindow.xaml.cs`. The Add/File-Info dialog is `FileInfoDialog.xaml(.cs)` and
 the remaining panels are separate windows under `Views/`.
 
@@ -95,9 +95,9 @@ Normal, and one click moves it to Torrent.
 
 ### 2.2 Testable policy, thin UI
 
-- New pure Core type `ReaDM.Core.Ui.UiModePolicy` owns the enum, parsing,
+- New pure Core type `Gannet.Core.Ui.UiModePolicy` owns the enum, parsing,
   serialisation, the surface registry and the visibility truth table. It has no
-  WPF dependency, so it is unit-tested in `ReaDM.Core.Tests`.
+  WPF dependency, so it is unit-tested in `Gannet.Core.Tests`.
 - `MainWindow` only maps named controls to registry keys and applies
   `Visibility`. Unknown keys fail **open** (treated as shared) so a future
   control is never silently hidden.
@@ -161,7 +161,7 @@ all passed.
 
 ## 5. Test plan
 
-### 5.1 Unit (`src/ReaDM.Core.Tests/UiMode/UiModePolicyTests.cs`)
+### 5.1 Unit (`src/Gannet.Core.Tests/UiMode/UiModePolicyTests.cs`)
 
 1. `Parse` accepts `normal` and `torrent` (case/whitespace tolerant).
 2. `Parse` maps null/empty/unknown and the retired `all` value to `Normal`.
@@ -189,8 +189,8 @@ in every mode.
 
 ### 5.3 Regression
 
-- `dotnet test src/ReaDM.Core.Tests` — full suite (baseline must not regress).
-- `dotnet build src/ReaDM.Shell` — XAML and code compile.
+- `dotnet test src/Gannet.Core.Tests` — full suite (baseline must not regress).
+- `dotnet build src/Gannet.Shell` — XAML and code compile.
 - Manual/automation check: rail collapsed → menu path still switches modes.
 
 ---
@@ -200,7 +200,7 @@ in every mode.
 ### 6.1 Unit tests
 
 ```
-dotnet test src/ReaDM.Core.Tests --filter "FullyQualifiedName~UiModePolicyTests|FullyQualifiedName~StringCatalogTests"
+dotnet test src/Gannet.Core.Tests --filter "FullyQualifiedName~UiModePolicyTests|FullyQualifiedName~StringCatalogTests"
 Passed! - Failed: 0, Passed: 63, Skipped: 0, Total: 63
 ```
 
@@ -211,14 +211,14 @@ exclusion). `StringCatalogTests` covers the 5 locale files after the 5 new keys.
 ### 6.2 Shell build
 
 ```
-dotnet build src/ReaDM.Shell/ReaDM.Shell.csproj
+dotnet build src/Gannet.Shell/Gannet.Shell.csproj
 Build succeeded. 0 Error(s)
 ```
 
 ### 6.3 UI smoke (real `MainWindow`, test-mode profile)
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <isolated> --smoke-ui-mode-report ui-mode-report.txt
+Gannet.Shell.exe --test-mode --test-profile <isolated> --smoke-ui-mode-report ui-mode-report.txt
 ```
 
 Report (7 torrent controls, 5 normal controls, 8 shared controls per mode):

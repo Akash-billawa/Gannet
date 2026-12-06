@@ -30,8 +30,8 @@ Table: **contract → file + line → confirmed shape → SHA256 (full 64 hex) o
 | B10 | Six live per-torrent options + `changeOption` path | Exactly which are live |
 | B11 | Linter classes (F7/F9) | Reuse; new class ⇒ CR |
 | B12 | Atomic versioned store pattern + `JournalRedactor` | Reuse mechanics |
-| B13 | Journal `Append`/`Create`, event-kind convention, retention | Target journal for ReaDM-wide rule events |
-| B14 | `RatioLedger` (0.80) | Ratio fact source; ReaDM-computed, not aria2 |
+| B13 | Journal `Append`/`Create`, event-kind convention, retention | Target journal for Gannet-wide rule events |
+| B14 | `RatioLedger` (0.80) | Ratio fact source; Gannet-computed, not aria2 |
 | B15 | Private-tracker detection source | Where the flag comes from |
 | B16 | `FEATURE-ID-LEGEND.md` F18 row + free namespace-B panel slot | Allocate `PANEL-RULES` |
 | B17 | `TorrentBuildOrder.Phases` — F18 phase + satisfied deps | Phase placement |
@@ -89,7 +89,7 @@ The engine is a **pure function**: `(snapshot, rules, now) → decisions`. No I/
 | N11 | Fixing R-81-03 / R-82-01 clock-domain limits | Owner-accepted limitations. |
 
 ### §1.4 Measurement discipline
-Never present a ReaDM measurement as an aria2 fact. Specifically: `numSeeders`/`numConnections` are **among connected peers**, never swarm truth; ratio is **ReaDM-computed** (RatioLedger, B14); progress is derived from `completedLength/totalLength`. UI labels each accordingly. Engine-actual values shown anywhere must be read-back and labelled.
+Never present a Gannet measurement as an aria2 fact. Specifically: `numSeeders`/`numConnections` are **among connected peers**, never swarm truth; ratio is **Gannet-computed** (RatioLedger, B14); progress is derived from `completedLength/totalLength`. UI labels each accordingly. Engine-actual values shown anywhere must be read-back and labelled.
 
 ---
 
@@ -156,7 +156,7 @@ Contributor id `rules.f18`, class **MEDIUM**, raw bytes / integer, `0 = no contr
 ### §2.9 Honest limits
 1. Rules see only **connected** peers; availability is not swarm truth.
 2. `errorCode` is unavailable for running torrents; error-driven rules cannot fire until a download stops.
-3. Rules run only while ReaDM runs (settled OQ7: ReaDM stops its managed `aria2c.exe` on exit).
+3. Rules run only while Gannet runs (settled OQ7: Gannet stops its managed `aria2c.exe` on exit).
 4. No replay of missed evaluations; no catch-up after downtime.
 5. Level-triggered requests plus Gate cool-down means an action may lag the condition by up to the cool-down; rules cannot shorten it.
 6. No chaining — multi-step behavior must be expressed as separate rules or a later feature.
@@ -215,7 +215,7 @@ Integration set = **09–14, 25, 27, 28, 33–46, 53–57** (6+3+6+8+5 = 28). Ev
 | R-83-11 | Yield Unknown for absent/unset facts, never False or zero | `Rules_MissingFactIsUnknown` |
 | R-83-12 | Yield Unknown for `errorCode` on non-stopped downloads | `Rules_ErrorCodeUnknownWhileRunning` |
 | R-83-13 | Label peer counts as connected-only | `Rules_PeerCountsLabelledConnectedOnly` |
-| R-83-14 | Source ratio from RatioLedger and label it ReaDM-computed; Unknown when completedLength=0 | `Rules_RatioIsReaDmMeasurementAndUnknownAtZero` |
+| R-83-14 | Source ratio from RatioLedger and label it Gannet-computed; Unknown when completedLength=0 | `Rules_RatioIsGannetMeasurementAndUnknownAtZero` |
 | R-83-15 | Implement Kleene `All` truth table | `Rules_KleeneAllTruthTable` |
 | R-83-16 | Implement Kleene `Any` truth table | `Rules_KleeneAnyTruthTable` |
 | R-83-17 | Implement `Not(Unknown) = Unknown` | `Rules_KleeneNotTruthTable` |

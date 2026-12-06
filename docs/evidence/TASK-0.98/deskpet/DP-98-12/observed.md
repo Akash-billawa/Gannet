@@ -16,10 +16,10 @@
 
 ## Readback (static source + process trace)
 
-- `src/ReaDM.Core/SoakHarness` — zero hits for `Timer|DispatcherTimer|PeriodicTimer|Task.Delay`.
-- `src/ReaDM.Shell/SoakHost.cs` and `src/ReaDM.Shell/Views/SoakPanel.xaml.cs` — zero hits for the same pattern.
-- `src/ReaDM.Shell/SoakSmoke.cs` — zero timer constructs; only `Stopwatch.StartNew()` (lines 155, 290) for elapsed-time bound measurement and a reflection name scan (line 389) implementing `NEW_TIMER_FIELD_COUNT`.
-- Runtime reflection readback inside the shipped app: `NEW_TIMER_FIELD_COUNT = 0` in both scenarios (types inspected: `SoakHost`, `SoakService`, `ReaDM.Shell.Views.SoakPanel`).
+- `src/Gannet.Core/SoakHarness` — zero hits for `Timer|DispatcherTimer|PeriodicTimer|Task.Delay`.
+- `src/Gannet.Shell/SoakHost.cs` and `src/Gannet.Shell/Views/SoakPanel.xaml.cs` — zero hits for the same pattern.
+- `src/Gannet.Shell/SoakSmoke.cs` — zero timer constructs; only `Stopwatch.StartNew()` (lines 155, 290) for elapsed-time bound measurement and a reflection name scan (line 389) implementing `NEW_TIMER_FIELD_COUNT`.
+- Runtime reflection readback inside the shipped app: `NEW_TIMER_FIELD_COUNT = 0` in both scenarios (types inspected: `SoakHost`, `SoakService`, `Gannet.Shell.Views.SoakPanel`).
 - `SOAK_DELEGATE_SUBSCRIBER_COUNT = 1` — the shipped static invocation edge has exactly one consumer (`MainWindow.OnSoakInvocationRequested`).
 - Process trace: both agent-started processes (PIDs 47488, 41568) exited gracefully; `remaining_agent_q98_processes = 0`. The journal counts in each report equal exactly the measured run totals, with no post-run growth attributable to a new polling loop.
 

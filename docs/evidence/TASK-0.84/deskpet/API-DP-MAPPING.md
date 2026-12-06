@@ -1,6 +1,6 @@
 # TASK 0.84 — API DP evidence mapping (DP-19..DP-26)
 
-All pins below are `[Fact]` methods in `src/ReaDM.Core.Tests/Watchdog/Task084WatchdogTests.cs` (40 Core)
+All pins below are `[Fact]` methods in `src/Gannet.Core.Tests/Watchdog/Task084WatchdogTests.cs` (40 Core)
 and `Task084IntegrationTests.cs` (24 Integration). Full run: **64/64 pass**, Core 2075/2075, Installer 4/4,
 Release 0/0 (see `RESULTS.md`). Raw counts for DP-24 are in `integration/Q84-stress-S{1,2,3}.json`.
 

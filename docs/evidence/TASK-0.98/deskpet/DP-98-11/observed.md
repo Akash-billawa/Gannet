@@ -31,12 +31,12 @@ Both scenario A and scenario B produced identical before/after hashes. External 
 ## Readback
 
 - In-process hashes (shipped smoke hook) and external PowerShell hashes agree exactly for all three files, in both scenarios.
-- External `Test-Path C:\\Users\\Akash\\AppData\\Local\\ReaDM\\soak-config.json` = `false`: no soak state was created in the production profile.
+- External `Test-Path C:\\Users\\Akash\\AppData\\Local\\Gannet\\soak-config.json` = `false`: no soak state was created in the production profile.
 - `deskpet/raw/fs-confinement-readback.json` records the full before/after values and the agent process hygiene (only PIDs 47488 and 41568 were started and closed).
 
 ## Honest limit (disclosed, not concealed)
 
-The production profile's pre-existing `journal\\observer-journal.db` has `LastWriteTimeUtc = 2026-11-23T00:00:58Z`, which falls inside the wall-clock observation window. That write is attributable to other ReaDM processes that were already running (PID 26724, user-owned installed production app; PID 14520, r98ui-build UI-agent app); neither was started, focused, clicked or stopped by this evidence run. The soak's journal resolves to the disposable profile (DP-10 / `JOURNAL_PATH`), so this is not a soak write. Accordingly, this artifact does **not** claim the literal proposition "the production profile was entirely untouched"; it claims the scoped, measured proposition that **the soak wrote no state to the production profile and the three hashed production files are byte-identical before and after**.
+The production profile's pre-existing `journal\\observer-journal.db` has `LastWriteTimeUtc = 2026-11-23T00:00:58Z`, which falls inside the wall-clock observation window. That write is attributable to other Gannet processes that were already running (PID 26724, user-owned installed production app; PID 14520, r98ui-build UI-agent app); neither was started, focused, clicked or stopped by this evidence run. The soak's journal resolves to the disposable profile (DP-10 / `JOURNAL_PATH`), so this is not a soak write. Accordingly, this artifact does **not** claim the literal proposition "the production profile was entirely untouched"; it claims the scoped, measured proposition that **the soak wrote no state to the production profile and the three hashed production files are byte-identical before and after**.
 
 ## Reason
 

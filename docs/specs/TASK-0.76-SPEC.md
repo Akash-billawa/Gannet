@@ -34,7 +34,7 @@
 | Active torrent for live apply | Obtain a genuinely active GID using the loopback `.torrent` fixture already used in 0.73 (or a small public torrent if reachable). Do **not** use a paused/downloading‑not‑yet‑active GID. Confirm via `tellActive` that `status=active`, `seeder=false` (or `true` if seeding for the seed‑option test), and `downloadSpeed>0` or `uploadSpeed>0`. |
 | Re‑run DP‑75‑01 (RESTART‑RESUME refusal on active) | Live `bt-tracker` apply on the active torrent must refuse with `override.apply_deferred`; RPC log‑tap must show **zero** `changeOption` calls for that option; uptime counter must be continuous. |
 | Re‑run DP‑75‑02 (RESTART‑FRESH refusal on active) | Live `dir` apply on the active torrent must refuse with `override.apply_deferred`; zero `changeOption` calls; **payload size unchanged**; **no orphan file** created (T2 safety proof). |
-| Re‑run DP‑75‑03 (live drift injection) | Apply `max-upload-limit=1M` on the active torrent (real engine); mutate the option outside ReaDM via raw RPC; wait for drift poll; assert `settings.drift`, auto re‑apply (public Set), override store retains `1M`. |
+| Re‑run DP‑75‑03 (live drift injection) | Apply `max-upload-limit=1M` on the active torrent (real engine); mutate the option outside Gannet via raw RPC; wait for drift poll; assert `settings.drift`, auto re‑apply (public Set), override store retains `1M`. |
 | Re‑run DP‑75‑04 (read‑back normalization, active) | Apply `bt-request-peer-speed-limit=50K` on the active torrent; assert receipt is `applied_normalized{requested=50K, read_back=51200}`; store adopts the canonical `51200`; UI shows `50K → 51200 (engine normalized)`. |
 | Ledger update | `R‑74‑01 CLOSED`, `R‑75‑01 CLOSED`, `R‑74‑02 CLOSED`, `R‑74‑03 CLOSED` (once Phase C completes). |
 
@@ -99,7 +99,7 @@ All results journaled as `doctor.capability{active_torrent_reachable, adapter_qu
 
 **2.4 The 0.72 casebook covers codes 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 25, 26, 27, 28.** Code 2 (timeout) is owned by the resolver (0.73) and mapped to `Parked{no_metadata_source}` — Doctor inherits this and does not re‑diagnose. All 15 entries have evidence fields, confidence, one test, autonomy suggestion. Doctor consumes them; Doctor does not re‑implement them.
 
-**2.5 `bt-tracker-interval` overrides the tracker‑returned interval and ignores min‑interval (T11).** Doctor uses this for the "Tracker rate‑limited" diagnosis. Linter blocks the config; Doctor diagnoses the symptom when a non‑ReaDM‑controlled tracker rate‑limits regardless.
+**2.5 `bt-tracker-interval` overrides the tracker‑returned interval and ignores min‑interval (T11).** Doctor uses this for the "Tracker rate‑limited" diagnosis. Linter blocks the config; Doctor diagnoses the symptom when a non‑Gannet‑controlled tracker rate‑limits regardless.
 
 **2.6 `exit status` is the session’s last error, not a crash flag** (0.72 fact). Doctor distinguishes "engine exited with code X" from "engine still running, torrent errored with code X". Evidence fields differ; the two diagnoses are separate rows.
 
@@ -136,12 +136,12 @@ Folded into A.3 (DP‑76‑03). Ledger updated in A.4.
 ### Phase D — F1 Torrent Doctor
 
 **D.1 — Domain model and stores**
-- `ReaDM.Core/Doctor/Diagnosis.cs`, `DoctorCard.cs`
-- `ReaDM.Core/Doctor/DoctorEvaluator.cs` — pure function: `(Context) → DoctorCard`
-- `ReaDM.Core/Doctor/DoctorContext.cs` — read‑only: engine options, `tellActive`/`tellWaiting`/`tellStopped` snapshot, Journal slice, Linter findings, adapter state, disk state, per‑network baseline
-- `ReaDM.Core/Doctor/DiagnosisRanker.cs` — ranking + cap at 3 + "is it me or the swarm" precedence
-- `ReaDM.Core/Doctor/DoctorOneTestRegistry.cs` — one executable test per diagnosis
-- `ReaDM.Core/Doctor/NetworkBaselineStore.cs` — SQLite table `network_baseline{class, ts, median_down, median_up, sample_count}`
+- `Gannet.Core/Doctor/Diagnosis.cs`, `DoctorCard.cs`
+- `Gannet.Core/Doctor/DoctorEvaluator.cs` — pure function: `(Context) → DoctorCard`
+- `Gannet.Core/Doctor/DoctorContext.cs` — read‑only: engine options, `tellActive`/`tellWaiting`/`tellStopped` snapshot, Journal slice, Linter findings, adapter state, disk state, per‑network baseline
+- `Gannet.Core/Doctor/DiagnosisRanker.cs` — ranking + cap at 3 + "is it me or the swarm" precedence
+- `Gannet.Core/Doctor/DoctorOneTestRegistry.cs` — one executable test per diagnosis
+- `Gannet.Core/Doctor/NetworkBaselineStore.cs` — SQLite table `network_baseline{class, ts, median_down, median_up, sample_count}`
 - Journal kinds: `doctor.evaluated{torrent_id, diagnosis_count, verdict_summary}`, `doctor.one_test_run{test_id, result}`
 
 **D.2 — Diagnosis sources**
@@ -163,8 +163,8 @@ Folded into A.3 (DP‑76‑03). Ledger updated in A.4.
 - Journal `doctor.one_test_run`
 
 **D.5 — UI (Doctor card)**
-- `ReaDM.Shell/ViewModels/DoctorCardViewModel.cs`
-- `ReaDM.Shell/Views/DoctorCard.xaml` — diagnoses list with severity chips, evidence drawer, confidence label, sample age label, forward‑ref badges, "Run the test" button where safe, "More (N)" drawer for overflow diagnoses
+- `Gannet.Shell/ViewModels/DoctorCardViewModel.cs`
+- `Gannet.Shell/Views/DoctorCard.xaml` — diagnoses list with severity chips, evidence drawer, confidence label, sample age label, forward‑ref badges, "Run the test" button where safe, "More (N)" drawer for overflow diagnoses
 - Shortcut **F11** (F1–F10 taken; verify not swallowed by WPF)
 - Card entry points: torrent row overflow menu; double‑click torrent name; main window Doctor panel (list of torrents with at least one High‑confidence diagnosis)
 
@@ -195,7 +195,7 @@ Assemble §8 tree, post §10 report, update MASTER‑INDEX / ROADMAP / CHANGELOG
 | Shell | Torrent row overflow menu | Add "Doctor…" item |
 | Shell | Linter panel | Add "Show in Doctor" click‑through |
 | Shell | Main window | Doctor panel accessible from overflow menu (no new primary tab) |
-| Tests | `ReaDM.Core.Tests/Doctor/*`, `Integration/Doctor/*`, `Overrides/ProdWiringActiveTorrentTests.cs` | New |
+| Tests | `Gannet.Core.Tests/Doctor/*`, `Integration/Doctor/*`, `Overrides/ProdWiringActiveTorrentTests.cs` | New |
 
 ---
 
@@ -298,7 +298,7 @@ DeskPet: attempt to set `dir` on the active torrent.
 Expected: panel shows "takes effect on next add"; Journal `override.apply_deferred{reason=RESTART_FRESH_forward_to_F20}`; zero `changeOption` calls; payload file size unchanged; no orphan file in the old or new directory.
 
 **DP‑76‑03 — Live drift injection on active torrent (closes R‑74‑02)**
-DeskPet: apply `max-upload-limit=1M` on the active torrent via panel; use the debug window to mutate `max-upload-limit=2M` on the engine outside ReaDM; wait one drift poll (≤ 60 s).
+DeskPet: apply `max-upload-limit=1M` on the active torrent via panel; use the debug window to mutate `max-upload-limit=2M` on the engine outside Gannet; wait one drift poll (≤ 60 s).
 Expected: `settings.drift{expected=1M, actual=2M}` in Journal; auto re‑apply fires for public Set; engine read‑back returns to `1M`; store value `1M` unchanged; UI drift badge appears then clears; screenshot of the drift badge.
 
 **DP‑76‑04 — Read‑back normalization live, active torrent (closes R‑75‑01)**

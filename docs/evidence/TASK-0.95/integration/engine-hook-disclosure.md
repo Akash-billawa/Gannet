@@ -35,7 +35,7 @@ The **shipped test-mode hook was genuinely insufficient** for two load-bearing f
 A **TEST-MODE-ONLY** extension was therefore added. Exactly **one production file** was touched by
 this package:
 
-1. **`src/ReaDM.Shell/ToolbarResponsiveSmoke.cs`** — SHA-256 before
+1. **`src/Gannet.Shell/ToolbarResponsiveSmoke.cs`** — SHA-256 before
    `5DE34785DE60F181C01760B1D8F0024B31526B25542CCF8408858597F4B502C1`, after
    `4F52BD1E5CCE2EBF245065A217961C289A51BA4122C8C4E63CE6D03FAA613BFC`. Four minimal additions,
    all inside the already-gated test-mode smoke class:
@@ -50,7 +50,7 @@ this package:
      dispatches the real `OnWindowSizeChanged` subscription. No new event, handler or layout code.
    - the `SetRoutedEvent` / `ReadToolbarDensityTier` helper methods themselves.
 
-**`src/ReaDM.Shell/App.xaml.cs` was NOT modified by this package** (SHA-256 unchanged at
+**`src/Gannet.Shell/App.xaml.cs` was NOT modified by this package** (SHA-256 unchanged at
 `7F82B75FB324CEC2770E534CA0EA5A64F0568824D720E688242F042474723FA6`). Its existing TEST-MODE-ONLY
 dispatch (declarations at `:217-218`, parser arms at `:479-483`, gated call at `:559-572`) was
 used unchanged. No other production file was edited, added or deleted by this package. All other
@@ -66,19 +66,19 @@ call, no flag, no new layout engine, no polling loop, no AT-13 rebind.
 ## Exact CLI switches (verbatim from the raw witnesses)
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-toolbar-report <disposable-root>\<scenario>-report.json \
   --smoke-toolbar-width 1400 --smoke-toolbar-density normal
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-toolbar-report <disposable-root>\<scenario>-report.json \
   --smoke-toolbar-width 900 --smoke-toolbar-density compact
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-toolbar-report <disposable-root>\<scenario>-report.json \
   --smoke-toolbar-width 1100 --smoke-toolbar-density normal
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root>     [UI-only; no smoke switch]
+Gannet.Shell.exe --test-mode --test-profile <disposable-root>     [UI-only; no smoke switch]
 ```
 
 `--smoke-toolbar-report` is the report sink; `--smoke-toolbar-width` is parsed with
@@ -89,19 +89,19 @@ shipped hook. The UI-only scenario passed no smoke switch.
 
 ## Fresh Release build
 
-`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\ReaDM\ReaDM.sln -c Release -o
+`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\Gannet\Gannet.sln -c Release -o
 C:\Users\Akash\AppData\Local\Temp\opencode\q95-engine-shipped` — **0 errors** (only pre-existing
 nullable/test warnings and the expected solution-level `-o` notice). Two builds were made: the
 first exposed the missing-`RoutedEvent` defect; the second (after the fix) is the binary used for
 every artifact in this package. The new UTF-16 report/field strings are present in the built DLL.
-No process not started by the harness was stopped. A pre-existing ReaDM instance from
+No process not started by the harness was stopped. A pre-existing Gannet instance from
 `r95ui-build` (hwnd `16911802`, pid `13580`) was observed but never touched.
 
 | Artifact | SHA-256 |
 |---|---|
-| `ReaDM.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
-| `ReaDM.Shell.dll` | `06ab3698cc318ca1ff80e5e4d9c702c5dc2172a98fc660b55fc9b9abfa06e536` |
-| `ReaDM.Core.dll` | `fd7462d06175a68ecd86e0f75104414c1b0e898a04a9ecdbdbd87997e4adf50` |
+| `Gannet.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
+| `Gannet.Shell.dll` | `06ab3698cc318ca1ff80e5e4d9c702c5dc2172a98fc660b55fc9b9abfa06e536` |
+| `Gannet.Core.dll` | `fd7462d06175a68ecd86e0f75104414c1b0e898a04a9ecdbdbd87997e4adf50` |
 
 ## Harness and profiles
 
@@ -112,14 +112,14 @@ No process not started by the harness was stopped. A pre-existing ReaDM instance
   inspection. Journal counts were snapshotted at report time and again after a 3 s idle window
   following process stop; a polling loop would have appended rows, but none did.
 - Profiles created with `dotnet run --project ...\mkprofile\mkprofile.csproj -c Release -- <name>`.
-  `%LOCALAPPDATA%\ReaDM` (production) was never opened.
+  `%LOCALAPPDATA%\Gannet` (production) was never opened.
 
 | Scenario | mkprofile name | Disposable profile root |
 |---|---|---|
-| scenario-full-width | `q95e2-full` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\09d66a2c89da448b940e76b9c4b5505b` |
-| scenario-icon-only | `q95e2-icon` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\d70067f0baea4706b509c878de7afa31` |
-| scenario-mid-tier | `q95e2-mid` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\f2e6d1d07f1d48eeaeb59114a7cf4938` |
-| scenario-ui-observation | `q95e-ui` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\2a15205ebdb446ceb321cc6fe07c4f18` |
+| scenario-full-width | `q95e2-full` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\09d66a2c89da448b940e76b9c4b5505b` |
+| scenario-icon-only | `q95e2-icon` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\d70067f0baea4706b509c878de7afa31` |
+| scenario-mid-tier | `q95e2-mid` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\f2e6d1d07f1d48eeaeb59114a7cf4938` |
+| scenario-ui-observation | `q95e-ui` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\2a15205ebdb446ceb321cc6fe07c4f18` |
 
 - All `captured_utc` / journal timestamps are the harness host clock observed at run time
   (2026-11-22 UTC). The workspace "today" is 2026-11-23; recorded as observed, not reconciled.

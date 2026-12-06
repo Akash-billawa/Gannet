@@ -1,4 +1,4 @@
-// ReaDM media panel policy: pure helpers shared by the content script and the
+// Gannet media panel policy: pure helpers shared by the content script and the
 // headless harness. Loaded as a classic script before media.js; no DOM and no
 // extension API access, so the rules can be tested under node:vm.
 (function (root) {

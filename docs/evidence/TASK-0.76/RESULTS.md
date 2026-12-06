@@ -51,7 +51,7 @@ R-76-06 FORWARD (DP-76-09 adapter toggle requires admin; no unprivileged seam fo
 - Throttled loopback seeder (tracker returns 127.0.0.1:6999, 32 MiB, 8 KB/s) replaces the peerless fixture; this is a real engine fixture, not a seeded journal.
 - R-76-02 fixed in code; end-to-end re-verification of the fix is deferred to a future live DP.
 - V-73 still blocked on public-swarm DHT; R-73-01/02 remain FORWARD and are **not** marked in progress.
-- No Git operations; production `%LOCALAPPDATA%\ReaDM` and production ReaDM window untouched.
+- No Git operations; production `%LOCALAPPDATA%\Gannet` and production Gannet window untouched.
 
 ## Closure work completed after the last handshake (per DeepSeek's list)
 - **Group B / security:** DP-76-19 PASS (live byte scan: 0 hits for SECRET/passkey/rpc-secret/?/&tr=/magnet:?). DP-76-08/11/12/13/16/17/18 have specific per-DP reasons in `deskpet/DP-76-xx/observed.md` (unit pins pass; live UI click-through not executed in this pass).

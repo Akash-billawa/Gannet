@@ -1,0 +1,31 @@
+name: Drag/drop UI interaction
+
+# The suite drives a real WPF window with UIA and Win32 input, so it needs an
+# interactive Windows desktop (and an Explorer shell). Keep it off push/PR
+# gates and run it on demand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  interaction:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build the Shell (Release)
+        shell: pwsh
+        run: dotnet build src/Gannet.Shell/Gannet.Shell.csproj -c Release -warnaserror
+
+      - name: Run the drag/drop interaction checks
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/verify-drag-drop-ui.ps1

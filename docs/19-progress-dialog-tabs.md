@@ -10,7 +10,7 @@ Date: 2026-11-10. Baseline preserved: `22ff431` (resolution docs), `5eec2bf`
 Add, to the window that opens when a download starts, the AB Download Manager
 tabs:
 
-- **Info** — what ReaDM already showed (file, status, save-to, size/speed/time,
+- **Info** — what Gannet already showed (file, status, save-to, size/speed/time,
   resume, connection chips, delete-partial).
 - **Speed** — Thread Count ("Use Global Settings") and Speed Limit ("Unlimited").
 - **On Completion** — "Shutdown System On Completion", "Show Download Completion
@@ -20,7 +20,7 @@ tabs:
 
 ## What changed
 
-**Window** (`src/ReaDM.Shell/DownloadProgressDialog.xaml[.cs]`)
+**Window** (`src/Gannet.Shell/DownloadProgressDialog.xaml[.cs]`)
 - Custom tab strip (`Info` / `Speed` / `On Completion`) with an accent underline
   on the active tab, content swap on click.
 - **Info** tab = previous dialog layout (restart behaviour, progress canvas
@@ -67,7 +67,7 @@ absent => defaults): `ConnectionsUseGlobal` (bool), `SpeedLimitKbPerSec`
   - never on errors/cancels; restored historical rows never re-fire.
 - The actual OS shutdown goes through **`ShutdownCountdownDialog`**
   (`ShutdownCountdownDialog.xaml[.cs]`): a topmost 120-second countdown bar
-  with a large Abort button; only when the countdown reaches zero does ReaDM
+  with a large Abort button; only when the countdown reaches zero does Gannet
   exec `shutdown.exe /s /t 1`. Escape/Abort cancels (timer stops; no process ever created).
   If the user arms both, the per-download arm wins (first trigger closes the loop);
   one countdown at a time.
@@ -97,6 +97,6 @@ definitions auto).
 - AB DM's per-download "Speed Limit" applies only to the file it's armed on; the
   global aggregate limit remains the user's master switch and cannot be bypassed.
 - Shutdown countdown length (120 s) and method (`shutdown.exe /s /t 1`) are fixed;
-  ReaDM never escalates to `/f`.
+  Gannet never escalates to `/f`.
 - Settings panel for the new queue-level arm lives on the On Completion tab itself,
   not in Options.

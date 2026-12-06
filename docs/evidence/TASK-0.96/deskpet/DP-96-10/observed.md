@@ -17,18 +17,18 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       "scenario": "scenario-wired",
       "captured_utc": "2026-11-22T21:43:28Z",
       "ended_utc": "2026-11-22T21:43:32Z",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q96-engine-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q96-engine-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "5317e6d792df012226b337ff36d7933cfdb40f049f0596808d576865eeb36e0c",
       "shipped_core_dll_sha256": "e52dae0df74a8635da24c9631af3cd226c2971e63b793ab9e371d06cb9a40ac8",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf --smoke-speedgraph-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\scenario-wired-report.json --smoke-speedgraph-sample 1572864 --smoke-speedgraph-display on",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf --smoke-speedgraph-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\scenario-wired-report.json --smoke-speedgraph-sample 1572864 --smoke-speedgraph-display on",
       "app_pid": 30968,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\scenario-wired-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\scenario-wired-report.json",
       "hook_report": {
         "HOOK": "SpeedGraphSmoke/AutoSmokeSpeedGraphReport",
         "HOOK_REVISION": "TASK-0.96/F26 (test-mode-only: shipped host + row event + static edge)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf",
         "TEST_MODE_ENABLED": true,
         "SAMPLE_ARG": 1572864,
         "DISPLAY_ARG": "on",
@@ -41,7 +41,7 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
         "NO_AT13_REBIND": true,
         "NO_C1_CONTRIBUTOR": true,
         "NO_GATE_ACTION": true,
-        "HONEST_LIMITS_VERBATIM": "No shipped speed history buffer or chart control existed in ReaDM. This feature adds ONLY an event-driven sampler on the existing DownloadRow.PropertyChanged(\"SpeedText\") event, a bounded in-memory ring buffer (HistoryWindowSeconds), and minimal rendering with built-in WPF shapes (Polyline/Canvas). It adds no new charting engine/library, no engine class, no timers, no polling loop, no MainWindow.xaml structural rewrite, and no rebind of existing AutomationIds (AT-13). The graph reflects only speed values the existing pipeline reports via SpeedText — never invented samples. Display visibility is user-initiated; default behavior is unchanged, and the graph shows only the configured bounded window of real samples.",
+        "HONEST_LIMITS_VERBATIM": "No shipped speed history buffer or chart control existed in Gannet. This feature adds ONLY an event-driven sampler on the existing DownloadRow.PropertyChanged(\"SpeedText\") event, a bounded in-memory ring buffer (HistoryWindowSeconds), and minimal rendering with built-in WPF shapes (Polyline/Canvas). It adds no new charting engine/library, no engine class, no timers, no polling loop, no MainWindow.xaml structural rewrite, and no rebind of existing AutomationIds (AT-13). The graph reflects only speed values the existing pipeline reports via SpeedText — never invented samples. Display visibility is user-initiated; default behavior is unchanged, and the graph shows only the configured bounded window of real samples.",
         "SOURCE_ANCHORS": "SettingsService.cs -> SpeedGraphHost (composition root); MainWindow.xaml.cs Rows.CollectionChanged -> per-row PropertyChanged(SpeedText) -> SpeedGraphHost.OnSpeedTextChanged -> SpeedGraphService.RecordSample/Prune; SpeedGraphPanel -> SpeedGraphHost.RequestDisplay -> SpeedGraphHost.DisplayToggleRequested -> MainWindow.OnSpeedGraphDisplayToggleRequested -> SpeedGraphPanel.SetGraphVisible; MainWindow.xaml PANEL-SPEED-GRAPH-MENU -> OnOpenSpeedGraph.",
         "HOST_WIRED": true,
         "MASTER_ENABLED": true,
@@ -92,9 +92,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -163,9 +163,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -237,7 +237,7 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
         "settings.json": {
           "DefaultConnections": 8,
           "MaxConcurrentDownloads": 3,
-          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\downloads",
+          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\downloads",
           "ForceCaptureKey": "ctrl",
           "PreventCaptureKey": "alt",
           "TempDirectory": "",
@@ -549,18 +549,18 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       "scenario": "scenario-display-off",
       "captured_utc": "2026-11-22T21:44:03Z",
       "ended_utc": "2026-11-22T21:44:06Z",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q96-engine-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q96-engine-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "5317e6d792df012226b337ff36d7933cfdb40f049f0596808d576865eeb36e0c",
       "shipped_core_dll_sha256": "e52dae0df74a8635da24c9631af3cd226c2971e63b793ab9e371d06cb9a40ac8",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b --smoke-speedgraph-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\scenario-display-off-report.json --smoke-speedgraph-sample 524288 --smoke-speedgraph-display off",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b --smoke-speedgraph-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\scenario-display-off-report.json --smoke-speedgraph-sample 524288 --smoke-speedgraph-display off",
       "app_pid": 35720,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\scenario-display-off-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\scenario-display-off-report.json",
       "hook_report": {
         "HOOK": "SpeedGraphSmoke/AutoSmokeSpeedGraphReport",
         "HOOK_REVISION": "TASK-0.96/F26 (test-mode-only: shipped host + row event + static edge)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b",
         "TEST_MODE_ENABLED": true,
         "SAMPLE_ARG": 524288,
         "DISPLAY_ARG": "off",
@@ -573,7 +573,7 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
         "NO_AT13_REBIND": true,
         "NO_C1_CONTRIBUTOR": true,
         "NO_GATE_ACTION": true,
-        "HONEST_LIMITS_VERBATIM": "No shipped speed history buffer or chart control existed in ReaDM. This feature adds ONLY an event-driven sampler on the existing DownloadRow.PropertyChanged(\"SpeedText\") event, a bounded in-memory ring buffer (HistoryWindowSeconds), and minimal rendering with built-in WPF shapes (Polyline/Canvas). It adds no new charting engine/library, no engine class, no timers, no polling loop, no MainWindow.xaml structural rewrite, and no rebind of existing AutomationIds (AT-13). The graph reflects only speed values the existing pipeline reports via SpeedText — never invented samples. Display visibility is user-initiated; default behavior is unchanged, and the graph shows only the configured bounded window of real samples.",
+        "HONEST_LIMITS_VERBATIM": "No shipped speed history buffer or chart control existed in Gannet. This feature adds ONLY an event-driven sampler on the existing DownloadRow.PropertyChanged(\"SpeedText\") event, a bounded in-memory ring buffer (HistoryWindowSeconds), and minimal rendering with built-in WPF shapes (Polyline/Canvas). It adds no new charting engine/library, no engine class, no timers, no polling loop, no MainWindow.xaml structural rewrite, and no rebind of existing AutomationIds (AT-13). The graph reflects only speed values the existing pipeline reports via SpeedText — never invented samples. Display visibility is user-initiated; default behavior is unchanged, and the graph shows only the configured bounded window of real samples.",
         "SOURCE_ANCHORS": "SettingsService.cs -> SpeedGraphHost (composition root); MainWindow.xaml.cs Rows.CollectionChanged -> per-row PropertyChanged(SpeedText) -> SpeedGraphHost.OnSpeedTextChanged -> SpeedGraphService.RecordSample/Prune; SpeedGraphPanel -> SpeedGraphHost.RequestDisplay -> SpeedGraphHost.DisplayToggleRequested -> MainWindow.OnSpeedGraphDisplayToggleRequested -> SpeedGraphPanel.SetGraphVisible; MainWindow.xaml PANEL-SPEED-GRAPH-MENU -> OnOpenSpeedGraph.",
         "HOST_WIRED": true,
         "MASTER_ENABLED": true,
@@ -624,9 +624,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -689,9 +689,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -757,7 +757,7 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
         "settings.json": {
           "DefaultConnections": 8,
           "MaxConcurrentDownloads": 3,
-          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\downloads",
+          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\downloads",
           "ForceCaptureKey": "ctrl",
           "PreventCaptureKey": "alt",
           "TempDirectory": "",
@@ -1069,18 +1069,18 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       "scenario": "scenario-no-sample",
       "captured_utc": "2026-11-22T21:44:09Z",
       "ended_utc": "2026-11-22T21:44:12Z",
-      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f",
-      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q96-engine-shipped\\ReaDM.Shell.exe",
+      "profile": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f",
+      "shipped_exe": "C:\\Users\\Akash\\AppData\\Local\\Temp\\opencode\\q96-engine-shipped\\Gannet.Shell.exe",
       "shipped_exe_sha256": "8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606",
       "shipped_shell_dll_sha256": "5317e6d792df012226b337ff36d7933cfdb40f049f0596808d576865eeb36e0c",
       "shipped_core_dll_sha256": "e52dae0df74a8635da24c9631af3cd226c2971e63b793ab9e371d06cb9a40ac8",
-      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f --smoke-speedgraph-report C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\scenario-no-sample-report.json --smoke-speedgraph-display on",
+      "cli": "--test-mode --test-profile C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f --smoke-speedgraph-report C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\scenario-no-sample-report.json --smoke-speedgraph-display on",
       "app_pid": 21064,
-      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\scenario-no-sample-report.json",
+      "report_path": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\scenario-no-sample-report.json",
       "hook_report": {
         "HOOK": "SpeedGraphSmoke/AutoSmokeSpeedGraphReport",
         "HOOK_REVISION": "TASK-0.96/F26 (test-mode-only: shipped host + row event + static edge)",
-        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f",
+        "PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f",
         "TEST_MODE_ENABLED": true,
         "SAMPLE_ARG": null,
         "DISPLAY_ARG": "on",
@@ -1093,7 +1093,7 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
         "NO_AT13_REBIND": true,
         "NO_C1_CONTRIBUTOR": true,
         "NO_GATE_ACTION": true,
-        "HONEST_LIMITS_VERBATIM": "No shipped speed history buffer or chart control existed in ReaDM. This feature adds ONLY an event-driven sampler on the existing DownloadRow.PropertyChanged(\"SpeedText\") event, a bounded in-memory ring buffer (HistoryWindowSeconds), and minimal rendering with built-in WPF shapes (Polyline/Canvas). It adds no new charting engine/library, no engine class, no timers, no polling loop, no MainWindow.xaml structural rewrite, and no rebind of existing AutomationIds (AT-13). The graph reflects only speed values the existing pipeline reports via SpeedText — never invented samples. Display visibility is user-initiated; default behavior is unchanged, and the graph shows only the configured bounded window of real samples.",
+        "HONEST_LIMITS_VERBATIM": "No shipped speed history buffer or chart control existed in Gannet. This feature adds ONLY an event-driven sampler on the existing DownloadRow.PropertyChanged(\"SpeedText\") event, a bounded in-memory ring buffer (HistoryWindowSeconds), and minimal rendering with built-in WPF shapes (Polyline/Canvas). It adds no new charting engine/library, no engine class, no timers, no polling loop, no MainWindow.xaml structural rewrite, and no rebind of existing AutomationIds (AT-13). The graph reflects only speed values the existing pipeline reports via SpeedText — never invented samples. Display visibility is user-initiated; default behavior is unchanged, and the graph shows only the configured bounded window of real samples.",
         "SOURCE_ANCHORS": "SettingsService.cs -> SpeedGraphHost (composition root); MainWindow.xaml.cs Rows.CollectionChanged -> per-row PropertyChanged(SpeedText) -> SpeedGraphHost.OnSpeedTextChanged -> SpeedGraphService.RecordSample/Prune; SpeedGraphPanel -> SpeedGraphHost.RequestDisplay -> SpeedGraphHost.DisplayToggleRequested -> MainWindow.OnSpeedGraphDisplayToggleRequested -> SpeedGraphPanel.SetGraphVisible; MainWindow.xaml PANEL-SPEED-GRAPH-MENU -> OnOpenSpeedGraph.",
         "HOST_WIRED": true,
         "MASTER_ENABLED": true,
@@ -1144,9 +1144,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -1201,9 +1201,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -1261,7 +1261,7 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
         "settings.json": {
           "DefaultConnections": 8,
           "MaxConcurrentDownloads": 3,
-          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\downloads",
+          "DefaultDirectory": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\downloads",
           "ForceCaptureKey": "ctrl",
           "PreventCaptureKey": "alt",
           "TempDirectory": "",

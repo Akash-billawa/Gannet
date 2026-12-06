@@ -7,8 +7,8 @@
 ## Measured (verbatim from scenario-A-report.json)
 
 ```json
-"POST_CLOSE_PROBE": "REAL app-close observation (DP-10 / OQ7): a second SHIPPED ReaDM process (the same executable) is launched with a fresh validated --test-mode profile, processes a real outbox event, queues a second real action and then exits via MainWindow.Close(). The parent reads that process's outbox AFTER exit: the still-Pending record with null DeliveredUtc proves no delivery after exit. This is a real process close, not the trivial in-app consequence.",
-"CHILD_PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\b30ad971764f473a864342868f7702a0",
+"POST_CLOSE_PROBE": "REAL app-close observation (DP-10 / OQ7): a second SHIPPED Gannet process (the same executable) is launched with a fresh validated --test-mode profile, processes a real outbox event, queues a second real action and then exits via MainWindow.Close(). The parent reads that process's outbox AFTER exit: the still-Pending record with null DeliveredUtc proves no delivery after exit. This is a real process close, not the trivial in-app consequence.",
+"CHILD_PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\b30ad971764f473a864342868f7702a0",
 "POST_CLOSE_CHILD_EXITED": true,
 "POST_CLOSE_CHILD_EXIT_CODE": 0,
 "CHILD_DONE": true,
@@ -33,7 +33,7 @@
   "event_id": "toast-smoke:postclose-242d92f066bf48deb936bc320c0393df|af6d16e388554702b27de08fa1479223|PayloadComplete|CompletionExtras",
   "status_before_close": "Pending",
   "pid": 5900,
-  "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\b30ad971764f473a864342868f7702a0",
+  "profile_root": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\b30ad971764f473a864342868f7702a0",
   "reported_utc": "2026-11-22T22:39:42.3456465+00:00"
 }
 ```
@@ -44,4 +44,4 @@ Parent read the child profile `completion-outbox.json` AFTER child exit: matchin
 
 ## Reason
 
-This is a REAL process-close observation (Qwen AD-97-01 hard requirement), not the trivial in-app consequence: a second shipped ReaDM process processed a real outbox event, queued a second real action, exited via `MainWindow.Close()` with exit code 0, and the parent read that process's outbox after exit — the record remained `Pending` with null `DeliveredUtc`. No dispatch, no toast and no OS notification is possible after the process is gone. Internal child close-probe uses env var `READM_TOAST_SMOKE_CLOSE_PROBE=1` (not a user switch). Owner acceptance pending; no self-acceptance.
+This is a REAL process-close observation (Qwen AD-97-01 hard requirement), not the trivial in-app consequence: a second shipped Gannet process processed a real outbox event, queued a second real action, exited via `MainWindow.Close()` with exit code 0, and the parent read that process's outbox after exit — the record remained `Pending` with null `DeliveredUtc`. No dispatch, no toast and no OS notification is possible after the process is gone. Internal child close-probe uses env var `GANNET_TOAST_SMOKE_CLOSE_PROBE=1` (not a user switch). Owner acceptance pending; no self-acceptance.

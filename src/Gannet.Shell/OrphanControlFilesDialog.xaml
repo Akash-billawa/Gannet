@@ -1,0 +1,87 @@
+<Window x:Class="Gannet.Shell.OrphanControlFilesDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.orphaned-aria2-control-files}" Width="580" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.AutomationId="OrphanControlFilesDialog"
+        AutomationProperties.Name="Orphaned .aria2 control files"
+        Loaded="OnLoaded">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="Orphaned .aria2 Control Files" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Inverted Data Card -->
+            <StackPanel Grid.Row="1" Margin="16,4,16,12">
+                <Border Style="{StaticResource InvertedCardStyle}">
+                    <StackPanel>
+                        <TextBlock x:Name="OrphanControlFilesSummaryText"
+                                   AutomationProperties.AutomationId="OrphanControlFilesSummaryText"
+                                   AutomationProperties.Name="Orphaned control files summary"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                   FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <ListBox x:Name="OrphanControlFilesList"
+                                 AutomationProperties.AutomationId="OrphanControlFilesList"
+                                 AutomationProperties.Name="Orphaned control files"
+                                 Background="{DynamicResource InvertedSectionBrush}"
+                                 BorderBrush="{DynamicResource InvertedSectionBorderBrush}"
+                                 BorderThickness="1"
+                                 FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
+                                 Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                 MinHeight="130" MaxHeight="260" Padding="4">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="{DynamicResource loc.only-the-listed-aria2-control-files-are-deleted-no-download}"
+                                   Foreground="{DynamicResource InvertedTextSecondaryBrush}" FontSize="11" TextWrapping="Wrap"
+                                   Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="OrphanControlFilesCancelButton" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Content="{DynamicResource loc.cancel}" Width="88" IsCancel="True"
+                            AutomationProperties.AutomationId="OrphanControlFilesCancelButton"
+                            AutomationProperties.Name="Cancel" />
+                    <Button x:Name="OrphanControlFilesConfirmDeleteButton" Style="{StaticResource DangerButtonStyle}"
+                            Content="{DynamicResource loc.delete-orphaned-aria2-files}" Height="32" Padding="14,0" Margin="8,0,0,0"
+                            Click="OnConfirmDelete"
+                            AutomationProperties.AutomationId="OrphanControlFilesConfirmDeleteButton"
+                            AutomationProperties.Name="Delete orphaned .aria2 files" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

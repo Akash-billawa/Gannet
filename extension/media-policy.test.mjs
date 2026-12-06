@@ -116,12 +116,12 @@ equal(bgSandbox.__min(4.6), 5, "background rounds fractional minimum");
 equal(bgSandbox.__allow(undefined), true, "background defaults TS to allowed");
 equal(bgSandbox.__allow(false), false, "background keeps TS disabled");
 check(/const CAPTURE_RULES_TTL_MS = 60000;/.test(background), "policy cache keeps the 60 s TTL");
-check(/mediaPanelMinSizeMb: rules\.mediaPanelMinSizeMb/.test(background), "readm-streams returns the minimum");
-check(/mediaPanelAllowTs: rules\.mediaPanelAllowTs/.test(background), "readm-streams returns the TS flag");
+check(/mediaPanelMinSizeMb: rules\.mediaPanelMinSizeMb/.test(background), "gannet-streams returns the minimum");
+check(/mediaPanelAllowTs: rules\.mediaPanelAllowTs/.test(background), "gannet-streams returns the TS flag");
 check(/mediaPanelMinSizeMb: next\.mediaPanelMinSizeMb/.test(background), "policy is persisted with the capture rules");
 
 const mediaScript = manifest.content_scripts.find((entry) => entry.js.includes("media.js"));
 equal(mediaScript.js, ["media-policy.js", "media.js"], "policy helpers load before media.js");
-equal(manifest.version, "0.5.11", "connector version tracks the panel policy release");
+equal(manifest.version, "1.0.0", "connector version tracks the panel policy release");
 
 console.log(`media-policy: ${checks} checks passed`);

@@ -12,19 +12,19 @@ Executor: OpenCode. Loopback only; synthetic fixtures; disposable isolated profi
 | `89ce22a2df7f2ea33c348af75769c77f` | Reproduction (pre-fix build), 3 refusal fixtures |
 | `9017cc77fe330719e3b5e5371ffdc06f` | Verification (post-fix build), refused + valid + interrupted |
 
-Production `%LOCALAPPDATA%\ReaDM` verified byte-identical to baseline (17/17 SAME, `check018.py`).
+Production `%LOCALAPPDATA%\Gannet` verified byte-identical to baseline (17/17 SAME, `check018.py`).
 Canaries (`query-test`, `path-test`, `SYNTHETIC-PASSKEY`) scanned across both profiles: NONE.
 
 ## Fixtures
 
-- `readm-d026-con.torrent` — single-file, info dict name `CON` (reserved Windows name).
-- `readm-d026-illegal.torrent` — single-file, info dict name `readm-d026:illegal?.bin`.
-- `readm-d026-traversal.torrent` — info dict with a path component `..` (traversal).
-- `readm-d030-verify-query.torrent` (infohash `dd3e2370…`, payload SHA-256 `AA3019A6…`).
-- `readm-d008-big.torrent` (infohash `c6cfe348…`, 8 MiB, sha256 `98eeeccc…`).
-- `readm-d026-big.torrent` (infohash `ecdd6041…`, 8 MiB).
-- `readm-d026-big2.torrent` (infohash `43d37fab…`, 16 MiB, sha256 `689fa60d…`).
-- `readm-d026-aux.torrent` (infohash `cfd46c62…`, 64 KiB, sha256 `103dcd7a…`).
+- `gannet-d026-con.torrent` — single-file, info dict name `CON` (reserved Windows name).
+- `gannet-d026-illegal.torrent` — single-file, info dict name `gannet-d026:illegal?.bin`.
+- `gannet-d026-traversal.torrent` — info dict with a path component `..` (traversal).
+- `gannet-d030-verify-query.torrent` (infohash `dd3e2370…`, payload SHA-256 `AA3019A6…`).
+- `gannet-d008-big.torrent` (infohash `c6cfe348…`, 8 MiB, sha256 `98eeeccc…`).
+- `gannet-d026-big.torrent` (infohash `ecdd6041…`, 8 MiB).
+- `gannet-d026-big2.torrent` (infohash `43d37fab…`, 16 MiB, sha256 `689fa60d…`).
+- `gannet-d026-aux.torrent` (infohash `cfd46c62…`, 64 KiB, sha256 `103dcd7a…`).
 - HTTP delivery of fixtures on 127.0.0.1:18908 (python `http.server`); loopback passkey tracker 18904 (and 18999 unencrypted prior tracker).
 
 ## Reproduction (pre-fix build, profile 89ce22a2…)
@@ -45,7 +45,7 @@ Canaries (`query-test`, `path-test`, `SYNTHETIC-PASSKEY`) scanned across both pr
    Repeated valid-payload attempt: **silently refused again** (zero rows created).
 5. Graceful close, relaunch #3: identical Paused outcome. Poison persists across restart cycles.
 
-## The fix (src/ReaDM.Shell/TorrentRecoveryService.cs)
+## The fix (src/Gannet.Shell/TorrentRecoveryService.cs)
 
 New predicate, applied **before** any reconciliation bucket is computed:
 
@@ -75,7 +75,7 @@ Nothing about the startup-recovery gate was bypassed or disabled.
 - New valid payload **after restart** (d008 big magnet): completes; State=3; hash `98eeeccc…`.
 - Repeated restarts: no refused row re-entered the gate; completed rows stayed Completed.
 - **Genuinely interrupted active payload:** partial private payload
-  (`readm-d026-big2`, 16 MiB, preallocated to full size by aria2, interrupted at 5–50%) was
+  (`gannet-d026-big2`, 16 MiB, preallocated to full size by aria2, interrupted at 5–50%) was
   re-consumed at relaunch. See the discovering of a **separate defect (D-031)** below.
 - Mixed rows (refused/completed/interrupted): no cross-contamination after the fix; refused rows
   never poisoned unrelated recovery.
@@ -93,7 +93,7 @@ received). Multi-file selection has the same class of check. Tracked as **D-031 
 
 ## Production isolation
 
-- `%LOCALAPPDATA%\ReaDM` all 17 tracked files byte-identical to task-start baseline (`check018.py`).
+- `%LOCALAPPDATA%\Gannet` all 17 tracked files byte-identical to task-start baseline (`check018.py`).
 - Registry/autostart/browser manifests/Downloads untouched. No orphan aria2 killed (orphans are
   pids 21064/28728/23384, production-owned, observed only).
 - Test apps launched with `--test-mode --test-profile <abs path>`; argument vector asserted before

@@ -1,5 +1,5 @@
 TASK 0.65 / TEST B - live changed-locked-file rename-swap + second-pass sweep
-Installer: C:\REA\ReaDM\dist\SetupReaDM.exe (built 2026-11-16, with --smoke-install-dir)
+Installer: C:\rea\Gannet\dist\SetupReaDM.exe (built 2026-11-16, with --smoke-install-dir)
 Invocation: SetupReaDM.exe "--smoke-install-dir=C:\Users\Akash\AppData\Local\Temp\opencode\task065-swap-test"
 Install root: <temp>\ReaDM-Installer-Swap-Test\app\ ...
 Setup: seeded app\ReaDM.Core.dll with LEGACY-DIFFERING-BYTES (seeded SHA-256 6112EC10009E3F844D20417787F55B3D548D9F20DCDDBB455555C502B95161BD). Held an OS read handle with FileShare.Read|Delete (denies write, permits rename) for the duration of PASS 1.

@@ -1,6 +1,6 @@
 # TASK 0.95 — UI DP observations (DeskPet foreground)
 
-Disposable profile `%TEMP%\ReaDM-TestRuns\275007ac2a3549569a18a913c05bc3d7`. App built from repo source into an alternate output (`%TEMP%\opencode\r95ui-build\ReaDM.Shell.exe`) to avoid file locks held by the parallel engine-evidence build — disclosed, no different composition. DeskPet foreground used for every observation. No user-owned process stopped.
+Disposable profile `%TEMP%\Gannet-TestRuns\275007ac2a3549569a18a913c05bc3d7`. App built from repo source into an alternate output (`%TEMP%\opencode\r95ui-build\Gannet.Shell.exe`) to avoid file locks held by the parallel engine-evidence build — disclosed, no different composition. DeskPet foreground used for every observation. No user-owned process stopped.
 
 Path: main window "…" (`OverflowButton`) → "Advanced Panels" → "Responsive Toolbar" (`PANEL-TOOLBAR-MENU`, scrolled into view — initially below the screen edge; the existing `CompactDensityMenuItem` and `customize-toolbar` entries were NOT rebound, AT-13). Panel "Responsive Toolbar" (hwnd 5047242) opened; `ToolbarResponsiveDialog` AutomationId confirmed. Capture `r95-panel.png` 2026-11-22T20:47:33Z (full 640×460), copied into `DP-95-01/`..`DP-95-06/` as `panel.png`. Two transient ShellOverlay/Search toast interruptions and a stale submenu were dismissed/retried; final capture post-dates all UI edits.
 

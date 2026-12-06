@@ -15,7 +15,7 @@ Spec v1.1 SHA `CC3205DDC167FC6E9FE11E505B3939E8086676DFE1BCD270545D48B28938F355`
 | B9 | PRODUCTION COMPOSITION ROOT (GOV-83-03) | `SettingsService.cs` (SHA `6C19C9DD…71DEB`) ctor host instantiations + new `ToolbarResponsiveHost`; `MainWindow` SizeChanged/DpiChanged subscriptions + density delegate | Host instantiated in shipped composition root; additive event subscriptions; runtime DP-07 proves. Constructor/test usage alone NOT a pass. | **PASS at source; DP-07 runtime pending** |
 | B10 | C1 no contributor | New Core/Shell files: no `ICapContributor`, no `GlobalApplier`, no caps registration | UI integration only. | **PASS** |
 | B11 | Atomic versioned store + JournalRedactor | New `ToolbarStore.cs` (mirrors `ToolbarResponsiveService` peers); `JournalRedactor.cs` (SHA `8CC737DF…89429`) | Reused pattern. | **PASS** |
-| B12 | Linter classes F10 | `src/ReaDM.Core/Linter/{LinterDomain,LinterRegistry,LinterRules}.cs` | F10 present; no new class. | **PASS** |
+| B12 | Linter classes F10 | `src/Gannet.Core/Linter/{LinterDomain,LinterRegistry,LinterRules}.cs` | F10 present; no new class. | **PASS** |
 | B13 | TorrentBuildOrder.Phases | `TorrentSharedVocabulary.cs:126-130` (7 phases) | Present; UI integration adds no phase. | **PASS (NOTE: no new phase)** |
 | B14 | AT-01 golden-map + exact hint; AT-13 | Standing invariants; new UI uses new ids only | Pins R-95-36/41/42 assert verbatim. | **PASS (pins pending)** |
 | B15 | Test harness / baseline | TRX `TASK-094-core.trx` = **2766/2766**, installer **4/4** | Baseline confirmed (2766 = 2717 + 49 Task094 methods, diff +49/0, zero new owner tests — carried as pre-existing non-Task095). Post-0.95 expected 2766 + 49 Task095 methods = 2815. | **PASS** |

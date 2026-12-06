@@ -31,14 +31,14 @@ Rejected alternatives (both proven unsafe): magnet `tr=` (persists passkey); `bt
 ## 3. Files changed
 
 New:
-- `src/ReaDM.Core.Tests/D030SessionTests.cs` - 7 focused tests.
+- `src/Gannet.Core.Tests/D030SessionTests.cs` - 7 focused tests.
 - `docs/engineering/evidence/task-0.17-d030-2026-11-14/EVIDENCE.md` + watcher JSONs.
 
 Changed:
-- `src/ReaDM.Shell/SharedAria2Engine.cs` - probe-engine spawn/release; header comment rewritten; `EnsureSessionDirectory` factored out; pid-record tracking for probe engines (TR-24 reuse).
-- `src/ReaDM.Shell/FileInfoDialog.xaml.cs` - metadata probe obtains the dedicated engine and disposes it afterwards.
-- `src/ReaDM.Core/Models/TrackerSecret.cs` - path-embedded heuristic tightened to tracker-announce contexts (`announce|scrape|tracker|torrent` segments) with extension-aware 40/64-hex infohash exemption; false positives on temp roots/descriptor paths eliminated.
-- `src/ReaDM.Core/Engine/SessionSanitizer.cs` - comment accuracy (belt-and-braces, not primary defense).
+- `src/Gannet.Shell/SharedAria2Engine.cs` - probe-engine spawn/release; header comment rewritten; `EnsureSessionDirectory` factored out; pid-record tracking for probe engines (TR-24 reuse).
+- `src/Gannet.Shell/FileInfoDialog.xaml.cs` - metadata probe obtains the dedicated engine and disposes it afterwards.
+- `src/Gannet.Core/Models/TrackerSecret.cs` - path-embedded heuristic tightened to tracker-announce contexts (`announce|scrape|tracker|torrent` segments) with extension-aware 40/64-hex infohash exemption; false positives on temp roots/descriptor paths eliminated.
+- `src/Gannet.Core/Engine/SessionSanitizer.cs` - comment accuracy (belt-and-braces, not primary defense).
 
 ## 4. Continuous session-file inspection results
 
@@ -56,7 +56,7 @@ Hard-kill (mid-probe): no session file, no pid residue, canary NONE; restart OK.
 
 - Periodic (30 s) / explicit save on the probe engine: **cannot exist** (no session file; `aria2.saveSession` without `--save-session` → HTTP 400 `Filename is not given.`; pinned by unit test 5).
 - Explicit save on the shared engine: only credential-free payload jobs exist there (A3-proven); watcher observed nothing else for 300 s per cycle.
-- Hard-kill before metadata resolution: metadata cache descriptor already `readm-descriptor-v1:`-protected at kill time (no canary), no session residue; orphan probe engine reaped via pid-record path on next start (nothing left running).
+- Hard-kill before metadata resolution: metadata cache descriptor already `gannet-descriptor-v1:`-protected at kill time (no canary), no session residue; orphan probe engine reaped via pid-record path on next start (nothing left running).
 
 ## 6. Authenticated tracker and payload-hash results
 
@@ -78,7 +78,7 @@ Seeding reattachment works via row-driven re-add (`_manager.Enqueue`) with piece
 
 ## 10. Production-integrity checks before and after
 
-All 17 tracked `%LOCALAPPDATA%\ReaDM` files byte-identical to the task-start baseline at task end (baseline captured before any launch; rechecked after everything). No production registry/autostart/browser manifests touched; real Downloads untouched; TASK 0.14/0.15/0.16 incident records untouched.
+All 17 tracked `%LOCALAPPDATA%\Gannet` files byte-identical to the task-start baseline at task end (baseline captured before any launch; rechecked after everything). No production registry/autostart/browser manifests touched; real Downloads untouched; TASK 0.14/0.15/0.16 incident records untouched.
 
 ## 11. Updated registers
 

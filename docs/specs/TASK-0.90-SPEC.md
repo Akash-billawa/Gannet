@@ -11,7 +11,7 @@ Record in docs/evidence/TASK-0.90/spec-freeze.txt: full 64-hex SHA256, char coun
 §0.2 Binding pass (deliverable §0 of RESULTS.md)
 B1 FEATURE-ID-LEGEND.md F24 row, namespace A — Title anchoring; allocate PANEL-SCANNER
 B2 HoldReason.Scan — exists in foundation (0.70-0.77), covers pre-completion file holding — If absent or insufficient, raise CR-90-01
-B3 Quarantine directory — configurable path, default %LOCALAPPDATA%\ReaDM\Quarantine, must exist or be created — Determines quarantine mechanism
+B3 Quarantine directory — configurable path, default %LOCALAPPDATA%\Gannet\Quarantine, must exist or be created — Determines quarantine mechanism
 B4 Windows Defender MpCmdRun.exe — availability, path, exit code semantics (0 = clean, 2 = threats found, other = error) — Verify on target Windows version
 B5 Custom scanner command — user-configurable, placeholders {path}, {file}, validation against shell metacharacters — Argument injection safety
 B6 Scan result observability — exit code + stdout/stderr parsing for threat names — Determines what is actionable
@@ -62,7 +62,7 @@ N5 C1 cap contribution — F24 is scan/quarantine actuation, not caps (B13).
 N6 New TorrentHoldReason beyond Scan — Foundation provides Scan; need another ⇒ CR.
 N7 Changes to AT-01 maps, factory follow-torrent=mem, exact hint — Standing invariants.
 §1.4 Measurement discipline
-Scan results are engine-actual (exit code + output), labelled as such. Quarantine status is ReaDM state, labelled. A scan result that is Unknown (timeout, error) is never rendered as clean or infected. File paths in journal are redacted for privacy.
+Scan results are engine-actual (exit code + output), labelled as such. Quarantine status is Gannet state, labelled. A scan result that is Unknown (timeout, error) is never rendered as clean or infected. File paths in journal are redacted for privacy.
 §2 — Model and semantics
 §2.1 Configuration
 ScannerConfig {
@@ -71,7 +71,7 @@ ScannerConfig {
   ScanOnCompletion:bool           // default true
   ScannerType:enum                // default Defender (Defender | Custom)
   CustomCommandTemplate:string    // e.g. "C:\AV\scan.exe {path}"
-  QuarantineDirectory:string      // default %LOCALAPPDATA%\ReaDM\Quarantine
+  QuarantineDirectory:string      // default %LOCALAPPDATA%\Gannet\Quarantine
   AutoQuarantine:bool             // default false (step-up: user must approve)
   ScanTimeoutMs:int               // default 300000 (5 min)
   MaxQuarantinePerDay:int         // default 10 — ADVISORY only, must be >= Gate cap (6)
@@ -110,7 +110,7 @@ Quarantine is a MOVE — file is no longer in original location, but recoverable
 Restore is user-initiated — not automatic.
 Scan latency is bounded by ScanTimeoutMs (default 5 min); large files may timeout.
 Unknown scan result (timeout, error) is not clean; file remains held.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §2.9 Legacy AV scanner migration (AD-90-05)
 A partial AV scanner already ships (`DownloadModels.cs` AvEnabled/AvCommand/AvParameters, `MainWindow.RunAvScan` with raw `Arguments` + `{file}`, `cmd.exe` smoke hook). When `ScannerConfig.MasterEnabled = true`, F24 **supersedes** the legacy path: it is the only scanner run per completion (hold → scan → Gate-routed quarantine/restore). The legacy fields are mapped into `ScannerConfig` on load for compatibility (no data loss): `AvEnabled → MasterEnabled`, `AvCommand → CustomCommandTemplate`, `AvParameters` `{file} → {path}` placeholder. Duplicate scans are prevented by checking whether the legacy scan is already running before starting an F24 scan. The legacy `cmd.exe` smoke hook remains test-mode-only and is disclosed in evidence. When `MasterEnabled = false`, the legacy path is unchanged.
 

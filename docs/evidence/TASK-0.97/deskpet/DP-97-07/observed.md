@@ -11,7 +11,7 @@
 "HOOK": "ToastPreferencesSmoke/AutoSmokeToastReport",
 "HOOK_REVISION": "TASK-0.97/F27 (test-mode-only: shipped host + dispatcher hook + gate)",
 "TEST_MODE_ENABLED": true,
-"PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\f317dd82e0b24ffb9e3eee93001b9332",
+"PROFILE_ROOT": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\f317dd82e0b24ffb9e3eee93001b9332",
 "CLOSE_PROBE_ROLE": "parent",
 "HOST_WIRED": true,
 "MASTER_ENABLED": true,

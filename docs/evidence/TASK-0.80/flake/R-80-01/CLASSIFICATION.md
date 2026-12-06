@@ -2,7 +2,7 @@
 
 Failing TRX + console captured: `Dash-probe-fail.trx`, `Dash-probe-fail.console.txt`.
 
-- Failing test: `ReaDM.Core.Tests.SegmentSizeProbeTests.Dash_Probe_Falls_Back_To_Range_Get_When_Head_Is_Rejected`
+- Failing test: `Gannet.Core.Tests.SegmentSizeProbeTests.Dash_Probe_Falls_Back_To_Range_Get_When_Head_Is_Rejected`
 - Error: `Assert.Equal() Failure — Expected: 160900, Actual: 235150`
 - Occurrence: 1 failing run in 12 repeated full-suite runs.
 - Isolated verification: 0 failures in 5 consecutive isolated runs.

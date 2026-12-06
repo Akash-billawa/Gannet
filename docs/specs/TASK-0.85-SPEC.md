@@ -36,12 +36,12 @@ B4
 
 B5
 	aria2 CANNOT: no peer ban, no forced choke, no individual peer disconnect, no peer RTT measurement
-	Per Z.ai review Table 2, confirmed against manual/source at 9e72735. Hard blocker — scope around ReaDM-side inference + torrent-level levers only
+	Per Z.ai review Table 2, confirmed against manual/source at 9e72735. Hard blocker — scope around Gannet-side inference + torrent-level levers only
 
 
 B6
 	Observer snapshot: per-torrent peer list availability, cadence 1500/5000 ms
-	Aggregate is ReaDM-side; no new polling
+	Aggregate is Gannet-side; no new polling
 
 
 B7
@@ -135,7 +135,7 @@ Scan the saved spec for mojibake and tool artifacts. Pattern list (fenced so the
 Zero hits required before freezing; the fenced definition line itself is excluded. Archive full output.
 §1 — Scope
 §1.1 Ships-first-as slice
-A ReaDM-side swarm quality inference system that publishes a single SOFT contribution to C1 based on aggregate peer health across all active torrents.
+A Gannet-side swarm quality inference system that publishes a single SOFT contribution to C1 based on aggregate peer health across all active torrents.
 The adaptive peers controller reads a frozen composite of per-torrent peer lists from aria2.getPeers, computes a swarm quality score (seed-to-peer ratio, piece availability, upload/download balance), and publishes a graduated SOFT contribution on the three live global levers: max-overall-download-limit, max-overall-upload-limit, max-concurrent-downloads (-j). C1 composes, debounces, gates and applies with read-back. The adaptive peers controller never touches a specific peer, never forces a choke, never bans an IP, and never measures RTT.
 This completes C1's contributor model: HARD user-explicit, MEDIUM profile / scheduler / rules, SOFT watchdog / adaptive peers.
 §1.2 In scope
@@ -155,7 +155,7 @@ Evidence: 64 pins, 24 DPs, 2 §7 exchanges, bounded stress, TRX arithmetic.
 
 N1
 	Individual peer banning
-	aria2 CANNOT — no RPC to disconnect a specific peer (B5). ReaDM-side inference only.
+	aria2 CANNOT — no RPC to disconnect a specific peer (B5). Gannet-side inference only.
 
 
 N2
@@ -207,7 +207,7 @@ N11
 	Protecting the HTTP engine slot
 	Inherited torrent-slot-only targeting (0.82 PC-82-01). Disclosed, not silently widened.
 §1.4 Measurement discipline
-Never present a ReaDM measurement or derivation as an aria2 fact. Specifically: seed ratio is a ReaDM computation over connected peers, not swarm truth; piece availability is among observed bitfields, not guaranteed; upload/download balance is per-torrent aggregate, not per-peer guarantee. Engine-actual values shown anywhere must be read-back and labelled as read-back. A signal that is Unknown must never be rendered as healthy, zero, or "all clear".
+Never present a Gannet measurement or derivation as an aria2 fact. Specifically: seed ratio is a Gannet computation over connected peers, not swarm truth; piece availability is among observed bitfields, not guaranteed; upload/download balance is per-torrent aggregate, not per-peer guarantee. Engine-actual values shown anywhere must be read-back and labelled as read-back. A signal that is Unknown must never be rendered as healthy, zero, or "all clear".
 §2 — Model and semantics
 §2.1 Configuration
 AdaptivePeersConfig {
@@ -234,35 +234,35 @@ Class
 
 seeders
 	
-ReaDM count of seeder=true peers across all active torrents
+Gannet count of seeder=true peers across all active torrents
 	
 derived, no RPC
 
 
 totalPeers
 	
-ReaDM count of all connected peers
+Gannet count of all connected peers
 	
 derived
 
 
 pieceAvailability
 	
-ReaDM computation: % of pieces with at least one copy in observed bitfields
+Gannet computation: % of pieces with at least one copy in observed bitfields
 	
 derived
 
 
 uploadBalance
 	
-ReaDM aggregate: total upload speed / total download speed
+Gannet aggregate: total upload speed / total download speed
 	
 derived
 
 
 activeTorrents
 	
-ReaDM count of active downloads
+Gannet count of active downloads
 	
 derived
 
@@ -299,12 +299,12 @@ Normal ⇒ no contribution (0/omit, SOFT semantics).
 §2.6 C1 SOFT contract
 Contributor id adaptive.f4, class SOFT, raw bytes / integer, no suffix strings. 0/omit = no contribution. SOFT only lowers — C1's min-of-constraints guarantees the adaptive peers controller can never raise above user HARD or profile/scheduler/rules MEDIUM values. ContributionChanged raised only on value change. ExpiresAt = now + ContributionExpiryMs as belt-and-braces exclusion at resolve time; withdrawal on release happens by active re-evaluation and emission, never by relying on expiry (R-81-03: expiry alone triggers no re-resolve).
 §2.7 Honest limits
-No individual peer control. aria2 has no RPC to ban, disconnect, or force-choke a specific peer (B5). F4 is ReaDM-side inference only.
+No individual peer control. aria2 has no RPC to ban, disconnect, or force-choke a specific peer (B5). F4 is Gannet-side inference only.
 No RTT measurement. aria2 does not expose peer latency (B5). Quality is inferred from speed/availability, not latency.
 Aggregate only. Per-torrent bt-max-peers adjustment would require per-torrent writes subject to Gate cool-down (N4). v1 adjusts only global -j.
 Unknown signals mean reduced or no monitoring, surfaced as Degraded / NotMonitoring. The adaptive peers controller never implies coverage it does not have.
 Torrent engine slot only, at full value; the HTTP slot is unaffected (inherited).
-Runs only while ReaDM runs (settled OQ7: ReaDM stops its managed aria2c.exe on exit).
+Runs only while Gannet runs (settled OQ7: Gannet stops its managed aria2c.exe on exit).
 Inherits R-81-03 (event-gated staleness, no time bound) and R-82-01 (apply delay under backward wall-clock jumps).
 §3 — Gates and invariants
 ID
@@ -1134,7 +1134,7 @@ anchors the new title.
 from §2.2 signals and §2.4 scoring.
 
 **¶3 Seed ratio retained.** `numSeeders` IS in `ObserverPollScheduler.NarrowKeys` (`:13`); seed ratio =
-connected seeders / connected peers, ReaDM-derived (§1.4), zero new RPC.
+connected seeders / connected peers, Gannet-derived (§1.4), zero new RPC.
 
 **¶4 Signals now:** `numSeeders` + `connections` → seedRatio; `uploadSpeed`/`downloadSpeed` → uploadBalance;
 active running-row count → activeTorrents; engine slot state → engineRunning. All narrow keys / existing providers.

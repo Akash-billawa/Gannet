@@ -32,4 +32,11 @@ v1.2 (re-frozen after AD-93-04 §6 arithmetic correction, 2026-11-23):
 
 GOV-85-03 self-audit on v1.2 (final re-run): §5 = 50 pins (36 unit + 14 integration); §6 = 20 rows (6 UI / 6 REAL-ENGINE / 8 API), matching the enumeration exactly; retained-unmapped none. Baseline Core 2609 + Installer 4.
 
+v1.2 rebrand (2026-11-28; text-only ReaDM -> Gannet name replacement):
+  file: docs/specs/TASK-0.93-SPEC.md
+  SHA256: 5AB9A4B6CF0976424C550C3D3F4D993B2AA731A044E8E68F98C95417DD96AECE
+  chars: 21270
+  bytes: 21270
+  Version/end marker unchanged (1.2). No semantic spec change; the freeze SHA changed only because the product name changed.
+
 Status: v1.2 frozen; §0 ACCEPTED (v1.1); AD-93-04 applied; §7 + §10 pending; REAL-ENGINE DP package running.

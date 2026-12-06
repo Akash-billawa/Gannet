@@ -29,7 +29,7 @@ remains open, and the current contract of the app as shipped.
      protect-at-rest; passkey-requiring loopback tracker proof incl. restart).
    - TASK 0.15 / D-028: fail-closed test-mode refusal; no production writes.
    - TASK 0.16 / D-029: descriptors + session artifacts protected at rest
-     (`readm-descriptor-v1:` whole-file DPAPI, incl. D-031-related resume legs).
+     (`gannet-descriptor-v1:` whole-file DPAPI, incl. D-031-related resume legs).
    - TASK 0.17 / D-030: no credential material in the live aria2 session file.
    - TASK 0.27: D-023 does not reproduce (retry returns to waiting state; dead-
      tracker magnet behaviour verified).
@@ -60,7 +60,7 @@ remains open, and the current contract of the app as shipped.
    13/17 tracked files byte-identical vs `task023-prod-baseline.json`; the 4
    user-launch files unchanged since 2026-11-14 21:49-22:10; sentinels absent;
    fixtures/passkeys absent from production; orphan aria2 processes untouched;
-   `dist\SetupReaDM.exe` never rebuilt or invoked; no Git operations performed.
+   `dist\SetupGannet.exe` never rebuilt or invoked; no Git operations performed.
 
 ## Verified live capabilities (each with disposable-profile evidence)
 
@@ -84,9 +84,9 @@ remains open, and the current contract of the app as shipped.
 
 - **AT-15**: v1.1 power features do NOT exist in this build; AT-15 legs stay NOT RUN
   until v1.1 is built. The 0.38 audit validated the surrounding gates only.
-- **AT-01 production install**: `dist\SetupReaDM.exe` is STALE (pre-torrent) and was
-  never run. The production install writes `%LOCALAPPDATA%\Programs\ReaDM` and the
-  NM host manifest under `%LOCALAPPDATA%\ReaDM` and kills ReaDM processes; it
+- **AT-01 production install**: `dist\SetupGannet.exe` is STALE (pre-torrent) and was
+  never run. The production install writes `%LOCALAPPDATA%\Programs\Gannet` and the
+  NM host manifest under `%LOCALAPPDATA%\Gannet` and kills Gannet processes; it
   requires explicit user authorization and a built installer. Only read-only
   staging/boot verifications were performed (0.38) plus the sandboxed InstallerOps
   verification in 0.39 (INSTALLROOT is redirected to a disposable directory;

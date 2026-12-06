@@ -57,7 +57,7 @@ Exact event counts (scenario A, verbatim): `"TOGGLE_COUNT": 1, "PROCESSED_COUNT"
 
 ## Readback / measurement note
 
-Verbatim from idle witness: "observer-journal.db is held open by the live ReaDM process (SQLite), so a file hash was not readable; lock-safe signals used instead: byte length + last-write UTC for the DB and WAL, plus a SHA-256 hash and record count of the plain-text completion-outbox.json and a SHA-256 of toast-preferences.json. All were identical across the idle window."
+Verbatim from idle witness: "observer-journal.db is held open by the live Gannet process (SQLite), so a file hash was not readable; lock-safe signals used instead: byte length + last-write UTC for the DB and WAL, plus a SHA-256 hash and record count of the plain-text completion-outbox.json and a SHA-256 of toast-preferences.json. All were identical across the idle window."
 
 Pre-existing stress evidence `docs/evidence/TASK-0.97/integration/Q97-stress-S1.json` / `Q97-stress-S2.json` records `background_polling: 0` (context, not re-measured here).
 

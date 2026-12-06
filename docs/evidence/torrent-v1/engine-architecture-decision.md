@@ -22,11 +22,11 @@ It is not sufficient to satisfy the original long-lived-engine semantics exactly
 
 `BitTorrentDownloader.RunAsync` creates a separate `Process` for each job. It does
 not allocate a shared RPC port, does not persist a global `changeGlobalOption`
-endpoint, and does not keep an `aria2` GID map in ReaDM.
+endpoint, and does not keep an `aria2` GID map in Gannet.
 
 `DownloadManager` launches magnet and `.torrent` jobs separately. The metadata
 probe also spawns a temporary aria2 process. Nothing starts one persistent
-`aria2c` service when ReaDM launches.
+`aria2c` service when Gannet launches.
 
 `ResolveAria2cPath` confirms process lifecycle through child process execution.
 
@@ -54,7 +54,7 @@ probe also spawns a temporary aria2 process. Nothing starts one persistent
 ### Resume recovery
 - Resume across restart already works by keeping the `.aria2` control file next to
   the intended target.
-- An interrupted child process leaves the `.aria2` file intact and ReaDM can run
+- An interrupted child process leaves the `.aria2` file intact and Gannet can run
   the same command again to resume.
 - This is not GID resumption but is functionally supported today.
 
@@ -99,7 +99,7 @@ implemented:
 
 - Live global speed-limit changes across running jobs.
 - One shared DHT/port configuration across all torrent jobs.
-- Engine restart that resumes ReaDM-managed jobs with a single RPC identity.
+- Engine restart that resumes Gannet-managed jobs with a single RPC identity.
 
 If Option B is chosen, it must be implemented as a separate engine lifecycle.
 Until then, those v1 apply-scope claims remain **BLOCKED**, not PASS.

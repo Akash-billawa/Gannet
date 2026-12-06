@@ -15,7 +15,7 @@ function makeSandbox(granted) {
     setTimeout: () => 0, clearTimeout: () => 0,
     setInterval: () => 0, clearInterval: () => 0,
     MutationObserver: class { observe() {} disconnect() {} },
-    navigator: { userAgent: "ReaDM-test" },
+    navigator: { userAgent: "Gannet-test" },
     calls,
     chrome: {
       runtime: {

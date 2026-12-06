@@ -26,7 +26,7 @@ Reconnection/deduplication not yet implemented; single listener enforced by `Tor
 
 **Context.** Spec: probe downloads metadata only; payload added later with `select-file`.
 **Decision.** `MagnetMetadataProbe` starts `bt-metadata-only=true, bt-save-metadata=true`,
-`dir`=ReaDM cache; payload rows created only on explicit Start from cached bytes.
+`dir`=Gannet cache; payload rows created only on explicit Start from cached bytes.
 **Consequences.** No payload transfer before selection; probe identity keyed by normalized infohash;
 bare `.torrent` input skips probe (parsed locally, 4 MiB cap).
 **Evidence.** swarm: `5ac76ae2…torrent` (1,367 B) cached, **zero payload bytes** before Start.
@@ -40,7 +40,7 @@ never shell strings; no remote RPC; WS on the same loopback endpoint.
 ## ADR-005 — Session restore anchors to infohash with `--input-file` and `--pause=true`
 
 **Context.** Restart must resume the same logical job, same GID; never filename-matching.
-**Decision.** `%LOCALAPPDATA%\ReaDM\sessions\` + `--save-session` / `--save-session-interval=30`,
+**Decision.** `%LOCALAPPDATA%\Gannet\sessions\` + `--save-session` / `--save-session-interval=30`,
 `--pause=true`, `--input-file` when non-empty.
 **Evidence.** Engine-level: `SessionRestore_RestoresPausedJobWithSameGid` passes on the bundled binary.
 App-runtime restore: NOT RUN.
@@ -62,10 +62,10 @@ unselected placeholders deleted at completion, selected payload preserved.
 ## ADR-008 — rpc-save-upload-metadata gap (OPEN)
 
 **Context.** Bundled aria2 writes `<sha1>.torrent` next to payloads on `addTorrent` unless
-`rpc-save-upload-metadata=false`. ReaDM does **not** set it today.
+`rpc-save-upload-metadata=false`. Gannet does **not** set it today.
 **Decision (pending).** Set it `false` in the shared engine option set unless evidence shows
 a consumer of the files. Spec requires it (page 17).
-**Status.** Closed 2026-11-13 (TASK 0.11). `rpc-save-upload-metadata=false` applied per payload job; observed sidecar `2a64bbab…torrent` (1,481 B, SHA-1 of upload bytes) equals documented aria2 behavior. Session-restore design covers unset `--save-session` retention (ReaDM re-adds from `<journalPath>.torrent` sibling after verifying infohash). Suite 780/780.
+**Status.** Closed 2026-11-13 (TASK 0.11). `rpc-save-upload-metadata=false` applied per payload job; observed sidecar `2a64bbab…torrent` (1,481 B, SHA-1 of upload bytes) equals documented aria2 behavior. Session-restore design covers unset `--save-session` retention (Gannet re-adds from `<journalPath>.torrent` sibling after verifying infohash). Suite 780/780.
 
 ## ADR-009 — Piece-boundary bleed acknowledged, not hidden
 

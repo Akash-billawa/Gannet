@@ -32,28 +32,28 @@ TASK 0.30 — D-033 completed-torrent Redownload failure + D-034 duplicate diagn
 
 ## 4. Implementation details
 
-- `src/ReaDM.Shell/DownloadManager.cs`
+- `src/Gannet.Shell/DownloadManager.cs`
   - `RunMagnetRowAsync`: `var allowOverwrite = row.ForceOverwrite; if (allowOverwrite) row.ForceOverwrite = false;` → passes `allowOverwrite` into `RunSharedTorrentJobAsync`.
   - `TryReuseRestoredJobAsync`: `if (row.NeedsFreshProbe) return false;` — deliberate re-download never adopts the stale completed job; ordinary restore/resume paths unchanged.
   - `DescribeAria2JobError(JsonNode statusNode)` (new static): extracts aria2 `errorCode`/`errorMessage`; both status-`'error'`/`'removed'` termination sites now persist `$"Torrent job ended with status '{status}' (GID {gid}){detail}."`
   - `RunSharedTorrentJobAsync` and the direct `.torrent` site: duplicate (`PreflightTorrentDuplicate`) evaluated **before** `CheckFileSystem`.
   - `PreflightTorrentDuplicate`: `State is not Cancelled` (Error twins count as duplicates).
-- `src/ReaDM.Shell/FileInfoDialog.xaml.cs`
+- `src/Gannet.Shell/FileInfoDialog.xaml.cs`
   - `MagnetPreflightError()`: duplicate infohash check evaluated **before** `CheckFileSystem`; selection/save-dir/file-name gates stay ahead; message unchanged.
 
 ## 5. Exact source files changed
 
-`src/ReaDM.Shell/DownloadManager.cs`, `src/ReaDM.Shell/FileInfoDialog.xaml.cs` (+ engineering docs/evidence/handoff as listed).
+`src/Gannet.Shell/DownloadManager.cs`, `src/Gannet.Shell/FileInfoDialog.xaml.cs` (+ engineering docs/evidence/handoff as listed).
 
 ## 6. Tests added
 
-**None.** Shell (`DownloadManager` / `FileInfoDialog`) is not referenced by `ReaDM.Core.Tests`; regression evidence is the live battery + the unchanged 863-test suite. Flagged to ChatGPT as a build-structure decision, not something this task expanded into.
+**None.** Shell (`DownloadManager` / `FileInfoDialog`) is not referenced by `Gannet.Core.Tests`; regression evidence is the live battery + the unchanged 863-test suite. Flagged to ChatGPT as a build-structure decision, not something this task expanded into.
 
 ## 7. Live verification evidence
 
 - Leg A (same-session): Redownload → progress popover → completed in seconds; fresh `PayloadCompleteAtUtc` 10:48:23; payload SHA-256 == fixture.
 - Leg B (restored-session; the reported failing condition): graceful close → relaunch → Redownload → re-fetch → Completed; fresh `PayloadCompleteAtUtc` 10:51:22; payload SHA-256 == fixture.
-- Leg D (D-034): magnet vs Error twin → **"Duplicate torrent: CON.txt is already in the list (Error). ReaDM will not create a second payload."** summary + inline hint; Start/Later disabled (screenshot `D034-magnet-error-twin-diagnostic.png`); direct `.torrent` twin → row persists Error with "Duplicate torrent: the same infohash is already in the list as 'CON.txt' (Error)."; re-add attempts created zero payload bytes and nothing unrelated to the operator's deliberate actions.
+- Leg D (D-034): magnet vs Error twin → **"Duplicate torrent: CON.txt is already in the list (Error). Gannet will not create a second payload."** summary + inline hint; Start/Later disabled (screenshot `D034-magnet-error-twin-diagnostic.png`); direct `.torrent` twin → row persists Error with "Duplicate torrent: the same infohash is already in the list as 'CON.txt' (Error)."; re-add attempts created zero payload bytes and nothing unrelated to the operator's deliberate actions.
 - Profiles `ebeb2b9407ea0e924e90a51e0ddea6d8` (pre-fix repro evidence) and `244bee7eccddfa7d42e9fddc5c94ff04` (all verification).
 
 ## 8. PASS / FAIL / NOT TESTED for every criterion — see section 2 table.

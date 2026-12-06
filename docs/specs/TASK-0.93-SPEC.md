@@ -87,11 +87,11 @@ Journal attribution + existing Dash*Id/variant fields, no new schema field (B5 c
 NO true/rolling DVR: this is a one-shot HLS playlist snapshot capture — no rolling buffer, no playlist refresh/re-fetch loop, no EXT-X-ENDLIST handling in the shipped parser.
 Live DASH CANNOT: `DashManifest.cs:61-64` rejects `type="dynamic"`; no new parser path, no bypass.
 No new muxer/probe — reuses existing pipeline assembly/remuxing.
-Bounded by ReaDM run — if ReaDM closes, no post-close capture (settled OQ7).
+Bounded by Gannet run — if Gannet closes, no post-close capture (settled OQ7).
 Bounded by the finite segment snapshot — capture ends when that list is exhausted (NOT a stream-end signal).
 No mid-capture switching — pre-capture selection only.
 No automatic capture — user must explicitly invoke.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §3 — Gates and invariants
 G1 No new muxer/probe. Reuse existing pipeline remuxing.
 G2 No mid-recording switching. Pre-recording selection only.
@@ -168,7 +168,7 @@ R-93-46 Never claim C1 contribution — Dvr_NoC1ContributionClaim
 R-93-47 Never claim new schema fields — Dvr_NoNewSchemaFieldsClaim
 R-93-48 Never claim bypass of existing pipeline — Dvr_NoPipelineBypassClaim
 R-93-49 Never claim recording non-live streams — Dvr_NoNonLiveRecordingClaim
-R-93-50 Never claim recording after ReaDM closes — Dvr_NoPostCloseRecordingClaim
+R-93-50 Never claim recording after Gannet closes — Dvr_NoPostCloseRecordingClaim
 §6 — DeskPet DP matrix (20 DPs, per-DP tier + reason)
 UI where an affordance exists; API or REAL-ENGINE otherwise with a specific reason. "INJECTED" is a source, never a tier.
 DP 01 Record/Stop button displayed — UI — Affordance exists

@@ -13,7 +13,7 @@ Legend: (a) raw Observer/tellStatus key · (b) derived from snapshot · (c) prov
 | downloadSpeed | (a) | ObserverPollScheduler.cs:12; TorrentStateTransitionEngine.cs:13 | available |
 | uploadSpeed | (a) | ObserverPollScheduler.cs:12; TorrentStateTransitionEngine.cs:13 | available |
 | progressPercent | (b) | derived from snapshot completedLength/totalLength; analogous DownloadModels.cs:814-828; Unknown when totalLength=0 | derived |
-| ratio | (b) | RatioLedger.cs:44-57/79-105 + RatioCalculator.cs:10-14 (uploadLength/completedLength); ReaDM-computed; override 0→Unknown at completedLength=0 | derived (via RatioLedger) |
+| ratio | (b) | RatioLedger.cs:44-57/79-105 + RatioCalculator.cs:10-14 (uploadLength/completedLength); Gannet-computed; override 0→Unknown at completedLength=0 | derived (via RatioLedger) |
 | numSeeders | (a) | ObserverPollScheduler.cs:13; TorrentStateTransitionEngine.cs:14 | available |
 | numConnections | (a) | raw key `connections` — ObserverPollScheduler.cs:12; TorrentStateTransitionEngine.cs:13 | available (renamed fact) |
 | errorCode | (a) | **Yes, in the 14 narrow keys** — ObserverPollScheduler.cs:13; TorrentStateTransitionEngine.cs:14 (`int`, default 0), :84; read only at terminal/stall paths (DownloadManager.cs:2381,2404; TorrentStallClassifier.cs:17-30). "Only stopped/completed" is a §2.3 spec rule; F18 synthesizes Unknown while running (R-83-12). | available (presence semantics enforced by F18) |

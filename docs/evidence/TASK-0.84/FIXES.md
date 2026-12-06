@@ -8,7 +8,7 @@
 even when the resolved `-j` value came from a contributor. This made DP-10 (`binding == "watchdog.f25"`)
 and DP-14 (`binding == "user-explicit"`) fail their binding assertion despite correct values/read-backs.
 
-**Root cause.** `src/ReaDM.Core/Caps/CapResolver.cs` `ResolveRate` (rate caps) constructs
+**Root cause.** `src/Gannet.Core/Caps/CapResolver.cs` `ResolveRate` (rate caps) constructs
 `new EffectiveCapValue(final, binding, bindingSource)` (3 args), but `ResolveConcurrent` (`-j`) constructed
 `new EffectiveCapValue(final, binding)` (2 args), leaving the optional singular `BindingSource` at its
 default `""`. The plural `BindingSources` was populated in both; the singular attribution field — the one

@@ -2,7 +2,7 @@
 
 Date: 2026-11-15 - Executor: OpenCode - Status: implementation + live verification complete; awaiting Gemini re-acceptance. Release NOT GO.
 
-Restrictions honored: in-scope edits only. No production-profile launch (all audit launches used `--test-mode --test-profile` with verified sentinels); no Git operations; no installer rebuild; no production writes. All test launches targeted disposable profiles under `%TEMP%\ReaDM-TestRuns\`. Production spot-check: **13/17 byte-identical** vs the task-023 pinned baseline; 4 files (`downloads.json`, `downloads.json.bak`, `settings.json`, `capture-guard.log`) retain 2026-11-14 21:49-22:10 local mtimes (user-side app-launch pattern recorded since TASK 0.23; zero task markers in them); sentinels **NONE**; fixture infohashes **0 hits**; orphans 21064/28728/23384 **ALIVE and untouched**; installer untouched. Build **0 errors / 0 warnings**; suite **909/909** (Release net8.0).
+Restrictions honored: in-scope edits only. No production-profile launch (all audit launches used `--test-mode --test-profile` with verified sentinels); no Git operations; no installer rebuild; no production writes. All test launches targeted disposable profiles under `%TEMP%\Gannet-TestRuns\`. Production spot-check: **13/17 byte-identical** vs the task-023 pinned baseline; 4 files (`downloads.json`, `downloads.json.bak`, `settings.json`, `capture-guard.log`) retain 2026-11-14 21:49-22:10 local mtimes (user-side app-launch pattern recorded since TASK 0.23; zero task markers in them); sentinels **NONE**; fixture infohashes **0 hits**; orphans 21064/28728/23384 **ALIVE and untouched**; installer untouched. Build **0 errors / 0 warnings**; suite **909/909** (Release net8.0).
 
 Requirement (Gemini Architectural Roadmap): AT-12 full closure — live mode->option matrix, 0-byte payload, restart matrix — and D-031 Leg 1: 5-state restart matrix, multi-file swarm end-to-end, completion-outbox end-to-end verification; honest documentation of limits.
 
@@ -24,14 +24,14 @@ Requirement sources: spec page 22 (AT-12); D-031 (resume lifecycle); D-036..D-04
 
 ### Multi-file swarm end-to-end (TEST C) — PASS
 
-- `readm-test-multi.torrent` (infohash 5ac76ae286faea38, 4 files, 884,777 B) through the isolated Add URL flow: row -> Completed.
-- Member-1 payload `readm-payload-large.bin` 614,400 B on disk; **SHA-256 == seeder fixture**; 6x `PayloadComplete` outbox deliveries for that InfoHash recorded (`Status=2`, 1 attempt, empty LastError).
+- `gannet-test-multi.torrent` (infohash 5ac76ae286faea38, 4 files, 884,777 B) through the isolated Add URL flow: row -> Completed.
+- Member-1 payload `gannet-payload-large.bin` 614,400 B on disk; **SHA-256 == seeder fixture**; 6x `PayloadComplete` outbox deliveries for that InfoHash recorded (`Status=2`, 1 attempt, empty LastError).
 - Tracker log confirms real announces from the disposable instance (`2026-11-15 01:20:24 ...5bda1818... event=started`); multi-tier fallback observed through tier 3 (tiers 1/2 dead ports rejected first).
-- Swarm-root boundary-bleed (`readm-test-multi\readm-payload-medium.bin` at 8,192 B) confirmed to be the aria2 select-file=1 layout artifact, not ReaDM damage.
+- Swarm-root boundary-bleed (`gannet-test-multi\gannet-payload-medium.bin` at 8,192 B) confirmed to be the aria2 select-file=1 layout artifact, not Gannet damage.
 
 ### 0-byte fixture (TEST B) — PASS
 
-- `readm-at12-empty.torrent` (single-file 0-byte swarm) -> row Completed; file exists at target (0 B); `sha256 = e3b0c4…b855`; outbox 6/6 delivered; state persists across relaunches.
+- `gannet-at12-empty.torrent` (single-file 0-byte swarm) -> row Completed; file exists at target (0 B); `sha256 = e3b0c4…b855`; outbox 6/6 delivered; state persists across relaunches.
 
 ### 5-state restart matrix (TEST D, summary numbers)
 
@@ -39,8 +39,8 @@ Requirement sources: spec page 22 (AT-12); D-031 (resume lifecycle); D-036..D-04
 |---|---|---|
 | Completed ×3 | **YES** — restore without auto-start; engine empty at launch; rows persist state=3 | status line shows no recovery errors on the latest launch |
 | Paused (paused-in-flight seeding) | **YES** — paused seeding row restored as Paused; engine does NOT auto-resume it; `.aria2` control artefact preserved | row persists intent=UserPaused |
-| Error (`readm-ghost6-zeropieces`) | **YES** — restored as Error; engine does NOT re-attempt | row persists state=5, intent=Failed |
-| Queued (Add Later, `readm-at14-many-files.torrent`) | **Restores as Paused** (restore flattens non-terminal states; design), user can Resume; row never auto-starts | flagged in the report for reviewer judgment; not counted as auto-start violation |
+| Error (`gannet-ghost6-zeropieces`) | **YES** — restored as Error; engine does NOT re-attempt | row persists state=5, intent=Failed |
+| Queued (Add Later, `gannet-at14-many-files.torrent`) | **Restores as Paused** (restore flattens non-terminal states; design), user can Resume; row never auto-starts | flagged in the report for reviewer judgment; not counted as auto-start violation |
 | Running | **Not held at rest during this run** — loopback completes jobs in <1 s; the ForMinutes leg proved active jobs stop deterministically at the bound; resume-time behavior was exercised via a Redownload after restart | honest gap recorded; reviewer may ask for a mid-flight kill test in task 0.36 |
 
 ## 2. Code changes (suite: 909/909 green; build: 0 errors / 0 warnings)
@@ -63,10 +63,10 @@ Requirement sources: spec page 22 (AT-12); D-031 (resume lifecycle); D-036..D-04
 
 - **13/17 tracked files byte-identical** vs `task023-prod-baseline.json`.
 - 4 changed files (`downloads.json`, `downloads.json.bak`, `settings.json`, `capture-guard.log`) unchanged since 2026-11-14 21:49-22:10 local (user app-launch pattern; zero task markers).
-- Sentinel scan (`test-run.json`) recursive under `%LOCALAPPDATA%\ReaDM`: **NONE**.
+- Sentinel scan (`test-run.json`) recursive under `%LOCALAPPDATA%\Gannet`: **NONE**.
 - Fixture infohash scan (a9615f…, 5ac76a…, dd3e23…): **0 hits**.
 - Orphan aria2 pids **21064 / 28728 / 23384 ALIVE and untouched**; orphan engine-kill log shows only the 2026-11-15 reloads were killed (fresh kills only of verified-owned orphans - pid 22912 was ours, correctly reaped at 02:15:12).
-- Installer untouched. No Git operations. No production launches. Unbuilt ReaDM.Host.dll/exe untouched.
+- Installer untouched. No Git operations. No production launches. Unbuilt Gannet.Host.dll/exe untouched.
 
 ## 5. Honest incidents (recorded, not smoothed over)
 
@@ -81,6 +81,6 @@ Requirement sources: spec page 22 (AT-12); D-031 (resume lifecycle); D-036..D-04
 - Gemini is not yet signaled — this report and the completion report to Gemini are pending re-acceptance by the reviewer of record; AT-06 re-acceptance held off this task deliberately (no AT-06 re-litigation needed for 0.35).
 - D-031 is **not** PASS-GO: the restart-matrix deliverable's Running row was never held at rest (all loopback payloads completed inside the session while the app was open), the Queued row does not restore as Queued (restore flattens all non-terminal states to Paused — a design choice restored earlier without challenge), and the partial-resume leg cannot be proven without a mid-flight kill test (available in a follow-up).
 - AT-01 install leg NOT TESTED (no install action ever taken this task); AT-07/AT-12-spot/AT-13/AT-14 unverified; AT-11 still BLOCKED; AT-15 NOT RUN.
-- Release stays **NOT GO**. Suite 909/909 holds; ReaDM.Host.exe unmodified; installer untouched; orphan engine pids 21064/28728/23384 intentionally untouched (not this audit's to reap).
+- Release stays **NOT GO**. Suite 909/909 holds; Gannet.Host.exe unmodified; installer untouched; orphan engine pids 21064/28728/23384 intentionally untouched (not this audit's to reap).
 
 Evidence: `docs/engineering/evidence/task-0.35-2026-11-15/`.

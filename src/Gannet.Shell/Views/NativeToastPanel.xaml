@@ -1,0 +1,84 @@
+<Window x:Class="Gannet.Shell.Views.NativeToastPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Native Windows Toast Notifications"
+        AutomationProperties.AutomationId="NativeToastPanelDialog"
+        Width="620" Height="460" MinWidth="500" MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource DialogWindowStyle}">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="Native Windows Toast Notifications"
+                           Style="{DynamicResource DialogTitleTextStyle}"
+                           Margin="16,0,44,0" TextTrimming="CharacterEllipsis" />
+                <Button Style="{DynamicResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" Click="OnClose" ToolTip="Close"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Body -->
+            <Grid Grid.Row="1" Margin="16,4,16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Style="{DynamicResource GlassSectionCardStyle}" Padding="16" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="Native Windows Toast Notifications"
+                                   Style="{DynamicResource DialogSectionTitleStyle}" Margin="0,0,0,10" />
+                        <CheckBox x:Name="NativeToastEnableToggle"
+                                  AutomationProperties.AutomationId="NativeToastEnableToggle"
+                                  Content="Show native Windows notifications (opt-in)"
+                                  IsChecked="False" Checked="OnEnableChanged" Unchecked="OnEnableChanged" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Style="{DynamicResource GlassSectionCardStyle}" Padding="16">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock x:Name="NativeToastHonestLimits"
+                                       AutomationProperties.AutomationId="NativeToastHonestLimits"
+                                       Style="{DynamicResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       LineHeight="20" Margin="0,0,0,12" />
+                            <TextBlock x:Name="NativeToastExistingUINote"
+                                       AutomationProperties.AutomationId="NativeToastExistingUINote"
+                                       Style="{DynamicResource DialogHelperTextStyle}"
+                                       LineHeight="20"
+                                       Text="This is an opt-in layer. When off, no native OS API is touched and the in-app toast path is unchanged. When on, native toasts appear in addition to (never instead of) the existing in-app notifications. All new state is confined to the active test/profile root. Existing panel identifiers and AutomationIds are not rebound (AT-13)." />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <Button x:Name="NativeToastCloseButton"
+                        AutomationProperties.AutomationId="NativeToastCloseButton"
+                        Content="Close" Click="OnClose" IsCancel="True" HorizontalAlignment="Right"
+                        MinWidth="100" Style="{DynamicResource DialogPrimaryButtonStyle}" />
+            </Border>
+        </Grid>
+    </Border>
+</Window>

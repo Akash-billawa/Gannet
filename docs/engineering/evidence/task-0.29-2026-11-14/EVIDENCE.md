@@ -4,10 +4,10 @@ Date: 2026-11-14 — Executor: OpenCode — Status: complete; control returned t
 
 Restrictions honored: **no source files changed**; no installer rebuild; no Git operations; production profile untouched (both disposable sessions launched with `--test-mode --test-profile`; argvector verified). Working tree preserved (102 pre-existing entries). Disposable profiles only:
 
-- PHASE 1 (settings): disposable profiles created in this task's audit runs (`7af7af8f099b34229453b80f0d31c1e6`, `62216748b8dbf57494a0fc0abd277734`) and the PHASE 3–5 profile `87e77222a0406a0b90cdd41c37e95ee3` (harness `readm-task-0.29-at06`).
+- PHASE 1 (settings): disposable profiles created in this task's audit runs (`7af7af8f099b34229453b80f0d31c1e6`, `62216748b8dbf57494a0fc0abd277734`) and the PHASE 3–5 profile `87e77222a0406a0b90cdd41c37e95ee3` (harness `gannet-task-0.29-at06`).
 - PHASE 3–5 (duplicate matrix): `87e77222a0406a0b90cdd41c37e95ee3`.
 
-Services used (loopback only, synthetic fixtures): public tracker `127.0.0.1:18999`; public seeder `publish_out\aria2c.exe` for fixture `readm-test-single.torrent` (infohash `a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781`); private auth tracker `127.0.0.1:18904` (passkey `SYNTHETIC-PASSKEY-D030-query-test`); private seeder for `readm-d024-contxt.torrent` (infohash `e5e8402e541383c74dfcc7400e571b4538311e9b`); HTTP fixture `127.0.0.1:18908` serving `.torrent` files. A `%TEMP%`-side copy of the public fixture exists precisely so the tracker passes and the synthetic payload never leaves loopback.
+Services used (loopback only, synthetic fixtures): public tracker `127.0.0.1:18999`; public seeder `publish_out\aria2c.exe` for fixture `gannet-test-single.torrent` (infohash `a9615fdcb8c1e8d9d4e6927f17ed0ca8ebc06781`); private auth tracker `127.0.0.1:18904` (passkey `SYNTHETIC-PASSKEY-D030-query-test`); private seeder for `gannet-d024-contxt.torrent` (infohash `e5e8402e541383c74dfcc7400e571b4538311e9b`); HTTP fixture `127.0.0.1:18908` serving `.torrent` files. A `%TEMP%`-side copy of the public fixture exists precisely so the tracker passes and the synthetic payload never leaves loopback.
 
 ---
 
@@ -36,14 +36,14 @@ Restore-defaults leg remains PASS (TASK 0.28; re-verified; `SeedGoal` round-trip
 ### Authoritative AT-06 text (PDF page 22)
 
 > **AT-06 Duplicate infohash is detected across all states**
-> Run: Add the same infohash when an existing row is queued, active, paused, completed, and failed. Repeat after restarting ReaDM.
-> Pass: ReaDM identifies the duplicate independent of state and shows the existing row and its status. It offers the documented actions (Open folder, Add trackers where permitted, or Download again) without creating an accidental second job. A deliberate re-download requires an explicit action.
+> Run: Add the same infohash when an existing row is queued, active, paused, completed, and failed. Repeat after restarting Gannet.
+> Pass: Gannet identifies the duplicate independent of state and shows the existing row and its status. It offers the documented actions (Open folder, Add trackers where permitted, or Download again) without creating an accidental second job. A deliberate re-download requires an explicit action.
 
 ### Reconnaissance summary (no source changes)
 
 | Surface | Behavior |
 |---|---|
-| Magnet dialog duplicate check (`FileInfoDialog.MagnetPreflightError`) | Same `TorrentInfoHash` excluding only `Cancelled` rows → Start and "Add Later" disabled; inline red diagnostic + summary/tooltip/hint set to `Duplicate torrent: <name> is already in the list (<State>). ReaDM will not create a second payload.` |
+| Magnet dialog duplicate check (`FileInfoDialog.MagnetPreflightError`) | Same `TorrentInfoHash` excluding only `Cancelled` rows → Start and "Add Later" disabled; inline red diagnostic + summary/tooltip/hint set to `Duplicate torrent: <name> is already in the list (<State>). Gannet will not create a second payload.` |
 | Manager submit-time guard (`DownloadManager.PreflightTorrentDuplicate`) | Same rule excluding `Cancelled`+`Error` → the new row is terminated `Error` with the diagnostic; defence-in-depth |
 | URL-level duplicates for HTTP (`FindDuplicateLinks`) | Separate concern; not AT-06 |
 | Restart persistence | `DownloadStore.Load()` reads persisted rows on every dialog open — the duplicate block works after restart with no in-memory assumptions (verified live) |
@@ -52,13 +52,13 @@ Restore-defaults leg remains PASS (TASK 0.28; re-verified; `SeedGoal` round-trip
 
 ### Live test matrix (profile `87e77222a0406a0b90cdd41c37e95ee3`)
 
-**State bootstrap:** public fixture `readm-test-single` (magnet tracked to `127.0.0.1:18999`, payload `readm-payload-large.bin`, 614400 B) used to create/walk one row through **Queued → Running/Active → Paused → Completed**. The reserved-name private fixture `readm-d024-contxt` (infohash `e5e8402e…`) was used to create a genuine **Error** row (state 5) via the direct `.torrent` payload path, diagnostic `The selected path component 'CON.txt' uses a reserved Windows name.`, persisted in `downloads.json`; payload never created on disk; nothing written to disk (verified).
+**State bootstrap:** public fixture `gannet-test-single` (magnet tracked to `127.0.0.1:18999`, payload `gannet-payload-large.bin`, 614400 B) used to create/walk one row through **Queued → Running/Active → Paused → Completed**. The reserved-name private fixture `gannet-d024-contxt` (infohash `e5e8402e…`) was used to create a genuine **Error** row (state 5) via the direct `.torrent` payload path, diagnostic `The selected path component 'CON.txt' uses a reserved Windows name.`, persisted in `downloads.json`; payload never created on disk; nothing written to disk (verified).
 
 **Payload integrity evidence (TEST D):** after full completion, payload SHA-256 `E0749AC908CDEB9A6CFB870DF47981342A518B2AADD82042584E0156190211F7` == fixture SHA-256.
 
 | Leg | Result | Evidence |
 |---|---|---|
-| TEST A — Queued duplicate | **PASS** | Screenshot; dialog blocks Start/Add Later; message `Duplicate torrent: readm-payload-large.bin is already in the list (Queued). ReaDM will not create a second payload.`; persisted rows count stayed 1 after the rejected add |
+| TEST A — Queued duplicate | **PASS** | Screenshot; dialog blocks Start/Add Later; message `Duplicate torrent: gannet-payload-large.bin is already in the list (Queued). Gannet will not create a second payload.`; persisted rows count stayed 1 after the rejected add |
 | TEST B — Active (Running) duplicate | **PASS** | Seeder killed before start → row stays Running at 0%; duplicate add → `(Running)`; original job continues unaffected (state 1, row count 1) |
 | TEST C — Paused duplicate | **PASS** | Row paused (state 2) → duplicate add → `(Paused)`; Start/Later disabled |
 | TEST D — Completed duplicate | **PASS** | Row completed (state 3; `PayloadCompleteAtUtc` recorded) → duplicate add → `(Completed)`; payload hash verified `E0749…`==fixture |
@@ -85,7 +85,7 @@ Restore-defaults leg remains PASS (TASK 0.28; re-verified; `SeedGoal` round-trip
 
 One new defect (not a pre-existing pattern) is preserved and isolated:
 
-- **D-033 — Redownload (explicit deliberate re-download) breaks on a completed magnet row.** Reproducer: `87e77222a0406a0b90cdd41c37e95ee3` (`readm-test-single`, completed state) → row menu "Redownload" → engine job GID `1369818f15af9766` → aria2 status `error` → row persisted as `Error` with message `Torrent job ended with status 'error' (GID 1369818f15af9766).` Payload file on disk intact (`SHA-256 E0749AC908…`); no bytes rewritten. Diagnostics: journal discarded + fresh cycle + ForceOverwrite + jumpFront enqueue — the failure occurs between submission and peer/payload delivery (no peers, no descriptor reuse, no engine logs from the child captured to the test profile). No fix applied; see DEFECT-REGISTER.md; control returned to ChatGPT for disposition.
+- **D-033 — Redownload (explicit deliberate re-download) breaks on a completed magnet row.** Reproducer: `87e77222a0406a0b90cdd41c37e95ee3` (`gannet-test-single`, completed state) → row menu "Redownload" → engine job GID `1369818f15af9766` → aria2 status `error` → row persisted as `Error` with message `Torrent job ended with status 'error' (GID 1369818f15af9766).` Payload file on disk intact (`SHA-256 E0749AC908…`); no bytes rewritten. Diagnostics: journal discarded + fresh cycle + ForceOverwrite + jumpFront enqueue — the failure occurs between submission and peer/payload delivery (no peers, no descriptor reuse, no engine logs from the child captured to the test profile). No fix applied; see DEFECT-REGISTER.md; control returned to ChatGPT for disposition.
 - Secondary shadowing finding: in the magnet dialog, a member-name FileSystem preflight failure (e.g. reserved `CON.txt`) runs **before** the duplicate check and masks it — the duplicate reason is not surfaced even though a persisted Error row shares the infohash. Recorded for the register with the TEST-E screenshots. Not fixed.
 
 Both items go to ChatGPT for disposition; no source changes were made.
@@ -97,7 +97,7 @@ Both items go to ChatGPT for disposition; no source changes were made.
 - Release build: **0 errors** (Release).
 - Full suite: **863/863** (Passed!, 0 failed, ~59 s, net8.0 Release).
 - Focused regressions (D-026 recovery · D-031 control-file markers/piece verification · D-032 cached artifact · golden maps · completion outbox · completion decision): **38/38** PASS.
-- Production integrity: **17/17 tracked files byte-identical** to the pinned task023 baseline; recursive sentinel scan: **NONE**; test-fixture infohashes (`dd3e2370…`, `a9615fdc…`, `e5e8402e…`) in production: **NONE**. Production `%LOCALAPPDATA%\ReaDM` was never written by this task (both disposable instances used `--test-mode --test-profile`).
+- Production integrity: **17/17 tracked files byte-identical** to the pinned task023 baseline; recursive sentinel scan: **NONE**; test-fixture infohashes (`dd3e2370…`, `a9615fdc…`, `e5e8402e…`) in production: **NONE**. Production `%LOCALAPPDATA%\Gannet` was never written by this task (both disposable instances used `--test-mode --test-profile`).
 - Working tree: 102 pre-existing entries preserved (no resets/cleaned/additions of source). Only docs/evidence/handoff files were added under `docs/engineering/`.
 - No Git operations. No installer rebuilt. No production-profile modification.
 
@@ -116,7 +116,7 @@ None of these are concluded by this task:
 3. Exact AT-06 execution sequence — fresh disposable profile → start seeder/tracker/fixture HTTP → walk one row through Queued/Running/Paused/Completed via Add Later / Start / Pause / Resume; kill seeder for Active; kills/restore for restart legs; Error row produced via direct `.torrent` reserved-name payload (state 5, diagnostic, infohash); post-restart re-adds; action tests G/H/I.
 4. Result for every criterion — see the table: A PASS, B PASS, C PASS, D PASS, E NOT TESTED, F PASS, G PASS, H NOT IMPLEMENTED, I FAIL (D-033).
 5. Screenshots and evidence — `docs/engineering/evidence/task-0.29-2026-11-14/` (list at the end of this document).
-6. Payload integrity/hash results — Completed payload SHA-256 `E0749AC908CDEB9A6CFB870DF47981342A518B2AADD82042584E0156190211F7` == `payload-src\readm-payload-large.bin` fixture; Error-path payload `CON.txt` never created (preflight refused before job creation).
+6. Payload integrity/hash results — Completed payload SHA-256 `E0749AC908CDEB9A6CFB870DF47981342A518B2AADD82042584E0156190211F7` == `payload-src\gannet-payload-large.bin` fixture; Error-path payload `CON.txt` never created (preflight refused before job creation).
 7. State transition evidence — downloads.json snapshots taken per leg (Queued=6 → Running=1 → Paused=2 → Completed=3; Error=5 for reserved-name fixture; across restart both terminal rows persisted with diagnostics; PayloadCompleteAtUtc present for Completed).
 8. Restart results for every state — persistence verified for Completed and Error rows; duplicate blocking re-verified post-restart; Queued/Running/Paused were walked within one session and are state-name-parametric in the same gate.
 9. Open folder action results — **PASS** (explorer opened destination folder).

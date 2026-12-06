@@ -10,9 +10,9 @@ Infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`. Payload fixture SHA-256
 
 | Profile | Format | Parent harness | Result |
 |---|---|---|---|
-| `132e3807bf1d762727811bcbe7ca02bc` | query-embedded | `readm-task-0.17-d030-query` | payload hash match; announce accepted; **749 watcher samples, 0 canary sightings**; session file MISSING-to-empty only; graceful shutdown: 0-byte session |
-| `89065b591cbd1aec29ed4b7051b7f98c` | path-embedded | `readm-task-0.17-d030-path` | identical result; announce accepted; **749 samples, 0 sightings** |
-| `8ffd510bd691d36fc08bbaa00e29c981` | path-embedded hard-kill | `readm-task-0.17-d030-kill` | probe announced `event=started` at 00:46:48; app force-killed mid-resolution; after kill: **no session file, no pid residue, canary scan NONE**; metadata cache `.torrent` already `readm-descriptor-v1:`-protected, no canary; restart OK |
+| `132e3807bf1d762727811bcbe7ca02bc` | query-embedded | `gannet-task-0.17-d030-query` | payload hash match; announce accepted; **749 watcher samples, 0 canary sightings**; session file MISSING-to-empty only; graceful shutdown: 0-byte session |
+| `89065b591cbd1aec29ed4b7051b7f98c` | path-embedded | `gannet-task-0.17-d030-path` | identical result; announce accepted; **749 samples, 0 sightings** |
+| `8ffd510bd691d36fc08bbaa00e29c981` | path-embedded hard-kill | `gannet-task-0.17-d030-kill` | probe announced `event=started` at 00:46:48; app force-killed mid-resolution; after kill: **no session file, no pid residue, canary scan NONE**; metadata cache `.torrent` already `gannet-descriptor-v1:`-protected, no canary; restart OK |
 
 ## What was measured, and how
 
@@ -22,13 +22,13 @@ Infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`. Payload fixture SHA-256
   empty-file hash `e3b0c442…`. `canary_sightings`: **NONE in both profiles.**
 - Full-profile raw-byte canary scans (all three profiles, before and after
   close): **NONE**. Percent-encoded forms included in the scan.
-- Metadata cache descriptors: `readm-descriptor-v1:` marker, no canary
+- Metadata cache descriptors: `gannet-descriptor-v1:` marker, no canary
   (checked byte-level).
 - Downloads: 65,536 B, SHA-256 match in both cycles. Announce accepted by the
   passkey-requiring loopback tracker (zero 403 refusals).
 - Hard-kill: no session file existed at any point after the kill; no plaintext
   canary anywhere in the profile.
-- Production `%LOCALAPPDATA%\ReaDM`: all 17 tracked files byte-identical to
+- Production `%LOCALAPPDATA%\Gannet`: all 17 tracked files byte-identical to
   the task-start baseline after everything.
 
 ## Key empirical findings (bundled aria2 1.37, 2026-11-14)

@@ -16,7 +16,7 @@ Date: 2026-11-17 - Executor: OpenCode - Status: COMPLETE. Build 0/0, suite 1191/
 ## Live evidence (disposable --test-mode)
 - TEST A: prompt visible + F1 hidden on Seeder; Keep off hides prompt with F1 hidden; Turn on checks the queue-slot switch and immediately lights F1 (with a running engine baseline). 3 screenshots.
 - TEST B: UI saved 0.5 minutes; new loopback job reported live `seed-time=0.5`, `seed-ratio=0.0`; pre-existing job unchanged (0 / 1.0). RPC transcript + JSON + settings capture.
-- TEST C: app + fixtures stopped, manual disposable profile and staging dir removed, production 13 rows intact, orphans ALIVE. 48 suite-generated profiles under `%TEMP%\ReaDM-TestRuns\` left untouched (not the manual profile).
+- TEST C: app + fixtures stopped, manual disposable profile and staging dir removed, production 13 rows intact, orphans ALIVE. 48 suite-generated profiles under `%TEMP%\Gannet-TestRuns\` left untouched (not the manual profile).
 
 ## Notes
 - aria2 JSON-RPC with --rpc-secret needs `params:["token:<secret>", ...]`; bare secret is 400 Unauthorized by design.

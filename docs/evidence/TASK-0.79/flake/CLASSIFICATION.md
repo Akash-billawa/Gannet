@@ -5,14 +5,14 @@ Captured 2026-11-19 per owner acceptance. Artifacts:
 - `capability-probe-fail.console.txt` — console output of the same run.
 
 ## Failing unit (exact)
-`ReaDM.Core.Tests.Aria2CapabilityProbeTests.ProbeOrLoadCached_RoundTripsAndInvalidatesOnBinaryChange`
+`Gannet.Core.Tests.Aria2CapabilityProbeTests.ProbeOrLoadCached_RoundTripsAndInvalidatesOnBinaryChange`
 
 ```
 System.IO.IOException : The process cannot access the file
-'C:\Users\Akash\AppData\Local\Temp\readm-probe-test-<guid>\aria2c-probe.exe'
+'C:\Users\Akash\AppData\Local\Temp\gannet-probe-test-<guid>\aria2c-probe.exe'
 because it is being used by another process.
    at System.IO.File.WriteAllBytes(...)
-   at ReaDM.Core.Tests.Aria2CapabilityProbeTests.ProbeOrLoadCached_RoundTripsAndInvalidatesOnBinaryChange()
+   at Gannet.Core.Tests.Aria2CapabilityProbeTests.ProbeOrLoadCached_RoundTripsAndInvalidatesOnBinaryChange()
       in ...\Aria2CapabilityProbeTests.cs:line 190
 ```
 

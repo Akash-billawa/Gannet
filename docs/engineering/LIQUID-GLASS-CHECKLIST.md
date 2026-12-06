@@ -1,6 +1,6 @@
 # Liquid Glass — Ultra-Premium UI Refresh — Completion Checklist
 
-Scope: every window, dialog, popup, panel and shared control in `ReaDM.Shell`.
+Scope: every window, dialog, popup, panel and shared control in `Gannet.Shell`.
 
 Design contract applied to every surface:
 
@@ -128,5 +128,5 @@ Evidence: `docs/evidence/liquid-glass/` (dark shell, light shell, Settings, Appe
 ### Verification notes
 
 - The UI audit script `tools/verify-downloads-ui.ps1` passed every layout and control-presence assertion. Three data-dependent assertions fail against the current profile because the live store has no failed rows, so "All" cannot show mixed states and the search fixture has no second matching file; these are fixture conditions, not layout regressions.
-- The full solution initially failed to compile in the uncommitted `ReaDM.Core/Caps` work (injectable-clock null-coalescing, a relational pattern on `DateTimeOffset`, an `IEnumerable<int>` to `IEnumerable<long>` conversion, and a missing `ReaDM.Core.Caps` using in `ProfileSwitcher`). Four minimal compile fixes were applied so both configurations could be verified.
+- The full solution initially failed to compile in the uncommitted `Gannet.Core/Caps` work (injectable-clock null-coalescing, a relational pattern on `DateTimeOffset`, an `IEnumerable<int>` to `IEnumerable<long>` conversion, and a missing `Gannet.Core.Caps` using in `ProfileSwitcher`). Four minimal compile fixes were applied so both configurations could be verified.
 - The `ui-skills` routing skill was loaded, but no MCP UI plugin or npm-based UI toolchain is installed in this environment (`npx` unavailable), so verification relied on direct WPF build + live window capture.

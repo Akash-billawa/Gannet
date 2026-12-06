@@ -20,7 +20,7 @@ Full table with anchors and full 64-hex SHA256 in `binding-table.md`; full hashe
 | **B2** | **Detection path (load-bearing)** | **OPTION (b) VALIDATED** — all five stall inputs (`status`, `completedLength`, `downloadSpeed`, `connections`, `numSeeders`) are Observer narrow keys (`ObserverPollScheduler.cs:10-15`); announce success/failure and tracker-error count are **absent** (`errorCode`/`errorMessage` are generic download errors). Precise detection needs F16 log-tap (privacy-gated), not shipped |
 | B3 | Stall signals at cadence | GO — narrow keys only, no new RPC |
 | **B4** | **PEX/LSD keys** | **GLOBAL ADD_ONLY, no per-torrent slot** (AD-88-01) — real keys `enable-peer-exchange` / `bt-enable-lpd`; advisory/Doctor only |
-| **B5** | **Tracker substitution** | **RESTART_RESUME + ADDITIVE** (AD-88-02) — append ReaDM fallback list, never remove embedded URIs |
+| **B5** | **Tracker substitution** | **RESTART_RESUME + ADDITIVE** (AD-88-02) — append Gannet fallback list, never remove embedded URIs |
 | B6 | DHT visibility | **CANNOT** — documentation-derived + live-probe, not repo-anchored |
 | B7 | isPrivate source | GO after AD-88-04 — metadata-derived F2-local tri-state; Unknown fails safe |
 | B8 | Gate API | GO — cool-down 300 s, cap 6, flap guard, private→AskFirst |
@@ -41,7 +41,7 @@ Conflict rule honored: five CRs raised before code, all adjudicated before imple
 
 ## §5 pins (56 rows; wired / view-model-only / unit column)
 
-Abbreviations: **U** = `src/ReaDM.Core.Tests/SwarmRecovery/Task088SwarmRecoveryTests.cs`; **I** = `src/ReaDM.Core.Tests/SwarmRecovery/Task088IntegrationTests.cs`. Column per §5: `unit` / `view-model-only` / `wired-production`. Full manifest also at `build/pin-manifest.md`. Integration set exactly {09,13,17,23,24,25,28,29,31,32,36,37,38,55}.
+Abbreviations: **U** = `src/Gannet.Core.Tests/SwarmRecovery/Task088SwarmRecoveryTests.cs`; **I** = `src/Gannet.Core.Tests/SwarmRecovery/Task088IntegrationTests.cs`. Column per §5: `unit` / `view-model-only` / `wired-production`. Full manifest also at `build/pin-manifest.md`. Integration set exactly {09,13,17,23,24,25,28,29,31,32,36,37,38,55}.
 
 | ID | Pin (SHALL) | Anchor | Column | Result | Break ⇒ pin fails |
 |---|---|---|---|---|---|
@@ -133,7 +133,7 @@ Redaction: 6 explicit pattern families (P1 passkey, P2 rpc-secret/api-key/auth-k
 
 ## Environment
 
-Windows-only scope (upstream R5). UI observations: DeskPet foreground, disposable profile `%TEMP%\ReaDM-TestRuns\327208dfd95c4f609b2b2c6de8a1cf14`, app launched from alternate build output to avoid file locks (disclosed; no different composition); a user-owned production ReaDM process was present and NOT touched. Bundled aria2 1.37.0. Hashes of anchored files in `build/binding-hashes.txt`.
+Windows-only scope (upstream R5). UI observations: DeskPet foreground, disposable profile `%TEMP%\Gannet-TestRuns\327208dfd95c4f609b2b2c6de8a1cf14`, app launched from alternate build output to avoid file locks (disclosed; no different composition); a user-owned production Gannet process was present and NOT touched. Bundled aria2 1.37.0. Hashes of anchored files in `build/binding-hashes.txt`.
 
 ## G1–G15 attestation
 

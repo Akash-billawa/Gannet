@@ -6,7 +6,7 @@ Date: 2026-11-17 - Status: **COMPLETE** (build 0/0; suite 1269 Core + 4 Installe
 - **R1**: `TorrentSharedVocabulary.cs` (14-value `TorrentHoldReason` adding Scan=9/GateCooldown=13, `TorrentOperationalPosture` with Parked/NeedsAttention, `TorrentLifecycleState`, `TorrentQueueLane`, `TorrentAutonomyLevel`, `TorrentVocabulary`, `TorrentQuotaPolicy`); `TorrentPostureClassifier.cs` (pure Classify); `TorrentLaneManager.cs` (HoldLane/ReleaseLane); `TorrentActionGatePolicy.cs` (4-level autonomy, private->AskFirst, 300 s cooldown, cap 6, flap guard 3/600 s, CanDeletePayloadFiles=false).
 - **R2**: `TorrentBuildOrder.Phases` (7 phases) + `SPEC-25-P0-FOUNDATION.md` (25-feature map, 7-phase order, 12-step VPN recovery with forcePauseAll rationale, settled OQs, Gate invariants).
 - **R3**: `TorrentObserverContract` (1500/5000 ms polling, 6 live per-torrent options, live globals, stops-engine-on-exit).
-- **aria2c build-output fix**: `ReaDM.Shell.csproj` conditionally stages aria2c/yt-dlp/ffmpeg from `publish_out` into bin output - locally-built Shell always has the engine.
+- **aria2c build-output fix**: `Gannet.Shell.csproj` conditionally stages aria2c/yt-dlp/ffmpeg from `publish_out` into bin output - locally-built Shell always has the engine.
 - 41 new unit pins (`TorrentSharedFoundationTests.cs` 31 + `TorrentSharedVocabularyAndGateTests.cs` 10).
 - R5/R6/R7: `TorrentObserverSizingBudget` (1500/5000 ms, 64 KiB/torrent/day, 50 MiB DB, thin 7 d / retain 30 d, exact 6-option whitelist); Windows-only v1 scope + 14-parameter tuning table in SPEC doc Part 8; both authoritative PDFs found on disk in Downloads (earlier "not on disk" note corrected).
 
@@ -17,7 +17,7 @@ Fresh profile `b2c3d4e5f6a70819203b4c5d6e7f8090`, loopback .torrent fixture (127
 Disposable app closed gracefully (pid 23880), its engine (28436) and one leftover probe (20664) stopped; pre-existing production engine pid 7780 NEVER touched; fixture server stopped; production downloads.json = 13 rows, zero task-0.71 sentinel; no Git operations.
 
 ## Open / notes
-- `ReaDM_Specification_Review_Report.pdf` is not on disk (uploaded to Gemini only); R1/R2/R3 wording read from Gemini's response via DeskPet UIA. 25-feature map derived from the on-disk 27-page upgraded spec PDF (Part 2 of SPEC doc, by section name).
+- `Gannet_Specification_Review_Report.pdf` is not on disk (uploaded to Gemini only); R1/R2/R3 wording read from Gemini's response via DeskPet UIA. 25-feature map derived from the on-disk 27-page upgraded spec PDF (Part 2 of SPEC doc, by section name).
 - No existing feature behavior changed; the shared foundation is the substrate for future F23-F25.
 
 ## Evidence

@@ -17,7 +17,7 @@ Spec v1.1 SHA `4C926A905B047C75592BDF5F138736EF2F60F869C3E99F06F6A9E6CC46743515`
 | B11 | PRODUCTION COMPOSITION ROOT (GOV-83-03) | `SettingsService.cs` (SHA `544E75D2…5BC9`) ctor host instantiations + new `GrabberUiHost`; `MainWindow` subscription to `GrabberCrawlRequested`; shipped `GrabberCrawler.CrawlAsync` + `AddDownloadAsync` | Host instantiated in shipped composition root; UI publishes; engine driven at runtime. Constructor/test usage alone NOT a pass — DP-07 proves at runtime. | **PASS at source; DP-07 runtime pending** |
 | B12 | C1 no contributor | New Core/Shell files: no `ICapContributor`, no `GlobalApplier`, no caps registration | UI integration only. | **PASS** |
 | B13 | Atomic versioned store + JournalRedactor | New `GrabberUiStore.cs` (mirrors `DvrStore.cs`); `JournalRedactor.cs` | Reused pattern. | **PASS** |
-| B14 | Linter classes F10 | `src/ReaDM.Core/Linter/{LinterDomain,LinterRegistry,LinterRules}.cs` | F10 present; no new class. | **PASS** |
+| B14 | Linter classes F10 | `src/Gannet.Core/Linter/{LinterDomain,LinterRegistry,LinterRules}.cs` | F10 present; no new class. | **PASS** |
 | B15 | TorrentBuildOrder.Phases | `TorrentSharedVocabulary.cs:126-130` (7 phases) | Present; UI integration adds no phase. | **PASS (NOTE: no new phase)** |
 | B16 | AT-01 golden-map + exact hint; AT-13 | Standing invariants; new UI uses new AutomationIds only, no rebind (`MenuSiteGrabber` untouched) | Pins R-94-37/42/43 assert verbatim. | **PASS (pins pending)** |
 | B17 | Test harness / baseline | TRX `TASK-093-core.trx` = **2717/2717**, installer **4/4** | Baseline confirmed (2717 = 2609 + 49 Task093 methods + 59 pre-existing owner tests — carried, not deleted). Post-0.94 expected 2717 + 49 Task094 methods = 2766. | **PASS** |

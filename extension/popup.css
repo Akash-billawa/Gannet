@@ -14,10 +14,36 @@
   --amber-bg: rgba(231, 180, 92, 0.16);
   --crimson: #f17a82;
   --crimson-bg: rgba(241, 122, 130, 0.15);
-  --btn-primary-bg: #eef2f6;
-  --btn-primary-fg: #090b0f;
   --btn-sec-bg: rgba(255, 255, 255, 0.08);
   --btn-sec-hover: rgba(255, 255, 255, 0.14);
+  --pill-bg: rgba(255, 255, 255, 0.07);
+  --switch-track: rgba(255, 255, 255, 0.12);
+  --switch-thumb-on: #090b0f;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg-canvas: #f5f6f8;
+    --bg-card: rgba(255, 255, 255, 0.86);
+    --bg-card-hover: rgba(255, 255, 255, 0.98);
+    --border-hairline: rgba(15, 23, 42, 0.1);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --text-primary: #0d0f13;
+    --text-secondary: #525b67;
+    --text-muted: #6b7480;
+    --emerald: #0f8b64;
+    --emerald-bg: rgba(15, 139, 100, 0.12);
+    --amber: #8a5a00;
+    --amber-bg: rgba(138, 90, 0, 0.12);
+    --crimson: #c42131;
+    --crimson-bg: rgba(196, 33, 49, 0.12);
+    --btn-sec-bg: rgba(15, 23, 42, 0.06);
+    --btn-sec-hover: rgba(15, 23, 42, 0.11);
+    --pill-bg: rgba(15, 23, 42, 0.07);
+    --switch-track: rgba(15, 23, 42, 0.16);
+    --switch-thumb-on: #ffffff;
+  }
 }
 
 * {
@@ -82,7 +108,7 @@ body {
 .version-pill {
   font-size: 10.5px;
   color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--pill-bg);
   border: 1px solid var(--border-hairline);
   border-radius: 999px;
   padding: 0 6px;
@@ -136,8 +162,7 @@ body {
   gap: 10px;
 }
 
-.capture-copy,
-.tab-copy {
+.capture-copy {
   min-width: 0;
   flex: 1;
 }
@@ -151,8 +176,7 @@ body {
   gap: 6px;
 }
 
-.muted-text,
-.tab-host {
+.muted-text {
   font-size: 11px;
   color: var(--text-secondary);
   margin-top: 2px;
@@ -178,15 +202,6 @@ body {
 
 .btn-sm {
   padding: 5px 10px;
-}
-
-.btn-primary {
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: #ffffff;
 }
 
 .btn-secondary {
@@ -217,7 +232,7 @@ body {
   height: 20px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--switch-track);
   padding: 2px;
   cursor: pointer;
   flex-shrink: 0;
@@ -235,7 +250,7 @@ body {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #090b0f;
+  background: var(--switch-thumb-on);
   transform: translateX(0);
   transition: transform 150ms ease, background 150ms ease;
 }
@@ -246,28 +261,6 @@ body {
 
 .switch[aria-checked="true"] .switch-thumb {
   transform: translateX(16px);
-}
-
-.media-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.count-pill {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
-  padding: 0 6px;
-}
-
-.media-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .link-btn {
@@ -292,73 +285,6 @@ body {
 
 .link-amber {
   color: var(--amber);
-}
-
-.media-list {
-  list-style: none;
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 210px;
-  overflow-y: auto;
-}
-
-.media-list:empty {
-  display: none;
-}
-
-.media-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.media-item:hover {
-  background: var(--bg-card-hover);
-}
-
-.media-info {
-  min-width: 0;
-  flex: 1;
-}
-
-.media-name {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.media-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-  font-size: 10.5px;
-  color: var(--text-muted);
-}
-
-.media-tag {
-  text-transform: uppercase;
-  font-weight: 600;
-  color: var(--emerald);
-  background: var(--emerald-bg);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-
-.media-empty {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 .feedback {

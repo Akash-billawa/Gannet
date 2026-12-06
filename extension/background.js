@@ -1,7 +1,7 @@
-// ReaDM connector (MV3 service worker) - adds a context-menu entry on links,
+// Gannet connector (MV3 service worker) - adds a context-menu entry on links,
 // a toolbar action for the current page, and the media-panel bridge. All
-// captures travel to the ReaDM native messaging host, which hands them to the
-// running ReaDM shell over its SID-scoped ReaDM.Capture pipe.
+// captures travel to the Gannet native messaging host, which hands them to the
+// running Gannet shell over its SID-scoped Gannet.Capture pipe.
 //
 // Stream detection: the panel cannot see MSE traffic from page JS, so the
 // worker observes HLS/DASH manifests per tab (URL shape) and by response
@@ -34,6 +34,20 @@ function persistStreams() {
   }
 }
 
+function friendlyHostError(err) {
+  const raw = err && err.message ? String(err.message) : String(err || "");
+  if (/message port closed|native messaging host not found|specified native messaging host/i.test(raw)) {
+    return "Gannet is not running — click Launch App.";
+  }
+  if (/could not establish connection|receiving end does not exist/i.test(raw)) {
+    return "Gannet extension is busy — try again.";
+  }
+  if (/extension context invalidated/i.test(raw)) {
+    return "Extension reloaded — try again.";
+  }
+  return raw ? raw.slice(0, 160) : "Gannet is not running — click Launch App.";
+}
+
 const VIDEO_EXT = /\.(mp4|webm|mkv|mov|m4v|avi|flv|wmv|ts|ogv)(?:$|[?#/&=])/i;
 const AUDIO_EXT = /\.(mp3|m4a|aac|opus|ogg|oga|wav|flac|wma)(?:$|[?#/&=])/i;
 const SUB_EXT = /\.(srt|vtt|sub|ass|ttml|dfxp|lrc)(?:$|[?#/&=])/i;
@@ -43,7 +57,7 @@ const PROGRAM_EXT = /\.(exe|msi|msix|appx|apk|dmg|pkg|deb|rpm)(?:$|[?#/&=])/i;
 
 // Automatic takeover types. The user can edit this list in Options -> File
 // types; the shell writes the policy to settings.json and the native host
-// serves it through the readm-config message.
+// serves it through the gannet-config message.
 const DEFAULT_CAPTURE_TYPES = [
   "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "ts", "ogv",
   "mp3", "m4a", "aac", "opus", "ogg", "oga", "wav", "flac", "wma",
@@ -172,7 +186,7 @@ const COOKIE_CACHE_MS = 30000;
 // attachment` is a file download by definition, even without a file extension.
 // ABDM/IDM capture these unconditionally; gating by File-types policy meant an
 // extensionless authenticated download never reached the desktop app. URLs
-// noted here are handed to ReaDM as capturable downloads regardless of file
+// noted here are handed to Gannet as capturable downloads regardless of file
 // type. Query strings are never kept in the cache key beyond what we already
 // have in memory (we store the full url for lookup) - diagnostics redact it.
 const attachmentUrlCache = new Map();
@@ -192,7 +206,7 @@ function noteAttachment(url, initiator) {
   if (isWhatsAppTraffic(url, initiator)) return;
   const now = Date.now();
   attachmentUrlCache.set(url, now);
-  try { console.info("[ReaDM] attachment noted", redactUrlForLog(url)); } catch (_) {}
+  try { console.info("[Gannet] attachment noted", redactUrlForLog(url)); } catch (_) {}
   if (attachmentUrlCache.size > ATTACHMENT_CACHE_CAP) {
     for (const [key, at] of attachmentUrlCache) {
       if (now - at > ATTACHMENT_CACHE_TTL_MS) attachmentUrlCache.delete(key);
@@ -361,6 +375,43 @@ function sanitizeFileName(name, defaultExt) {
   return clean || "download";
 }
 
+function parseTelegramStreamInfo(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (!/(?:^|\.)telegram\.org$/i.test(u.hostname)) return null;
+    if (!/\/(?:[a-z]+\/)?(?:stream|d|download|progressive)\//i.test(u.pathname)) return null;
+    const seg = u.pathname.split("/").filter(Boolean).pop() || "";
+    let decoded = seg;
+    try { decoded = decodeURIComponent(seg); } catch (_) {}
+    if (decoded.startsWith("{") && decoded.endsWith("}")) {
+      const json = JSON.parse(decoded);
+      if (json && typeof json === "object") {
+        const fileName = typeof json.fileName === "string" ? json.fileName.trim() : "";
+        const mimeType = typeof json.mimeType === "string" ? json.mimeType.split(";")[0].trim().toLowerCase() : "";
+        const size = Number(json.size) > 0 ? Number(json.size) : 0;
+        return { fileName, mimeType, size };
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function isTelegramSwUrl(rawUrl) {
+  try {
+    if (!rawUrl || !/^https?:/i.test(rawUrl)) return false;
+    const u = new URL(rawUrl);
+    if (!/(?:^|\.)(?:telegram\.org|telesco\.pe)$/i.test(u.hostname)) return false;
+    if (/\/(?:[a-z]+\/)?(?:d|download)\/[^/?#]+/i.test(u.pathname)) return true;
+    if (/(?:^|\.)(?:web[akz]?\.telegram\.org|telegram\.org)$/i.test(u.hostname)
+      && /\/(?:[a-z]+\/)?(?:stream|progressive)\/[^/?#]+/i.test(u.pathname)) {
+      return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
 function downloadName(rawUrl, hintText) {
   try {
     // 1. If explicit hintText is passed (e.g. from context menu linkText or anchor text)
@@ -378,6 +429,13 @@ function downloadName(rawUrl, hintText) {
           return sanitizeFileName(candidate);
         }
       }
+    }
+
+    const tgInfo = parseTelegramStreamInfo(rawUrl);
+    if (tgInfo) {
+      if (tgInfo.fileName) return sanitizeFileName(tgInfo.fileName);
+      const ext = mimeExtension(tgInfo.mimeType) || "mp4";
+      return `Telegram_media.${ext}`;
     }
 
     const parsed = new URL(rawUrl);
@@ -605,7 +663,7 @@ async function getCaptureRules() {
     let next = null;
     try {
       const reply = await Promise.race([
-        chrome.runtime.sendNativeMessage("com.readm.host", { type: "readm-config" }),
+        chrome.runtime.sendNativeMessage("com.gannet.host", { type: "gannet-config" }),
         new Promise((resolve) => setTimeout(() => resolve(null), 1500))
       ]);
       if (reply && reply.ok) {
@@ -687,7 +745,7 @@ async function setCapturePaused(paused) {
         if (!tab || typeof tab.id !== "number" || tab.id < 0) continue;
         refreshBadge(tab.id);
         if (chrome.tabs.sendMessage) {
-          chrome.tabs.sendMessage(tab.id, { type: "readm-paused-changed", paused: capturePausedState }).catch(() => {});
+          chrome.tabs.sendMessage(tab.id, { type: "gannet-paused-changed", paused: capturePausedState }).catch(() => {});
         }
       }
     }
@@ -855,6 +913,14 @@ function mediaKey(url, stream) {
 
 function streamName(url) {
   try {
+    const tgInfo = parseTelegramStreamInfo(url);
+    if (tgInfo) {
+      if (tgInfo.fileName) {
+        const stem = tgInfo.fileName.replace(/\.[a-zA-Z0-9]{1,10}$/, "").trim();
+        if (stem) return stem;
+      }
+      return "Telegram media";
+    }
     const base = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
     const stem = base.replace(/\.(m3u8|mpd|mp4|webm|mkv|mov|mp3|m4a|aac|srt|vtt|sub|ass|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|epub|zip|rar|7z|tar|gz|exe|apk)$/i, "");
     if (stem) return stem;
@@ -872,7 +938,7 @@ function originOf(url) {
 }
 
 // The browser's own cookie jar, filtered to the exact URL, is the only way an
-// authenticated download can survive the handoff to ReaDM. Never send a whole
+// authenticated download can survive the handoff to Gannet. Never send a whole
 // profile jar: scope, count, field sizes, and total bytes are all bounded.
 // WP-M1: cookies/tabs are optional MV3 permissions. Feature-detect and degrade
 // to a public-URL capture when the user has not granted them (never persist
@@ -945,6 +1011,14 @@ function streamKind(url) {
     if (/\.mpd(?:$|[?#/&=])/i.test(probe)) return "dash";
     if (/master[_-].*\.(mpd|m3u8)/i.test(probe)) return probe.includes("mpd") ? "dash" : "hls";
     if (isMediaFragment(probe)) return ""; // skip fragments; master manifest or full video handles the stream
+    if (isTelegramSwUrl(url)) {
+      const tgInfo = parseTelegramStreamInfo(url);
+      if (tgInfo && tgInfo.mimeType) {
+        if (tgInfo.mimeType.startsWith("audio/")) return "music";
+        if (tgInfo.mimeType.startsWith("video/")) return "video";
+      }
+      if (/\/(?:[a-z]+\/)?(?:stream|progressive)\//i.test(probe)) return "video";
+    }
     if (VIDEO_EXT.test(probe) || probe.includes("videoplayback")) return "video";
     if (AUDIO_EXT.test(probe)) return "music";
     if (SUB_EXT.test(probe)) return "sub";
@@ -975,7 +1049,7 @@ function recordStream(key, store, item) {
   });
   store.set(key, list.slice(-STREAM_CAP));
   persistStreams();
-  console.info("[ReaDM] capture", item.kind, item.stream || "progressive", targetKey);
+  console.info("[Gannet] capture", item.kind, item.stream || "progressive", targetKey);
 }
 
 function getStreamsForTab(tabId, tabUrl) {
@@ -1032,6 +1106,10 @@ function observeStream(details) {
     let size = 0;
     const clenMatch = url.match(/[?&/]clen[=/](\d+)/);
     if (clenMatch) size = parseInt(clenMatch[1], 10) || 0;
+    if (!size) {
+      const tgInfo = parseTelegramStreamInfo(url);
+      if (tgInfo && tgInfo.size > 0) size = tgInfo.size;
+    }
     record(details, {
       url: targetUrl,
       stream: isStream ? kind : "",
@@ -1068,6 +1146,10 @@ function observeManifestResponse(details) {
   if (!size && details.url.includes("videoplayback")) {
     const clenMatch = details.url.match(/[?&/]clen[=/](\d+)/);
     if (clenMatch) size = parseInt(clenMatch[1], 10) || 0;
+  }
+  if (!size) {
+    const tgInfo = parseTelegramStreamInfo(details.url);
+    if (tgInfo && tgInfo.size > 0) size = tgInfo.size;
   }
 
   if (isMediaFragment(url.toLowerCase())) return;
@@ -1124,7 +1206,7 @@ chrome.webRequest.onHeadersReceived.addListener(observeManifestResponse, {
 }, ["responseHeaders"]);
 // Record any response declaring Content-Disposition: attachment so the
 // downloads.onCreated path can hand extensionless authenticated files to
-// ReaDM. Deliberately a separate listener: the media classifier does not
+// Gannet. Deliberately a separate listener: the media classifier does not
 // cover the download case and must not grow one either.
 chrome.webRequest.onHeadersReceived.addListener((details) => {
   if (!details || typeof details.url !== "string") return;
@@ -1189,15 +1271,15 @@ async function injectConnectorsIntoOpenTabs() {
 function ensureDownloadContextMenu() {
   if (typeof chrome === "undefined" || !chrome.contextMenus) return;
   try {
-    chrome.contextMenus.remove("readm-download-link", () => {
+    chrome.contextMenus.remove("gannet-download-link", () => {
       void chrome.runtime.lastError;
       chrome.contextMenus.create({
-        id: "readm-download-link",
+        id: "gannet-download-link",
         title: "Download with Gannet",
         contexts: ["link"]
       }, () => {
         if (chrome.runtime.lastError) {
-          chrome.contextMenus.update("readm-download-link", {
+          chrome.contextMenus.update("gannet-download-link", {
             title: "Download with Gannet",
             contexts: ["link"]
           }, () => {
@@ -1225,7 +1307,7 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onStartup)
 
 // Dev diagnostics: report outcome to debug console without mutating real tab titles
 async function report(tabId, outcome) {
-  console.debug("[ReaDM background]", { tabId, outcome });
+  console.debug("[Gannet background]", { tabId, outcome });
 }
 
 function captureSourceBrowser() {
@@ -1256,8 +1338,12 @@ function captureEnvelope(type, payload) {
 async function sendNativeCapture(envelope) {
   const bytes = new TextEncoder().encode(JSON.stringify(envelope));
   if (bytes.length > 256 * 1024) return { ok: false, error: "ERR_FRAME_TOO_LARGE" };
-  const reply = await chrome.runtime.sendNativeMessage("com.readm.host", envelope);
-  return reply || { ok: false, error: "empty host reply" };
+  try {
+    const reply = await chrome.runtime.sendNativeMessage("com.gannet.host", envelope);
+    return reply || { ok: false, error: "empty host reply" };
+  } catch (err) {
+    return { ok: false, error: friendlyHostError(err) };
+  }
 }
 
 async function sendCapture(item, tabId, source) {
@@ -1295,7 +1381,7 @@ async function sendStagedCapture(item) {
     ? "https://web.whatsapp.com/"
     : (item.source === "telegram" ? "https://web.telegram.org/" : "https://browser.download/");
   const payload = {
-    type: "readm-staged",
+    type: "gannet-staged",
     url: item.url,
     referrer: item.referrer || defaultReferrer,
     name,
@@ -1308,17 +1394,71 @@ async function sendStagedCapture(item) {
   return sendNativeCapture(captureEnvelope("CaptureDownloadRequest", payload));
 }
 
+async function triggerTelegramStreamInTab(tabId, items) {
+  if (typeof tabId !== "number" || tabId < 0 || !chrome.tabs || typeof chrome.tabs.sendMessage !== "function") {
+    return { ok: false, error: "Active Telegram tab unavailable" };
+  }
+  const msg = {
+    type: "gannet-trigger-browser-stream",
+    items: items.map((it) => ({ url: it.url, name: it.name || "" }))
+  };
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res) => {
+      if (settled) return;
+      settled = true;
+      resolve(res || { ok: false, error: "No response from Telegram tab" });
+    };
+    try {
+      const maybePromise = chrome.tabs.sendMessage(tabId, msg, { frameId: 0 }, (reply) => {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          done({ ok: false, error: chrome.runtime.lastError.message || "Tab stream trigger failed" });
+          return;
+        }
+        done(reply);
+      });
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(done).catch((err) => done({ ok: false, error: (err && err.message) || "Tab stream trigger failed" }));
+      }
+    } catch (err) {
+      done({ ok: false, error: (err && err.message) || "Tab stream trigger failed" });
+    }
+  });
+}
+
+async function resolveTelegramTabId(sender, explicitTabId) {
+  if (sender && sender.tab && typeof sender.tab.id === "number" && sender.tab.id >= 0) {
+    return sender.tab.id;
+  }
+  if (typeof explicitTabId === "number" && explicitTabId >= 0) {
+    return explicitTabId;
+  }
+  try {
+    if (chrome.tabs && typeof chrome.tabs.query === "function") {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (Array.isArray(tabs) && tabs[0] && typeof tabs[0].id === "number") {
+        return tabs[0].id;
+      }
+    }
+  } catch (_) {}
+  return -1;
+}
+
 async function onCapture(tabId, url, referrer, source, linkHint) {
   // Explicit action/link menus may send any http(s) URL; the host rejects
   // non-absolute values, so this path does not apply the automatic filter.
   if (!url) return { ok: false, error: "no url" };
   try {
     const name = downloadName(url, linkHint);
+    if (isTelegramSwUrl(url)) {
+      const targetTabId = typeof tabId === "number" && tabId >= 0 ? tabId : await resolveTelegramTabId(null, -1);
+      return await triggerTelegramStreamInTab(targetTabId, [{ url, name }]);
+    }
     const reply = await sendCapture({ url, referrer: referrer || "", name, kind: captureKind(name, url, "") }, tabId, source || "link");
     await report(tabId, "sent " + !!reply.ok);
     return reply;
   } catch (err) {
-    const message = err && err.message ? err.message : String(err);
+    const message = friendlyHostError(err);
     await report(tabId, "err " + message);
     return { ok: false, error: message };
   }
@@ -1347,8 +1487,8 @@ async function measureMedia(message, sender) {
       const referrer = typeof message.referrer === "string" && /^https?:/i.test(message.referrer)
         ? message.referrer
         : ((sender && sender.tab && sender.tab.url) || "");
-      const raw = await chrome.runtime.sendNativeMessage("com.readm.host", {
-        type: "readm-measure",
+      const raw = await chrome.runtime.sendNativeMessage("com.gannet.host", {
+        type: "gannet-measure",
         url,
         stream,
         dashVideoId: videoId,
@@ -1390,7 +1530,7 @@ async function measureMedia(message, sender) {
 chrome.action.onClicked.addListener((tab) => onCapture(tab && tab.id, tab && tab.url, "", "action"));
 
 chrome.contextMenus.onClicked.addListener((info) => {
-  if (info.menuItemId !== "readm-download-link" || !info.linkUrl) return;
+  if (info.menuItemId !== "gannet-download-link" || !info.linkUrl) return;
   onCapture(info.tabId, info.linkUrl, info.frameUrl || info.pageUrl || "", "link", info.linkText || info.selectionText || "");
 });
 
@@ -1411,7 +1551,7 @@ function isTelegramDownload(item) {
   const isTg = url.includes("telegram.org") || url.includes("telesco.pe") || ref.includes("telegram.org") || ref.includes("telesco.pe");
   if (!isTg) return false;
   if (url.startsWith("blob:")) return true;
-  if (/\/k\/d\//i.test(url) || /\/a\/d\//i.test(url) || /\/d\/\d+/i.test(url) || /\/stream\//i.test(url)) return true;
+  if (/\/(?:[a-z]+\/)?(?:d|download|stream|progressive)\//i.test(url)) return true;
   return false;
 }
 
@@ -1464,14 +1604,14 @@ function getBlobCleanName(item) {
 }
 
 // Browser-native download start (Content-Disposition / download attribute or a
-// missed link click). Hand it to ReaDM first; only cancel the browser copy once
-// the native host acknowledges. If ReaDM is down the browser download survives.
+// missed link click). Hand it to Gannet first; only cancel the browser copy once
+// the native host acknowledges. If Gannet is down the browser download survives.
 async function onBrowserDownload(item) {
   if (!item || typeof item.id !== "number" || item.byExtensionId) return;
   if (item.url && item.url.startsWith("blob:")) {
     // Staged blob download (e.g. decrypted media from WhatsApp Web).
     // Let the browser write the blob to disk. When completed,
-    // chrome.downloads.onChanged forwards it to ReaDM shell.
+    // chrome.downloads.onChanged forwards it to Gannet shell.
     return;
   }
   if (isWhatsAppTraffic(item.url || item.finalUrl, item.referrer)) {
@@ -1494,7 +1634,7 @@ async function onBrowserDownload(item) {
   }
   const startedAt = Date.parse(item.startTime);
   if (!Number.isFinite(startedAt) || Date.now() - startedAt > 60000) {
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "ignored",
       reason: "stale",
       host: originOf(item.finalUrl || item.url || ""),
@@ -1507,7 +1647,7 @@ async function onBrowserDownload(item) {
   let current = item;
   let url = current.finalUrl || current.url || "";
   if (await isCapturePaused()) {
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "ignored",
       reason: "capture-paused",
       host: originOf(url),
@@ -1538,7 +1678,7 @@ async function onBrowserDownload(item) {
     }
   }
   if (!capturable) {
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "ignored",
       reason: "not-capturable",
       host: originOf(url),
@@ -1556,7 +1696,7 @@ async function onBrowserDownload(item) {
   }
   if (fallbackUntil.has(url)) {
     fallbackUntil.delete(url);
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "fallback-pass",
       reason: "fallback-marked-url",
       host: originOf(url),
@@ -1567,7 +1707,7 @@ async function onBrowserDownload(item) {
   }
   const tabId = Number.isInteger(current.tabId) ? current.tabId : item.tabId;
   if (tabId >= 0 && fallbackTabs.has(tabId)) {
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "fallback-pass",
       reason: "fallback-marked-tab",
       host: originOf(url),
@@ -1576,7 +1716,7 @@ async function onBrowserDownload(item) {
     await rememberDownloadId(item.id);
     return;
   }
-  // Mark before the host call: if ReaDM is unavailable the browser keeps its
+  // Mark before the host call: if Gannet is unavailable the browser keeps its
   // download, but a later worker start must not replay that same item.
   if (!(await rememberDownloadId(item.id))) {
     return;
@@ -1596,7 +1736,7 @@ async function onBrowserDownload(item) {
       mime: current.mime || ""
     }, tabId, "browser");
   } catch (err) {
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "handoff-failed",
       reason: "host-unreachable",
       host: originOf(url),
@@ -1605,7 +1745,7 @@ async function onBrowserDownload(item) {
     return;
   }
   if (!reply || !reply.ok) {
-    console.info("[ReaDM] download decision", JSON.stringify({
+    console.info("[Gannet] download decision", JSON.stringify({
       decision: "handoff-failed",
       reason: (reply && reply.error) ? String(reply.error).slice(0, 64) : "empty-reply",
       host: originOf(url),
@@ -1613,7 +1753,7 @@ async function onBrowserDownload(item) {
     }));
     return;
   }
-  console.info("[ReaDM] download decision", JSON.stringify({
+  console.info("[Gannet] download decision", JSON.stringify({
     decision: "accepted",
     reason: attachment ? "attachment" : "type-match",
     host: originOf(url),
@@ -1653,7 +1793,7 @@ if (typeof chrome !== "undefined" && chrome.downloads && chrome.downloads.onDete
         return false;
       }
 
-      // If already captured by ReaDM onCreated or earlier:
+      // If already captured by Gannet onCreated or earlier:
       if (downloadTakeovers.has(item.id)) {
         safeSuggest();
         return false;
@@ -1802,12 +1942,12 @@ chrome.downloads.onChanged.addListener((delta) => {
               } catch (_) {}
             }
           } catch (err) {
-            console.warn("[ReaDM] Failed to forward staged download to host", err);
+            console.warn("[Gannet] Failed to forward staged download to host", err);
           }
         }
       }
     }).catch((err) => {
-      console.warn("[ReaDM] Failed to search completed download item", err);
+      console.warn("[Gannet] Failed to search completed download item", err);
     });
   }
 
@@ -1849,14 +1989,27 @@ function normalizeItem(raw, pageUrl) {
   };
 }
 
-async function onMediaBatch(sender, items) {
+async function onMediaBatch(sender, items, explicitTabId) {
   const pageUrl = (sender && sender.tab && sender.tab.url) || (sender && sender.url) || "";
   const normalized = (Array.isArray(items) ? items : [])
     .slice(0, 64)
     .map((item) => normalizeItem(item, pageUrl))
     .filter(Boolean);
   if (!normalized.length) return { ok: false, error: "no valid media urls" };
-  const withAuth = await Promise.all(normalized.map(async (item) => {
+
+  const tgSwItems = normalized.filter((item) => isTelegramSwUrl(item.url));
+  const directItems = normalized.filter((item) => !isTelegramSwUrl(item.url));
+
+  let tgReply = null;
+  if (tgSwItems.length) {
+    const targetTabId = await resolveTelegramTabId(sender, explicitTabId);
+    tgReply = await triggerTelegramStreamInTab(targetTabId, tgSwItems);
+    if (!directItems.length) {
+      return tgReply;
+    }
+  }
+
+  const withAuth = await Promise.all(directItems.map(async (item) => {
     const auth = await captureAuth(item.url);
     return { ...item, userAgent: auth.userAgent, cookies: auth.cookies };
   }));
@@ -1865,7 +2018,11 @@ async function onMediaBatch(sender, items) {
     // the flag tells the shell it may start the rows immediately. Any batch
     // without it is held paused by the shell.
     const payload = withAuth.map((item) => ({ ...item, autoStart: true, source: "panel" }));
-    return sendNativeCapture(captureEnvelope("BatchCaptureRequest", payload));
+    const directReply = await sendNativeCapture(captureEnvelope("BatchCaptureRequest", payload));
+    if (tgReply && tgReply.ok && (!directReply || !directReply.ok)) {
+      return tgReply;
+    }
+    return directReply;
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
@@ -1902,7 +2059,7 @@ async function fetchDashManifest(url, referrer) {
 async function probeHostStatus() {
   try {
     const reply = await Promise.race([
-      chrome.runtime.sendNativeMessage("com.readm.host", { type: "readm-status" }),
+      chrome.runtime.sendNativeMessage("com.gannet.host", { type: "gannet-status" }),
       new Promise((resolve) => setTimeout(() => resolve(null), 1200))
     ]);
     return !!(reply && reply.ok && reply.connected === true);
@@ -1913,20 +2070,20 @@ async function probeHostStatus() {
 
 async function openDesktopApp() {
   try {
-    const reply = await chrome.runtime.sendNativeMessage("com.readm.host", { type: "readm-show" });
+    const reply = await chrome.runtime.sendNativeMessage("com.gannet.host", { type: "gannet-show" });
     return {
       ok: !!(reply && reply.ok),
       connected: !!(reply && (reply.connected || reply.ok)),
       error: (reply && reply.error) || ""
     };
   } catch (err) {
-    return { ok: false, connected: false, error: err && err.message ? err.message : String(err) };
+    return { ok: false, connected: false, error: friendlyHostError(err) };
   }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) return;
-  if (message.type === "readm-popup-state") {
+  if (message.type === "gannet-popup-state") {
     const tabId = typeof message.tabId === "number" ? message.tabId : -1;
     const tabUrl = typeof message.url === "string" ? message.url : "";
     const manifestVersion = chrome.runtime && typeof chrome.runtime.getManifest === "function"
@@ -1951,17 +2108,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }).catch(() => sendResponse({ ok: false, connected: false, paused: capturePausedState === true, streams: [] }));
     return true;
   }
-  if (message.type === "readm-set-paused") {
+  if (message.type === "gannet-set-paused") {
     setCapturePaused(message.paused === true)
       .then((paused) => sendResponse({ ok: true, paused }))
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
-  if (message.type === "readm-show-app") {
-    openDesktopApp().then(sendResponse);
+  if (message.type === "gannet-show-app") {
+    openDesktopApp()
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, connected: false, error: friendlyHostError(err) }));
     return true;
   }
-  if (message.type === "readm-capture-tab") {
+  if (message.type === "gannet-capture-tab") {
     const url = typeof message.url === "string" ? message.url : "";
     const tabId = typeof message.tabId === "number" ? message.tabId : -1;
     const title = typeof message.title === "string" ? message.title : "";
@@ -1974,13 +2133,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => sendResponse({ ok: false, error: err && err.message ? err.message : String(err) }));
     return true;
   }
-  if (message.type === "readm-request-auth-permission") {
+  if (message.type === "gannet-request-auth-permission") {
     requestAuthCapturePermission()
       .then((granted) => sendResponse({ ok: true, granted: !!granted }))
       .catch(() => sendResponse({ ok: false, granted: false }));
     return true;
   }
-  if (message.type === "readm-refresh-config") {
+  if (message.type === "gannet-refresh-config") {
     if (captureRules) captureRules.fetchedAt = 0;
     captureRulesRetryAt = 0;
     Promise.all([getCaptureRules(), isCapturePaused()])
@@ -1988,7 +2147,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, error: "config unavailable" }));
     return true;
   }
-  if (message.type === "readm-streams") {
+  if (message.type === "gannet-streams") {
     const tabId = sender.tab && sender.tab.id;
     const tabUrl = (sender.tab && sender.tab.url) || sender.url || "";
     const items = getStreamsForTab(tabId, tabUrl);
@@ -2007,7 +2166,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }));
     return true;
   }
-  if (message.type === "readm-streams-clear") {
+  if (message.type === "gannet-streams-clear") {
     const tabId = (sender.tab && typeof sender.tab.id === "number")
       ? sender.tab.id
       : (typeof message.tabId === "number" ? message.tabId : -1);
@@ -2019,23 +2178,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: true });
     return false;
   }
-  if (message.type === "readm-dash-manifest" || message.type === "readm-hls-manifest" || message.type === "readm-manifest-text") {
-    fetchDashManifest(message.url, message.referrer).then(sendResponse);
+  if (message.type === "gannet-dash-manifest" || message.type === "gannet-hls-manifest" || message.type === "gannet-manifest-text") {
+    fetchDashManifest(message.url, message.referrer)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: friendlyHostError(err) }));
     return true; // async response
   }
-  if (message.type === "readm-measure-media") {
+  if (message.type === "gannet-measure-media") {
     measureMedia(message, sender)
       .then(sendResponse)
       .catch(() => sendResponse({ ok: false, error: "measure failed" }));
     return true; // async response
   }
-  if (message.type === "readm-config-request") {
+  if (message.type === "gannet-config-request") {
     Promise.all([getCaptureRules(), isCapturePaused()])
       .then(([rules, paused]) => sendResponse(captureRulesReply(rules, paused)))
       .catch(() => sendResponse({ ok: false, error: "config unavailable" }));
     return true; // async response
   }
-  if (message.type === "readm-takeover") {
+  if (message.type === "gannet-takeover") {
     const url = typeof message.url === "string" ? message.url : "";
     if (!/^https?:/i.test(url)) {
       sendResponse({ ok: false, ignored: true, error: "not capturable" });
@@ -2055,6 +2216,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: false, ignored: true, error: "filtered" });
         return;
       }
+      if (isTelegramSwUrl(url)) {
+        const targetTabId = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1;
+        return triggerTelegramStreamInTab(targetTabId, [{ url, name }]).then(sendResponse).catch((err) => {
+          sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+        });
+      }
       return sendCapture({
         url,
         referrer,
@@ -2066,7 +2233,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }).catch(() => sendResponse({ ok: false, error: "config unavailable" }));
     return true; // async response
   }
-  if (message.type === "readm-fallback") {
+  if (message.type === "gannet-fallback") {
     const url = typeof message.url === "string" ? message.url : "";
     const until = Date.now() + FALLBACK_TTL_MS;
     if (/^https?:/i.test(url)) fallbackUntil.set(url, until);
@@ -2074,8 +2241,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: true });
     return false;
   }
-  if (message.type !== "readm-media") return;
-  onMediaBatch(sender, message.items).then(sendResponse);
+  if (message.type !== "gannet-media") return;
+  onMediaBatch(sender, message.items, message.tabId).then(sendResponse);
   return true; // async response
 });
 
@@ -2087,6 +2254,69 @@ function base64ToUint8(b64) {
     bytes[i] = bin.charCodeAt(i);
   }
   return bytes;
+}
+
+let bridgeNativePort = null;
+const bridgePending = new Map();
+let bridgeSeq = 0;
+
+function resetBridgeNativePort(reason) {
+  bridgeNativePort = null;
+  for (const [, resolve] of bridgePending) {
+    try { resolve({ ok: false, error: reason || "native port disconnected" }); } catch (_) {}
+  }
+  bridgePending.clear();
+}
+
+function sendBridgeNative(payload) {
+  if (typeof chrome === "undefined" || !chrome.runtime || typeof chrome.runtime.connectNative !== "function") {
+    return null;
+  }
+  return new Promise((resolve) => {
+    try {
+      if (!bridgeNativePort) {
+        bridgeNativePort = chrome.runtime.connectNative("com.gannet.host");
+        bridgeNativePort.onMessage.addListener((reply) => {
+          const reqId = reply && typeof reply.reqId === "string" ? reply.reqId : "";
+          if (!reqId) return;
+          const fn = bridgePending.get(reqId);
+          if (fn) {
+            bridgePending.delete(reqId);
+            fn(reply);
+          }
+        });
+        bridgeNativePort.onDisconnect.addListener(() => {
+          const err = chrome.runtime.lastError ? chrome.runtime.lastError.message : "native port closed";
+          resetBridgeNativePort(err);
+        });
+      }
+      const reqId = "nb_" + (++bridgeSeq) + "_" + Date.now();
+      bridgePending.set(reqId, resolve);
+      bridgeNativePort.postMessage({ ...payload, reqId });
+    } catch (err) {
+      resetBridgeNativePort(err && err.message ? err.message : String(err));
+      resolve({ ok: false, error: err && err.message ? err.message : String(err) });
+    }
+  });
+}
+
+async function cancelBridgeSession(session) {
+  if (!session || !session.cancelUrl || !session.token) return;
+  try {
+    const viaNative = sendBridgeNative({
+      type: "gannet-stream-cancel",
+      cancelUrl: session.cancelUrl,
+      token: session.token
+    });
+    if (viaNative) {
+      await viaNative;
+      return;
+    }
+    await fetch(session.cancelUrl, {
+      method: "POST",
+      headers: { "X-Gannet-Stream-Token": session.token }
+    });
+  } catch (_) {}
 }
 
 function handleStreamPort(port) {
@@ -2109,8 +2339,8 @@ function handleStreamPort(port) {
           || ref.toLowerCase().includes("telegram.org")
           || ref.toLowerCase().includes("telesco.pe");
         const cleanName = sanitizeFileName(msg.name || downloadName(url));
-        const reply = await chrome.runtime.sendNativeMessage("com.readm.host", {
-          type: "readm-stream-open",
+        const openReq = {
+          type: "gannet-stream-open",
           url,
           name: cleanName,
           fileSize: typeof msg.fileSize === "number" && msg.fileSize > 0 ? msg.fileSize : 0,
@@ -2118,7 +2348,11 @@ function handleStreamPort(port) {
           referrer: ref,
           source: isTg ? "telegram" : "browser",
           userAgent: typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : ""
-        });
+        };
+        const viaNative = sendBridgeNative(openReq);
+        const reply = viaNative
+          ? await viaNative
+          : await chrome.runtime.sendNativeMessage("com.gannet.host", openReq);
 
         if (reply && reply.ok && reply.pushUrl && reply.token) {
           sessions.set(id, {
@@ -2153,23 +2387,38 @@ function handleStreamPort(port) {
           return;
         }
         try {
-          const bytes = base64ToUint8(msg.b64);
-          const res = await fetch(session.pushUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/octet-stream",
-              "X-Readm-Stream-Token": session.token
-            },
-            body: bytes
+          const viaNative = sendBridgeNative({
+            type: "gannet-stream-chunk",
+            pushUrl: session.pushUrl,
+            token: session.token,
+            b64: typeof msg.b64 === "string" ? msg.b64 : ""
           });
-          if (!res.ok) {
+          let ok = false;
+          if (viaNative) {
+            const reply = await viaNative;
+            ok = !!(reply && reply.ok);
+          } else {
+            const bytes = base64ToUint8(msg.b64);
+            const res = await fetch(session.pushUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "X-Gannet-Stream-Token": session.token
+              },
+              body: bytes
+            });
+            ok = res.ok;
+          }
+          if (!ok) {
             session.cancelled = true;
+            await cancelBridgeSession(session);
             safePost({ action: "ack", id, ok: false });
           } else {
             safePost({ action: "ack", id, ok: true });
           }
         } catch (_) {
           session.cancelled = true;
+          await cancelBridgeSession(session);
           safePost({ action: "ack", id, ok: false });
         }
       });
@@ -2184,14 +2433,24 @@ function handleStreamPort(port) {
         }
         session.finished = true;
         try {
-          await fetch(session.finishUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Readm-Stream-Token": session.token
-            },
-            body: JSON.stringify({ error: msg.error || null })
+          const viaNative = sendBridgeNative({
+            type: "gannet-stream-finish",
+            finishUrl: session.finishUrl,
+            token: session.token,
+            error: msg.error || ""
           });
+          if (viaNative) {
+            await viaNative;
+          } else {
+            await fetch(session.finishUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Gannet-Stream-Token": session.token
+              },
+              body: JSON.stringify({ error: msg.error || null })
+            });
+          }
         } catch (_) {}
         sessions.delete(id);
       });
@@ -2203,10 +2462,7 @@ function handleStreamPort(port) {
     for (const [, session] of sessions) {
       if (!session.finished && !session.cancelled && session.cancelUrl) {
         session.cancelled = true;
-        fetch(session.cancelUrl, {
-          method: "POST",
-          headers: { "X-Readm-Stream-Token": session.token }
-        }).catch(() => {});
+        void cancelBridgeSession(session);
       }
     }
     sessions.clear();
@@ -2215,7 +2471,7 @@ function handleStreamPort(port) {
 
 if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onConnect) {
   chrome.runtime.onConnect.addListener((port) => {
-    if (port && port.name === "readm-stream-port") {
+    if (port && port.name === "gannet-stream-port") {
       handleStreamPort(port);
     }
   });

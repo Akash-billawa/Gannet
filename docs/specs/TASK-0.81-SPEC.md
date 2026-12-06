@@ -200,7 +200,7 @@ resolver_effective_changed(new_effective, cause):
 1. Read `getGlobalOption` for each option
 2. Compare to `last_applied_effective`
 3. If matches → no‑op
-4. If differs → journal `caps.reconciled{option, last_applied, actual_on_engine, resolution=reapplied|accepted}`; apply `last_applied_effective` if the resolver is the source of truth, or accept the engine value if a user action outside ReaDM changed it (detected via `settings.drift` from F7)
+4. If differs → journal `caps.reconciled{option, last_applied, actual_on_engine, resolution=reapplied|accepted}`; apply `last_applied_effective` if the resolver is the source of truth, or accept the engine value if a user action outside Gannet changed it (detected via `settings.drift` from F7)
 
 ### 2.9 F9 coexistence
 
@@ -239,16 +239,16 @@ Per the 0.80 closure, `R‑80‑01` is CLOSED‑ENVIRONMENTAL with the specific 
 **R0 — Pre‑flight.** Probe P‑81‑01…09; persist `caps.capability{...}`. Exit: all green.
 
 **R1 — Contributor API and resolver core.**
-- `ReaDM.Core/Caps/CapContributor.cs` — data model
-- `ReaDM.Core/Caps/ContributorPriorityClass.cs` — enum
-- `ReaDM.Core/Caps/ICapContributorProvider.cs` — interface
-- `ReaDM.Core/Caps/EffectiveCaps.cs` — resolution result
-- `ReaDM.Core/Caps/ContributionSemantics.cs` — the `0` distinction, per §2.5
-- `ReaDM.Core/Caps/CapResolver.cs` — the algorithm, per §2.4; provider registry; event emission
-- `ReaDM.Core/Caps/CapResolverStore.cs` — `last_applied_effective` persistence (SQLite, `settings.db`)
-- `ReaDM.Core/Caps/Debouncer.cs` — per‑option 5 s stability, injectable clock
-- `ReaDM.Core/Caps/UserExplicitCapProvider.cs` — HARD from settings store
-- `ReaDM.Core/Caps/SyntheticContributorProvider.cs` — test API
+- `Gannet.Core/Caps/CapContributor.cs` — data model
+- `Gannet.Core/Caps/ContributorPriorityClass.cs` — enum
+- `Gannet.Core/Caps/ICapContributorProvider.cs` — interface
+- `Gannet.Core/Caps/EffectiveCaps.cs` — resolution result
+- `Gannet.Core/Caps/ContributionSemantics.cs` — the `0` distinction, per §2.5
+- `Gannet.Core/Caps/CapResolver.cs` — the algorithm, per §2.4; provider registry; event emission
+- `Gannet.Core/Caps/CapResolverStore.cs` — `last_applied_effective` persistence (SQLite, `settings.db`)
+- `Gannet.Core/Caps/Debouncer.cs` — per‑option 5 s stability, injectable clock
+- `Gannet.Core/Caps/UserExplicitCapProvider.cs` — HARD from settings store
+- `Gannet.Core/Caps/SyntheticContributorProvider.cs` — test API
 - Exit: unit pins for algorithm + semantics + debounce.
 
 **R2 — F7 seam.**
@@ -272,8 +272,8 @@ Per the 0.80 closure, `R‑80‑01` is CLOSED‑ENVIRONMENTAL with the specific 
 - Exit: unit pin for slot math; DP‑81‑10.
 
 **R6 — Popover UI.**
-- `ReaDM.Shell/ViewModels/EffectiveCapsPopoverViewModel.cs`
-- `ReaDM.Shell/Views/EffectiveCapsPopover.xaml` — per‑option section (upload, download, `-j`), each with HARD/MEDIUM/SOFT contributors listed, binding highlighted, ties shown, forward notes for unbuilt consumers
+- `Gannet.Shell/ViewModels/EffectiveCapsPopoverViewModel.cs`
+- `Gannet.Shell/Views/EffectiveCapsPopover.xaml` — per‑option section (upload, download, `-j`), each with HARD/MEDIUM/SOFT contributors listed, binding highlighted, ties shown, forward notes for unbuilt consumers
 - Per‑torrent section (when opened from a torrent row) shows Set/Locked/Inherit context, never editable from the popover
 - Entry points: settings tab (global view), queue slot bar chip, torrent row overflow menu
 - Exit: DP‑81‑01, DP‑81‑02, DP‑81‑03.
@@ -306,7 +306,7 @@ Per the 0.80 closure, `R‑80‑01` is CLOSED‑ENVIRONMENTAL with the specific 
 | Shell | Settings tab | "Effective" column on cap rows; click opens popover |
 | Shell | Queue slot bar | `(adaptive)` chip when resolver‑driven |
 | Shell | Torrent row overflow menu | "Show effective caps" item |
-| Tests | `ReaDM.Core.Tests/Caps/*`, `Integration/Caps/*` | New |
+| Tests | `Gannet.Core.Tests/Caps/*`, `Integration/Caps/*` | New |
 
 ---
 
@@ -440,7 +440,7 @@ DeskPet: set per‑torrent `max-upload-limit=500K` Locked on torrent A; change u
 Expected: A remains 500K throughout; popover on the torrent shows "This torrent: 500K (Locked, user) — independent of global cap"; no apply touches A; Journal has no F8 mutation events for A.
 
 **DP‑81‑12 (SYNTHETIC) — Crash recovery reconciliation.**
-Start with effective upload=1M applied; kill ReaDM; manually change engine upload to 2M via raw RPC; restart ReaDM.
+Start with effective upload=1M applied; kill Gannet; manually change engine upload to 2M via raw RPC; restart Gannet.
 Expected: resolver start reads `getGlobalOption=2M`, compares to persisted `last_applied=1M`, detects mismatch. If F7 drift detector already flagged it, resolver journals `caps.reconciled{resolution=accepted}` (user changed outside). If not, resolver reapplies 1M and journals `caps.reconciled{resolution=reapplied}`. Both paths tested.
 
 **DP‑81‑13 (SYNTHETIC) — Reason string sanitization.**

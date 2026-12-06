@@ -15,7 +15,7 @@ Add URL with the Ubuntu download thank-you URL
 
 downloaded an ~86.7 KB `text/html` page named `thank-you` instead of the
 ISO. The basket drop eventually arrived at the right file (the browser
-starts the real navigation), but Add URL had no such path: ReaDM treated
+starts the real navigation), but Add URL had no such path: Gannet treated
 whatever bytes the URL pointed at as the download.
 
 Root cause chain, source-verified:
@@ -23,13 +23,13 @@ Root cause chain, source-verified:
 1. `SegmentedDownloader.ProbeAsync` (HEAD) returns `Content-Length` as
    `DownloadJournalData.TotalSize` regardless of `Content-Type`. The
    server answers that HEAD with 200 and ~86.7 KB — that is an honest
-   answer to "how big is the HTML?", and nothing in ReaDM asked a second
+   answer to "how big is the HTML?", and nothing in Gannet asked a second
    question ("is this the file the user wants?").
 2. `FileInfoDialog.BeginProbe` fed that probe straight into the
    filename/size/state display ("86.7 KB, resumable, name `thank-you`")
    and straight into the eager/confirmed transfer.
 3. No HTML-landing detection existed on that path, so no anchor was ever
-   inspected and the ISO link on the page was invisible to ReaDM.
+   inspected and the ISO link on the page was invisible to Gannet.
 
 The fix is not a special case for Ubuntu: HTML responses are now treated
 as landing pages by definition, and the file behind the landing page is
@@ -56,7 +56,7 @@ Ordering-of-origin distinction kept throughout the code and docs:
 The dialog shows the first and the last distinctly. The HTML page itself is
 never offered as the download without an explicit operator decision.
 
-## The engine (`src/ReaDM.Core/Engine/DownloadResolver.cs`)
+## The engine (`src/Gannet.Core/Engine/DownloadResolver.cs`)
 
 `DownloadResolver.ResolveAsync(HttpClient, Uri, CancellationToken)` →
 `DownloadResolution`:
@@ -113,7 +113,7 @@ Pipeline:
 
 No scripts are executed. No redirect egress happens beyond ordinary HTTP.
 Range-requesting probes never exceed 1 byte reads. The 6,482,409,472-byte
-ISO is verified by HEAD metadata only — ReaDM never downloads it to learn
+ISO is verified by HEAD metadata only — Gannet never downloads it to learn
 its size.
 
 ## Entry-point parity (the actual requirement)
@@ -177,7 +177,7 @@ Additions to `Download File Info`:
 
 ## Automated coverage
 
-- `src/ReaDM.Core.Tests/LandingFixtureServer.cs` — deterministic loopback
+- `src/Gannet.Core.Tests/LandingFixtureServer.cs` — deterministic loopback
   fixture duplicating the landing-page shape (~86.4 KB `text/html`,
   noscript meta refresh, plain anchor, ISO advertised with
   `application/x-iso9660-image` and `Accept-Ranges: bytes`; a
@@ -185,7 +185,7 @@ Additions to `Download File Info`:
   (404 candidate), `js-only`, `login`, `redirect-to-landing`, a double
   redirect loop, a cross-ISO host, a HEAD-refusing (405) ISO endpoint, a
   Content-Disposition ISO endpoint and a no-Content-Length endpoint.
-- `src/ReaDM.Core.Tests/DownloadResolverTests.cs` — 19 tests:
+- `src/Gannet.Core.Tests/DownloadResolverTests.cs` — 19 tests:
   direct file, landing resolution, redirect chain, meta refresh, ambiguous
   tie, query-token disambiguation, signed-URL query preservation,
   Content-Disposition precedence, HEAD-rejection Range fallback, missing
@@ -213,11 +213,11 @@ Additions to `Download File Info`:
 
 - Build: 0 warnings / 0 errors (Core + Shell, Release).
 - Tests: 493/493 (474 pre-existing + 19 new resolver tests).
-- Portable package rebuilt from commit `67eeed4` (`Sandbox/ReaDM-Portable`).
-  ZIP `Results/ReaDM-Portable-67eeed4.zip`, SHA-256
+- Portable package rebuilt from commit `67eeed4` (`Sandbox/Gannet-Portable`).
+  ZIP `Results/Gannet-Portable-67eeed4.zip`, SHA-256
   `15ED023C279CC0B9369CCCE11BF4C0F0C8FA7A2C3E628A78EF034F96D2F34A6C`,
   477 entries. WindowsBase.dll carries the real WPF runtime (2,254,632 B);
-  ReaDM.Host.exe ships self-contained.
+  Gannet.Host.exe ships self-contained.
 - Headless sandbox verification of the dialog path
   (`TestKit/Test-AddUrlResolution.ps1`, fresh Windows Sandbox, 2026-11-10
   00:46): **RESULT=pass**, all 18 assertions green:
@@ -232,7 +232,7 @@ Additions to `Download File Info`:
   `Results/sandbox-session.log`, lines prefixed `resolver:`).
 - Real Ubuntu thank-you URL: **NOT RUN by this session** — the owner must
   confirm paste + Start downloads the ISO (Edge test steps in
-  `ReaDM-Manual-Testing/Docs/MANUAL-TESTS.md`, section **ADDURL**). The
+  `Gannet-Manual-Testing/Docs/MANUAL-TESTS.md`, section **ADDURL**). The
   local fixture reproduces the page shape and ISO metadata exactly; it is
   not a substitute for that confirmation.
 - Nine-fixture FF-0013 Edge acceptance: not rerun here (manual, owner-run);

@@ -2,7 +2,7 @@
 
 Date: 2026-11-15 - Executor: OpenCode (Gemini-driven loop; Feature F4 of the Spec-Complete Feature-by-Feature Implementation Loop; TASK 0.44 ACCEPTED) - Status: implementation + live verification complete; **awaiting Gemini re-acceptance. Release NOT GO.**
 
-Restrictions honored: `--test-mode` + disposable profile `097d56d9006a40899dc879721c4417a5` (`readm-task-0.45-f4-run1-2026-11-15`) only; no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **986/986**; build **0 warnings / 0 errors** incl. Installer.
+Restrictions honored: `--test-mode` + disposable profile `097d56d9006a40899dc879721c4417a5` (`gannet-task-0.45-f4-run1-2026-11-15`) only; no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **986/986**; build **0 warnings / 0 errors** incl. Installer.
 
 Requirement (Gemini roadmap, TASK 0.45): Feature F4 of the spec-complete loop, end-to-end (unit + live), with evidence to `docs/engineering/evidence/task-0.45-2026-11-15/`.
 
@@ -19,12 +19,12 @@ Requirement (Gemini roadmap, TASK 0.45): Feature F4 of the spec-complete loop, e
 - **UI:** status area shows "Resolution failed / Not supported by the download engine (BitTorrent v2-only torrent has meta version = 2 and no v1 pieces)." with the red "not resolved" chip; Start disabled; zero probe spinner, zero retry affordance on this path.
 - **Unit pins (+8) and full suite 986/986; goldens byte-identical.**
 
-### Live verification - disposable `097d56d9006a40899dc879721c4417a5` (`readm-task-0.45-f4-run1-2026-11-15`)
-Fixture infra relaunched + verified before the run (HTTP 41802, tracker 18999, v1 seeder 6977, multitier seeder 6978, hybrid seeder 6980 serving `readm-hybrid-v1v2.torrent`, infohash `8865b18931…`, payload `readm-payload-large.bin` (600 KB); fixtures `readm-v2-only.torrent` (pure v2) and `readm-hybrid-v1v2.torrent` generated programmatically).
+### Live verification - disposable `097d56d9006a40899dc879721c4417a5` (`gannet-task-0.45-f4-run1-2026-11-15`)
+Fixture infra relaunched + verified before the run (HTTP 41802, tracker 18999, v1 seeder 6977, multitier seeder 6978, hybrid seeder 6980 serving `gannet-hybrid-v1v2.torrent`, infohash `8865b18931…`, payload `gannet-payload-large.bin` (600 KB); fixtures `gannet-v2-only.torrent` (pure v2) and `gannet-hybrid-v1v2.torrent` generated programmatically).
 - **TEST A PASS** - `magnet:?xt=urn:btmh:1220aaaa…aaaa&dn=v2only-magnet` -> refusal text with the exact spec message in the status area; Start disabled; **zero probe engine spawned**; `downloads.json` never created; no row queued.
-- **TEST B PASS** - `http://127.0.0.1:41802/readm-v2-only.torrent` -> identical refusal; Start disabled; descriptor never fetched to disk; no probe; no row.
-- **TEST C PASS** - hybrid magnet (`btmh`+`btih`+`tr=` to the loopback tracker): NOT refused; probe resolved; file list shown (`readm-payload-large.bin · 600 KB`); job submitted (gid `d1d2905e6a3e447b`); downloaded from the loopback v1 seeder; **State=3 Completed**; payload sha256 `E0749AC9…` = fixture byte-for-byte. Hybrid `.torrent` URL: same acceptance path; job submitted (gid `a0fc4c3b000e29d3`); downloaded from the hybrid seeder; **State=3 Completed**; payload sha256 identical.
-- **TEST D PASS** - harness retired; `netstat` clean; production `%LOCALAPPDATA%\ReaDM` **13/17 byte-identical** vs `task023-prod-baseline.json`; `test-run.json` sentinel absent; markers NONE; orphans untouched; `dist\SetupReaDM.exe` untouched; 4 evidence PNGs carry valid `89 50 4E 47` magic; suite 986/986; build 0/0; no Git operations.
+- **TEST B PASS** - `http://127.0.0.1:41802/gannet-v2-only.torrent` -> identical refusal; Start disabled; descriptor never fetched to disk; no probe; no row.
+- **TEST C PASS** - hybrid magnet (`btmh`+`btih`+`tr=` to the loopback tracker): NOT refused; probe resolved; file list shown (`gannet-payload-large.bin · 600 KB`); job submitted (gid `d1d2905e6a3e447b`); downloaded from the loopback v1 seeder; **State=3 Completed**; payload sha256 `E0749AC9…` = fixture byte-for-byte. Hybrid `.torrent` URL: same acceptance path; job submitted (gid `a0fc4c3b000e29d3`); downloaded from the hybrid seeder; **State=3 Completed**; payload sha256 identical.
+- **TEST D PASS** - harness retired; `netstat` clean; production `%LOCALAPPDATA%\Gannet` **13/17 byte-identical** vs `task023-prod-baseline.json`; `test-run.json` sentinel absent; markers NONE; orphans untouched; `dist\SetupGannet.exe` untouched; 4 evidence PNGs carry valid `89 50 4E 47` magic; suite 986/986; build 0/0; no Git operations.
 
 ### Environment incidents (honest)
 - Fixture processes died mid-run (power-state reaping family). Both downloads had Completed and payloads verified byte-identical before the processes vanished.

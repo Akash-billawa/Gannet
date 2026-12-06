@@ -1,6 +1,6 @@
 # TASK 0.90 — UI DP observations (DeskPet foreground)
 
-Disposable profile `%TEMP%\ReaDM-TestRuns\0bed2017383545148579a9de8683d3b3`. App built from the same source but launched from an alternate build output (`%TEMP%\opencode\r90ui-build\ReaDM.Shell.exe`) to avoid file locks held by the engine-evidence run — disclosed, no different composition. A user-owned production ReaDM process was present and was NOT touched. PANEL-SCANNER opened via "…" → Advanced Panels → Antivirus Scanner (the menu item is scrolled below the visible area; it was located by its UIA `AutomationId=PANEL-SCANNER-MENU` and invoked at the item's top edge). Captures: `r90-panel.png` 2026-11-22T10:38:06Z, `r90-panel2.png` 10:38:42Z, copied into DP-90-01..06 folders.
+Disposable profile `%TEMP%\Gannet-TestRuns\0bed2017383545148579a9de8683d3b3`. App built from the same source but launched from an alternate build output (`%TEMP%\opencode\r90ui-build\Gannet.Shell.exe`) to avoid file locks held by the engine-evidence run — disclosed, no different composition. A user-owned production Gannet process was present and was NOT touched. PANEL-SCANNER opened via "…" → Advanced Panels → Antivirus Scanner (the menu item is scrolled below the visible area; it was located by its UIA `AutomationId=PANEL-SCANNER-MENU` and invoked at the item's top edge). Captures: `r90-panel.png` 2026-11-22T10:38:06Z, `r90-panel2.png` 10:38:42Z, copied into DP-90-01..06 folders.
 
 Observed verbatim (OCR):
 - Window title "Antivirus Scanner"; header "Antivirus Scanner — post-completion, Gate-routed actuation"

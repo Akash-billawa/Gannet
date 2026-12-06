@@ -1,4 +1,4 @@
-// ReaDM special keys: the click-modifier policy shared by content scripts.
+// Gannet special keys: the click-modifier policy shared by content scripts.
 // Pure and host-independent so the rule can be tested under node and used
 // without an extension API. Options > General > Keys chooses:
 //   Ctrl (Cmd) forces a download, Alt lets the browser keep it by default.

@@ -11,9 +11,9 @@ specific page on a left click (and offer the same list on right click).
 
 ### 1.1 How the torrent panels are reached today
 
-All of them hang off one overflow-menu submenu in `src/ReaDM.Shell/MainWindow.xaml`
+All of them hang off one overflow-menu submenu in `src/Gannet.Shell/MainWindow.xaml`
 (`<MenuItem Header="Advanced Panels">`). Every panel is a separate window under
-`src/ReaDM.Shell/Views/`, opened by a parameterless `OnOpen*` handler in
+`src/Gannet.Shell/Views/`, opened by a parameterless `OnOpen*` handler in
 `MainWindow.xaml.cs`.
 
 | Entry | Shortcut | Handler | Scope |
@@ -93,7 +93,7 @@ the user to press something they do not have.
 ### 2.1 Testable catalog
 
 Panel metadata (id, group, title, description, shortcut, mode key) is pure data
-in `ReaDM.Core.Ui.TorrentToolCatalog`, so grouping/ordering/ids are unit-tested
+in `Gannet.Core.Ui.TorrentToolCatalog`, so grouping/ordering/ids are unit-tested
 without WPF. The shell maps `id` → existing `OnOpen*` handler.
 
 ---
@@ -156,7 +156,7 @@ without WPF. The shell maps `id` → existing `OnOpen*` handler.
 ### 5.1 Unit tests
 
 ```
-dotnet test src/ReaDM.Core.Tests --filter "UiModePolicyTests|TorrentToolCatalogTests|StringCatalogTests"
+dotnet test src/Gannet.Core.Tests --filter "UiModePolicyTests|TorrentToolCatalogTests|StringCatalogTests"
 Passed! - Failed: 0, Passed: 74, Skipped: 0, Total: 74
 ```
 
@@ -167,7 +167,7 @@ card order, torrent keys registered as `TorrentOnly`, shared keys failing open,
 ### 5.2 Shell build
 
 ```
-dotnet build src/ReaDM.Shell/ReaDM.Shell.csproj
+dotnet build src/Gannet.Shell/Gannet.Shell.csproj
 Build succeeded. 0 Error(s)
 ```
 

@@ -91,7 +91,7 @@ No rewrite of MainWindow.xaml structure — additive behavior only.
 No continuous polling loop — strictly event-driven from existing observer samples.
 Bounded history — graph reflects only the configured window of existing samples.
 No breaking of pinned UI — existing AutomationIds and customization flows are preserved (AT-13).
-Runs only while ReaDM runs (settled OQ7).
+Runs only while Gannet runs (settled OQ7).
 §3 — Gates and invariants
 G1 No new charting engine. Reuse existing WPF controls/shipped mechanisms.
 G2 No rewrite of MainWindow.xaml structure. Additive behavior only.

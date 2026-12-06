@@ -33,7 +33,7 @@ Shared application-owned aria2 engine (Option B) affirmed; WS notifications chos
 D-001 (P2) `rpc-save-upload-metadata=false` unset → stray `<sha1>.torrent` beside payloads (observed 2×); D-002 (P1) payload-complete marked Completed while still seeding; D-005 (P1) no durable completion outbox/reconnect; D-006 (P1) bt-remove-unselected app guard missing; D-007 (P2) no tellStatus reconciliation. Register updated.
 
 ### 6. Remaining issues
-Everything required for v1 release: AT-01..AT-14 (and AT-15 for v1.1), engine-restart staged flow, watchdog 45/300 s, durable notification outbox, app-runtime lifecycle + full restart recovery, duplicate UI actions, tracker-tier verification on the binary, private-torrent app flows, packaging + clean-env gates, installer rebuild, evidence promotion from Temp. Live ReaDM store (`%LOCALAPPDATA%\ReaDM`) must be moved aside or quarantined before any test launch uses it (D-012).
+Everything required for v1 release: AT-01..AT-14 (and AT-15 for v1.1), engine-restart staged flow, watchdog 45/300 s, durable notification outbox, app-runtime lifecycle + full restart recovery, duplicate UI actions, tracker-tier verification on the binary, private-torrent app flows, packaging + clean-env gates, installer rebuild, evidence promotion from Temp. Live Gannet store (`%LOCALAPPDATA%\Gannet`) must be moved aside or quarantined before any test launch uses it (D-012).
 
 ### 7. Security assessment
 No Critical/High open. Medium: S-002 (stray metadata leak → D-001), S-005 (private-torrent E2E unverified). Ten invariants mapped in SECURITY-REGISTER (loopback+secret VERIFIED at binary level; rest unit-level or NOT RUN). WS notification handshake is not itself authenticated in aria2 1.37.0 — documented, accepted, loopback-only (S-003).
@@ -47,10 +47,10 @@ HEAD b1aa8f5, master, 54 uncommitted entries, +5226/−2779 — nothing committe
 ### 10. Evidence
 - `docs/engineering/README.md` (identity snapshot), `REQUIREMENTS-TRACEABILITY.md`, `TEST-RESULTS.md`, `DEFECT-REGISTER.md`, `SECURITY-REGISTER.md`, `RELEASE-CHECKLIST.md`
 - `C:\Users\Akash\AppData\Local\Temp\opencode\torrent-testing\results\` : lifecycle-run-1.json, magnet-probe-run-1.json, select-file-run-1.json, bt-remove-unselected-run-1.json, bt-remove-unselected-clean.json
-- `C:\Users\Akash\AppData\Local\Temp\opencode\readm-live-backup-20261112-235451\` (protective backup; live store untouched)
+- `C:\Users\Akash\AppData\Local\Temp\opencode\gannet-live-backup-20261112-235451\` (protective backup; live store untouched)
 - DeskPet 1.2.0 healthy (restarted this session; bridge connected); ChatGPT conversation located in Edge tab "One Job Session".
 
 ### 11. Recommended next step
 ChatGPT should review this Task 0.1 report, then issue Task 0.2 as a single atomic instruction per the standing workflow.
 
-**Request to ChatGPT:** Review this implementation report against the authoritative ReaDM specification and previous roadmap. Verify whether the assigned task is genuinely complete. Identify missing requirements, regressions, security problems and test gaps. Then issue the next single, atomic OpenCode implementation instruction. Do not repeat completed work. Continue the project roadmap until the user explicitly says STOP.
+**Request to ChatGPT:** Review this implementation report against the authoritative Gannet specification and previous roadmap. Verify whether the assigned task is genuinely complete. Identify missing requirements, regressions, security problems and test gaps. Then issue the next single, atomic OpenCode implementation instruction. Do not repeat completed work. Continue the project roadmap until the user explicitly says STOP.

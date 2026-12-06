@@ -1,8 +1,8 @@
 # DP-78-01 — Settings tab renders and reads back — observed
 
 Driven **fully in background** via DeskPet (zero focus theft, zero cursor movement), against a
-disposable test-mode ReaDM profile (pid 32508, `--test-mode --test-profile ...0779`, owner's
-production ReaDM at `C:\Program Files\ReaDM` untouched).
+disposable test-mode Gannet profile (pid 32508, `--test-mode --test-profile ...0779`, owner's
+production Gannet at `C:\Program Files\Gannet` untouched).
 
 Steps:
 - Dismissed "Tip of the Day" via UIA `InvokePattern` on the Close button.

@@ -88,7 +88,7 @@ No rewrite of MainWindow.xaml structure — additive behavior only.
 No continuous layout polling loop — strictly event-driven.
 No new theme engine — relies on existing WPF theming.
 No breaking of pinned UI — existing AutomationIds and customization flows are preserved (AT-13).
-Runs only while ReaDM runs (settled OQ7).
+Runs only while Gannet runs (settled OQ7).
 §3 — Gates and invariants
 G1 No new layout engine. Reuse existing WPF layout mechanisms.
 G2 No rewrite of MainWindow.xaml structure. Additive behavior only.

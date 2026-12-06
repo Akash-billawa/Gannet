@@ -2,7 +2,7 @@
 
 Date: 2026-11-13 - Executor: OpenCode - Status: **COMPLETE - control returned to ChatGPT**
 
-Objective: tracker passkeys must never be persisted in plaintext in ReaDM's row store, backups, settings, exports, or diagnostic output, while authenticated trackers remain usable after a restart. **No other task was started. No git operations. No installer rebuild. R-01 not actioned. D-023..D-026 untouched. AT-11 untouched.**
+Objective: tracker passkeys must never be persisted in plaintext in Gannet's row store, backups, settings, exports, or diagnostic output, while authenticated trackers remain usable after a restart. **No other task was started. No git operations. No installer rebuild. R-01 not actioned. D-023..D-026 untouched. AT-11 untouched.**
 
 ---
 
@@ -15,22 +15,22 @@ Both required legs are evidenced: (a) persistence inspection across every persis
 **Root cause:** the product had no protection or redaction step for tracker credentials anywhere on the persisted-output path. `SecretProtector` only DPAPI-protected stored passwords/proxy secrets; tracker `passkey=` (inside the magnet `tr=` value or on the tracker URL itself) flowed verbatim into the row store, the history settings file, exports, diagnostics and row error messages.
 
 **New files:**
-- `src/ReaDM.Core/Models/TrackerSecret.cs` - protect/unprotect/redact for query-parameter credentials (nested `tr=` values supported, depth-bounded; idempotent; `Windows DPAPI DataProtectionScope.CurrentUser` via the existing `SecretProtector`; `Redacted = "***"`).
-- `src/ReaDM.Core/Models/TrackerSecretListConverter.cs` - settings `UrlHistory` converter (protect on write, unprotect on read).
-- `src/ReaDM.Core.Tests/TrackerSecretTests.cs` - focused D-027 suite (synthetic credentials; exact secret strings asserted).
+- `src/Gannet.Core/Models/TrackerSecret.cs` - protect/unprotect/redact for query-parameter credentials (nested `tr=` values supported, depth-bounded; idempotent; `Windows DPAPI DataProtectionScope.CurrentUser` via the existing `SecretProtector`; `Redacted = "***"`).
+- `src/Gannet.Core/Models/TrackerSecretListConverter.cs` - settings `UrlHistory` converter (protect on write, unprotect on read).
+- `src/Gannet.Core.Tests/TrackerSecretTests.cs` - focused D-027 suite (synthetic credentials; exact secret strings asserted).
 - `docs/engineering/evidence/task-0.14-d027-2026-11-13/` - evidence bundle (EVIDENCE.md, redacted export + smoke report, UI screenshots).
 
 **Changed files:**
-- `src/ReaDM.Shell/DownloadModels.cs` - `DownloadStore.Save` protects row `Url`/`Referrer`/`ParentUrl`/`SourceUrl` on persist; `DownloadStore.Load` unprotects rows, runs legacy migration (`MigratePlaintextSecrets`: detect plaintext in `downloads.json`/`.bak`, protect atomically, audit `migrated-tracker-secrets`, then re-write the backup from the protected store so the backup cannot resurrect plaintext); `AppSettings.Load` rewrites legacy plaintext history entries (atomic save); `AppSettings.Save` is now atomic (temp + replace); `SetTerminated` redacts the stored row error message.
-- `src/ReaDM.Shell/MainWindow.xaml.cs` - export URL list redacts (`RunExport`); smoke/diagnostic report `HIST0=` sample redacted.
-- `src/ReaDM.Shell/FileInfoDialog.xaml.cs` - URL-history dropdown shows redacted entries (`passkey=***`) with a display-to-real lookup so a picked entry still authenticates (in memory only).
-- `src/ReaDM.Shell/GrabberProjectStore.cs` - crawl results and sync manifests protect URLs on write and restore them on load.
+- `src/Gannet.Shell/DownloadModels.cs` - `DownloadStore.Save` protects row `Url`/`Referrer`/`ParentUrl`/`SourceUrl` on persist; `DownloadStore.Load` unprotects rows, runs legacy migration (`MigratePlaintextSecrets`: detect plaintext in `downloads.json`/`.bak`, protect atomically, audit `migrated-tracker-secrets`, then re-write the backup from the protected store so the backup cannot resurrect plaintext); `AppSettings.Load` rewrites legacy plaintext history entries (atomic save); `AppSettings.Save` is now atomic (temp + replace); `SetTerminated` redacts the stored row error message.
+- `src/Gannet.Shell/MainWindow.xaml.cs` - export URL list redacts (`RunExport`); smoke/diagnostic report `HIST0=` sample redacted.
+- `src/Gannet.Shell/FileInfoDialog.xaml.cs` - URL-history dropdown shows redacted entries (`passkey=***`) with a display-to-real lookup so a picked entry still authenticates (in memory only).
+- `src/Gannet.Shell/GrabberProjectStore.cs` - crawl results and sync manifests protect URLs on write and restore them on load.
 
 **Docs changed:** `DEFECT-REGISTER.md` (D-027 -> VERIFIED), `SECURITY-REGISTER.md` (S-004 -> VERIFIED), `TEST-RESULTS.md` (TASK 0.14 section), `TEST-ISOLATION.md`, `REQUIREMENTS-TRACEABILITY.md`, `ROADMAP.md`, `RELEASE-CHECKLIST.md`, this file; new evidence folder.
 
 ## 3. Protection mechanism and migration design
 
-- **Mechanism:** Windows DPAPI, `DataProtectionScope.CurrentUser` (the store lives in the user's own `%LOCALAPPDATA%\ReaDM` and the product runs as the interactive user - the correct scope; a store copied to another Windows account cannot decrypt the credential). Protected values are URL-encoded inside the same query parameter, so parameter names, their order and the rest of the URI stay byte-identical; the parameter list is `passkey, authkey, apikey, api_key, token, access_token, secret, secret_key, password, passwd, pd_key, auth, key` (case-insensitive, name side only).
+- **Mechanism:** Windows DPAPI, `DataProtectionScope.CurrentUser` (the store lives in the user's own `%LOCALAPPDATA%\Gannet` and the product runs as the interactive user - the correct scope; a store copied to another Windows account cannot decrypt the credential). Protected values are URL-encoded inside the same query parameter, so parameter names, their order and the rest of the URI stay byte-identical; the parameter list is `passkey, authkey, apikey, api_key, token, access_token, secret, secret_key, password, passwd, pd_key, auth, key` (case-insensitive, name side only).
 - **Nested URLs:** magnet `tr=` values carry the tracker URL one level down; the helper recurses (bounded depth 3) so a passkey inside an embedded tracker URL is protected too.
 - **Runtime:** in-memory row models keep the clear (decrypted) URL for the engine and for duplicate detection; DPAPI ciphertext is randomised per call and is never used for equality or comparison.
 - **Migration:** at `DownloadStore.Load()` / `AppSettings.Load()`, legacy plaintext values are detected (`ContainsPlaintextSecret`), protected, and re-written atomically (GUID temp + `File.Move(overwrite: true)`); idempotent (already-protected values untouched); the `.bak` is re-synced from the protected store only when the store verifies clean, otherwise the backup is kept as-is (never discards the only copy); on any protection failure the credential is left untouched and an audit line is written without the credential (`migrate-tracker-secrets-failed`/`-partial`); atomic writes mean a crash cannot leave a half-written file and a backup cycle cannot resurrect plaintext.
@@ -38,7 +38,7 @@ Both required legs are evidenced: (a) persistence inspection across every persis
 
 ## 4. Before/after persistence evidence (synthetic credentials)
 
-Profile `%TEMP%\ReaDM-TestRuns\e12ac9a415fc745feef4fc46cf1dd28f` (`readm-task-0.14-d027`, valid 32-hex sentinel) was seeded with a pre-migration build storing the synthetic magnet. **Before relaunch:** plaintext `<synthetic token>` present in `downloads.json`, `downloads.json.bak`, `settings.json` (3/3). **After relaunch (migration):** zero plaintext hits in all three; `dpapi-v1` markers present (row `Url`, history entry); `store-audit.log` shows `migrated-tracker-secrets` x2. Normal save path afterwards (Redownload) re-wrote the row without plaintext, twice. Full plaintext scan of the whole profile after the normal save path reports hits only in the three swarm metadata/session copies (see §9).
+Profile `%TEMP%\Gannet-TestRuns\e12ac9a415fc745feef4fc46cf1dd28f` (`gannet-task-0.14-d027`, valid 32-hex sentinel) was seeded with a pre-migration build storing the synthetic magnet. **Before relaunch:** plaintext `<synthetic token>` present in `downloads.json`, `downloads.json.bak`, `settings.json` (3/3). **After relaunch (migration):** zero plaintext hits in all three; `dpapi-v1` markers present (row `Url`, history entry); `store-audit.log` shows `migrated-tracker-secrets` x2. Normal save path afterwards (Redownload) re-wrote the row without plaintext, twice. Full plaintext scan of the whole profile after the normal save path reports hits only in the three swarm metadata/session copies (see §9).
 
 Stored (truncated) row `Url` after migration:
 `magnet:?xt=...&tr=http%3A%2F%2F127.0.0.1%3A18903%2Fannounce%3Fpasskey%3Ddpapi-v1%2F...`
@@ -54,7 +54,7 @@ Stored (truncated) row `Url` after migration:
 
 ## 6. Restart and authenticated loopback-tracker verification
 
-- Loopback fixture: passkey-requiring tracker `local_tracker_auth.py` (127.0.0.1:18903; HTTP 403 on missing/wrong passkey - confirmed by direct wrong-passkey probe); local aria2c seeder; generated `readm-d027-auth.torrent` (same `info` dict as `readm-test-private.torrent`, infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`, announce rewritten to the auth tracker).
+- Loopback fixture: passkey-requiring tracker `local_tracker_auth.py` (127.0.0.1:18903; HTTP 403 on missing/wrong passkey - confirmed by direct wrong-passkey probe); local aria2c seeder; generated `gannet-d027-auth.torrent` (same `info` dict as `gannet-test-private.torrent`, infohash `dd3e23700fc613bbbe7e4fd13e7c82fb0afc1435`, announce rewritten to the auth tracker).
 - Flow: add magnet -> Start Download -> payload completes (hash == fixture) -> app closed -> **relaunch** -> payload deleted from disk -> row action **Redownload** -> engine announced at 21:46:09 (`left=65536 event=started`, new peer id) and re-downloaded the payload; SHA-256 == fixture (`AA3019A6...`). No re-entry of the credential was required - the decrypted credential came from the protected store.
 - URL-history dropdown: redacted entry picked -> announce accepted at 21:50:14 (lookup works).
 - Wrong-passkey negative control held throughout (tracker 403), so an accepted announce is meaningful evidence that the decrypted credential reached the engine.
@@ -70,7 +70,7 @@ Honest note: the first suite run ABORTED - `TrackerSecretListConverter.Read` pas
 
 ## 8. Production-isolation checks (before/after)
 
-**ISOLATION INCIDENT - reported honestly:** two of this task's `--test-mode --test-profile` launches carried an INVALID isolation sentinel (runId not 32 hex - a harness mistake during profile setup; both were refused before any payload/store work). The app's refusal path nonetheless wrote into the PRODUCTION profile `%LOCALAPPDATA%\ReaDM` (all read-only-verified afterwards):
+**ISOLATION INCIDENT - reported honestly:** two of this task's `--test-mode --test-profile` launches carried an INVALID isolation sentinel (runId not 32 hex - a harness mistake during profile setup; both were refused before any payload/store work). The app's refusal path nonetheless wrote into the PRODUCTION profile `%LOCALAPPDATA%\Gannet` (all read-only-verified afterwards):
 
 - `cli-errors.log` - 2 appended lines (refusal text + test path; pids 34744/25656; 21:33:38 / 21:34:00 local). Earlier lines of the same class (13:48:52, 13:50:30, 14:11:26, 17:05:40) pre-existed from earlier tasks' refusals.
 - `store-audit.log` - 2 appended `skip-empty` lines (16:03:38Z pid=34744, 16:04:01Z pid=25656).
@@ -80,11 +80,11 @@ All three affected files were LEFT IN PLACE (rule: never restore/rewrite product
 
 | Check | Result |
 |---|---|
-| `%LOCALAPPDATA%\ReaDM` | NOT migrated; NOT read for D-027 logic; **3 files appended/bumped by the two refused launches (see above); otherwise unchanged; left untouched** |
+| `%LOCALAPPDATA%\Gannet` | NOT migrated; NOT read for D-027 logic; **3 files appended/bumped by the two refused launches (see above); otherwise unchanged; left untouched** |
 | Real Downloads directory | untouched (newest mtime 16:36:55, user workbook) |
-| Browser host manifests (`com.readm.host*.json`) | untouched: `677876B9...` / `206B35A3...` (byte-compare, before vs after) |
-| HKCU `...\Run\ReaDM` | untouched: installed production exe |
-| ReaDM test processes | none left running by this task (isolated instances closed; seeders/trackers are fixture processes on loopback) |
+| Browser host manifests (`com.gannet.host*.json`) | untouched: `677876B9...` / `206B35A3...` (byte-compare, before vs after) |
+| HKCU `...\Run\Gannet` | untouched: installed production exe |
+| Gannet test processes | none left running by this task (isolated instances closed; seeders/trackers are fixture processes on loopback) |
 | Installer | not rebuilt, not redeployed |
 | R-01 | not investigated, not attributed, not actioned (the 21:34:01 prod writes are fully attributed to this task's two refused launches via pid/timestamp correlation) |
 | Git | no git operation of any kind; all changes remain in the working tree |

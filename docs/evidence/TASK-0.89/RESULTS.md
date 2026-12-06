@@ -109,13 +109,13 @@ Abbreviations: **U** = `Task089VpnGuardTests.cs` (48 unit); **I** = `Task089Inte
 | R-89-61 | Vpn_NoNewPollingEventDriven | U:522 | wired-production | PASS |
 | R-89-62 | Vpn_NoFalseBoundClaimWhenUnknown | U:532 | unit | PASS |
 
-62/62 PASS. Count check: 48 unit + 14 integration; 0 missing / 0 duplicate; TRX `testName` prefix `ReaDM.Core.Tests.VpnGuard.*` = 62 (48 U + 14 I); name-set diff vs 0.88 = +62 / 0 removed.
+62/62 PASS. Count check: 48 unit + 14 integration; 0 missing / 0 duplicate; TRX `testName` prefix `Gannet.Core.Tests.VpnGuard.*` = 62 (48 U + 14 I); name-set diff vs 0.88 = +62 / 0 removed.
 
 ## §6 DP matrix (20 rows)
 
 Full tiers/reasons/artifacts in `build/dp-matrix.md`. Tally: **6 UI PASS** (DP-01..06, DeskPet foreground) · **6 REAL-ENGINE PENDING ENGINE PACKAGE** (DP-07..12; parent folds in `integration/Q89-engine-proofs.json`) · **8 API PASS** (DP-13..20, pins/stress/scan). Totals 6/6/8 = 20. DP-07 (GOV-83-03/G14) is the load-bearing wired-production item and remains pending runtime consolidation; source-level wiring and 0.49 live proof are recorded.
 
-Test-mode trigger (detected in source, exact names disclosed): `--smoke-vpn-report <path>` (`App.xaml.cs:397`) and `--smoke-vpn-scenario <scenario>` (`:398`, default `restart` at `:483`), gated on both `--test-mode` and `ProfileRoot.TestModeEnabled` (`:181,481`); normal launches inert. Implementation `src/ReaDM.Shell/VpnSmoke.cs:34`. Adapter observations are injected and labelled; engine, Gate, journal, rows and read-back are real.
+Test-mode trigger (detected in source, exact names disclosed): `--smoke-vpn-report <path>` (`App.xaml.cs:397`) and `--smoke-vpn-scenario <scenario>` (`:398`, default `restart` at `:483`), gated on both `--test-mode` and `ProfileRoot.TestModeEnabled` (`:181,481`); normal launches inert. Implementation `src/Gannet.Shell/VpnSmoke.cs:34`. Adapter observations are injected and labelled; engine, Gate, journal, rows and read-back are real.
 
 ## §7 exchanges (2 required) — PENDING
 
@@ -150,7 +150,7 @@ TRX counters: Core `<Counters total="2374" executed="2374" passed="2374" failed=
 
 ## Environment
 
-Windows; TRX run user `ZERO_BOOK_13\Akash`, .NET 8 (`net8.0-windows`), bundled aria2 **1.37.0**. Disposable test profiles only (`--test-mode --test-profile`); production profile untouched. DeskPet foreground UI observation in a disposable profile from an alternate build output to avoid engine-run file locks (disclosed in `deskpet/UI-DP-OBSERVATIONS.md`). Engine smoke runs use the shipped `ReaDM.Shell.exe` with a real loopback torrent/web-seed/tracker; adapter observations injected and labelled. No Git operations; production code unchanged by this evidence bundle.
+Windows; TRX run user `ZERO_BOOK_13\Akash`, .NET 8 (`net8.0-windows`), bundled aria2 **1.37.0**. Disposable test profiles only (`--test-mode --test-profile`); production profile untouched. DeskPet foreground UI observation in a disposable profile from an alternate build output to avoid engine-run file locks (disclosed in `deskpet/UI-DP-OBSERVATIONS.md`). Engine smoke runs use the shipped `Gannet.Shell.exe` with a real loopback torrent/web-seed/tracker; adapter observations injected and labelled. No Git operations; production code unchanged by this evidence bundle.
 
 ## Ledger
 

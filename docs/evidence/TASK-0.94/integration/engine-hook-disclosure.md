@@ -27,7 +27,7 @@ crawl method directly, so the literal shipped **static edge** traversal was only
 A **TEST-MODE-ONLY** extension was therefore added. Only two production files were touched, both
 already part of the TEST-MODE-ONLY trigger surface:
 
-1. **`src/ReaDM.Shell/GrabberUiSmoke.cs`** (SHA-256 before
+1. **`src/Gannet.Shell/GrabberUiSmoke.cs`** (SHA-256 before
    `2C16C25F1E2D27EAFA4F06EF58E1BF150D22B37A2A77E99476A8C5586F9FC736`, after
    `F0D9010182B0760C7AEFADB05C92B19297D87D9F9BC754C81095FBDDD176A7C1`) —
    - added optional parameters `bool userStop = false, bool viaEdge = false`;
@@ -40,7 +40,7 @@ already part of the TEST-MODE-ONLY trigger surface:
      event** (bounded 120 s `Task.WhenAny`, no polling), so the real `MainWindow.OnGrabberCrawlRequested`
      handler drives the same shared `RunGrabberUiCrawlAsync` method.
    No new engine, stop path, delegate, handler, download path, timer, polling loop or background task.
-2. **`src/ReaDM.Shell/App.xaml.cs`** (SHA-256 before
+2. **`src/Gannet.Shell/App.xaml.cs`** (SHA-256 before
    `095E7713BD077CB4D519883D9236F6ECD1B2282159084F0BFB482A65B875AF50`, after
    `3F144ED90B1C7BB1967692EE186E5A3792F462F8B15EF1224FBCA7D705C41AB1`) — four minimal edits:
    declare `smokeGrabberUiUserStop` and `smokeGrabberUiViaEdge`, two `case "..."` parser arms, and pass
@@ -59,22 +59,22 @@ call, no flag, no new crawler engine, muxer, probe or download path.
 ## Exact CLI switches (verbatim from the raw witnesses)
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-grabber-report <disposable-root>\grabber-ui-report.json \
   --smoke-grabber-url http://127.0.0.1:<port>/index.html \
   --smoke-grabber-depth 3 --smoke-grabber-breadth 100
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-grabber-report <disposable-root>\grabber-ui-report.json \
   --smoke-grabber-url http://127.0.0.1:<port>/index.html \
   --smoke-grabber-depth 3 --smoke-grabber-breadth 2
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-grabber-report <disposable-root>\grabber-ui-report.json \
   --smoke-grabber-url http://127.0.0.1:<port>/index.html \
   --smoke-grabber-depth 3 --smoke-grabber-breadth 100 --smoke-grabber-user-stop
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-grabber-report <disposable-root>\grabber-ui-report.json \
   --smoke-grabber-url http://127.0.0.1:<port>/index.html \
   --smoke-grabber-depth 3 --smoke-grabber-breadth 100 --smoke-grabber-via-edge
@@ -89,19 +89,19 @@ TEST-MODE-ONLY, both disclosed above).
 
 ## Fresh Release build
 
-`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\ReaDM\ReaDM.sln -c Release -o
+`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\Gannet\Gannet.sln -c Release -o
 C:\Users\Akash\AppData\Local\Temp\opencode\q94-shipped` — **0 errors** (only pre-existing nullable
 warnings in `DownloadManager.cs:4134-4135`, test warnings and the expected solution-level `-o`
 notice). The UTF-16 string `--smoke-grabber-user-stop` and `--smoke-grabber-via-edge` were verified
-present in the built `ReaDM.Shell.dll`. No process not started by the harness was stopped.
+present in the built `Gannet.Shell.dll`. No process not started by the harness was stopped.
 
 | Artifact | SHA-256 |
 |---|---|
-| `ReaDM.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
-| `ReaDM.Shell.dll` | `4098c359c78ccdcf13a3a128644d2a5f19556aaf2b22a0bae73899859d62d82f` |
-| `ReaDM.Core.dll` | `353aaa1960d98f20145ad085c53377bd9daf6b1b989a11613708daf0c664dbbe` |
+| `Gannet.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
+| `Gannet.Shell.dll` | `4098c359c78ccdcf13a3a128644d2a5f19556aaf2b22a0bae73899859d62d82f` |
+| `Gannet.Core.dll` | `353aaa1960d98f20145ad085c53377bd9daf6b1b989a11613708daf0c664dbbe` |
 
-The `ReaDM.Shell.dll` hash is the objective proof that the extended hook compiled into the shipped
+The `Gannet.Shell.dll` hash is the objective proof that the extended hook compiled into the shipped
 build; it differs from the pre-extension build because of the two test-mode fields.
 
 ## Harness and profiles
@@ -113,14 +113,14 @@ build; it differs from the pre-extension build because of the two test-mode fiel
   request counters. Counters were reset before each case and snapshotted at report time, after the
   download settle and after a 3 s idle window.
 - Profiles created with `dotnet run --project ...\mkprofile\mkprofile.csproj -c Release -- <name>`.
-  `%LOCALAPPDATA%\ReaDM` (production) was never opened.
+  `%LOCALAPPDATA%\Gannet` (production) was never opened.
 
 | Scenario | mkprofile name | Disposable profile root |
 |---|---|---|
-| scenario-depth-robots | `q94f-depth-robots` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\e94a9c5e38fb49848342f85a27c81a3d` |
-| scenario-breadth | `q94f-breadth` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\64e00d3810c24f99bfb5cd9bcaf9048c` |
-| scenario-user-stop | `q94f-userstop` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\10c4feeb863f41318a755625cbad7c2b` |
-| scenario-edge-dispatch | `q94f-edge-dispatch` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee3fa0cd788f4ed38961d6b1bbe2aa8b` |
+| scenario-depth-robots | `q94f-depth-robots` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\e94a9c5e38fb49848342f85a27c81a3d` |
+| scenario-breadth | `q94f-breadth` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\64e00d3810c24f99bfb5cd9bcaf9048c` |
+| scenario-user-stop | `q94f-userstop` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\10c4feeb863f41318a755625cbad7c2b` |
+| scenario-edge-dispatch | `q94f-edge-dispatch` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee3fa0cd788f4ed38961d6b1bbe2aa8b` |
 
 - All `captured_utc` / journal timestamps are the harness host clock observed at run time
   (`time.gmtime()`, 2026-11-22 UTC). The workspace "today" is 2026-11-23; recorded as observed, not
@@ -132,7 +132,7 @@ The harness served a real static HTTP tree over loopback (port recorded per run 
 
 | Path | Content type | Purpose |
 |---|---|---|
-| `/robots.txt` | `text/plain` | Real `User-agent: *` / `ReaDM-Grabber/0.1`, `Disallow: /secret/` |
+| `/robots.txt` | `text/plain` | Real `User-agent: *` / `Gannet-Grabber/0.1`, `Disallow: /secret/` |
 | `/index.html` | `text/html` | Seed (depth 0), links to level 1, MP4, and two disallowed paths |
 | `/level1.html` | `text/html` | Depth 1 → level 2 + MP3 |
 | `/level2.html` | `text/html` | Depth 2 → level 3 + ZIP |

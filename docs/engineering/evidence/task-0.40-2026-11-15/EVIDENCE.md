@@ -16,7 +16,7 @@ Test   (dotnet test -c Release, net8.0):
   Attempt 2:  Passed!  - Failed: 0, Passed: 931, Total: 931
 
 The single failure in attempt 1:
-  ReaDM.Core.Tests.SegmentSizeProbeTests.Dash_Probe_Explicit_Budget_Bounds_The_Wait_And_Estimates_From_The_Sample
+  Gannet.Core.Tests.SegmentSizeProbeTests.Dash_Probe_Explicit_Budget_Bounds_The_Wait_And_Estimates_From_The_Sample
   A timing-sensitive budget probe measuring a capped wait (~2s wall-budget) under a fully parallel harness.
   Honest handling: reran the probe suite in isolation → 5/5 passed; reran the full suite → 931/931 green.
   Classification: test-harness timing flake, NOT a product defect. No code was changed to accommodate it.
@@ -35,22 +35,22 @@ Non-PNG evidence files (EVIDENCE.md, readbacks, JSON, txt): 41 — all readable,
 
 **Processes remaining (only the three whitelisted production orphans):**
 ```
-21064 : aria2c.exe : "…\Programs\ReaDM\app\aria2c.exe" --rpc-listen-port=5415   --rpc-secret=c43d… pause=true
-28728 : aria2c.exe : "…\Programs\ReaDM\app\aria2c.exe" --rpc-listen-port=36993  --rpc-secret=eb81… pause=true
-23384 : aria2c.exe : "…\Programs\ReaDM\app\aria2c.exe" --rpc-listen-port=60336  --rpc-secret=ec79… pause=true
+21064 : aria2c.exe : "…\Programs\Gannet\app\aria2c.exe" --rpc-listen-port=5415   --rpc-secret=c43d… pause=true
+28728 : aria2c.exe : "…\Programs\Gannet\app\aria2c.exe" --rpc-listen-port=36993  --rpc-secret=eb81… pause=true
+23384 : aria2c.exe : "…\Programs\Gannet\app\aria2c.exe" --rpc-listen-port=60336  --rpc-secret=ec79… pause=true
 ```
-Zero `ReaDM.Shell.exe` processes; zero `python.exe` test-harness processes; zero test-harness aria2c seeders/trackers.
+Zero `Gannet.Shell.exe` processes; zero `python.exe` test-harness processes; zero test-harness aria2c seeders/trackers.
 
 **Ports after cleanup (all closed):** 18998, 18999, 41802, 8901, 6971–6976 — no listeners (verified via `netstat -ano`).
 
 **Deleted (disposable %TEMP% publish trees, ~887 MB total):**
 ```
-C:\Users\Akash\AppData\Local\Temp\opencode\readm-stage-0.38   (681 files, 443,593,397 B)
-C:\Users\Akash\AppData\Local\Temp\opencode\readm-sandbox-0.39 (686 files, 443,595,764 B)
+C:\Users\Akash\AppData\Local\Temp\opencode\gannet-stage-0.38   (681 files, 443,593,397 B)
+C:\Users\Akash\AppData\Local\Temp\opencode\gannet-sandbox-0.39 (686 files, 443,595,764 B)
 ```
 `docs\engineering\evidence\` — ALL 24 task directories (task-0.13 … task-0.39 + v1-acceptance) intact; this task adds task-0.40-2026-11-15.
 
-**Older-era pre-existing disposable trees NOT in scope, deliberately left untouched and flagged (created before today's autonomous loop, not part of the verification surface):** `stage-*` snapshot staging dirs, `d030-experiment`, `task-015-sandbox`, `ReaDM-build` (a 2026-11 repo snapshot mixed with third-party disassembly artifacts).
+**Older-era pre-existing disposable trees NOT in scope, deliberately left untouched and flagged (created before today's autonomous loop, not part of the verification surface):** `stage-*` snapshot staging dirs, `d030-experiment`, `task-015-sandbox`, `Gannet-build` (a 2026-11 repo snapshot mixed with third-party disassembly artifacts).
 
 ## TEST D — Final Production Integrity & Canary Scan — PASS
 
@@ -58,12 +58,12 @@ C:\Users\Akash\AppData\Local\Temp\opencode\readm-sandbox-0.39 (686 files, 443,59
 Baseline:  C:\Users\Akash\AppData\Local\Temp\opencode\task023-prod-baseline.json  (13/17 tracked)
 Result:    13 / 17 files byte-identical
 Changed:   downloads.json, downloads.json.bak, settings.json, capture-guard.log
-           (the 4 files last written by the user's own ReaDM launch, 2026-11-14 21:49-22:10)
+           (the 4 files last written by the user's own Gannet launch, 2026-11-14 21:49-22:10)
 
-Sentinels (test-run.json) anywhere under %LOCALAPPDATA%\ReaDM:       NONE
+Sentinels (test-run.json) anywhere under %LOCALAPPDATA%\Gannet:       NONE
 Fixture infohashes / SECRET_TOKEN_037 / "0.40" task markers:          NONE (0 hits)
 Orphan aria2 PIDs 21064/28728/23384:                                 ALIVE and untouched
-dist\SetupReaDM.exe:                                                   STALE, untouched (by policy)
+dist\SetupGannet.exe:                                                   STALE, untouched (by policy)
 ```
 
 ## Phase-1 cleanup record (detailed)
@@ -76,9 +76,9 @@ Killed (test harness only):
 
 Already dead before this task (documented in 0.37/0.39 evidence):
   local_tracker_auth.py on 18998 (auth tracker for the passkey fixture) — silent exit, documented.
-  Fixture seeders 35944 / 39176 (readm-at14-passkey-two, 4 KB/s-throttled) — silent exit, documented.
+  Fixture seeders 35944 / 39176 (gannet-at14-passkey-two, 4 KB/s-throttled) — silent exit, documented.
 
-Never touched: 21064 / 28728 / 23384; %LOCALAPPDATA%\Programs\ReaDM; production %LOCALAPPDATA%\ReaDM; dist\SetupReaDM.exe; Git.
+Never touched: 21064 / 28728 / 23384; %LOCALAPPDATA%\Programs\Gannet; production %LOCALAPPDATA%\Gannet; dist\SetupGannet.exe; Git.
 ```
 
 ## Release-readiness verdict after TASK 0.40

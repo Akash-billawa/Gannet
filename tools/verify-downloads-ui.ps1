@@ -3,11 +3,11 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 
 if ($ProcessId -eq 0) {
-    $process = Get-Process -Name 'ReaDM.Shell' -ErrorAction Stop | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    $process = Get-Process -Name 'Gannet.Shell' -ErrorAction Stop | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 } else {
     $process = Get-Process -Id $ProcessId -ErrorAction Stop
 }
-if ($null -eq $process -or $process.MainWindowHandle -eq 0) { throw 'ReaDM must be running with a visible main window.' }
+if ($null -eq $process -or $process.MainWindowHandle -eq 0) { throw 'Gannet must be running with a visible main window.' }
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
 $failures = New-Object System.Collections.Generic.List[string]
 $stateNames = @('Complete', 'Error', 'Paused', 'Queued', 'Downloading', 'Probing', 'Cancelled', 'Held', 'Retrying')

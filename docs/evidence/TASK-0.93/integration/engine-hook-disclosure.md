@@ -27,7 +27,7 @@ second-snapshot case, no stop-reason selector, and reported `NO_ENDLIST_SIGNAL=t
 instead of a measured value. A **TEST-MODE-ONLY** extension was therefore added. Only two
 production files were touched, both already part of the TEST-MODE-ONLY trigger surface:
 
-1. **`src/ReaDM.Shell/DvrSmoke.cs`** — extended `MainWindow.AutoSmokeDvr` with a fifth parameter
+1. **`src/Gannet.Shell/DvrSmoke.cs`** — extended `MainWindow.AutoSmokeDvr` with a fifth parameter
    (stop reason), a bounded **read-only** wait for the already-running row to reach a terminal
    state, byte-level readback of the produced file (size / SHA-256 / first-16-hex / `ftyp` and TS
    sync checks), playlist metadata (SHA-256 / segment count / media sequence), verbatim
@@ -36,7 +36,7 @@ production files were touched, both already part of the TEST-MODE-ONLY trigger s
    (journal count before/after = 0→1). Private helpers only; no production behaviour path changed.
    The bounded wait is observation by the harness — it does **not** re-request the playlist and is
    not a product polling loop.
-2. **`src/ReaDM.Shell/App.xaml.cs`** — three minimal edits: declare `smokeDvrStopReason`, add one
+2. **`src/Gannet.Shell/App.xaml.cs`** — three minimal edits: declare `smokeDvrStopReason`, add one
    `case "--smoke-dvr-stop-reason"`, and pass it as the fifth `AutoSmokeDvr` argument. The existing
    gate is unchanged: the call site at `App.OnStartup` requires `--smoke-dvr-report` **AND**
    `testModeRequested` **AND** `ProfileRoot.TestModeEnabled`. Normal launches never reach it.
@@ -53,19 +53,19 @@ registration, no Gate call, no flag, no new muxer/probe/download path, no refres
 ## Exact CLI switches (verbatim from the raw witnesses)
 
 ```
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-dvr-report <disposable-root>\dvr-report.json \
   --smoke-dvr-url http://127.0.0.1:<port>/hls/live-a.m3u8 \
   --smoke-dvr-variant variant-live-a \
   --smoke-dvr-stop-reason user_stop
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-dvr-report <disposable-root>\dvr-report.json \
   --smoke-dvr-url http://127.0.0.1:<port>/hls/live-b.m3u8 \
   --smoke-dvr-variant variant-live-b \
   --smoke-dvr-stop-reason user_stop
 
-ReaDM.Shell.exe --test-mode --test-profile <disposable-root> \
+Gannet.Shell.exe --test-mode --test-profile <disposable-root> \
   --smoke-dvr-report <disposable-root>\dvr-report.json \
   --smoke-dvr-url http://127.0.0.1:<port>/hls/live-a.m3u8 \
   --smoke-dvr-variant variant-live-a \
@@ -81,16 +81,16 @@ not needed because the request id is used). Added by this package: `--smoke-dvr-
 
 ## Fresh Release build
 
-`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\ReaDM\ReaDM.sln -c Release -o
+`C:\Users\Akash\.dotnet\dotnet.exe build C:\REA\Gannet\Gannet.sln -c Release -o
 C:\Users\Akash\AppData\Local\Temp\opencode\q93-shipped` — **0 errors** (the only warnings are
 pre-existing nullable warnings in `DownloadManager.cs:4134-4135` and the expected solution-level
 `-o` notice). No process not started by the harness was stopped.
 
 | Artifact | SHA-256 |
 |---|---|
-| `ReaDM.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
-| `ReaDM.Shell.dll` | `1d92d56d6b948ab15a81fd16f917be22f9c26cac001e56ca9c0becd753aeab24` |
-| `ReaDM.Core.dll` | `47fa1d0015af335d4ce6af2f1dc6abe0274fe012a687d92898ffef5558069b8c` |
+| `Gannet.Shell.exe` | `8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606` |
+| `Gannet.Shell.dll` | `1d92d56d6b948ab15a81fd16f917be22f9c26cac001e56ca9c0becd753aeab24` |
+| `Gannet.Core.dll` | `47fa1d0015af335d4ce6af2f1dc6abe0274fe012a687d92898ffef5558069b8c` |
 | bundled `ffmpeg.exe` | `755be569577cd9a5a712020fe6f895965712be494635f03c32fbc419b533d915` |
 
 The DLL hash is the objective proof that the extended hook compiled into the shipped build.
@@ -102,18 +102,18 @@ The DLL hash is the objective proof that the extended hook compiled into the shi
   of the shipped app's own artifacts (smoke reports, `downloads.json`, journal DB, produced-file
   bytes, bundled-ffmpeg probe) plus loopback HTTP request counters.
 - Profiles created with `dotnet run --project ...\mkprofile\mkprofile.csproj -c Release -- <name>`.
-  `%LOCALAPPDATA%\ReaDM` (production) was never opened.
+  `%LOCALAPPDATA%\Gannet` (production) was never opened.
 - All `captured_utc` / journal timestamps are the harness host clock observed at run time
   (`time.gmtime()`). The host clock read 2026-11-22 UTC during this run while the workspace
   "today" is 2026-11-23; recorded as observed, not reconciled.
 
 | Scenario | mkprofile name | Disposable profile root |
 |---|---|---|
-| dp07_user_stop | `q93-dp07-user-stop` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\37c9a3efcdad4753b90ac9a1460d253b` |
-| dp09_second_snapshot | `q93-dp09-second` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\1e8ae5f164594b2394fcca2161d4adcd` |
-| dp12_snapshot_exhausted | `q93-dp12-exhaust` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\ee1063966f694ea49ce1ed812063f421` |
-| ctrl_nonlive_refusal | `q93-ctrl-nonlive` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf` |
-| ctrl_dash_live_cannot | `q93-ctrl-dash` | `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\c681f7070156457e83793d64d56f036c` |
+| dp07_user_stop | `q93-dp07-user-stop` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\37c9a3efcdad4753b90ac9a1460d253b` |
+| dp09_second_snapshot | `q93-dp09-second` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\1e8ae5f164594b2394fcca2161d4adcd` |
+| dp12_snapshot_exhausted | `q93-dp12-exhaust` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\ee1063966f694ea49ce1ed812063f421` |
+| ctrl_nonlive_refusal | `q93-ctrl-nonlive` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\6287262e9b0848eaaf51ceb9e8f409bf` |
+| ctrl_dash_live_cannot | `q93-ctrl-dash` | `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\c681f7070156457e83793d64d56f036c` |
 
 ## Stream source disclosure (INJECTED_SOURCE — a source, never a tier)
 

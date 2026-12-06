@@ -1,0 +1,132 @@
+<Window x:Class="Gannet.Installer.ConnectorSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gannet browser connector" Height="560" Width="660"
+        WindowStartupLocation="CenterOwner" WindowStyle="None" ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{StaticResource GlassCanvasGradient}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
+        SnapsToDevicePixels="True" UseLayoutRounding="True"
+        AutomationProperties.AutomationId="ConnectorDialog">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="44" ResizeBorderThickness="0"
+                  GlassFrameThickness="-1" CornerRadius="0"
+                  UseAeroCaptionButtons="False" />
+  </WindowChrome.WindowChrome>
+
+  <Border Background="{StaticResource GlassCanvasGradient}"
+          BorderBrush="{StaticResource GlassBorderBrush}"
+          BorderThickness="1" CornerRadius="12"
+          SnapsToDevicePixels="True">
+    <Grid Margin="0">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="44" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+
+      <!-- Title Bar -->
+      <Grid Grid.Row="0" Background="Transparent">
+        <TextBlock Text="Gannet browser connector"
+                   FontSize="15" FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}"
+                   VerticalAlignment="Center" Margin="16,0,0,0" />
+        <Button x:Name="CloseButton" Width="32" Height="32" MinHeight="0" Padding="0"
+                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                Background="Transparent" BorderThickness="0"
+                Foreground="{StaticResource TextSecondaryBrush}"
+                Click="OnCloseClick" ToolTip="Close"
+                AutomationProperties.AutomationId="ConnectorClose"
+                WindowChrome.IsHitTestVisibleInChrome="True">
+          <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+        </Button>
+      </Grid>
+
+      <!-- Body -->
+      <ScrollViewer Grid.Row="1" Margin="16,4,16,12" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="The Gannet connector is installed with the app. Each browser needs a one-time confirmation the first time."
+                     TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}"
+                     Margin="0,0,0,12" />
+
+          <StackPanel x:Name="BrowserRows" Margin="0,0,0,10" />
+
+          <!-- Chromium folder card -->
+          <Border Background="{StaticResource GlassCardBrush}"
+                  BorderBrush="{StaticResource GlassBorderBrush}"
+                  BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+            <StackPanel>
+              <TextBlock Text="Chromium connector folder" FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,6" />
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="ChromiumPath" Grid.Column="0" IsReadOnly="True"
+                         Padding="8,6" VerticalContentAlignment="Center"
+                         VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto"
+                         AutomationProperties.AutomationId="ConnectorChromiumPath" />
+                <Button x:Name="CopyChromiumButton" Grid.Column="1" Content="Copy path"
+                        Margin="8,0,0,0" Click="OnCopyChromiumClick"
+                        AutomationProperties.AutomationId="ConnectorCopyChromium" />
+                <Button x:Name="OpenChromiumButton" Grid.Column="2" Content="Open folder"
+                        Margin="8,0,0,0" Click="OnOpenChromiumClick"
+                        AutomationProperties.AutomationId="ConnectorOpenChromium" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Firefox folder card -->
+          <Border Background="{StaticResource GlassCardBrush}"
+                  BorderBrush="{StaticResource GlassBorderBrush}"
+                  BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+            <StackPanel>
+              <TextBlock Text="Firefox connector folder" FontWeight="SemiBold"
+                         Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,6" />
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FirefoxPath" Grid.Column="0" IsReadOnly="True"
+                         Padding="8,6" VerticalContentAlignment="Center"
+                         VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto"
+                         AutomationProperties.AutomationId="ConnectorFirefoxPath" />
+                <Button x:Name="CopyFirefoxButton" Grid.Column="1" Content="Copy path"
+                        Margin="8,0,0,0" Click="OnCopyFirefoxClick"
+                        AutomationProperties.AutomationId="ConnectorCopyFirefox" />
+                <Button x:Name="OpenFirefoxButton" Grid.Column="2" Content="Open folder"
+                        Margin="8,0,0,0" Click="OnOpenFirefoxClick"
+                        AutomationProperties.AutomationId="ConnectorOpenFirefox" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <StackPanel x:Name="StorePanel" Orientation="Horizontal" Margin="0,0,0,10"
+                      AutomationProperties.AutomationId="ConnectorStorePanel" />
+
+          <TextBlock Text="Chrome, Edge and Firefox require a one-time confirmation for connector builds that are not in their stores. Publishing the connector to the stores turns this step into a single Add click."
+                     TextWrapping="Wrap" FontSize="11"
+                     Foreground="{StaticResource TextMutedBrush}" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Footer -->
+      <Border Grid.Row="2" BorderBrush="{StaticResource GlassBorderBrush}"
+              BorderThickness="0,1,0,0" Background="#FF000000"
+              CornerRadius="0,0,12,12">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="16,12">
+          <Button Content="Done" Style="{StaticResource PrimaryButtonStyle}"
+                  MinWidth="110" Height="34" Click="OnCloseClick"
+                  AutomationProperties.AutomationId="ConnectorDone" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

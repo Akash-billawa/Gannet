@@ -110,7 +110,7 @@ No per-torrent interface binding — --interface is global.
 No real-time traffic monitoring — aria2 has no RPC to expose per-connection interface.
 Adapter state is a Windows OS measurement — if Windows fails to report adapter state, F23 is blind.
 Unknown state fails safe — treated as Unbound, no auto-resume.
-Runs only while ReaDM runs (settled OQ7); torrent-slot-only (inherited).
+Runs only while Gannet runs (settled OQ7); torrent-slot-only (inherited).
 §3 — Gates and invariants
 G1 Payload files never deleted; restart preserves files.
 G2 Every pause/resume/restart routes through the Gate. Zero direct engine writes bypassing it.

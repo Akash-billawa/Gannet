@@ -27,14 +27,14 @@ Method: black-box UI observation plus UIA/automation. No IDM code, assets, or ic
 | File | Add URL..., Stop All, Delete Completed, Appearance..., Settings..., Exit |
 | Downloads | Pause, Resume, Stop, Cancel, Redownload, Remove, Delete File, Scheduler..., Start Queue, Stop Queue, Resume All |
 | View | Categories, Arrange Columns..., Drop Basket, Refresh |
-| Help | Tip of the Day..., About ReaDM..., Tell a Friend... |
+| Help | Tip of the Day..., About Gannet..., Tell a Friend... |
 | Registration | Register browser integration..., Registration Info... |
 
 Notes:
 
 - The UIA top-level item named `System` is the Win32 system menu, not an application menu. Its empty submenu is not a defect.
 - `View > Categories` is not a checkable item; it is an invoke-style toggle.
-- `Downloads > Scheduler...` opens the Settings dialog (`ReaDM Configuration`).
+- `Downloads > Scheduler...` opens the Settings dialog (`Gannet Configuration`).
 
 ### 2.2 Toolbar
 
@@ -129,7 +129,7 @@ Columns submenu verified:
 
 ### 2.7 Drop basket
 
-- `View > Drop Basket` creates a separate top-level window titled `ReaDM drop target`.
+- `View > Drop Basket` creates a separate top-level window titled `Gannet drop target`.
 - Toggling it off closes that window and leaves the main window open.
 
 ## 3. Dialogs
@@ -175,7 +175,7 @@ Fields: URL template, From, To, Pad width, Extra URLs, Preview. Cancel-only open
 
 ### 3.3 Settings
 
-Title: `ReaDM Configuration`; size `600x660`; centered on owner; not resizable; not shown in taskbar; background `#0d1117`.
+Title: `Gannet Configuration`; size `600x660`; centered on owner; not resizable; not shown in taskbar; background `#0d1117`.
 
 Tabs use a fixed two-row layout:
 
@@ -217,15 +217,15 @@ Cancel/close-only verification passed for:
 
 - `Appearance` (Cancel)
 - `Arrange columns` (Cancel)
-- `Export URL list` scope dialog (Cancel; the following SaveFileDialog defaults to `readm-urls.txt`)
+- `Export URL list` scope dialog (Cancel; the following SaveFileDialog defaults to `gannet-urls.txt`)
 - `Import URL list` file picker (Cancel)
 - `Tip of the Day` (Close)
-- `About ReaDM` (OK)
+- `About Gannet` (OK)
 - `Tell a Friend` (Close)
 - `Registration` (OK; title is `Registration`, not `Registration Info`)
-- `ReaDM Configuration` opened from Scheduler (Cancel)
+- `Gannet Configuration` opened from Scheduler (Cancel)
 
-About text includes the ReaDM version, `Free download manager. No nag screens, no trials, no telemetry.`, and `Segmented multi-connection HTTP(S) downloads with crash-safe resume.`
+About text includes the Gannet version, `Free download manager. No nag screens, no trials, no telemetry.`, and `Segmented multi-connection HTTP(S) downloads with crash-safe resume.`
 
 ## 4. Accessibility
 
@@ -235,7 +235,7 @@ Fixes applied and verified:
 - `SearchBox` is named `Search downloads`.
 - `CategoryView` is named `Categories`.
 - The downloads ListView is named `Downloads`.
-- `DownloadRow.ToString()` returns the file name, so UIA DataItem names are file names instead of `ReaDM.Shell.DownloadRow`.
+- `DownloadRow.ToString()` returns the file name, so UIA DataItem names are file names instead of `Gannet.Shell.DownloadRow`.
 - Add URL fields have accessible names: URL, File name, Description, Category, Save to, Connections, Queue, Username, Password.
 - Batch fields have accessible names: URL template, From, To, Pad width, Extra URLs, Preview.
 - Category manager rows expose `ToString()` names (General, Documents, Music, Video, Programs, Compressed).
@@ -251,7 +251,7 @@ Known UIA quirks:
 
 1. Category panel could not be hidden: `CategoryColumn` had `MinWidth="140"`, so setting width 0 was clamped to 140. Removed the minimum; both the header `✕` and `View > Categories` now collapse and restore the panel.
 2. Tree items exposed default WPF class names to UIA. Added explicit automation names.
-3. Download rows exposed `ReaDM.Shell.DownloadRow` to UIA. Added `ToString()` returning the file name.
+3. Download rows exposed `Gannet.Shell.DownloadRow` to UIA. Added `ToString()` returning the file name.
 4. Search, category tree, and downloads list lacked stable accessible names. Added them.
 5. Add URL and Batch fields lacked accessible names. Added them.
 6. Category manager showed `General -  -` for a category with no extensions or folder. Replaced the fixed separators with a summary binding.
@@ -265,7 +265,7 @@ Known UIA quirks:
 - The main list currently contains 7 real user download rows; destructive tests (download, delete, remove, register) were deliberately avoided.
 - `Last Try...` is a display label; the logical column title is `Last Try Date`.
 - General has no extensions or folder by design; its manager row is intentionally just `General`.
-- The reference/ReaDM captures use the current Windows accent, so title-bar gold may differ on another machine.
+- The reference/Gannet captures use the current Windows accent, so title-bar gold may differ on another machine.
 
 ## 7. Build and verification notes
 
@@ -274,18 +274,18 @@ Known UIA quirks:
 - New table smoke hooks: `--smoke-table-autofit <colid>` auto-fits one column through the real double-click code path and prints `AUTOFIT=<id>:<width>`; `--smoke-table-resize <colid>:<delta>` raises the grip drag events and prints `RESIZE=<id>:<before>-><after>`; the report also prints `SORTSTATE=<id>:<asc|desc>` for restart-persistence checks.
 - Latest build is green with 4 pre-existing nullable warnings: CS8604 at `MainWindow.xaml.cs:1708` and `:1714`; CS8625 at `:2175` (two).
 - The app must be stopped before rebuilding because the running process locks the output DLL.
-- Real data lives in `C:\Users\Akash\AppData\Local\ReaDM\downloads.json`; do not remove or rewrite those rows during UI tests.
+- Real data lives in `C:\Users\Akash\AppData\Local\Gannet\downloads.json`; do not remove or rewrite those rows during UI tests.
 - Settings test state: `ShowTipsOnStartup=false`, `NextTipIndex=3`, geometry `393,181,1135,719`, `WindowMaximized=false`, `ScheduleDailyEnabled=false`, `ScheduleDailyTime=""`.
 
 ## 8. Evidence
 
 - `re/idm-ui/main.png`: IDM main-window reference.
-- `re/idm-ui/main-v5.png`: latest ReaDM main-window capture after all fixes.
+- `re/idm-ui/main-v5.png`: latest Gannet main-window capture after all fixes.
 - `re/idm-ui/settings-v5-*.png`, `settings-v6-*.png`: settings tab captures.
 - `re/idm-ui/categories-v2.png`: category manager after the General-summary fix.
 - `re/idm-ui/options-general.png`, `options-Proxy.png`, `options-Downloads.png`, `options-tabrects.json`: IDM settings references.
-- `C:\Users\Akash\AppData\Local\Temp\opencode\test-readm-settings-functional.ps1`: 18-check settings suite.
-- `C:\Users\Akash\AppData\Local\Temp\opencode\test-readm-categories.ps1`: category manager test.
-- `C:\Users\Akash\AppData\Local\Temp\opencode\test-readm-invalid-daily.ps1`: daily-time validation test.
-- `C:\Users\Akash\AppData\Local\Temp\opencode\verify-readm-settings-tabs-v6.ps1`: settings tab capture helper.
-- `C:\Users\Akash\AppData\Local\Temp\opencode\capture-readm-main-outer.ps1`: main-window outer capture helper.
+- `C:\Users\Akash\AppData\Local\Temp\opencode\test-gannet-settings-functional.ps1`: 18-check settings suite.
+- `C:\Users\Akash\AppData\Local\Temp\opencode\test-gannet-categories.ps1`: category manager test.
+- `C:\Users\Akash\AppData\Local\Temp\opencode\test-gannet-invalid-daily.ps1`: daily-time validation test.
+- `C:\Users\Akash\AppData\Local\Temp\opencode\verify-gannet-settings-tabs-v6.ps1`: settings tab capture helper.
+- `C:\Users\Akash\AppData\Local\Temp\opencode\capture-gannet-main-outer.ps1`: main-window outer capture helper.

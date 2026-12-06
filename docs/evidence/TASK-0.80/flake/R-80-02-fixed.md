@@ -10,6 +10,6 @@ the test's fixed `Now`, so the update was rejected and the assertion hit a `KeyN
 
 Classification: **(a) non-deterministic/time-dependent test** (not production). Fix: use
 `DateTimeOffset.UtcNow` at the call site in all three `BuiltinUpdate_*` pins. Applied in
-`src/ReaDM.Core.Tests/Settings/Profiles/Task079PinTests.cs`; the three pins now pass 3/3.
+`src/Gannet.Core.Tests/Settings/Profiles/Task079PinTests.cs`; the three pins now pass 3/3.
 
 No production change. No new residual — recorded as maintenance under 0.80 P-80-01.

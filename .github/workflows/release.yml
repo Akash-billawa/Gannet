@@ -1,0 +1,172 @@
+name: Release (draft)
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build installer and packages (draft release)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Fetch pinned third-party tools
+        shell: pwsh
+        run: pwsh -NoProfile -File packaging/fetch-release-tools.ps1
+
+      - name: Build extension packages
+        shell: pwsh
+        run: pwsh -NoProfile -File extension/build-firefox.ps1
+
+      - name: Build installer
+        shell: pwsh
+        run: pwsh -NoProfile -File packaging/build-installer.ps1
+
+      - name: Sign installer if configured
+        shell: pwsh
+        env:
+          WINDOWS_CODE_SIGNING_PFX_B64: ${{ secrets.WINDOWS_CODE_SIGNING_PFX_B64 }}
+          WINDOWS_CODE_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_CODE_SIGNING_PFX_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CODE_SIGNING_PFX_B64)) {
+            Write-Host 'Code signing is not configured; dist/SetupGannet.exe remains unsigned.'
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CODE_SIGNING_PFX_B64))
+            $signtool = $null
+            $cmd = Get-Command signtool -ErrorAction SilentlyContinue
+            if ($cmd) {
+              $signtool = $cmd.Source
+            } else {
+              $candidate = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' -File -ErrorAction SilentlyContinue |
+                Sort-Object FullName -Descending | Select-Object -First 1
+              if ($candidate) { $signtool = $candidate.FullName }
+            }
+            if (-not $signtool) {
+              throw 'signtool.exe not found on PATH or under Windows Kits\10\bin\*\x64.'
+            }
+            & $signtool sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CODE_SIGNING_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 'dist\SetupGannet.exe'
+            if ($LASTEXITCODE -ne 0) {
+              throw "signtool sign failed with exit code $LASTEXITCODE"
+            }
+            & $signtool verify /pa 'dist\SetupGannet.exe'
+            if ($LASTEXITCODE -ne 0) {
+              throw "signtool verify failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            Remove-Item -Path $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Sign update manifest (stable.json)
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY_B64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_PRIVATE_KEY_B64)) {
+            throw 'UPDATE_SIGNING_PRIVATE_KEY_B64 secret is not configured; cannot sign update manifest.'
+          }
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.TrimStart('v', 'V')
+          $installer = Join-Path (Get-Location) 'dist\SetupGannet.exe'
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw "Missing installer at $installer"
+          }
+          $hash = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          $size = (Get-Item -LiteralPath $installer).Length
+          # manifests expire after 90 days; renew by publishing a new release before expiry; clients refuse expired manifests
+          $published = [DateTimeOffset]::UtcNow
+          $expires = $published.AddDays(90)
+          $payload = [ordered]@{
+            version              = $version
+            channel              = 'stable'
+            publishedUtc         = $published.ToString('o')
+            expiresUtc           = $expires.ToString('o')
+            releaseNotesMarkdown = "Gannet $version - see the GitHub release page for full notes."
+            installerUrl         = "https://github.com/Akash-billawa/Gannet/releases/download/$tag/SetupGannet.exe"
+            installerSha256      = $hash
+            installerSizeBytes   = $size
+          }
+          New-Item -ItemType Directory -Path 'release-assets' -Force | Out-Null
+          $payloadPath = Join-Path $env:RUNNER_TEMP 'stable.payload.json'
+          $payload | ConvertTo-Json -Depth 5 | Set-Content -Path $payloadPath -Encoding utf8
+          pwsh -NoProfile -File packaging/sign-update-manifest.ps1 -PayloadFile $payloadPath -OutFile release-assets\stable.json
+          if ($LASTEXITCODE -ne 0) {
+            throw "sign-update-manifest.ps1 failed with exit code $LASTEXITCODE"
+          }
+          python packaging/ed25519.py verify --public-keys-json packaging/update-public-keys.json --envelope release-assets\stable.json
+          if ($LASTEXITCODE -ne 0) {
+            throw "ed25519.py verify failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Stage release assets and checksums
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          New-Item -ItemType Directory -Path 'release-assets' -Force | Out-Null
+
+          Copy-Item -Path 'dist\SetupGannet.exe' -Destination 'release-assets\SetupGannet.exe' -Force
+
+          $chromiumZip = Get-ChildItem 'dist' -File -Filter 'gannet-connector-chromium-*.zip' | Select-Object -First 1
+          if (-not $chromiumZip) { throw 'Missing Chromium connector zip under dist/' }
+          Copy-Item -Path $chromiumZip.FullName -Destination (Join-Path 'release-assets' "Gannet-Connector-Chrome-$tag.zip") -Force
+
+          $firefoxZip = Get-ChildItem 'dist' -File -Filter 'gannet-connector-firefox-*.zip' | Select-Object -First 1
+          if (-not $firefoxZip) { throw 'Missing Firefox connector zip under dist/' }
+          Copy-Item -Path $firefoxZip.FullName -Destination (Join-Path 'release-assets' "Gannet-Connector-Firefox-$tag.zip") -Force
+
+          dotnet list Gannet.sln package --include-transitive | Set-Content -Path 'release-assets\dependency-inventory.txt' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) {
+            throw "dotnet list package failed with exit code $LASTEXITCODE"
+          }
+
+          $assetNames = @(
+            'SetupGannet.exe',
+            "Gannet-Connector-Chrome-$tag.zip",
+            "Gannet-Connector-Firefox-$tag.zip"
+          )
+          $checksumLines = Get-ChildItem 'release-assets' -File |
+            Where-Object { $_.Name -in $assetNames } |
+            Sort-Object Name |
+            ForEach-Object {
+              $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+            }
+          Set-Content -Path (Join-Path 'release-assets' "SHA256SUMS-$tag.txt") -Value $checksumLines -Encoding utf8
+
+      - name: Generate SBOM
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $sbom = gh api "repos/${env:GITHUB_REPOSITORY}/dependency-graph/sbom" -H 'Accept: application/vnd.github+json'
+          if ($LASTEXITCODE -eq 0 -and $sbom) {
+            $sbom | Set-Content -Path 'release-assets\sbom.spdx.json' -Encoding utf8
+          }
+
+      - name: Create draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $assets = Get-ChildItem 'release-assets' -File | ForEach-Object { $_.FullName }
+          gh release create $env:GITHUB_REF_NAME --draft --title "Gannet $env:GITHUB_REF_NAME" --generate-notes --verify-tag $assets
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release create failed with exit code $LASTEXITCODE"
+          }

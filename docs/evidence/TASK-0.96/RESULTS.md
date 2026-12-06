@@ -43,7 +43,7 @@ Conflict rule honored: two contradictions at binding (F18 collision; no shipped 
 
 ## §5 pins (50 rows; wired / view-model-only / unit column)
 
-Abbreviations: **U** = `src/ReaDM.Core.Tests/SpeedGraph/Task096SpeedGraphTests.cs` (36 unit-file methods), **I** = `src/ReaDM.Core.Tests/SpeedGraph/Task096IntegrationTests.cs` (13 integration-file methods). Full detail with file:line in `build/pin-manifest.md`. Frozen integration set `{06,09,12,15,18,21,24,27,30,33,36,39,42,45}` (14). **50/50 pins PASS; 49 distinct methods**; frozen shared method `SpeedGraph_NoNewChartingEngine` (`U:343`) covers R-96-18 (integration-tier) + R-96-44 (unit-tier) — ONE method, disclosed, cross-file alias, not deleted (0.91–0.95 precedent). 0 missing, 0 duplicate ID. Safety cores built first: R-96-09/10 (user-initiated display, no automatic mutation) and R-96-18/45 (reuse existing WPF rendering, no new charting engine / no polling).
+Abbreviations: **U** = `src/Gannet.Core.Tests/SpeedGraph/Task096SpeedGraphTests.cs` (36 unit-file methods), **I** = `src/Gannet.Core.Tests/SpeedGraph/Task096IntegrationTests.cs` (13 integration-file methods). Full detail with file:line in `build/pin-manifest.md`. Frozen integration set `{06,09,12,15,18,21,24,27,30,33,36,39,42,45}` (14). **50/50 pins PASS; 49 distinct methods**; frozen shared method `SpeedGraph_NoNewChartingEngine` (`U:343`) covers R-96-18 (integration-tier) + R-96-44 (unit-tier) — ONE method, disclosed, cross-file alias, not deleted (0.91–0.95 precedent). 0 missing, 0 duplicate ID. Safety cores built first: R-96-09/10 (user-initiated display, no automatic mutation) and R-96-18/45 (reuse existing WPF rendering, no new charting engine / no polling).
 
 ## §6 DP matrix (20 rows)
 

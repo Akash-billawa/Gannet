@@ -16,14 +16,14 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
     "source_scan": {
       "pattern": "DispatcherTimer|System\\.Threading\\.Timer|System\\.Timers|Task\\.Delay|while\\s*\\(\\s*true",
       "files_scanned": [
-        "src/ReaDM.Core/SpeedGraph/SpeedGraphService.cs",
-        "src/ReaDM.Core/SpeedGraph/SpeedGraphModel.cs",
-        "src/ReaDM.Core/SpeedGraph/SpeedStore.cs",
-        "src/ReaDM.Core/SpeedGraph/SpeedDoctor.cs",
-        "src/ReaDM.Shell/SpeedGraphHost.cs",
-        "src/ReaDM.Shell/Views/SpeedGraphPanel.xaml.cs",
-        "src/ReaDM.Shell/Views/SpeedGraphPanel.xaml",
-        "src/ReaDM.Shell/SpeedGraphSmoke.cs (TEST-MODE-ONLY)"
+        "src/Gannet.Core/SpeedGraph/SpeedGraphService.cs",
+        "src/Gannet.Core/SpeedGraph/SpeedGraphModel.cs",
+        "src/Gannet.Core/SpeedGraph/SpeedStore.cs",
+        "src/Gannet.Core/SpeedGraph/SpeedDoctor.cs",
+        "src/Gannet.Shell/SpeedGraphHost.cs",
+        "src/Gannet.Shell/Views/SpeedGraphPanel.xaml.cs",
+        "src/Gannet.Shell/Views/SpeedGraphPanel.xaml",
+        "src/Gannet.Shell/SpeedGraphSmoke.cs (TEST-MODE-ONLY)"
       ],
       "matches_in_f26_sources": 0,
       "only_textual_hit": "Views/SpeedGraphPanel.xaml.cs:14 comment text 'no DispatcherTimer, no periodic read of SpeedText' — a comment, not code.",
@@ -44,9 +44,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
     "scenario-wired": {
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -115,9 +115,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\2319e1187c08408dbafbff857c51dbdf\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -190,9 +190,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
     "scenario-display-off": {
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -255,9 +255,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\d46a9358816d45549d8e0b29a132749b\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -324,9 +324,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
     "scenario-no-sample": {
       "journal_at_report": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [
@@ -381,9 +381,9 @@ Verbatim extract from `docs/evidence/TASK-0.96/integration/Q96-engine-proofs.jso
       },
       "journal_after_3s_idle": {
         "_files": [
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
-          "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-shm",
+          "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\09961ce89d694df1a9ddb17e48f5360f\\journal\\observer-journal.db-wal"
         ],
         "_tables": {
           "observer-journal.db": [

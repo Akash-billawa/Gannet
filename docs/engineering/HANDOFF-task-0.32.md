@@ -2,7 +2,7 @@
 
 Date: 2026-11-14 - Executor: OpenCode - Status: complete; control returned to ChatGPT.
 
-Restrictions honored: no unrelated source changes (in-scope edits only: `src/ReaDM.Core/Engine/TorrentSettingsResets.cs` (new), `src/ReaDM.Shell/SettingsDialog.xaml`, `src/ReaDM.Shell/SettingsDialog.xaml.cs`, `src/ReaDM.Core.Tests/TorrentSettingsResetsTests.cs` (new), docs only otherwise); no completed-defect fixes touched; no production-profile modifications; no installer rebuild; no Git operations; working tree preserved otherwise. All audit launches used `--test-mode --test-profile`; argument vector verified at every launch (pids 9080 -> 31788 -> 35620 -> 27000). Production aria2 pids 21064/28728/23384 untouched. Production spot-check: **17/17 tracked files byte-identical vs task-023 pinned baseline**; canaries **NONE**; fixture infohashes **NONE**; installer untouched.
+Restrictions honored: no unrelated source changes (in-scope edits only: `src/Gannet.Core/Engine/TorrentSettingsResets.cs` (new), `src/Gannet.Shell/SettingsDialog.xaml`, `src/Gannet.Shell/SettingsDialog.xaml.cs`, `src/Gannet.Core.Tests/TorrentSettingsResetsTests.cs` (new), docs only otherwise); no completed-defect fixes touched; no production-profile modifications; no installer rebuild; no Git operations; working tree preserved otherwise. All audit launches used `--test-mode --test-profile`; argument vector verified at every launch (pids 9080 -> 31788 -> 35620 -> 27000). Production aria2 pids 21064/28728/23384 untouched. Production spot-check: **17/17 tracked files byte-identical vs task-023 pinned baseline**; canaries **NONE**; fixture infohashes **NONE**; installer untouched.
 
 Requirement: spec page 4 rule 10 — "Reversible. Every setting and every section has a reset, and 'Restore defaults' reproduces today's aria2 arguments byte for byte (golden test)."
 
@@ -40,7 +40,7 @@ Model: property initializers in `TorrentSettings.cs` ARE the factory defaults. `
 
 ## 2. Individual Reset implementation
 
-`src/ReaDM.Core/Engine/TorrentSettingsResets.cs`: `FactoryDefaults` (readonly singleton; prereading only), `TryResetSetting(key)` via catalog spec (bool, no throw, unknown keys return false). UI: one compact "Reset" button (`DialogGhostButtonStyle`, 11 px, ToolTip "Reset this setting", accessible name `Reset <Setting>`) per visible control — 44 individual buttons total, each placed with its control inside a mini-grid (`*|Auto` columns) or at the row's far right; 13 paired rows and 22 inner pair grids were given explicit column definitions (fixed TCP/UDP overlap and 22 hidden-textbox mis-layout found during UIA bounds validation). Handler `OnTorrentSettingReset` reads control state first, resets only the targeted property, pushes back to controls. Reset = working copy only; Save persists; Cancel discards.
+`src/Gannet.Core/Engine/TorrentSettingsResets.cs`: `FactoryDefaults` (readonly singleton; prereading only), `TryResetSetting(key)` via catalog spec (bool, no throw, unknown keys return false). UI: one compact "Reset" button (`DialogGhostButtonStyle`, 11 px, ToolTip "Reset this setting", accessible name `Reset <Setting>`) per visible control — 44 individual buttons total, each placed with its control inside a mini-grid (`*|Auto` columns) or at the row's far right; 13 paired rows and 22 inner pair grids were given explicit column definitions (fixed TCP/UDP overlap and 22 hidden-textbox mis-layout found during UIA bounds validation). Handler `OnTorrentSettingReset` reads control state first, resets only the targeted property, pushes back to controls. Reset = working copy only; Save persists; Cancel discards.
 
 ## 3. Section Reset implementation
 
@@ -106,7 +106,7 @@ Release build 0 errors / 0 warnings (twice: after unit tests, then final rebuild
 
 ## 11. Production integrity results
 
-- 17/17 production files byte-identical to the task-023 pinned baseline (SHA-256; `%LOCALAPPDATA%\ReaDM`, incl. `sessions/`, journals, stores, settings.json).
+- 17/17 production files byte-identical to the task-023 pinned baseline (SHA-256; `%LOCALAPPDATA%\Gannet`, incl. `sessions/`, journals, stores, settings.json).
 - Canary scan (synthetic passkey/infohash strings, incl. D-027/029/030/031 fixtures): **NONE**. Fixture infohashes (a9615f…, c20008…, e5e84…, 43d37fab…): **NONE**.
 - Orphan aria2 pids 21064/28728/23384: untouched.
 - `--test-mode --test-profile` used for every launch; production never launched.

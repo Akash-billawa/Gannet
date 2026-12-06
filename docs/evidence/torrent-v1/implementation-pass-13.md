@@ -38,7 +38,7 @@ Observed result:
 
 - `onBtDownloadComplete` / `onDownloadComplete` semantics were not verified end-to-end against a locally seeded torrent.
 - No controlled local BitTorrent swarm was created for lifecycle tests.
-- Recovered jobs are not yet proven to write progress back through the actual app code path after ReaDM restart.
+- Recovered jobs are not yet proven to write progress back through the actual app code path after Gannet restart.
 - Recovery code has not been exercised with a full portable app instead of unit-level RPC calls.
 - Manual pause/competition for same job from a previous session has not been demonstrated.
 - `tellStatus` for BitTorrent jobs reports BitTorrent fields, but app payload/verify/seed lifecycle still needs final plumbing.

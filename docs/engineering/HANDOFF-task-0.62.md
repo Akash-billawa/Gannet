@@ -2,14 +2,14 @@
 
 Date: 2026-11-16 - Executor: OpenCode (Gemini-driven loop; Feature F21 of the Spec-Complete Feature-by-Feature Implementation Loop; TASK 0.61 ACCEPTED) - Status: implementation + verification complete; awaiting Gemini re-acceptance. Release NOT GO.
 
-Restrictions honored: no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified ALIVE); production `%LOCALAPPDATA%\ReaDM` **13/17 byte-identical** vs `task023-prod-baseline.json` (4 known rollover files: downloads.json, downloads.json.bak, settings.json, capture-guard.log); zero 0.62 markers; `dist\SetupReaDM.exe` untouched (358,108,663 B, 2026-11-12 16:52:54). Suite **1159/1159** (6 consecutive full-parallel green executions; 5/5 target exceeded); build **0 warnings / 0 errors** incl. Installer.
+Restrictions honored: no production-profile launch or write; no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified ALIVE); production `%LOCALAPPDATA%\Gannet` **13/17 byte-identical** vs `task023-prod-baseline.json` (4 known rollover files: downloads.json, downloads.json.bak, settings.json, capture-guard.log); zero 0.62 markers; `dist\SetupGannet.exe` untouched (358,108,663 B, 2026-11-12 16:52:54). Suite **1159/1159** (6 consecutive full-parallel green executions; 5/5 target exceeded); build **0 warnings / 0 errors** incl. Installer.
 
 Requirement (Gemini roadmap, TASK 0.62): Feature F21/C6 of the spec-complete loop - **SegmentSizeProbeTests Full-Parallel CI Flake Fix + Final F1..F21 (v1 / v1.1 / v2) Spec-Complete Closure & Audit** (spec v2 Phase Rollout & Release Gate p20/24).
 
 ## 1. What was delivered, honestly
 
 ### Implementation
-- **Test (changed):** `src/ReaDM.Core.Tests/SegmentSizeProbeTests.cs` -
+- **Test (changed):** `src/Gannet.Core.Tests/SegmentSizeProbeTests.cs` -
   - `Dash_Probe_Explicit_Budget_Bounds_The_Wait_And_Estimates_From_The_Sample`: `seg-200.m4s` slow-stream delay widened 3,000 -> 10,000 ms; explicit budget tightened 1,000 -> 150 ms; upper-bound wall-clock assertion stays `< 2,500 ms` (now >16x the budget; still strictly proves early budget cutoff; immune to 500-1,000 ms CI stalls per the spec's ceiling guidance). Byte-total assertion unchanged (1,005,000) - timing-invariant under uniform 5,000 B segments.
   - `Hls_Probe_Explicit_Budget_Estimates_Unanswered_Segments_From_The_Sample_Mean`: same widening (seg-24 10,000 ms / 150 ms budget / keep `< 2,500 ms`); byte assertion unchanged (120,000).
   - Assertions NOT weakened; only wall-clock headroom widened, exactly per the roadmap (deterministic budget semantics were already present: linked `CancellationTokenSource.CancelAfter`, `ResponseHeadersRead`, no blocking on unread tail bytes).

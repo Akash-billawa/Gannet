@@ -2,7 +2,7 @@
 
 Execution mode: **Background**, set as session default at owner direction (zero focus theft, zero cursor movement, UIA/Win32 programmatic interaction). DeskPet diag before use: healthy — `emergencyHalted=false`, `automationPaused=false`, bridge connected, no IPC errors.
 
-Disposable profile `C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\9be614858dc44c22be3aa774cd6238cb`. Real repo-built shipped `ReaDM.Shell.exe` (PID 9812). A user-owned production ReaDM (PID 20424) was present and **not touched**.
+Disposable profile `C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\9be614858dc44c22be3aa774cd6238cb`. Real repo-built shipped `Gannet.Shell.exe` (PID 9812). A user-owned production Gannet (PID 20424) was present and **not touched**.
 
 Method note: the transient WPF overflow popup could not be kept alive across background-mode tool calls (popup occlusion / window_gone). To obtain a stable observation target, a test-mode-only switch `--smoke-native-toast-panel` was added to App.xaml.cs, gated on `--test-mode` AND `ProfileRoot.TestModeEnabled`, which opens the existing `NativeToastPanel` directly. No production behavior change; normal launches inert. This is disclosed rather than hidden.
 

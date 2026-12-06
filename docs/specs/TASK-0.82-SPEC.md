@@ -3,7 +3,7 @@
 **Spec ID:** TASK-0.82-SPEC · **Version:** 1.0 (freeze on capture) · **Author:** Qwen · **Date:** 2026-11-20
 **Feature anchor:** F19 = Smart Scheduler, **namespace A** (readiness/reviewer) per `docs/engineering/FEATURE-ID-LEGEND.md`. All F-references in this document are namespace A unless explicitly marked B.
 **Depends on:** 0.81 C1 Effective Caps Resolver (OWNER-ACCEPTED), 0.78 F7 Live Settings, 0.79 F9 Configuration Profiles, 0.70–0.77 runtime/queue/linter/doctor/Observer.
-**Platform scope (upstream R5):** ReaDM targets **Windows**. macOS/Linux out of scope for v1. This task uses Windows local time-zone semantics (`TimeZoneInfo`), Windows power/session notifications, and Windows path rules. No cross-platform abstraction is introduced.
+**Platform scope (upstream R5):** Gannet targets **Windows**. macOS/Linux out of scope for v1. This task uses Windows local time-zone semantics (`TimeZoneInfo`), Windows power/session notifications, and Windows path rules. No cross-platform abstraction is introduced.
 
 ---
 
@@ -65,7 +65,7 @@ At any instant the scheduler computes its **window contribution** from the activ
 4. DST spring-forward/fall-back correctness; invalid/ambiguous local times handled totally.
 5. Clock jump, time-zone change, sleep/resume re-evaluation; monotonic interval timing.
 6. Exact-boundary timer + 60s safety tick, deduplicated through one idempotent path.
-7. No catch-up / no retroactive applies for windows missed while ReaDM was closed.
+7. No catch-up / no retroactive applies for windows missed while Gannet was closed.
 8. C1 MEDIUM contributor registration, change-only emission, `ExpiresAt` alignment, clean unregistration.
 9. Persistence of last contribution + binding attribution; restart reconcile via C1 (no scheduler-owned engine writes).
 10. Feature flag with true inertness, including inertness when `UseCapResolver=false`.
@@ -80,7 +80,7 @@ At any instant the scheduler computes its **window contribution** from the activ
 | N2 | Rules-engine (F18) integration / rules canvas | Canvas deferred v2; F18 unbuilt. |
 | N3 | **Scheduled profile switching** | F9 hysteresis (300s dwell / 120s delta) composes badly with window boundaries; needs its own task and its own flap analysis. Windows carry cap values only. |
 | N4 | Torrent-level pause/resume/start/stop by schedule | Those are Gate-owned action verbs (F18/F21 territory). Scheduler takes **zero** torrent actions in v1. |
-| N5 | Per-lane or per-torrent scheduled limits | aria2 exposes no per-lane global lever; would require ReaDM-side enforcement. Lane-agnostic in v1 (B10). |
+| N5 | Per-lane or per-torrent scheduled limits | aria2 exposes no per-lane global lever; would require Gannet-side enforcement. Lane-agnostic in v1 (B10). |
 | N6 | Activity/idle-aware or bandwidth-probing adaptation | Requires Observer contract work beyond this slice. |
 | N7 | Per-window time zones, calendar/holiday/solar schedules | Local wall clock only. |
 | N8 | Fixing **R-81-03** for other contributors | Owner-accepted limitation. The scheduler guarantees liveness **for its own** contribution only. |
@@ -89,7 +89,7 @@ At any instant the scheduler computes its **window contribution** from the activ
 | N11 | New `TorrentHoldReason` values | Scheduler holds nothing (B9). Need one → CR. |
 
 ### §1.4 Measurement discipline (upstream strength, preserved)
-UI must never present a ReaDM-computed value as an aria2 fact. `PANEL-SCHED` shows **resolver-composed** values labelled as such (via the C1 popover click-through); any **engine-actual** value shown anywhere must come from `getGlobalOption` read-back and be labelled as read-back. Schedule state ("Active now", "next boundary") is ReaDM state and labelled as schedule state.
+UI must never present a Gannet-computed value as an aria2 fact. `PANEL-SCHED` shows **resolver-composed** values labelled as such (via the C1 popover click-through); any **engine-actual** value shown anywhere must come from `getGlobalOption` read-back and be labelled as read-back. Schedule state ("Active now", "next boundary") is Gannet state and labelled as schedule state.
 
 ---
 
@@ -154,7 +154,7 @@ This is **ordered precedence with fall-through**, explicitly **not** most-restri
 2. Windows in a DST gap silently do not fire on that date (journal + badge, never a silent shift).
 3. No per-lane/per-torrent scheduled limits — aria2 has no lever (N5).
 4. No deadline/ETA guarantee (N1).
-5. Schedules run only while ReaDM runs, per the settled OQ7 answer (B8). If the settlement keeps aria2 alive after ReaDM closes, **the last applied caps persist** and no schedule transitions occur until ReaDM restarts; this must be stated in the UI help text.
+5. Schedules run only while Gannet runs, per the settled OQ7 answer (B8). If the settlement keeps aria2 alive after Gannet closes, **the last applied caps persist** and no schedule transitions occur until Gannet restarts; this must be stated in the UI help text.
 6. No catch-up: a window missed while closed has no effect.
 7. The scheduler does not repair R-81-03 for other contributors.
 
@@ -415,7 +415,7 @@ Evidence dir layout mirrors 0.81: `deskpet/DP-82-xx/`, `integration/`, `build/`,
 
 **End of TASK-0.82-SPEC v1.0.**
 
-Two notes for you as implementer: (1) run §0 **before** feature code and post the binding table even if everything matches — it is also the R1/R2/R3 anchor evidence I asked for; (2) if B8's settled OQ7 answer keeps aria2 alive after ReaDM closes, §2.6 limit 5 becomes user-visible and must appear in the panel help text — do not leave that implicit.
+Two notes for you as implementer: (1) run §0 **before** feature code and post the binding table even if everything matches — it is also the R1/R2/R3 anchor evidence I asked for; (2) if B8's settled OQ7 answer keeps aria2 alive after Gannet closes, §2.6 limit 5 becomes user-visible and must appear in the panel help text — do not leave that implicit.
 
 Polling for the §0 binding pass, then implementation.
 

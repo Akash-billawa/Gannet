@@ -11,14 +11,14 @@ Planning source: Gemini (gemini.google.com) research + ranked recommendation + O
 - RES-97-02 was EXCLUDED from the 0.98 soak as an owner decision. Owner has now decided to implement. The 0.98 rollup is updated (`owner-acceptance.md`). This task is the implementation vehicle.
 
 ## B3 — Packaging / TFM (load-bearing finding)
-- `src/ReaDM.Shell/ReaDM.Shell.csproj:5` = `<TargetFramework>net8.0-windows</TargetFramework>`. Windows App SDK requires `net8.0-windows10.0.19041.0` or higher and `<WindowsPackageType>None</WindowsPackageType>` for unpackaged Win32. **TFM change is required** — in CR-F29-01.
+- `src/Gannet.Shell/Gannet.Shell.csproj:5` = `<TargetFramework>net8.0-windows</TargetFramework>`. Windows App SDK requires `net8.0-windows10.0.19041.0` or higher and `<WindowsPackageType>None</WindowsPackageType>` for unpackaged Win32. **TFM change is required** — in CR-F29-01.
 - No existing NuGet `PackageReference` in the Shell project — adding `Microsoft.WindowsAppSDK` is a new dependency (CR-F29-01).
 - Installer scripts at `packaging/build-installer.ps1` — deployment mode (self-contained vs runtime installer) must be adjudicated.
 
 ## B4 — Existing insertion points (reuse, no new engine/loop)
-- `ShowToast`: `src/ReaDM.Shell/MainWindow.xaml.cs:6932` (multi-call-site in-app TextBlock toast). Gate helper `ToastShouldDeliver` at `:2995` delegates to `_liveSettings.ToastPreferences.ShouldDeliver(type)`.
+- `ShowToast`: `src/Gannet.Shell/MainWindow.xaml.cs:6932` (multi-call-site in-app TextBlock toast). Gate helper `ToastShouldDeliver` at `:2995` delegates to `_liveSettings.ToastPreferences.ShouldDeliver(type)`.
 - `CompletionOutbox` / `CompletionActionDispatcher.cs`: existing dispatcher `DispatcherTimer` (`:99`, 500 ms) claims and delivers actions; `CompletionOutbox.MarkDelivered/MarkRetry/MarkFailed`. This is the ONLY delivery loop — F29 must hook it, not add a new timer.
-- Toast preferences store/service: `src/ReaDM.Core/ToastPreferences/{ToastStore,ToastPreferencesService,ToastPreferencesModel,ToastDoctor}.cs`; host `ToastPreferencesHost` at `SettingsService.cs:209`, property `:383`, dispose `:479`.
+- Toast preferences store/service: `src/Gannet.Core/ToastPreferences/{ToastStore,ToastPreferencesService,ToastPreferencesModel,ToastDoctor}.cs`; host `ToastPreferencesHost` at `SettingsService.cs:209`, property `:383`, dispose `:479`.
 - Settings persistence: `SettingsService.cs` composes hosts under `ProfileRoot.Root`; new `EnableNativeWindowsToasts` must persist in the disposable/test profile only.
 - Smoke hooks: 11 shipped `*Smoke.cs` hooks + `ToastPreferencesSmoke.cs` (`AutoSmokeToastReport` — WARNING: it spawns a second process / can close the window; do NOT reuse directly for native-toast smoke) + `SoakSmoke.cs`. App dispatch at `App.xaml.cs:507-514, 631, 644`, gated on `--test-mode` AND `ProfileRoot.TestModeEnabled`. Reuse this pattern; add a `--smoke-native-toast-*` scenario.
 - Journal/store patterns: `TorrentJournal` + `JournalEvent.Create`, per prior tasks.
@@ -27,7 +27,7 @@ Planning source: Gemini (gemini.google.com) research + ranked recommendation + O
 The frozen F27 (0.97) pins assert, against `ToastFacts.HonestLimitsDisclosure`:
 - `"no new notification framework"` (Task097ToastNotificationTests.cs:389, 713)
 - `"not in the Windows Action Center"` (Task097IntegrationTests.cs:210)
-- `"never delivered after ReaDM closes"` (Task097ToastNotificationTests.cs:302, 724)
+- `"never delivered after Gannet closes"` (Task097ToastNotificationTests.cs:302, 724)
 - `"no new rendering path"` (:381), `"no fabricated toasts"` (Integration:184)
 
 Native OS toasts are precisely a new notification framework that renders in the Windows Action Center and can be delivered after app close. **Implementing F29 as-is breaks F27's frozen pins.** Per governance, this contradiction must be adjudicated before code → **CR-F29-03** (scope/disclosure reconciliation), in addition to Gemini's two CRs.

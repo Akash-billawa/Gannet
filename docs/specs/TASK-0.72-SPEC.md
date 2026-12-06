@@ -52,11 +52,11 @@ Understood — 0.72 is still open, and 0.73 is deferred until you ask for it aft
 ### Phase A — Journal foundation
 
 **Deliverables**
-- `ReaDM.Core/Journal/JournalEvent.cs` — `{event_id (ULID), schema_version, ts_utc, torrent_id?, gid?, kind, actor, autonomy, evidence_json, undo_ref?, idempotency_key}`
-- `ReaDM.Core/Journal/TorrentJournal.cs` — append‑only writer, SQLite WAL, indexes on `(torrent_id, ts)` and `(kind, ts)`
-- `ReaDM.Core/Journal/JournalRedactor.cs` — strips `key`, `passkey`, `token`, `auth`, `announce?…`, URL query strings, and peer IPs outside a configured evidence field
-- `ReaDM.Core/Journal/JournalRetention.cs` — events ≥ 7 days (replay window), env samples thinned (1/min for 24 h, 1/5 min to 7 d, hourly roll‑up to 90 d), configurable size cap with roll‑up (never drop events inside the replay window)
-- `ReaDM.Core/Journal/JournalExporter.cs` — redacted‑by‑default export, raw export behind an explicit confirmation
+- `Gannet.Core/Journal/JournalEvent.cs` — `{event_id (ULID), schema_version, ts_utc, torrent_id?, gid?, kind, actor, autonomy, evidence_json, undo_ref?, idempotency_key}`
+- `Gannet.Core/Journal/TorrentJournal.cs` — append‑only writer, SQLite WAL, indexes on `(torrent_id, ts)` and `(kind, ts)`
+- `Gannet.Core/Journal/JournalRedactor.cs` — strips `key`, `passkey`, `token`, `auth`, `announce?…`, URL query strings, and peer IPs outside a configured evidence field
+- `Gannet.Core/Journal/JournalRetention.cs` — events ≥ 7 days (replay window), env samples thinned (1/min for 24 h, 1/5 min to 7 d, hourly roll‑up to 90 d), configurable size cap with roll‑up (never drop events inside the replay window)
+- `Gannet.Core/Journal/JournalExporter.cs` — redacted‑by‑default export, raw export behind an explicit confirmation
 - Event kinds for 0.72: `torrent.added`, `observer.state.changed{from,to,reason}`, `allocating.start/end`, `verifying.start/end`, `started`, `paused{by}`, `resumed`, `stalled`, `parked`, `unparked`, `progress.milestone{25|50|75}`, `payload.complete{event|inferred}`, `seeding.goal.met`, `error{code}`, `removed`, `env.network.changed`, `env.power.changed`, `env.presence.changed`, `env.vpn.changed`, `env.disk.free`, `env.sleep_resume`, `engine.exit{status}`, `rpc.lost`, `log.tap{redacted_line}`, `task.blocked{reason}`
 
 **Exit gate:** all Journal unit tests green; a kill‑9 during append reopens with zero partial rows and zero duplicate events; redaction export test proves no passkey/query reaches disk.
@@ -64,11 +64,11 @@ Understood — 0.72 is still open, and 0.73 is deferred until you ask for it aft
 ### Phase B — Observer runtime
 
 **Deliverables**
-- `ReaDM.Core/Observer/TorrentObserver.cs` — WS subscription + poll scheduler
-- `ReaDM.Core/Observer/TorrentStateTransitionEngine.cs` — maps `tellStatus` fields + notifications to the runtime states in §4.2
-- `ReaDM.Core/Observer/ObserverPollScheduler.cs` — active 1,500 ms, idle 5,000 ms; batched multicall; paged `tellWaiting`
-- `ReaDM.Core/Observer/ObserverStartupReconciler.cs` — on start, backfill transitions from `tellActive`/`tellWaiting`/`tellStopped` without emitting duplicates
-- `ReaDM.Core/Identity/TorrentIdentityMap.cs` — `gid ↔ reaadm_id`; rebuilt on add/restore; GID history retained per torrent (C4)
+- `Gannet.Core/Observer/TorrentObserver.cs` — WS subscription + poll scheduler
+- `Gannet.Core/Observer/TorrentStateTransitionEngine.cs` — maps `tellStatus` fields + notifications to the runtime states in §4.2
+- `Gannet.Core/Observer/ObserverPollScheduler.cs` — active 1,500 ms, idle 5,000 ms; batched multicall; paged `tellWaiting`
+- `Gannet.Core/Observer/ObserverStartupReconciler.cs` — on start, backfill transitions from `tellActive`/`tellWaiting`/`tellStopped` without emitting duplicates
+- `Gannet.Core/Identity/TorrentIdentityMap.cs` — `gid ↔ reaadm_id`; rebuilt on add/restore; GID history retained per torrent (C4)
 
 **Rules encoded**
 - Narrow keys only: `gid,status,totalLength,completedLength,downloadSpeed,uploadSpeed,connections,numSeeders,seeder,errorCode,errorMessage,dir,verifiedLength,verifyIntegrityPending`. **No `bitfield`, no `getPeers`, no `files` in baseline polling.**
@@ -83,7 +83,7 @@ Understood — 0.72 is still open, and 0.73 is deferred until you ask for it aft
 ### Phase C — Log‑tap
 
 **Deliverables**
-- `ReaDM.Core/Observer/TorrentLogTap.cs` — tail engine `--log=` file; regex set for: `Exception:`, `errorCode=`, `download aborted`, tracker announce failure, `Failed to …`
+- `Gannet.Core/Observer/TorrentLogTap.cs` — tail engine `--log=` file; regex set for: `Exception:`, `errorCode=`, `download aborted`, tracker announce failure, `Failed to …`
 - Redaction: emit `scheme://host:port` only for tracker/HTTP targets; drop path, query, fragment; never emit peer IPs at `warn`
 - Rate limit: ≤ 5 lines/s per torrent, ≤ 20 lines/s total; overflow counted, not stored
 - Debug escalation: `changeGlobalOption{log=debug}` for exactly 60 s then revert; journal `log.tap{level=debug, window_s=60}` at start and end
@@ -93,17 +93,17 @@ Understood — 0.72 is still open, and 0.73 is deferred until you ask for it aft
 ### Phase D — Error‑code casebook (F1 / F22 mapping)
 
 **Deliverables**
-- `ReaDM.Core/Casebook/ErrorCodeEntry.cs` — `{code, aria2_meaning, reaadm_class (Transient|Configuration|Payload|Environment|User), hold_reason, doctor_cause, doctor_evidence_fields[], confidence, one_test, autonomy_suggestion, feature (F1|F22)}`
-- `ReaDM.Core/Casebook/Aria2ErrorCodeCasebook.cs` — the 15 required entries in §5
-- `ReaDM.Core/Casebook/DoctorCardFactory.cs` — renders ≤ 3 diagnoses with cause, evidence, confidence, fix, autonomy, sample age
+- `Gannet.Core/Casebook/ErrorCodeEntry.cs` — `{code, aria2_meaning, reaadm_class (Transient|Configuration|Payload|Environment|User), hold_reason, doctor_cause, doctor_evidence_fields[], confidence, one_test, autonomy_suggestion, feature (F1|F22)}`
+- `Gannet.Core/Casebook/Aria2ErrorCodeCasebook.cs` — the 15 required entries in §5
+- `Gannet.Core/Casebook/DoctorCardFactory.cs` — renders ≤ 3 diagnoses with cause, evidence, confidence, fix, autonomy, sample age
 
 **Exit gate:** every required code maps without throwing; unknown codes fall to `NeedsAttention{unknown_code}`; each entry’s “one test” exists as an executable check.
 
 ### Phase E — Shell and UI (read‑only)
 
 **Deliverables**
-- `ReaDM.Shell/ViewModels/ObserverPanelViewModel.cs` + `Views/ObserverPanel.xaml` — per‑torrent badge, last transition, hold reason, sample age (“as of N s ago”), error card
-- `ReaDM.Shell/ViewModels/TimelineViewModel.cs` + `Views/TimelineView.xaml` — reads journal; gaps shown explicitly (“ReaDM closed 14:02–14:11”)
+- `Gannet.Shell/ViewModels/ObserverPanelViewModel.cs` + `Views/ObserverPanel.xaml` — per‑torrent badge, last transition, hold reason, sample age (“as of N s ago”), error card
+- `Gannet.Shell/ViewModels/TimelineViewModel.cs` + `Views/TimelineView.xaml` — reads journal; gaps shown explicitly (“Gannet closed 14:02–14:11”)
 - Settings: log‑tap level display, journal retention/size display, “export redacted journal” action
 - No new mutating buttons. Existing pause/resume must call the journal (`paused{by=user}`, `resumed`) even before Gate routing is complete.
 
@@ -130,7 +130,7 @@ Understood — 0.72 is still open, and 0.73 is deferred until you ask for it aft
 | Shell | `ViewModels/ObserverPanelViewModel.cs`, `TimelineViewModel.cs`, `Views/ObserverPanel.xaml`, `TimelineView.xaml` | New read‑only views |
 | Shell | Main window navigation | Add “Live” and “Timeline” tabs; no new mutating buttons |
 | Shell | Settings view | Journal retention/size, export redacted, log‑tap level display |
-| Tests | `ReaDM.Core.Tests/Journal/*`, `Observer/*`, `Casebook/*`, `Integration/*` | New |
+| Tests | `Gannet.Core.Tests/Journal/*`, `Observer/*`, `Casebook/*`, `Integration/*` | New |
 
 ---
 
@@ -163,7 +163,7 @@ Every `observer.state.changed` event carries `{from, to, reason, sample_age_s, e
 
 ## 5. Error‑code casebook — required entries
 
-| Code | aria2 meaning (manual 1.37.0) | ReaDM class | Hold reason | Doctor card cause | Evidence fields | One test |
+| Code | aria2 meaning (manual 1.37.0) | Gannet class | Hold reason | Doctor card cause | Evidence fields | One test |
 |---|---|---|---|---|---|---|
 | 9 | Not enough disk space | Environment | `not_enough_space` | Target volume is full | `dir`, `free_bytes`, `totalLength` | Write past free space on a small volume |
 | 10 | Piece length different from control file | Payload | `needs_attention` (control‑file mismatch) | Control file belongs to a different torrent | `infohash`, `control_len`, `expected` | Hand‑edit a `.aria2` piece length |
@@ -269,8 +269,8 @@ DeskPet performs the UI actions; the agent asserts against the Journal, the pane
 
 **DP‑72‑01 — Cold start populates Live + Timeline**
 - Precondition: engine running, ≥ 3 torrents (mix of active and paused).
-- DeskPet: launch ReaDM, open **Live** tab, wait 10 s, open **Timeline**.
-- Expected: every torrent has a state badge and a hold reason where applicable; sample age ≤ 2 s for active, ≤ 5 s for idle; Timeline shows one row per transition with no duplicates; a gap row appears if ReaDM was closed.
+- DeskPet: launch Gannet, open **Live** tab, wait 10 s, open **Timeline**.
+- Expected: every torrent has a state badge and a hold reason where applicable; sample age ≤ 2 s for active, ≤ 5 s for idle; Timeline shows one row per transition with no duplicates; a gap row appears if Gannet was closed.
 
 **DP‑72‑02 — Add → Queued → Running transitions**
 - DeskPet: paste a small public magnet; keep Live open.
@@ -313,7 +313,7 @@ DeskPet performs the UI actions; the agent asserts against the Journal, the pane
 - Expected: `corrupt_torrent`; card evidence includes `parse_offset` or `markers`; no crash.
 
 **DP‑72‑11 — Engine restart mid‑session, no duplicates**
-- DeskPet: with 5 torrents live, kill the engine, restart it from ReaDM, restore session.
+- DeskPet: with 5 torrents live, kill the engine, restart it from Gannet, restore session.
 - Expected: GID remap happens; Timeline stays continuous; no duplicate `started` rows; Live panel repopulates within 5 s.
 
 **DP‑72‑12 — Flap suppression**

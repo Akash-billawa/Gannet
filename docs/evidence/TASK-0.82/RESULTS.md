@@ -143,7 +143,7 @@ Scope: all 33 .json/.md/.txt/.cs under TASK-0.82 except scan self; patterns cove
 - F7 no-catch-up: 5 skipped boundaries → 0 emissions after forward jump. S1-DST-oracle-traces.json.
 
 ## 10. Counts arithmetic / environment
-TRX: Core 1906 = 1842 (0.81 baseline) + 64 (Task082) + 0; Installer 4/4; zero baseline tests missing (fresh TRX diff). Build Release 0 warnings / 0 errors. Disposable profiles: all `ReaDM-TestRuns/sched082-*`, `s2real082-*`, plus DP profiles; production untouched; no Git; no fabricated torrent state.
+TRX: Core 1906 = 1842 (0.81 baseline) + 64 (Task082) + 0; Installer 4/4; zero baseline tests missing (fresh TRX diff). Build Release 0 warnings / 0 errors. Disposable profiles: all `Gannet-TestRuns/sched082-*`, `s2real082-*`, plus DP profiles; production untouched; no Git; no fabricated torrent state.
 
 ## 11. Residual ledger
 RES-82-01 NOTE (inherited C1 backward-clock apply delay; pending owner), RES-82-02 NOTE (torrent-slot-only scope; pending owner), RES-82-03 RECONCILED (conforming 6h run + journal audit filed), RES-82-04 DEFERRED-BY-OWNER (per-task soak deferred to final integrated validation, AD-82-02), GOV-82-01 NOTE (author=classifier; pending owner). Carried: R-81-02/03/04 NOTE, R-81-05 CLOSED, R-77-03 OPEN, R-73-01 / R-76-04/05/06 FORWARD.
@@ -178,7 +178,7 @@ wrong. It is struck from this report.
 - **Q-82-07 (production chain — fixed, not merely logged).** Investigation confirmed the gap was
   real: `EffectiveCapsChanged` had no production subscriber (only `Task081IntegrationTests.cs:127`),
   `CapApplyService` was ctor+test only, and no tick driver existed — an inherited C1 gap (R-81-05),
-  not a scheduler defect. Closed properly in `src/ReaDM.Shell/SettingsService.cs`: subscription
+  not a scheduler defect. Closed properly in `src/Gannet.Shell/SettingsService.cs`: subscription
   `CapsResolver.EffectiveCapsChanged += OnEffectiveCapsChanged`; 1 s driver `TickResolvedCaps`;
   C1 `Debouncer.ShouldEmitAfterStability`; `CapApplyService.Apply` (shared Gate via
   `TorrentActionGatePolicy` + `GlobalApplier`) with change/get delegates bound to
@@ -217,7 +217,7 @@ and 0.81's owner acceptance stands.
   driver tick issues 0 change calls and journals nothing. End-to-end bound restated with driver
   granularity: detection ≤ 60 s (safety tick) + debounce 5 s + driver ≤ 1 s + apply.
 - **Q-82-12 (gating — fixed).** The earlier gate (`Scheduler.Enabled`) was the wrong invariant.
-  Corrected in `src/ReaDM.Shell/SettingsService.cs`: `TickResolvedCaps()` and
+  Corrected in `src/Gannet.Shell/SettingsService.cs`: `TickResolvedCaps()` and
   `OnEffectiveCapsChanged` are gated by `ResolverFeatureFlags.UseCapResolver` (default true),
   independent of `Scheduler.Enabled`. Scheduler.Enabled gates only the scheduler's contribution;
   UseCapResolver gates the resolver's apply path. Four-cell real-engine matrix in
@@ -283,7 +283,7 @@ The seven record directives are discharged here:
 5. **4-cell matrix + wiring anchors.** Artifact: `integration/Q82-12-gating-matrix.json` — read-backs
    (S=true,R=true)→1,000,000; (S=false,R=true)→2,000,000 [critical]; (S=true,R=false)→3,000,000;
    (S=false,R=false)→3,500,000; 4/4 PASS with real engine. Production anchors as shipped in
-   `src/ReaDM.Shell/SettingsService.cs`: `CapsResolver.EffectiveCapsChanged += OnEffectiveCapsChanged`;
+   `src/Gannet.Shell/SettingsService.cs`: `CapsResolver.EffectiveCapsChanged += OnEffectiveCapsChanged`;
    1s `System.Threading.Timer` → `TickResolvedCaps`; `Debouncer.ShouldEmitAfterStability` (C1 5s);
    `CapApplyService.Apply` (shared Gate → `GlobalApplier`) with `ChangeResolvedGlobal` /
    `GetResolvedGlobal` bound to `SharedAria2Engine.TryGet()`; gate = `ResolverFeatureFlags.UseCapResolver`,

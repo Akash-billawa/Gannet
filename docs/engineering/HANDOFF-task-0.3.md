@@ -20,7 +20,7 @@ Durable completion actions survive WS drops, dispatcher crashes and restarts.
 
 ### 2. Files changed
 
-`src/ReaDM.Core/AssemblyInfo.cs` (InternalsVisibleTo for tests) · `src/ReaDM.Core/Engine/Aria2EngineNotifications.cs` (reconnect loop) · `src/ReaDM.Core/Engine/CompletionOutbox.cs` (new) · `src/ReaDM.Core.Tests/CompletionOutboxTests.cs` (new, OUTBOX-01..12 + lease/corrupt handling) · `src/ReaDM.Shell/CompletionActionDispatcher.cs` (new) · `src/ReaDM.Shell/DownloadManager.cs` (enqueue at both payload-complete sites) · `src/ReaDM.Shell/TorrentEngineCoordinator.cs` · `src/ReaDM.Shell/TorrentRecoveryService.cs` · `src/ReaDM.Shell/MainWindow.xaml.cs` · `src/ReaDM.Shell/DownloadModels.cs` · `docs/engineering/*` (README, DEFECT-REGISTER D-005, ROADMAP, REQUIREMENTS-TRACEABILITY, TEST-RESULTS).
+`src/Gannet.Core/AssemblyInfo.cs` (InternalsVisibleTo for tests) · `src/Gannet.Core/Engine/Aria2EngineNotifications.cs` (reconnect loop) · `src/Gannet.Core/Engine/CompletionOutbox.cs` (new) · `src/Gannet.Core.Tests/CompletionOutboxTests.cs` (new, OUTBOX-01..12 + lease/corrupt handling) · `src/Gannet.Shell/CompletionActionDispatcher.cs` (new) · `src/Gannet.Shell/DownloadManager.cs` (enqueue at both payload-complete sites) · `src/Gannet.Shell/TorrentEngineCoordinator.cs` · `src/Gannet.Shell/TorrentRecoveryService.cs` · `src/Gannet.Shell/MainWindow.xaml.cs` · `src/Gannet.Shell/DownloadModels.cs` · `docs/engineering/*` (README, DEFECT-REGISTER D-005, ROADMAP, REQUIREMENTS-TRACEABILITY, TEST-RESULTS).
 
 ### 3. Technical decisions
 
@@ -35,14 +35,14 @@ Durable completion actions survive WS drops, dispatcher crashes and restarts.
 |---|---|---|
 | Release build (`dotnet build -c Release`) | PASS 0/0 | console output |
 | Core suite | PASS 658/658 | net8.0, 57 s, including 10 new OUTBOX-01..12 tests |
-| Local fixture: add magnet (readm-test-multi), complete 884,777 B payload | PASS | payload SHA-1 byte-identical; row `State=7 Seeding` |
+| Local fixture: add magnet (gannet-test-multi), complete 884,777 B payload | PASS | payload SHA-1 byte-identical; row `State=7 Seeding` |
 | Completion actions fire once; outbox records Delivered | PASS | 5 records in `completion-outbox.json`, all `status=Delivered attempts=1` |
 | Seeding → Completed after seed-time expires | PASS | row `State=3 Completed`, `CompletedUtc` set |
 | Restore across full application close/reopen | PASS | row restored as Completed; extras NOT re-fired; outbox intact, attempts unchanged |
 | HTTP lifecycle | PASS | sync path preserved; HTTP/HTTPS engine tests green |
 | Live WS dropout injected during payload completion | NOT RUN | reconnect path implemented; unit/recovery tests cover crash semantics |
 | AT-01..AT-14 | NOT RUN | out of scope; dedicated campaign pending |
-| Packaged application | NOT RUN | `dist\SetupReaDM.exe` stale |
+| Packaged application | NOT RUN | `dist\SetupGannet.exe` stale |
 
 ### 5. Bugs found and fixed
 1. Previously: rows could be marked payload-complete while extras were dropped or double-fired after a restart — the row would show Completed with a pending action forever. Now: intents written to the outbox before payload-complete state; dispatcher owns delivery; restart re-reads them.
@@ -70,7 +70,7 @@ No Critical/High open. Outbox carries no secrets (no tracker URLs, passkeys, RPC
 
 ### 9. Repository safety
 - No commits created; nothing reverted; concurrent workstreams preserved.
-- Live store backed up (`readm-live-backup-20261112-235451`), quarantined for the isolated run, restored afterward, **hash-verified 0 mismatches**; isolated `task-03-store-evidence/` kept in Temp.
+- Live store backed up (`gannet-live-backup-20261112-235451`), quarantined for the isolated run, restored afterward, **hash-verified 0 mismatches**; isolated `task-03-store-evidence/` kept in Temp.
 - Fixture seeders and local tracker were started and stopped for the run; no user files modified or deleted; installer not rebuilt.
 
 ### 10. Evidence
@@ -81,4 +81,4 @@ No Critical/High open. Outbox carries no secrets (no tracker URLs, passkeys, RPC
 ### 11. Recommended next step
 TASK 0.4 review by ChatGPT: verify D-005 against this evidence, then issue the next atomic instruction (likely D-007 full startup reconciliation, or the missing `implementation-pass-16.md` / evidence promotion). Do not proceed without ChatGPT instruction.
 
-**Request to ChatGPT:** Review this implementation report against the authoritative ReaDM specification and previous roadmap. Verify whether the assigned task is genuinely complete. Identify missing requirements, regressions, security problems and test gaps. Then issue the next single, atomic OpenCode implementation instruction. Do not repeat completed work. Continue the project roadmap until the user explicitly says STOP.
+**Request to ChatGPT:** Review this implementation report against the authoritative Gannet specification and previous roadmap. Verify whether the assigned task is genuinely complete. Identify missing requirements, regressions, security problems and test gaps. Then issue the next single, atomic OpenCode implementation instruction. Do not repeat completed work. Continue the project roadmap until the user explicitly says STOP.

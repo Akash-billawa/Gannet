@@ -6,7 +6,7 @@ Restrictions honored: no source changes; no installer rebuild; no Git operations
 
 ## Sources of the AT-01 definition
 
-- `docs/ReaDM_Torrents_Upgraded_Spec_Complete.pdf`, page 21 ("AT-01 Default profile is backward-compatible"):
+- `docs/Gannet_Torrents_Upgraded_Spec_Complete.pdf`, page 21 ("AT-01 Default profile is backward-compatible"):
   - Run: "Install or migrate a profile with no torrent-specific settings. Build the ordered aria2 option map for a normal torrent, compare it with the captured pre-change golden fixture, then use Reset and Restore defaults."
   - Pass: "The default option output matches the saved baseline byte for byte, apart from explicitly documented non-deterministic session values. Reset restores the same defaults; the migration does not silently enable seeding, destructive cleanup, or new network behavior."
   - Release scope: v1.
@@ -37,7 +37,7 @@ Result: **PASS** — Reset (Restore torrent defaults) restores the defaults, per
 
 ### C3 — "the migration does not silently enable seeding, destructive cleanup, or new network behavior"
 
-Synthetic pre-torrent user profile `62216748b8dbf57494a0fc0abd277734` (harness `readm-task-0.28-at01-migration`): plausible legacy `settings.json` with only pre-torrent keys (`DefaultConnections:12`, `MaxConcurrentDownloads:4`, `ClipboardMonitoring:true`, `ShowTipsOnStartup:false`, `UiLanguage:'en'`, `NextTipIndex:3`) — **no `Torrents` section**; no `test-run.json` constraints beyond the harness marker.
+Synthetic pre-torrent user profile `62216748b8dbf57494a0fc0abd277734` (harness `gannet-task-0.28-at01-migration`): plausible legacy `settings.json` with only pre-torrent keys (`DefaultConnections:12`, `MaxConcurrentDownloads:4`, `ClipboardMonitoring:true`, `ShowTipsOnStartup:false`, `UiLanguage:'en'`, `NextTipIndex:3`) — **no `Torrents` section**; no `test-run.json` constraints beyond the harness marker.
 
 - App launched with `--test-mode --test-profile <legacy>`; full startup; settings rewritten during the session with the merged section.
 - Merged `settings.json` post-launch: `Torrents` section = **50 keys, byte-identical to a fresh disposable profile's default `Torrents` section** (`equals fresh-profile defaults: True`).

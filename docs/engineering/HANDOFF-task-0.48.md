@@ -2,7 +2,7 @@
 
 Date: 2026-11-15 - Executor: OpenCode (Gemini-driven loop; Feature F7 of the Spec-Complete Feature-by-Feature Implementation Loop; TASK 0.47 ACCEPTED 2026-11-15T12:09Z) - Status: implementation + live verification complete; **awaiting Gemini re-acceptance. Release NOT GO.**
 
-Restrictions honored: `--test-mode` + disposable profile `aa11bf6838c24dc2ad29b11fec7d278d` (`readm-task-0.48-f7-run1-2026-11-15`) only; no production-profile launch or write (the live app used the same binary family the app itself resolves for BT jobs — read/execute only); no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **1021/1021** (+22 task pins); build **0 warnings / 0 errors** incl. Installer.
+Restrictions honored: `--test-mode` + disposable profile `aa11bf6838c24dc2ad29b11fec7d278d` (`gannet-task-0.48-f7-run1-2026-11-15`) only; no production-profile launch or write (the live app used the same binary family the app itself resolves for BT jobs — read/execute only); no Git operations; no installer rebuild/run; protected orphan aria2 PIDs **21064 / 28728 / 23384** untouched (re-verified alive); all fixture/tracker/seeder processes stopped at task end; `netstat` clean. Suite **1021/1021** (+22 task pins); build **0 warnings / 0 errors** incl. Installer.
 
 Requirement (Gemini roadmap, TASK 0.48): Feature F7 of the spec-complete loop, end-to-end (unit + live), with evidence to `docs/engineering/evidence/task-0.48-2026-11-15/`.
 
@@ -26,9 +26,9 @@ Requirement (Gemini roadmap, TASK 0.48): Feature F7 of the spec-complete loop, e
 - **TEST D PASS** — harness retired; `netstat` clean; protected orphans at task end; production **13/17 byte-identical**; sentinel absent; markers NONE; installer untouched; all evidence PNGs carry valid `89 50 4E 47`; suite 1021/1021; build 0/0; no Git operations.
 
 ### Environment incidents (honest)
-- The app resolves its bundled binary as `%LOCALAPPDATA%\Programs\ReaDM\app\aria2c.exe` when the Shell bin has none (the common case) — read/execute only; never wrote to any production path; no production profile touched.
+- The app resolves its bundled binary as `%LOCALAPPDATA%\Programs\Gannet\app\aria2c.exe` when the Shell bin has none (the common case) — read/execute only; never wrote to any production path; no production profile touched.
 - One accidental File-allocation popup click ("Preallocate") during inspection was discarded with Cancel (persisted defaults documented pre/post in EVIDENCE.md).
-- Accidentally deleted the first capture PNG of the File-allocation region; re-captured (`readm-0.48-testC-settings.png`, `readm-0.48-testC-filealloc2.png`); both are valid evidence files and all PNGs carry the magic header.
+- Accidentally deleted the first capture PNG of the File-allocation region; re-captured (`gannet-0.48-testC-settings.png`, `gannet-0.48-testC-filealloc2.png`); both are valid evidence files and all PNGs carry the magic header.
 - The live profile's single FAT32-free host cannot exercise the FAT32/exFAT legs of the volume matrix; the file-allocation matrix is unit-pinned (fake inspector) on every row. The explicit-falloc-versus-probe degrade is unit-pinned only — live-forcing it requires a synthetic binary and was not done (documented boundary).
 
 ## 2. Release readiness (final)

@@ -1,9 +1,0 @@
-{
-  "name": "com.readm.host",
-  "description": "ReaDM native messaging host (Firefox)",
-  "path": "C:\\PATH\\TO\\ReaDM.Host.exe",
-  "type": "stdio",
-  "allowed_extensions": [
-    "readm-connector@example.com"
-  ]
-}

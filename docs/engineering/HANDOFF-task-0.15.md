@@ -2,7 +2,7 @@
 
 Date: 2026-11-14 local (UTC 2026-11-13) - Executor: OpenCode - Status: **COMPLETE - control returned to ChatGPT**
 
-Objective: an invalid or missing test-mode sentinel must cause ReaDM to refuse startup with **zero** writes to any production file, registry value or browser manifest. **D-023..D-026, AT-11, D-027 untouched; R-01 not investigated/actioned; no installer rebuilt; no git operations; no commits; uncommitted work preserved.**
+Objective: an invalid or missing test-mode sentinel must cause Gannet to refuse startup with **zero** writes to any production file, registry value or browser manifest. **D-023..D-026, AT-11, D-027 untouched; R-01 not investigated/actioned; no installer rebuilt; no git operations; no commits; uncommitted work preserved.**
 
 ---
 
@@ -28,9 +28,9 @@ The same `OnClosing` mechanism, plus `LogCliError`, fully explains the TASK 0.14
 ## 3. Files changed
 
 Source:
-- `src/ReaDM.Shell/App.xaml.cs` - refusal branches -> `Environment.Exit(2)`; `LogCliError(args, errors, isTestMode)` (no file for test-mode); stderr on CLI refusal.
-- `src/ReaDM.Core.Tests/RefusalPathTests.cs` - NEW, 16 tests (D028-01..16).
-- `src/ReaDM.Shell/DownloadModels.cs` - TEMPORARY debug probe added then **fully removed** (verified no residue).
+- `src/Gannet.Shell/App.xaml.cs` - refusal branches -> `Environment.Exit(2)`; `LogCliError(args, errors, isTestMode)` (no file for test-mode); stderr on CLI refusal.
+- `src/Gannet.Core.Tests/RefusalPathTests.cs` - NEW, 16 tests (D028-01..16).
+- `src/Gannet.Shell/DownloadModels.cs` - TEMPORARY debug probe added then **fully removed** (verified no residue).
 
 Docs: `DEFECT-REGISTER.md` (D-028 -> VERIFIED), `SECURITY-REGISTER.md` (new S-019), `TEST-RESULTS.md` (TASK 0.15 section), `TEST-ISOLATION.md`, `ROADMAP.md`, `RELEASE-CHECKLIST.md`, this file.
 
@@ -58,13 +58,13 @@ Host testing (authorized by the user; Sandbox discarded midway). Fixed build, in
 | `--test-mode` missing `--test-profile` value | exit 2 |
 | direct `Start-Process` probes (pwsh -Command/-File) | exit 2, refusal on stderr |
 
-Standalone confirmations (direct `Start-Process`, 442 ms): `ReaDM refused to start the test run: test profile has no isolation sentinel (test-run.json); refusing`. Zero writes to production in every refused case.
+Standalone confirmations (direct `Start-Process`, 442 ms): `Gannet refused to start the test run: test profile has no isolation sentinel (test-run.json); refusing`. Zero writes to production in every refused case.
 
 **Harness failures honestly recorded (not product defects):** the first host harness, then two follow-ups, each contained a PowerShell argument-passing bug (`[string[]]$args` is not bound - the automatic `$args` wins) launching the application with ZERO arguments. ~14 accidental **production app boots** resulted (settings/downloads re-saved by DPAPI re-encryption; D-020 orphan cleanup killed the accidental engines; `store-audit.log` gained `skip-empty` lines; two orphan engine processes (pids 10544, 19296) were verified and killed by hand; one stale pid record remains in prod `sessions/` - pid dead, D-020 self-cleans at the user's next startup). **No user data lost** (stores re-saved structurally: 12 rows, 87 settings keys, 20 history entries; no test markers anywhere in prod; D-027 migration had nothing to migrate - prod carries no passkeys, verified); **user Downloads untouched** (newest mtime 16:36:55, user workbook); **`cli-errors.log` untouched** throughout.
 
 ## 6. Valid isolated-profile startup verification
 
-Fresh valid isolated profile (`%TEMP%\ReaDM-TestRuns\ee001122334455667788990011223344`, sentinel validated): app launched with `--test-mode --test-profile <path>` -> process alive after 12 s, created its own files (settings, audit, sentinel), **production profile byte-identical** before/after, no ReaDM process left running afterwards. Refusal of a seeded-`System32`-destination profile (valid sentinel, `DefaultDirectory` outside the isolated root) exits 2 with no writes (verified, byte-identical).
+Fresh valid isolated profile (`%TEMP%\Gannet-TestRuns\ee001122334455667788990011223344`, sentinel validated): app launched with `--test-mode --test-profile <path>` -> process alive after 12 s, created its own files (settings, audit, sentinel), **production profile byte-identical** before/after, no Gannet process left running afterwards. Refusal of a seeded-`System32`-destination profile (valid sentinel, `DefaultDirectory` outside the isolated root) exits 2 with no writes (verified, byte-identical).
 
 ## 7. Production-file hashes/mtimes before and after TASK 0.15
 
@@ -78,12 +78,12 @@ Task-start baseline (recorded before any launch) vs now (read-only re-check):
 | `downloads.json` | 44478 / `e29ea328...` | 49206 / `28922c8b...` | changed | stored rows re-saved by app boots; structure verified (12 rows) |
 | `downloads.json.bak` | 44478 / `e29ea328...` | 49206 / `28922c8b...` | changed | same as above |
 
-Other production state (read-only checks): HKCU Run key still `C:\Users\Akash\AppData\Local\Programs\ReaDM\app\ReaDM.Shell.exe`; browser host manifests byte-identical (`677876B9...` / `206B35A3...`); real Downloads newest mtime 16:36:55 (user workbook, untouched); prod sessions hold `aria2-session.txt`, one stale pid record (pid 19296, dead, self-cleans at next startup); no ReaDM process left running.
+Other production state (read-only checks): HKCU Run key still `C:\Users\Akash\AppData\Local\Programs\Gannet\app\Gannet.Shell.exe`; browser host manifests byte-identical (`677876B9...` / `206B35A3...`); real Downloads newest mtime 16:36:55 (user workbook, untouched); prod sessions hold `aria2-session.txt`, one stale pid record (pid 19296, dead, self-cleans at next startup); no Gannet process left running.
 
 ## 8. Registry, autostart and browser-manifest checks
 
-- HKCU `...\Run\ReaDM` = installed production exe (unchanged; never written by this task).
-- `com.readm.host.json` `677876B9...` and `com.readm.host.firefox.json` `206B35A3...` - byte-identical to baseline; browser registration paths not exercised.
+- HKCU `...\Run\Gannet` = installed production exe (unchanged; never written by this task).
+- `com.gannet.host.json` `677876B9...` and `com.gannet.host.firefox.json` `206B35A3...` - byte-identical to baseline; browser registration paths not exercised.
 - Refusal path writes **no registry values and no manifests** (it now terminates before any such code path could run; verified by code review + host matrix).
 
 ## 9. Release build and full-suite results
@@ -96,7 +96,7 @@ Other production state (read-only checks): HKCU Run key still `C:\Users\Akash\Ap
 2. CLI-invalid refusal (`HasCli && !IsValid`) also exits 2 with zero writes now (same code path), verified.
 3. Production startup (`--test-mode` absent) unchanged and not re-tested end-to-end (authorization did not cover launching the user's real app; pre-existing behavior preserved by code path).
 4. Accident-impact residuals: prod `sessions/engine-639301879433826134-19296.pid` stale record (dead pid, D-020 self-cleans); prod `store-audit.log` carries `skip-empty` lines from accidental boots (identified by pid; not removable without touching prod).
-5. The user's own app has never been run with the current dev build; the production build in `Programs\ReaDM\app` does not include these fixes (installer not rebuilt, per scope).
+5. The user's own app has never been run with the current dev build; the production build in `Programs\Gannet\app` does not include these fixes (installer not rebuilt, per scope).
 6. Unit tests cannot `Environment.Exit` - refusal behaviour is verified at process level (host matrix), as designed.
 
 ## 11. Confirmation: TASK 0.14 incident evidence was not modified

@@ -67,7 +67,7 @@ SoakConfig {
   Version:int
   MaxDurationMinutes:int        // default 30
   WorkloadMultiplier:float      // default 1.0
-  DisposableProfilePath:string  // default %TEMP%\ReaDM\SoakProfile
+  DisposableProfilePath:string  // default %TEMP%\Gannet\SoakProfile
 }
 Validation: duration > 0, multiplier > 0, path well-formed. Invalid config ⇒ inert + Doctor + journal, never a silent clamp.
 §2.2 Soak semantics (load-bearing)
@@ -90,7 +90,7 @@ No production profile mutation — strictly disposable profiles.
 No new polling in production code — harness-controlled only.
 No fabricated state — real components, real pipelines.
 RES-97-02 excluded — native OS toast deferred for owner decision.
-Runs only while ReaDM runs (settled OQ7).
+Runs only while Gannet runs (settled OQ7).
 §3 — Gates and invariants
 G1 No unbounded runs. Strictly bounded by MaxDurationMinutes.
 G2 No production profile mutation. Disposable profiles only.

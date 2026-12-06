@@ -26,7 +26,7 @@ DeepSeek accepted DP-78-04 as "substantial but needs one clarification" because 
 
 ## Fix applied
 
-`src/ReaDM.Core/Queue/QueueRules.cs` now captures the engine's actual position via `readWaiting()`
+`src/Gannet.Core/Queue/QueueRules.cs` now captures the engine's actual position via `readWaiting()`
 **before** the POS_SET, so the journal records the genuine front-jump distance. New unit pin
 `DP7804_PositionRestorerJournalsRealPreRestorePosition` injects an engine order with the torrent at
 index 0 (post-pause front) and asserts the journal emits `from_pos=0, to_pos=2`. Suite green.

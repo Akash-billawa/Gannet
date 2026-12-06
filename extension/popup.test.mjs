@@ -21,7 +21,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
     Set, Map, Array, RegExp, Object, Promise, decodeURIComponent, encodeURIComponent,
     setTimeout, clearTimeout, setInterval, clearInterval,
     MutationObserver: class { observe() {} disconnect() {} },
-    navigator: { userAgent: "ReaDM-test" },
+    navigator: { userAgent: "Gannet-test" },
     nativeMessages,
     badgeUpdates,
     cancelledDownloads,
@@ -29,7 +29,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
     chrome: {
       runtime: {
         lastError: null,
-        getManifest: () => ({ version: "0.5.11" }),
+        getManifest: () => ({ version: "1.0.0" }),
         onMessage: { addListener: (fn) => messageListeners.push(fn) },
         onInstalled: { addListener: () => {} },
         onStartup: { addListener: () => {} },
@@ -37,13 +37,13 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
         sendMessage: () => {},
         sendNativeMessage: async (_host, msg) => {
           nativeMessages.push(msg);
-          if (msg && msg.type === "readm-status") {
+          if (msg && msg.type === "gannet-status") {
             return { ok: true, connected };
           }
-          if (msg && msg.type === "readm-show") {
+          if (msg && msg.type === "gannet-show") {
             return { ok: connected, connected, error: connected ? null : "offline" };
           }
-          if (msg && msg.type === "readm-config") {
+          if (msg && msg.type === "gannet-config") {
             return { ok: true };
           }
           return { ok: connected, count: connected ? 1 : 0, error: connected ? null : "offline" };
@@ -109,7 +109,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
   return sandbox;
 }
 
-// 1. readm-popup-state reports host connection, paused flag, and tab streams
+// 1. gannet-popup-state reports host connection, paused flag, and tab streams
 {
   const s = makeBgSandbox({ connected: true });
   s.record({ tabId: 7 }, {
@@ -119,28 +119,28 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
     size: 0,
     name: "video"
   });
-  const state = await s.dispatch({ type: "readm-popup-state", tabId: 7, url: "https://example.com/watch" });
+  const state = await s.dispatch({ type: "gannet-popup-state", tabId: 7, url: "https://example.com/watch" });
   assert.equal(state.ok, true);
   assert.equal(state.connected, true);
   assert.equal(state.paused, false);
-  assert.equal(state.version, "0.5.11");
+  assert.equal(state.version, "1.0.0");
   assert.equal(state.streams.length, 1);
   assert.equal(state.streams[0].url, "https://cdn.example.com/video.m3u8");
 }
 
-// 2. readm-show-app forwards readm-show native command
+// 2. gannet-show-app forwards gannet-show native command
 {
   const s = makeBgSandbox({ connected: true });
-  const reply = await s.dispatch({ type: "readm-show-app" });
+  const reply = await s.dispatch({ type: "gannet-show-app" });
   assert.equal(reply.ok, true);
   assert.equal(reply.connected, true);
-  assert.ok(s.nativeMessages.some((m) => m.type === "readm-show"));
+  assert.ok(s.nativeMessages.some((m) => m.type === "gannet-show"));
 }
 
-// 3. readm-set-paused persists paused state, updates badge to amber OFF, and skips onBrowserDownload
+// 3. gannet-set-paused persists paused state, updates badge to amber OFF, and skips onBrowserDownload
 {
   const s = makeBgSandbox({ connected: true });
-  const toggled = await s.dispatch({ type: "readm-set-paused", paused: true });
+  const toggled = await s.dispatch({ type: "gannet-set-paused", paused: true });
   assert.equal(toggled.ok, true);
   assert.equal(toggled.paused, true);
   assert.equal(s.store.capturePaused, true);
@@ -181,7 +181,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
         lastError: null,
         onMessage: { addListener: (fn) => configMsgListeners.push(fn) },
         sendMessage: (msg, cb) => {
-          if (msg.type === "readm-config-request") {
+          if (msg.type === "gannet-config-request") {
             cb?.({ ok: true, paused: true, forceCaptureKey: "ctrl", preventCaptureKey: "alt" });
             return;
           }

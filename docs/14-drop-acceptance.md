@@ -101,7 +101,7 @@ Rules behind the matrix:
 |---|---|---|---|
 | Border | 2 px accent (`DropBasketAccentBrush`) | 2 px solid red (`DropBasketRejectBrush`) | 1 px red tint (`DropBasketBlockedBrush`) |
 | Opacity | 0.9 | 0.85 | 0.55 |
-| Tooltip | "Release to add to ReaDM" | The specific reason, verbatim from the classifier | "Finish the pending File Info dialog before dropping another item" |
+| Tooltip | "Release to add to Gannet" | The specific reason, verbatim from the classifier | "Finish the pending File Info dialog before dropping another item" |
 | OS cursor | Copy | **Not-allowed** (`DragDropEffects.None`) | **Not-allowed** |
 
 Plus, on the drop itself:
@@ -125,7 +125,7 @@ drop handling remain the signifier).
 DropTargetWindow (OLE events)              MainWindow (list drop)
         │ verdict = EvaluateDrop(data)  ── ─┤
         ▼                                     ▼
-DropPayloadClassifier.Classify(text, paths, pendingDialog)   [ReaDM.Core, pure]
+DropPayloadClassifier.Classify(text, paths, pendingDialog)   [Gannet.Core, pure]
         │
         ├── Accepted → URL intake (CaptureUrl / OpenFileInfoDialog) | file copy (AddLocalFileCopyAsync)
         └── Rejected(DropRejection) → StatusLine reason + beep + basket Reject/Blocked visual
@@ -137,12 +137,12 @@ and for what `OfferDroppedData` will actually do. No second copy of the rules.
 
 Files:
 
-- `src/ReaDM.Core/Drop/DropPayloadClassifier.cs` — rules + reasons.
-- `src/ReaDM.Core/Engine/ClipboardUrlExtractor.cs` — shared HTTP(S)-URL policy.
-- `src/ReaDM.Core.Tests/DropPayloadClassifierTests.cs` — 14 fixture cases.
-- `src/ReaDM.Shell/DropTargetWindow.xaml.cs` — basket visual state machine.
-- `src/ReaDM.Shell/ThemeManager.cs` — `DropBasketRejectBrush`, `DropBasketBlockedBrush`.
-- `src/ReaDM.Shell/MainWindow.xaml.cs` — `EvaluateDrop`, verdict-driven intake.
+- `src/Gannet.Core/Drop/DropPayloadClassifier.cs` — rules + reasons.
+- `src/Gannet.Core/Engine/ClipboardUrlExtractor.cs` — shared HTTP(S)-URL policy.
+- `src/Gannet.Core.Tests/DropPayloadClassifierTests.cs` — 14 fixture cases.
+- `src/Gannet.Shell/DropTargetWindow.xaml.cs` — basket visual state machine.
+- `src/Gannet.Shell/ThemeManager.cs` — `DropBasketRejectBrush`, `DropBasketBlockedBrush`.
+- `src/Gannet.Shell/MainWindow.xaml.cs` — `EvaluateDrop`, verdict-driven intake.
 
 ## 5. Deliberately out of scope
 
@@ -168,3 +168,47 @@ Files:
   visual, the blocked visual, and the pending-dialog interaction are
   implemented but must be confirmed by running `MANUAL-TESTS.md` FF-0002 on a
   fresh Sandbox. No FF-0002 closure or evidence claim is made by this build.
+
+## 7. Drag-out and list selection (2026-12-05)
+
+Drag-out is the reverse direction and follows the same "never lie" rule.
+
+- **Only complete payloads leave the app.** A row is offered only while it is
+  `Completed` or `Seeding`. Running and Paused rows may have a partial target
+  on disk, so they are skipped instead of copied as a truncated file.
+- **Copy only.** The OLE effect is `Copy`; a shell target can never move a
+  completed download out of its folder and break the row.
+- **Multi-row.** Pressing a row that belongs to a multi-row selection drags
+  every selected row as one `FileDrop` list. The selection is snapshotted in
+  `PreviewMouseLeftButtonDown`, before WPF collapses an Extended selection to
+  the pressed row. Missing, duplicate and incomplete rows are dropped from the
+  list.
+- **Partial drops are visible.** If some selected rows cannot be offered, the
+  status line says how many files are being dragged and how many were skipped.
+  If none qualify, the gesture declines with a status message rather than
+  silently doing nothing.
+- **One OLE drag at a time.** The drag is begun after releasing mouse capture
+  and is queued on the dispatcher, so a completed drag never leaves the list's
+  press gesture armed for the next press (the reported second-drag hang).
+
+List selection is Explorer-style:
+
+- Press on empty list space, or **Alt+press a row** when the list has no empty
+  space, and drag a rectangle. Every realized row the rectangle intersects is
+  selected; rows selected before they scroll out of view remain selected.
+- **Ctrl or Shift** keeps the pre-gesture selection and adds to it. **Esc**
+  cancels the marquee and restores the pre-gesture selection. A plain
+  empty-space press clears the selection explicitly.
+- Near the top or bottom edge the list auto-scrolls while the rectangle is
+  held there.
+- On release the status line reports the selected count, and it is an
+  automation live region (`Polite`) so the change is announced.
+
+Interactive proof: `tools/verify-drag-drop-ui.ps1` seeds an isolated profile,
+launches the real Release app, and drives UIA + Win32 input through 18 checks:
+empty-space marquee, two consecutive multi-file drags into two Explorer
+folders, SHA-256 equality and source preservation, Ctrl+marquee, Esc restore,
+and two consecutive OLE file drops into the app. It asserts
+`IsHungAppWindow` is false after every gesture. The URL/File Info dialog path
+is still covered only by contract tests; the script requires an interactive
+desktop.

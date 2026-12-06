@@ -8,7 +8,7 @@ Pass 7 closes the active metadata-probe process-per-job gap in the Add URL dialo
 ## Shared-engine migration
 
 `MagnetMetadataProbe.ScanWithEngineAsync` now:
-- creates/uses the ReaDM metadata cache
+- creates/uses the Gannet metadata cache
 - creates `bt-metadata-only=true`/`bt-save-metadata=true` option map
 - submits the magnet through `SharedAria2Engine`
 - polls `aria2.tellStatus` for the exact probe GID

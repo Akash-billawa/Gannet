@@ -119,18 +119,18 @@ Probe P‑80‑01…08. **P‑80‑06 (R‑79‑03 flake) must run first** — c
 ### R1 — Seed goal model and store
 
 **Deliverables**
-- `ReaDM.Core/Seeding/SeedGoal.cs` — `{mode, ratio_value?, time_minutes?, source, created_at}`
-- `ReaDM.Core/Seeding/SeedGoalStore.cs` — SQLite `seed_goals` table, PK `reaadm_id`; CRUD; survives restart
-- `ReaDM.Core/Seeding/SeedGoalPresets.cs` — the three built‑in presets
-- `ReaDM.Core/Seeding/PrivateTrackerPresetPrompt.cs` — configurable host list + prompt
-- `ReaDM.Core/Seeding/UnlimitedSeedingWarning.cs` — one‑time warning per torrent (persisted flag)
+- `Gannet.Core/Seeding/SeedGoal.cs` — `{mode, ratio_value?, time_minutes?, source, created_at}`
+- `Gannet.Core/Seeding/SeedGoalStore.cs` — SQLite `seed_goals` table, PK `reaadm_id`; CRUD; survives restart
+- `Gannet.Core/Seeding/SeedGoalPresets.cs` — the three built‑in presets
+- `Gannet.Core/Seeding/PrivateTrackerPresetPrompt.cs` — configurable host list + prompt
+- `Gannet.Core/Seeding/UnlimitedSeedingWarning.cs` — one‑time warning per torrent (persisted flag)
 
 **Exit:** store round‑trip; presets pinned; unlimited warning pinned.
 
 ### R2 — Add‑time composition (T8)
 
 **Deliverables**
-- `ReaDM.Core/Seeding/SeedAddComposer.cs` — composes `seed-ratio` and `seed-time` from the goal model at add time for both magnet and `.torrent` paths; never leaves them implicit
+- `Gannet.Core/Seeding/SeedAddComposer.cs` — composes `seed-ratio` and `seed-time` from the goal model at add time for both magnet and `.torrent` paths; never leaves them implicit
 - Integration with `MagnetAddComposer` (F3) and the `.torrent` add path
 - Unit pin `SeedAddComposer_AlwaysWritesSeedRatioAndSeedTime`
 
@@ -139,8 +139,8 @@ Probe P‑80‑01…08. **P‑80‑06 (R‑79‑03 flake) must run first** — c
 ### R3 — Ratio ledger
 
 **Deliverables**
-- `ReaDM.Core/Seeding/RatioLedger.cs` — `{reaadm_id, infohash_short, uploaded_total, downloaded_total, sessions[], last_updated}`; computes from `uploadLength` and `completedLength` deltas; persists; survives restart
-- `ReaDM.Core/Seeding/RatioCalculator.cs` — matches aria2 semantics: `uploadLength / completedLength`; no alternative formula
+- `Gannet.Core/Seeding/RatioLedger.cs` — `{reaadm_id, infohash_short, uploaded_total, downloaded_total, sessions[], last_updated}`; computes from `uploadLength` and `completedLength` deltas; persists; survives restart
+- `Gannet.Core/Seeding/RatioCalculator.cs` — matches aria2 semantics: `uploadLength / completedLength`; no alternative formula
 - Explicit label `local_ratio=true` in the ledger and in the UI
 
 **Exit:** unit pins for ratio semantics; DP‑80‑03.
@@ -148,7 +148,7 @@ Probe P‑80‑01…08. **P‑80‑06 (R‑79‑03 flake) must run first** — c
 ### R4 — Seed goal evaluation
 
 **Deliverables**
-- `ReaDM.Core/Seeding/SeedGoalEvaluator.cs` — periodic (60 s) per seeding torrent:
+- `Gannet.Core/Seeding/SeedGoalEvaluator.cs` — periodic (60 s) per seeding torrent:
   - If local ratio ≥ goal ratio → goal met (ratio)
   - If elapsed since payload complete ≥ goal time → goal met (time)
   - If `mode=unlimited` or `until_i_stop` → never met (seeds forever)
@@ -161,7 +161,7 @@ Probe P‑80‑01…08. **P‑80‑06 (R‑79‑03 flake) must run first** — c
 ### R5 — Pause / resume / force‑stop seed
 
 **Deliverables**
-- `ReaDM.Core/Seeding/SeedController.cs`
+- `Gannet.Core/Seeding/SeedController.cs`
   - Pause seed: `aria2.pause` through Gate; journal `seed.paused{by=user}`
   - Resume seed: `aria2.unpause` through Gate; **`PositionRestorer` (F5) fires** because pause places the seed at front of queue; journal `seed.resumed{position_restored}`
   - Force‑stop seed: `aria2.remove` through Gate with confirmation (private tracker AskFirst); payload preserved; journal `seed.stopped{reason=user_force}`
@@ -199,8 +199,8 @@ Probe P‑80‑01…08. **P‑80‑06 (R‑79‑03 flake) must run first** — c
 ### R10 — UI, evidence, soak, report
 
 **Deliverables**
-- `ReaDM.Shell/Views/SeedingPanel.xaml` — per‑torrent: current goal, local ratio, time seeded, mode, pause/resume/stop buttons, lineage chip, `bt-seed-unverified` toggle, warning chips
-- `ReaDM.Shell/Views/SeedGoalEditor.xaml` — goal mode selection, preset buttons, custom ratio/time
+- `Gannet.Shell/Views/SeedingPanel.xaml` — per‑torrent: current goal, local ratio, time seeded, mode, pause/resume/stop buttons, lineage chip, `bt-seed-unverified` toggle, warning chips
+- `Gannet.Shell/Views/SeedGoalEditor.xaml` — goal mode selection, preset buttons, custom ratio/time
 - Shortcut **F16** (F1–F15 taken; verify not swallowed by WPF)
 - 100‑seed‑goal soak: 100 torrents with mixed goals (ratio 1.0, ratio 2.0, time 60 min, unlimited), run 30 min, verify goal evaluation fires correctly, no ratio drift, no spurious stops
 - Redaction byte scan on the ratio ledger and seed journal
@@ -225,7 +225,7 @@ Probe P‑80‑01…08. **P‑80‑06 (R‑79‑03 flake) must run first** — c
 | Core | `Settings/SettingsService.cs` | Profile default seed goal integration |
 | Shell | `ViewModels/SeedingViewModel.cs`, `Views/SeedingPanel.xaml`, `Views/SeedGoalEditor.xaml` | New |
 | Shell | Main window | Seeding panel accessible from torrent row + overflow menu; shortcut F16 |
-| Tests | `ReaDM.Core.Tests/Seeding/*`, `Integration/Seeding/*` | New |
+| Tests | `Gannet.Core.Tests/Seeding/*`, `Integration/Seeding/*` | New |
 
 ---
 
@@ -316,7 +316,7 @@ Expected: `getOption` read‑back shows `seed-ratio=2.0`, `seed-time=0` explicit
 
 **DP‑80‑03 — Ratio ledger correctness.**
 DeskPet: seed a torrent with the loopback seeder for 5 minutes; check the ledger.
-Expected: `uploaded_total` and `downloaded_total` match `tellStatus` `uploadLength`/`completedLength`; local ratio matches `uploadLength / completedLength`; ledger persists across a ReaDM restart.
+Expected: `uploaded_total` and `downloaded_total` match `tellStatus` `uploadLength`/`completedLength`; local ratio matches `uploadLength / completedLength`; ledger persists across a Gannet restart.
 
 **DP‑80‑04 — Ratio goal met transition.**
 DeskPet: set goal ratio=0.1 (achievable with the loopback seeder); let it seed.

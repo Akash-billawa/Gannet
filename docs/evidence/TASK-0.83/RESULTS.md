@@ -26,12 +26,12 @@ COMPLETE (Qwen reviewer classification, v1.1; soak deferred per AD-82-02) — po
 | B11 | Linter classes (F7/F9) | Core/Linter/LinterRegistry.cs:10-25; Core/Linter/LinterRules.cs | Reuse ILinterRule + registry/executor; new class ⇒ CR. | 2E40E7C1…171363 |
 | B12 | Atomic versioned store + redactor | Scheduling/ScheduleStore.cs:60-94; Journal/JournalRedactor.cs:11,27 | version bump, tmp write + File.Replace, journal *.invalid_store; redactor strips secret keys/URLs/token paths. | C214EA9D…A5D5F223 / 8CC737DF…49864929 |
 | B13 | Journal Append/Create | Journal/TorrentJournal.cs:61-83 | INSERT OR IGNORE (idempotency dedupe), evidence redaction; dot-kind convention (rules.*, caps.*). | 6F0996D3…C24BE89 |
-| B14 | RatioLedger (0.80) | Seeding/RatioLedger.cs:13-17,79-105 | SQLite; ratio ReaDM-computed; Unknown at completedLength=0. | 4C32CF1A…6ED9E1 |
+| B14 | RatioLedger (0.80) | Seeding/RatioLedger.cs:13-17,79-105 | SQLite; ratio Gannet-computed; Unknown at completedLength=0. | 4C32CF1A…6ED9E1 |
 | B15 | Private-tracker detection | Engine/DownloadResolver.cs:71,301-337; Engine/TorrentPreview.cs:41-42 | isPrivate from .torrent info dict private=i1e → DownloadResolutionResult.IsPrivateTorrent. | — / — |
 | B16 | F18 legend row + free panel slot | FEATURE-ID-LEGEND.md:23,47-49 | F18 row l.23; only PANEL-SCHED allocated; PANEL-RULES free; AT-13 no rebind. | 8BDD0F23…21CC |
 | B17 | Build order phase | Engine/TorrentSharedVocabulary.cs:126-139; SPEC-25-P0-FOUNDATION.md:67 | F18 in Phase 5 Automation/Rules; deps in phases 1-4 satisfied. | 1B666D19…6065 |
 | B18 | AT-01 / AT-13 guard text | TASK-0.83-SPEC.md:176,300,304 | Hint verbatim "Unlimited upload can slow your downloads. Consider capping it at about 70-80% of your line speed."; AT-13 no rebind. | 57533010…4D5D4 |
-| B19 | Test harness + TRX baseline | ReaDM.Harness.csproj; TASK-0.82/RESULTS.md:187 | 1936 Core + 4 Installer confirmed baseline; 1936+72+Δ=N, zero baseline loss. | — |
+| B19 | Test harness + TRX baseline | Gannet.Harness.csproj; TASK-0.82/RESULTS.md:187 | 1936 Core + 4 Installer confirmed baseline; 1936+72+Δ=N, zero baseline loss. | — |
 | B20 | AD-82-02 verbatim | (in spec §9) | Soak deferred to final integrated validation; deferred ≠ waived. | 57533010…4D5D4 |
 | B21 | 0.82 precedence pattern | Scheduling/ScheduleEvaluator.cs:60-80; Scheduling/SchedulerCapContributor.cs:7-11,59-71 | first non-zero per option wins, zero falls through; change-only emission. | 08140081…7EDB / AE4264D2…1ADE31B |
 | B22 | Encoding integrity | §0.4 scan output | 0 hits. | 57533010…4D5D4 |
@@ -56,7 +56,7 @@ Pre-code gates (must be posted before feature code):
 - **PC-83-01 (fact→source mapping).** Post all 16 §2.2 facts (12 torrent + 4 environment) as
   fact → source key/derivation → available/derived/unavailable; resolve errorCode presence semantics;
   raw vs derived (progressPercent, ratio); provider-sourced lane/holdReason/isPrivate read paths;
-  confirm the 4 environment facts are ReaDM-side aggregates with no new RPC. Any unsourceable fact
+  confirm the 4 environment facts are Gannet-side aggregates with no new RPC. Any unsourceable fact
   is dropped or CR'd, not approximated.
 - **PC-83-02 (isPrivate fail-safe on magnets).** Magnet-added downloads have no info dict until
   metadata completes → IsPrivateTorrent plausibly false = fail-open (Gate could allow Automatic on a
@@ -111,7 +111,7 @@ Both filed in frozen format with `expected_failure_class`, discriminating cases,
 ### Guards / counts / environment
 - Release build 0/0; Core 2011/2011 (= 1936 baseline + 72 Task083 + 3 concurrent-session additions in DashManifestTests/DownloadOrganizerTests), Installer 4/4; zero baseline tests missing.
 - AT-01 golden maps byte-equal, factory follow-torrent=mem, exact hint verbatim (D-83-05 full pattern list at integration/redaction-scan.json), AT-13 PANEL-RULES new id only.
-- Prod untouched; disposable profiles only: `ReaDM-TestRuns/6ec21d755da04ff9a4a8193f990de2da` + harness temp profiles. No Git.
+- Prod untouched; disposable profiles only: `Gannet-TestRuns/6ec21d755da04ff9a4a8193f990de2da` + harness temp profiles. No Git.
 
 ### Ledger
 RES-83-01 DEFERRED-BY-OWNER (soak, AD-82-02) · RES-83-02 NOTE (errorCode int-default-0 convention, inherited) · RES-83-03 NOTE (bool-only init-only privacy flag, inherited) · GOV-83-01/02 NOTE · carried residuals intact. CR list empty (CR-83-01.md = investigation record). Disambiguation (AD-84-01, 2026-11-22): the soak residual previously written "R-83-01" is RES-83-01; §5 R-83-01 remains the config round-trip PIN — two different things shared one ID.
@@ -119,7 +119,7 @@ RES-83-01 DEFERRED-BY-OWNER (soak, AD-82-02) · RES-83-02 NOTE (errorCode int-de
 ### Round-1 classification (Qwen) — `qwen/classification-v1.txt`
 PARTIAL with Q-83-01…05. Ruling: AD-82-02 amends §9 (soaks) only — it does NOT cover functional (DP-11..21) or UI (DP-02/03/06/09/10) verification; "unimplemented is not unevidenced." Evidenced tiers 5 UI / 0 REAL-ENGINE / 7 API vs frozen 10/11/7.
 
-Q-83-01 (actuator status) — honest answer: the actuator was UNWIRED in the posted report (Evaluate produced decisions, nothing routed a True rule to a real Gate call + engine action — the R-81-05 pattern). FIXED per reviewer instruction: `src/ReaDM.Shell/RulesService.cs` now has `Apply(EvaluationResult, now)` routing each action request through `TorrentActionGatePolicy.Evaluate` → real `Aria2Engine.PauseAsync/UnpauseAsync/ChangeOptionAsync` with `TellStatus/GetOptions` read-back, edge-triggered `rules.gate_blocked`, `Unknown→true` privacy projection, cap contributions still via C1. Build 0/0, 72/72 green.
+Q-83-01 (actuator status) — honest answer: the actuator was UNWIRED in the posted report (Evaluate produced decisions, nothing routed a True rule to a real Gate call + engine action — the R-81-05 pattern). FIXED per reviewer instruction: `src/Gannet.Shell/RulesService.cs` now has `Apply(EvaluationResult, now)` routing each action request through `TorrentActionGatePolicy.Evaluate` → real `Aria2Engine.PauseAsync/UnpauseAsync/ChangeOptionAsync` with `TellStatus/GetOptions` read-back, edge-triggered `rules.gate_blocked`, `Unknown→true` privacy projection, cap contributions still via C1. Build 0/0, 72/72 green.
 
 Q-83-02 (deferral) — NOT granted; taking reviewer's recommended path (a): **CR-83-02** raised to reduce scope (remove 5 view-model-only UI pins R-83-59/60/61/62/64 and their 5 DPs DP-02/03/06/09/10, re-freeze v1.1 → 67 pins / 23 DPs). Engine proofs **DP-13/14/15/16/21 DONE** — `integration/Q83-engine-proofs.json` tier REAL-ENGINE, overall PASS (real bundled aria2c + real loopback transfer): Pause→paused, limit 0→12345, cooldown 1-applied/19-blocked with gate_blocked=1, Unknown privacy→ask-first/no-effect, DryRun→no-effect. Q-83-03 manifest wired-vs-harness column, Q-83-04 Exchange 2 DEFERRED + Exchange 1 discriminating cases, Q-83-05 records — all addressed in `qwen/round1-responses.md`.
 

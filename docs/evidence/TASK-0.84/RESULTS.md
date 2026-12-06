@@ -29,7 +29,7 @@
 - B13: production root = `SettingsService` ctor; DP-09 wired-production proof mandatory (GOV-83-03/G14).
 
 ## Implementation
-- **Core** (`src/ReaDM.Core/Watchdog/`): `WatchdogModel` (config + signal health + coverage scope + timing bound),
+- **Core** (`src/Gannet.Core/Watchdog/`): `WatchdogModel` (config + signal health + coverage scope + timing bound),
   `ResourceSnapshot` (frozen composite, two-level staleness, provenance), `BrakeEvaluator` (pure, injected
   clock/state, connection ladder always on, memory ladder disabled-and-disclosed, §2.5 lever selection:
   connection pressure ⇒ `-j` only, speed contributions suppressed), `WatchdogStore` (versioned atomic write),
@@ -180,7 +180,7 @@ Soak deferral recorded (RES-84-01), not waived; applies to §9 only.
 
 ## Next
 Four closing items posted to reviewer for the pre-committed COMPLETE classification; owner acceptance pending.
-Production `%LOCALAPPDATA%\ReaDM` untouched (all runs `--test-mode --test-profile`).
+Production `%LOCALAPPDATA%\Gannet` untouched (all runs `--test-mode --test-profile`).
 
 ## §10 report posting
 `qwen/s10-report-post.txt` — implementer filing of the six corrections with pointers to the corrected evidence.

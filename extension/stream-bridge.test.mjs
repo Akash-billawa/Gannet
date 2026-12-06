@@ -15,13 +15,13 @@ function makePortPair() {
   const bgDisconnect = [];
   const clientDisconnect = [];
   const clientPort = {
-    name: "readm-stream-port",
+    name: "gannet-stream-port",
     postMessage: (m) => queueMicrotask(() => bgListeners.forEach((fn) => fn(m))),
     onMessage: { addListener: (fn) => portListeners.push(fn) },
     onDisconnect: { addListener: (fn) => clientDisconnect.push(fn) }
   };
   const bgPort = {
-    name: "readm-stream-port",
+    name: "gannet-stream-port",
     postMessage: (m) => queueMicrotask(() => portListeners.forEach((fn) => fn(m))),
     onMessage: { addListener: (fn) => bgListeners.push(fn) },
     onDisconnect: { addListener: (fn) => bgDisconnect.push(fn) }
@@ -29,7 +29,7 @@ function makePortPair() {
   return { clientPort, bgPort };
 }
 
-async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = {} } = {}) {
+async function createStreamHarness({ fetchMap = {}, fetchFn = null, pushStatus = 200, openOk = true, fsFiles = {}, pageLocation = null } = {}) {
   const nativeIframeSets = [];
   const nativeAnchorClicks = [];
   const revokedUrls = [];
@@ -49,16 +49,20 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
     navigator: { userAgent: "TestBrave/1.0" },
     MutationObserver: class { constructor() {} observe() {} disconnect() {} },
     fetch: async (url, init) => {
+      const tokenHdr = init && init.headers && (init.headers["X-Gannet-Stream-Token"] || init.headers["x-gannet-stream-token"]);
       if (url.includes("/push/")) {
+        assert.equal(tokenHdr, "tok1", "push sends X-Gannet-Stream-Token header");
         if (pushStatus !== 200) return { ok: false, status: pushStatus };
         pushedChunks.push(new Uint8Array(init.body));
         return { ok: true, status: 200 };
       }
       if (url.includes("/finish/")) {
+        assert.equal(tokenHdr, "tok1", "finish sends X-Gannet-Stream-Token header");
         finishedStreams.push({ url, body: JSON.parse(init.body || "{}") });
         return { ok: true, status: 200 };
       }
       if (url.includes("/cancel/")) {
+        assert.equal(tokenHdr, "tok1", "cancel sends X-Gannet-Stream-Token header");
         return { ok: true, status: 200 };
       }
       return { ok: false, status: 404 };
@@ -72,7 +76,8 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
         sendMessage: () => {},
         sendNativeMessage: async (_host, msg) => {
           openedNative.push(msg);
-          if (msg && msg.type === "readm-stream-open") {
+          if (msg && msg.type === "gannet-stream-open") {
+            if (!openOk) return { ok: false, error: "stream bridge unavailable" };
             return {
               ok: true,
               streamId: "s1",
@@ -113,7 +118,9 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
   const windowListeners = [];
   const docListeners = [];
 
-  class HTMLIFrameElement {}
+  class HTMLIFrameElement {
+    constructor() { this.attrs = {}; }
+  }
   Object.defineProperty(HTMLIFrameElement.prototype, "src", {
     configurable: true,
     enumerable: true,
@@ -141,7 +148,7 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
   Object.setPrototypeOf(HTMLAnchorElement.prototype, Element.prototype);
 
   const pageWindow = {
-    location: { href: "https://web.telegram.org/k/", hostname: "web.telegram.org", pathname: "/k/", hash: "" },
+    location: pageLocation || { href: "https://web.telegram.org/k/", hostname: "web.telegram.org", pathname: "/k/", hash: "" },
     showSaveFilePicker: () => {},
     open: () => null,
     webkitResolveLocalFileSystemURL: (url, okCb, errCb) => {
@@ -179,7 +186,8 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
         for (const fn of [...windowListeners]) fn(evt);
       });
     },
-    fetch: async (url) => {
+    fetch: async (url, init) => {
+      if (typeof fetchFn === "function") return fetchFn(url, init);
       const entry = fetchMap[url];
       if (!entry) return { ok: false, status: 404 };
       let idx = 0;
@@ -214,10 +222,14 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
   });
 
   const sharedDoc = {
-    baseURI: "https://web.telegram.org/k/",
+    baseURI: (pageLocation && pageLocation.href) || "https://web.telegram.org/k/",
     addEventListener: (_t, fn) => docListeners.push(fn),
     querySelector: () => null
   };
+
+  const originalSetAttribute = Element.prototype.setAttribute;
+  const originalIframeSrcSet = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "src").set;
+  const originalWindowOpen = pageWindow.open;
 
   // Inject MAIN world webapp_download_main.js
   const mainSandbox = {
@@ -249,7 +261,7 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
         sendMessage: (_m, cb) => cb && cb({ ok: true }),
         connect: ({ name }) => {
           const { clientPort, bgPort } = makePortPair();
-          assert.equal(name, "readm-stream-port");
+          assert.equal(name, "gannet-stream-port");
           connectHandler(bgPort);
           return clientPort;
         }
@@ -264,8 +276,12 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
   return {
     pageWindow,
     sharedUrl,
+    Element,
     HTMLIFrameElement,
     HTMLAnchorElement,
+    originalSetAttribute,
+    originalIframeSrcSet,
+    originalWindowOpen,
     nativeIframeSets,
     nativeAnchorClicks,
     revokedUrls,
@@ -299,8 +315,8 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
   await new Promise((r) => setTimeout(r, 80));
 
   assert.equal(H.nativeIframeSets.length, 0, "Telegram SW iframe is intercepted before native src triggers Brave download");
-  assert.equal(H.openedNative.length, 1, "opens ReaDM stream via native host");
-  assert.equal(H.openedNative[0].type, "readm-stream-open");
+  assert.equal(H.openedNative.length, 1, "opens Gannet stream via native host");
+  assert.equal(H.openedNative[0].type, "gannet-stream-open");
   assert.equal(H.openedNative[0].url, "https://web.telegram.org/k/d/72322117");
   assert.equal(H.openedNative[0].name, "CapCraft v0.0.15-beta @freesoft_android.apk");
   assert.equal(H.openedNative[0].fileSize, payloadBytes.length);
@@ -394,7 +410,7 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
   const iframe = new H.HTMLIFrameElement();
   iframe.src = "d/888";
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(cancelledInSw, true, "browser reader cancels SW stream when ReaDM returns 410");
+  assert.equal(cancelledInSw, true, "browser reader cancels SW stream when Gannet returns 410");
 }
 
 // Scenario 6: "showSaveFilePicker" is truly absent ("in window" === false) & filesystem: URLs stream safely
@@ -469,8 +485,8 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
       runtime: {
         lastError: null,
         sendMessage: (msg, cb) => {
-          if (msg && msg.type === "readm-takeover") megaTakeovers.push(msg);
-          cb?.({ ok: msg?.type === "readm-takeover" ? true : false });
+          if (msg && msg.type === "gannet-takeover") megaTakeovers.push(msg);
+          cb?.({ ok: msg?.type === "gannet-takeover" ? true : false });
         }
       }
     },
@@ -546,4 +562,537 @@ async function createStreamHarness({ fetchMap = {}, pushStatus = 200, fsFiles = 
     "https://mega.nz/folder/GbgVmQDA?mega_sel=vaIBRKgS%2CyOIxkKAJ%2CaGBnHCyL#zFhTzK6S8JJOkz86EMMaxA");
 }
 
-console.log("stream-bridge: all 7 scenarios passed");
+// Scenario 8: Non-Telegram hosts (e.g. claude.ai) leave Element.prototype.setAttribute, iframe.src, and window.open untouched
+{
+  const artifactBytes = new Uint8Array([1, 2, 3, 4]);
+  const blobUrl = "blob:https://claude.ai/abcd-1234";
+  const H = await createStreamHarness({
+    pageLocation: {
+      href: "https://claude.ai/chat/ea8e5e49-0635-4dcd-95f8-369674b6280c",
+      hostname: "claude.ai",
+      pathname: "/chat/ea8e5e49-0635-4dcd-95f8-369674b6280c",
+      hash: ""
+    },
+    fetchMap: {
+      [blobUrl]: {
+        headers: { "content-length": "4", "content-type": "text/plain" },
+        chunks: [artifactBytes]
+      }
+    }
+  });
+
+  assert.equal(H.Element.prototype.setAttribute, H.originalSetAttribute, "Element.prototype.setAttribute stays native on non-Telegram hosts");
+  assert.equal(Object.prototype.hasOwnProperty.call(H.HTMLIFrameElement.prototype, "setAttribute"), false, "HTMLIFrameElement.prototype.setAttribute is not overridden on non-Telegram hosts");
+  assert.equal(Object.getOwnPropertyDescriptor(H.HTMLIFrameElement.prototype, "src").set, H.originalIframeSrcSet, "HTMLIFrameElement.prototype.src stays native on non-Telegram hosts");
+  assert.equal(H.pageWindow.open, H.originalWindowOpen, "window.open stays native on non-Telegram hosts");
+
+  const iframe = new H.HTMLIFrameElement();
+  iframe.setAttribute("allow", "fullscreen");
+  iframe.setAttribute("allowfullscreen", "");
+  assert.equal(iframe.attrs.allowfullscreen, "", "iframe attribute calls bypass extension stack frames");
+
+  const a = new H.HTMLAnchorElement();
+  a.href = blobUrl;
+  a.download = "artifact.txt";
+  a.attrs.href = blobUrl;
+  a.attrs.download = "artifact.txt";
+  a.click();
+
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(H.openedNative.length, 1, "blob download still captured on non-Telegram host");
+  assert.equal(H.openedNative[0].name, "artifact.txt");
+  assert.deepEqual(H.pushedChunks[0], artifactBytes);
+}
+
+// Scenario 9: Telegram host keeps Element.prototype.setAttribute untouched while hooking HTMLIFrameElement.prototype.setAttribute
+{
+  const payload = new Uint8Array([9, 8, 7]);
+  const H = await createStreamHarness({
+    fetchMap: {
+      "https://web.telegram.org/k/d/999": {
+        headers: { "content-disposition": "attachment; filename=\"tg.bin\"", "content-length": "3" },
+        chunks: [payload]
+      }
+    }
+  });
+
+  assert.equal(H.Element.prototype.setAttribute, H.originalSetAttribute, "Element.prototype.setAttribute stays native even on Telegram");
+  const iframe = new H.HTMLIFrameElement();
+  iframe.setAttribute("src", "d/999");
+
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(H.nativeIframeSets.length, 0, "HTMLIFrameElement.prototype.setAttribute intercepts Telegram SW iframe src");
+  assert.equal(H.openedNative.length, 1);
+  assert.equal(H.openedNative[0].name, "tg.bin");
+}
+
+// Scenario 10: Popup trigger (__gannetStreamTrigger) on Telegram Web K /k/stream/{json} with multi-chunk 206 Partial Content
+{
+  const part1 = new Uint8Array([10, 20, 30]);
+  const part2 = new Uint8Array([40, 50, 60]);
+  const full = new Uint8Array([10, 20, 30, 40, 50, 60]);
+  const streamUrl = "https://web.telegram.org/k/stream/%7B%22dcId%22%3A2%2C%22size%22%3A6%2C%22mimeType%22%3A%22video%2Fmp4%22%2C%22fileName%22%3A%22Telegram%20Clip.mp4%22%7D";
+  const rangeCalls = [];
+
+  const H = await createStreamHarness({
+    fetchFn: async (url, init) => {
+      assert.equal(url, streamUrl);
+      const rangeHdr = init && init.headers && (init.headers.Range || init.headers.range);
+      rangeCalls.push(rangeHdr || "");
+      if (rangeHdr === "bytes=0-") {
+        let sent = false;
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (name) => {
+              const k = name.toLowerCase();
+              if (k === "content-type") return "video/mp4";
+              if (k === "content-length") return "3";
+              if (k === "content-range") return "bytes 0-2/6";
+              return null;
+            }
+          },
+          body: {
+            cancel: async () => {},
+            getReader: () => ({
+              read: async () => {
+                if (sent) return { done: true };
+                sent = true;
+                return { done: false, value: part1 };
+              },
+              cancel: async () => {}
+            })
+          }
+        };
+      }
+      if (rangeHdr === "bytes=3-") {
+        let sent = false;
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (name) => {
+              const k = name.toLowerCase();
+              if (k === "content-type") return "video/mp4";
+              if (k === "content-length") return "3";
+              if (k === "content-range") return "bytes 3-5/6";
+              return null;
+            }
+          },
+          body: {
+            cancel: async () => {},
+            getReader: () => ({
+              read: async () => {
+                if (sent) return { done: true };
+                sent = true;
+                return { done: false, value: part2 };
+              },
+              cancel: async () => {}
+            })
+          }
+        };
+      }
+      return { ok: false, status: 404 };
+    }
+  });
+
+  const triggerResults = [];
+  H.pageWindow.addEventListener("message", (evt) => {
+    if (evt.data && evt.data.__gannetStreamCtrl === "trigger-result") {
+      triggerResults.push(evt.data);
+    }
+  });
+
+  H.pageWindow.postMessage({
+    __gannetStreamTrigger: {
+      triggerId: "trg-10",
+      url: streamUrl,
+      name: ""
+    }
+  }, "*");
+
+  await new Promise((r) => setTimeout(r, 120));
+  assert.deepEqual(rangeCalls, ["bytes=0-", "bytes=3-"], "fetches sequential 206 byte ranges from SW");
+  assert.equal(H.openedNative.length, 1);
+  assert.equal(H.openedNative[0].type, "gannet-stream-open");
+  assert.equal(H.openedNative[0].name, "Telegram Clip.mp4");
+  assert.equal(H.openedNative[0].fileSize, 6);
+  assert.equal(H.openedNative[0].source, "telegram");
+  const combined = Buffer.concat(H.pushedChunks.map((c) => Buffer.from(c)));
+  assert.deepEqual(new Uint8Array(combined), full, "reassembles all 206 range chunks byte-for-byte");
+  assert.equal(H.finishedStreams.length, 1, "finishes stream after final range");
+  assert.equal(triggerResults.length, 1);
+  assert.equal(triggerResults[0].ok, true);
+  assert.equal(triggerResults[0].name, "Telegram Clip.mp4");
+}
+
+// Scenario 11: Extension popup (gannet-media with tabId) routes Telegram Web A /a/progressive/ to active tab instead of BatchCaptureRequest
+{
+  const tabMessages = [];
+  const nativeCalls = [];
+  const bgListeners = [];
+  const bgSandbox = {
+    URL, TextEncoder, TextDecoder, console, Date, Math, parseInt, Number, String,
+    Set, Map, Array, RegExp, Uint8Array, Promise,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => 0,
+    decodeURIComponent, encodeURIComponent,
+    navigator: { userAgent: "Test/1.0" },
+    MutationObserver: class { constructor() {} observe() {} disconnect() {} },
+    chrome: {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: (fn) => bgListeners.push(fn) },
+        onConnect: { addListener: () => {} },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        sendMessage: () => {},
+        sendNativeMessage: async (_h, m) => { nativeCalls.push(m); return { ok: true }; },
+        getURL: () => "chrome-extension://test/"
+      },
+      permissions: { contains: async () => true, request: async () => true },
+      storage: { local: { get: async () => ({}), set: async () => ({}) } },
+      downloads: { search: async () => [], cancel: () => {}, erase: () => {}, onCreated: { addListener: () => {} }, onChanged: { addListener: () => {} } },
+      contextMenus: { removeAll: (cb) => cb && cb(), create: () => {}, onClicked: { addListener: () => {} } },
+      webRequest: { onBeforeRequest: { addListener: () => {} }, onHeadersReceived: { addListener: () => {} }, onCompleted: { addListener: () => {} }, onErrorOccurred: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {}, onClicked: { addListener: () => {} } },
+      tabs: {
+        query: async () => [],
+        sendMessage: (tabId, msg, opts, cb) => {
+          tabMessages.push({ tabId, msg, opts });
+          cb?.({ ok: true, count: 1, name: "Video.mp4" });
+        },
+        onUpdated: { addListener: () => {} },
+        onRemoved: { addListener: () => {} }
+      },
+      cookies: { getAll: async () => [] }
+    }
+  };
+  vm.createContext(bgSandbox);
+  vm.runInContext(bgSrc, bgSandbox, { filename: "background.js" });
+
+  const reply = await new Promise((resolve) => {
+    for (const fn of bgListeners) {
+      if (fn({
+        type: "gannet-media",
+        tabId: 42,
+        items: [{ url: "https://web.telegram.org/a/progressive/doc42", name: "Video.mp4", kind: "video", stream: "" }]
+      }, {}, resolve) === true) return;
+    }
+  });
+  assert.equal(reply.ok, true);
+  assert.equal(nativeCalls.length, 0, "does NOT send Telegram SW URL directly to native BatchCaptureRequest");
+  assert.equal(tabMessages.length, 1, "routes Telegram SW URL to tab stream bridge");
+  assert.equal(tabMessages[0].tabId, 42);
+  assert.equal(tabMessages[0].msg.type, "gannet-trigger-browser-stream");
+  assert.equal(tabMessages[0].msg.items[0].url, "https://web.telegram.org/a/progressive/doc42");
+}
+
+// Scenario 12: media.js collect() + sendItems() on Telegram Web K <video src="/k/stream/{json}">
+{
+  const payload = new Uint8Array([1, 2, 3, 4, 5]);
+  const streamUrl = "https://web.telegram.org/k/stream/%7B%22dcId%22%3A2%2C%22size%22%3A5%2C%22mimeType%22%3A%22video%2Fmp4%22%2C%22fileName%22%3A%22Lecture%2001.mp4%22%7D";
+  const H = await createStreamHarness({
+    fetchMap: {
+      [streamUrl]: {
+        headers: { "content-type": "video/mp4", "content-length": "5" },
+        chunks: [payload]
+      }
+    }
+  });
+
+  const mediaSrc = readFileSync(join(here, "media.js"), "utf8");
+  const runtimeMessages = [];
+  const makeEl = (tag) => ({
+    tagName: (tag || "div").toUpperCase(),
+    style: {},
+    dataset: {},
+    classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+    replaceChildren: () => {},
+    append: () => {},
+    appendChild: () => {},
+    removeChild: () => {},
+    setAttribute: () => {},
+    getAttribute: () => "",
+    hasAttribute: () => false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    closest: () => null,
+    attachShadow: () => makeEl("shadow")
+  });
+  const videoEl = Object.assign(makeEl("video"), {
+    src: streamUrl,
+    currentSrc: streamUrl,
+    videoHeight: 1920,
+    duration: 12,
+    paused: false,
+    getBoundingClientRect: () => ({ width: 640, height: 360, top: 0, left: 0 }),
+    getAttribute: (k) => (k === "src" ? streamUrl : "")
+  });
+
+  const mediaDoc = {
+    title: "Telegram Web",
+    baseURI: "https://web.telegram.org/k/",
+    documentElement: makeEl("html"),
+    body: makeEl("body"),
+    createElement: makeEl,
+    addEventListener: () => {},
+    querySelector: (sel) => (sel === "video" ? videoEl : null),
+    querySelectorAll: (sel) => (sel.includes("video") ? [videoEl] : [])
+  };
+  const mediaSandbox = {
+    window: H.pageWindow,
+    document: mediaDoc,
+    location: H.pageWindow.location,
+    URL,
+    Node: { TEXT_NODE: 3 },
+    console,
+    Set, Map, Array, Object, RegExp, String, Number, Math, parseInt, Date, Promise,
+    setInterval: () => 0,
+    clearInterval: () => 0,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: () => 0,
+    MutationObserver: class { constructor() {} observe() {} disconnect() {} },
+    decodeURIComponent,
+    encodeURIComponent,
+    ReadmMediaPolicy: {
+      filterCandidates: (list) => list,
+      panelSuppressed: () => false,
+      normalizeMinSizeMb: () => 1,
+      normalizeAllowTs: () => true
+    },
+    chrome: {
+      runtime: {
+        id: "test-ext",
+        lastError: null,
+        sendMessage: (msg, cb) => {
+          runtimeMessages.push(msg);
+          cb?.({ ok: true });
+        }
+      }
+    }
+  };
+  mediaSandbox.globalThis = mediaSandbox;
+  vm.createContext(mediaSandbox);
+  vm.runInContext(mediaSrc, mediaSandbox, { filename: "media.js" });
+
+  const candidates = mediaSandbox.window.__gannetMedia.items();
+  assert.equal(candidates.length, 1, "detects Telegram Web K /k/stream/ video");
+  assert.equal(candidates[0].format, "MP4", "format is clean MP4 without %22%7D");
+  assert.equal(candidates[0].downloadFileName, "Lecture 01 - quality 1920p HD.mp4", "clean filename without .mp4%22%7d");
+  assert.equal(candidates[0].size, 5, "extracts byte size from stream JSON");
+
+  mediaSandbox.window.__gannetMedia.sendItems([candidates[0]]);
+  await new Promise((r) => setTimeout(r, 100));
+
+  assert.equal(runtimeMessages.filter((m) => m.type === "gannet-media").length, 0, "does NOT send Telegram SW stream to gannet-media");
+  assert.equal(H.openedNative.length, 1, "opens browser stream bridge instead");
+  assert.equal(H.openedNative[0].type, "gannet-stream-open");
+  assert.equal(H.openedNative[0].name, "Lecture 01 - quality 1920p HD.mp4");
+  assert.deepEqual(new Uint8Array(Buffer.concat(H.pushedChunks.map((c) => Buffer.from(c)))), payload);
+}
+
+// Scenario 13: Telegram /k/d/ iframe falls back to browser download when Gannet host open fails
+{
+  const payload = new Uint8Array([1, 2, 3, 4]);
+  const H = await createStreamHarness({
+    openOk: false,
+    fetchMap: {
+      "https://web.telegram.org/k/d/555": {
+        headers: {
+          "content-disposition": "attachment; filename=\"doc.docx\"",
+          "content-length": "4"
+        },
+        chunks: [payload]
+      }
+    }
+  });
+
+  const iframe = new H.HTMLIFrameElement();
+  iframe.src = "d/555";
+  await new Promise((r) => setTimeout(r, 80));
+
+  assert.equal(H.openedNative.length, 1);
+  assert.deepEqual(H.nativeIframeSets, ["d/555"], "falls back to native iframe src when Gannet stream open fails");
+}
+
+// Scenario 14: Full connectNative stream bridge (btoa in MAIN world + gannet-stream-open/chunk/finish without browser fetch to 127.0.0.1)
+{
+  const payload = new Uint8Array(186438);
+  for (let i = 0; i < payload.length; i++) payload[i] = i & 0xff;
+  const blobUrl = "blob:https://chatgpt.com/report-updated-docx";
+  const nativeFrames = [];
+  const bgFetchCalls = [];
+  const pushedPayloads = [];
+  const nativePortListeners = [];
+  let connectHandler = null;
+
+  const bgSandbox = {
+    URL, TextEncoder, TextDecoder, console, Date, Math, parseInt, Number, String,
+    Set, Map, Array, RegExp, Uint8Array, Promise,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => 0,
+    decodeURIComponent, encodeURIComponent,
+    navigator: { userAgent: "TestBrave/1.0" },
+    MutationObserver: class { constructor() {} observe() {} disconnect() {} },
+    fetch: async (url) => {
+      bgFetchCalls.push(url);
+      throw new Error("Service worker loopback fetch must not be called when connectNative is available");
+    },
+    chrome: {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: () => {} },
+        onConnect: { addListener: (fn) => { connectHandler = fn; } },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+        sendMessage: () => {},
+        connectNative: (hostName) => {
+          assert.equal(hostName, "com.gannet.host");
+          return {
+            onMessage: { addListener: (fn) => nativePortListeners.push(fn) },
+            onDisconnect: { addListener: () => {} },
+            postMessage: (msg) => {
+              nativeFrames.push(msg);
+              queueMicrotask(() => {
+                let reply = { ok: false, reqId: msg.reqId };
+                if (msg.type === "gannet-stream-open") {
+                  reply = {
+                    ok: true,
+                    reqId: msg.reqId,
+                    streamId: "s14",
+                    token: "tok14",
+                    pushUrl: "http://127.0.0.1:45222/push/s14",
+                    finishUrl: "http://127.0.0.1:45222/finish/s14",
+                    cancelUrl: "http://127.0.0.1:45222/cancel/s14"
+                  };
+                } else if (msg.type === "gannet-stream-chunk") {
+                  assert.equal(msg.token, "tok14");
+                  assert.equal(msg.pushUrl, "http://127.0.0.1:45222/push/s14");
+                  pushedPayloads.push(Buffer.from(msg.b64, "base64"));
+                  reply = { ok: true, reqId: msg.reqId };
+                } else if (msg.type === "gannet-stream-finish" || msg.type === "gannet-stream-cancel") {
+                  assert.equal(msg.token, "tok14");
+                  reply = { ok: true, reqId: msg.reqId };
+                }
+                for (const fn of nativePortListeners) fn(reply);
+              });
+            }
+          };
+        },
+        getURL: () => "chrome-extension://test/"
+      },
+      storage: { local: { get: async () => ({}), set: async () => ({}) } },
+      downloads: { search: async () => [], cancel: () => {}, erase: () => {}, onCreated: { addListener: () => {} }, onChanged: { addListener: () => {} } },
+      contextMenus: { removeAll: (cb) => cb && cb(), create: () => {}, onClicked: { addListener: () => {} } },
+      webRequest: { onBeforeRequest: { addListener: () => {} }, onHeadersReceived: { addListener: () => {} }, onCompleted: { addListener: () => {} }, onErrorOccurred: { addListener: () => {} } },
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {}, onClicked: { addListener: () => {} } },
+      tabs: { query: async () => [], onUpdated: { addListener: () => {} }, onRemoved: { addListener: () => {} } },
+      cookies: { getAll: async () => [] }
+    }
+  };
+  vm.createContext(bgSandbox);
+  vm.runInContext(bgSrc, bgSandbox, { filename: "background.js" });
+
+  const windowListeners = [];
+  class HTMLIFrameElement { constructor() { this.attrs = {}; } }
+  Object.defineProperty(HTMLIFrameElement.prototype, "src", { configurable: true, enumerable: true, get() { return this._src || ""; }, set(v) { this._src = v; } });
+  class HTMLAnchorElement {
+    constructor() { this.attrs = {}; }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    hasAttribute(k) { return k in this.attrs || (k === "download" && typeof this.download === "string"); }
+    closest(sel) { return sel === "a[href]" ? this : null; }
+  }
+  HTMLAnchorElement.prototype.click = function () {};
+  HTMLAnchorElement.prototype.dispatchEvent = function () { return true; };
+  class Element {}
+  Element.prototype.setAttribute = function () {};
+  Object.setPrototypeOf(HTMLIFrameElement.prototype, Element.prototype);
+  Object.setPrototypeOf(HTMLAnchorElement.prototype, Element.prototype);
+
+  const pageWindow = {
+    location: { href: "https://chatgpt.com/c/123", hostname: "chatgpt.com", pathname: "/c/123", hash: "" },
+    addEventListener: (_t, fn) => windowListeners.push(fn),
+    removeEventListener: (_t, fn) => { const idx = windowListeners.indexOf(fn); if (idx >= 0) windowListeners.splice(idx, 1); },
+    postMessage: (data) => {
+      const evt = { source: pageWindow, data };
+      queueMicrotask(() => { for (const fn of [...windowListeners]) fn(evt); });
+    },
+    fetch: async (url) => {
+      assert.equal(url, blobUrl);
+      let sent = false;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (k) => k.toLowerCase() === "content-length" ? String(payload.length)
+            : (k.toLowerCase() === "content-type" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : null)
+        },
+        body: {
+          cancel: async () => {},
+          getReader: () => ({
+            read: async () => {
+              if (sent) return { done: true };
+              sent = true;
+              return { done: false, value: payload };
+            },
+            cancel: async () => {}
+          })
+        }
+      };
+    }
+  };
+  const sharedUrl = Object.assign((...a) => new URL(...a), { revokeObjectURL: () => {} });
+  const sharedDoc = { baseURI: "https://chatgpt.com/c/123", addEventListener: () => {}, querySelector: () => null };
+
+  const mainSandbox = {
+    window: pageWindow, document: sharedDoc, location: pageWindow.location, URL: sharedUrl,
+    HTMLIFrameElement, HTMLAnchorElement, Element, Node: { TEXT_NODE: 3 },
+    Map, Set, Array, Object, Promise, Uint8Array, Number, String, Date, Math, RegExp,
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    setTimeout, clearTimeout, console, decodeURIComponent, encodeURIComponent
+  };
+  vm.createContext(mainSandbox);
+  vm.runInContext(webappMainSrc, mainSandbox, { filename: "webapp_download_main.js" });
+
+  const isolatedSandbox = {
+    window: pageWindow, document: sharedDoc, location: pageWindow.location, URL: sharedUrl,
+    Node: { TEXT_NODE: 3 }, Map, Set, Array, Object, Promise, Uint8Array, Number, String, Date, Math, RegExp,
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    chrome: {
+      runtime: {
+        sendMessage: (_m, cb) => cb && cb({ ok: true }),
+        connect: ({ name }) => {
+          const { clientPort, bgPort } = makePortPair();
+          assert.equal(name, "gannet-stream-port");
+          connectHandler(bgPort);
+          return clientPort;
+        }
+      }
+    },
+    console
+  };
+  isolatedSandbox.globalThis = isolatedSandbox;
+  vm.createContext(isolatedSandbox);
+  vm.runInContext(takeoverSrc, isolatedSandbox, { filename: "takeover.js" });
+
+  const a = new HTMLAnchorElement();
+  a.href = blobUrl;
+  a.download = "Report_Updated.docx";
+  a.attrs.href = blobUrl;
+  a.attrs.download = "Report_Updated.docx";
+  a.click();
+
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(bgFetchCalls.length, 0, "never uses browser fetch() to 127.0.0.1 when connectNative is present");
+  assert.equal(nativeFrames.filter((m) => m.type === "gannet-stream-open").length, 1);
+  assert.equal(nativeFrames.filter((m) => m.type === "gannet-stream-chunk").length, 2, "splits 186438 bytes into two 128KB chunks");
+  assert.equal(nativeFrames.filter((m) => m.type === "gannet-stream-finish").length, 1);
+  assert.deepEqual(new Uint8Array(Buffer.concat(pushedPayloads)), payload, "186438-byte DOCX arrives intact via native bridge");
+}
+
+console.log("stream-bridge: all 14 scenarios passed");

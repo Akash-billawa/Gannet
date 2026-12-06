@@ -1,0 +1,228 @@
+<Window x:Class="Gannet.Shell.GrabberScheduleDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.gs-schedule-project}" Width="660" SizeToContent="Height"
+        MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        ResizeMode="NoResize" Style="{StaticResource DialogWindowStyle}"
+        AutomationProperties.Name="{DynamicResource loc.gs-schedule-project}">
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="64" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{DynamicResource loc.gs-schedule-project}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="ProjectTitleText" Margin="10,0,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               MaxWidth="400" />
+                </StackPanel>
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="OnClose" ToolTip="{DynamicResource loc.g-close}"
+                        AutomationProperties.Name="{DynamicResource loc.g-close}">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Main Schedule Form -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel Margin="16,4,16,12">
+                    <!-- Inverted Section 1: Schedule Type & Action -->
+                    <Border Style="{StaticResource InvertedCardStyle}" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource loc.gs-schedule-type}" Style="{StaticResource DialogSectionTitleStyle}"
+                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                            <RadioButton x:Name="OnceRadio" GroupName="GrabberScheduleType"
+                                         Content="{DynamicResource loc.gs-one-time}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                         FontSize="12.5" Margin="2,6,0,0"
+                                         Checked="OnScheduleTypeChanged"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-one-time}" />
+                            <RadioButton x:Name="PeriodicRadio" GroupName="GrabberScheduleType"
+                                         Content="{DynamicResource loc.gs-periodic}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                         FontSize="12.5" Margin="2,6,0,0"
+                                         Checked="OnScheduleTypeChanged"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-periodic}" />
+                            <TextBlock Style="{StaticResource DialogHelperTextStyle}" Margin="0,8,0,0"
+                                       Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                       Text="{DynamicResource loc.gs-periodic-note}" />
+
+                            <TextBlock Text="{DynamicResource loc.gs-action}" Style="{StaticResource DialogSectionTitleStyle}"
+                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,14,0,0" />
+                            <RadioButton x:Name="ExploreOnlyRadio" GroupName="GrabberScheduleAction"
+                                         Content="{DynamicResource loc.gs-action-explore}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                         FontSize="12.5" Margin="2,6,0,0"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-action-explore}" />
+                            <RadioButton x:Name="DownloadAllRadio" GroupName="GrabberScheduleAction"
+                                         Content="{DynamicResource loc.gs-action-explore-download}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                         FontSize="12.5" Margin="2,6,0,0"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-action-explore-download}" />
+                            <RadioButton x:Name="DownloadCheckedRadio" GroupName="GrabberScheduleAction"
+                                         Content="{DynamicResource loc.gs-action-download-checked}"
+                                         Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                         FontSize="12.5" Margin="2,6,0,0"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-action-download-checked}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Inverted Section 2: Timetable & Days -->
+                    <Border Style="{StaticResource InvertedCardStyle}" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource loc.gs-start-stop}" Style="{StaticResource DialogSectionTitleStyle}"
+                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+
+                            <CheckBox x:Name="StartCheck" Content="{DynamicResource loc.gs-start-at}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                      FontSize="12.5" Margin="2,8,0,6"
+                                      Checked="OnStartStopChanged" Unchecked="OnStartStopChanged"
+                                      AutomationProperties.Name="{DynamicResource loc.gs-start-at}" />
+                            <Grid Margin="22,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="96" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="StartDateBox" Grid.Column="0" Width="136" Height="30"
+                                         Style="{StaticResource DialogMonoInputStyle}"
+                                         ToolTip="{DynamicResource loc.gs-date-format}"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-start-date}" />
+                                <TextBox x:Name="StartTimeBox" Grid.Column="2" Height="30"
+                                         Style="{StaticResource DialogMonoInputStyle}"
+                                         ToolTip="{DynamicResource loc.gs-time-format}"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-start-time}" />
+                                <TextBlock x:Name="StartFormatHint" Grid.Column="4"
+                                           Text="{DynamicResource loc.gs-time-format-note}" FontSize="11.5"
+                                           Foreground="{DynamicResource InvertedTextMutedBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <CheckBox x:Name="StopCheck" Content="{DynamicResource loc.gs-stop-at}"
+                                      Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                      FontSize="12.5" Margin="2,4,0,6"
+                                      Checked="OnStartStopChanged" Unchecked="OnStartStopChanged"
+                                      AutomationProperties.Name="{DynamicResource loc.gs-stop-at}" />
+                            <Grid Margin="22,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="86" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="StopTimeBox" Grid.Column="0" Height="30"
+                                         Style="{StaticResource DialogMonoInputStyle}"
+                                         ToolTip="{DynamicResource loc.gs-stop-time-tip}"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-stop-time}" />
+                                <TextBlock Grid.Column="2" Text="{DynamicResource loc.gs-time-format}" FontSize="11.5"
+                                           Foreground="{DynamicResource InvertedTextMutedBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel x:Name="PeriodicOptions" Margin="0,8,0,0">
+                                <TextBlock Text="{DynamicResource loc.gs-days}" FontSize="12" Margin="2,4,0,6"
+                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                <WrapPanel Margin="22,0,0,8">
+                                    <CheckBox x:Name="DaySun" Content="{DynamicResource loc.gs-sun}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                    <CheckBox x:Name="DayMon" Content="{DynamicResource loc.gs-mon}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                    <CheckBox x:Name="DayTue" Content="{DynamicResource loc.gs-tue}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                    <CheckBox x:Name="DayWed" Content="{DynamicResource loc.gs-wed}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                    <CheckBox x:Name="DayThu" Content="{DynamicResource loc.gs-thu}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                    <CheckBox x:Name="DayFri" Content="{DynamicResource loc.gs-fri}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                    <CheckBox x:Name="DaySat" Content="{DynamicResource loc.gs-sat}" MinWidth="44" FontSize="12" Margin="0,0,14,6" Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                                </WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="22,0,0,4">
+                                    <TextBlock Text="{DynamicResource loc.gs-repeat-every}" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                    <TextBox x:Name="PeriodBox" Width="64" Height="30" Margin="8,0,0,0"
+                                             Style="{StaticResource DialogMonoInputStyle}"
+                                             AutomationProperties.Name="{DynamicResource loc.gs-repeat-every}" />
+                                    <TextBlock Text="{DynamicResource loc.gs-minutes}" FontSize="12" VerticalAlignment="Center"
+                                               Margin="8,0,0,0"
+                                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Inverted Section 3: Completion Actions -->
+                    <Border Style="{StaticResource InvertedCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource loc.gs-when-finished}" Style="{StaticResource DialogSectionTitleStyle}"
+                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}" />
+                            <ComboBox x:Name="AfterActionBox" Margin="2,6,0,0" Height="34"
+                                      Style="{StaticResource DialogComboBoxStyle}"
+                                      SelectionChanged="OnAfterActionChanged"
+                                      AutomationProperties.Name="{DynamicResource loc.gs-after-action}">
+                                <ComboBoxItem Content="{DynamicResource loc.gs-no-action}" Tag="none" />
+                                <ComboBoxItem Content="{DynamicResource loc.gs-exit}" Tag="exit" />
+                                <ComboBoxItem Content="{DynamicResource loc.gs-shutdown}" Tag="shutdown" />
+                                <ComboBoxItem Content="{DynamicResource loc.gs-sleep}" Tag="sleep" />
+                                <ComboBoxItem Content="{DynamicResource loc.gs-hibernate}" Tag="hibernate" />
+                                <ComboBoxItem Content="{DynamicResource loc.gs-open-file}" Tag="open-file" />
+                                <ComboBoxItem Content="{DynamicResource loc.gs-hangup}" Tag="hangup" />
+                            </ComboBox>
+                            <Grid x:Name="AfterActionFileRow" Margin="2,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="84" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="AfterActionFileBox" Grid.Column="0" Height="30"
+                                         Style="{StaticResource DialogMonoInputStyle}"
+                                         AutomationProperties.Name="{DynamicResource loc.gs-file-to-open}" />
+                                <Button x:Name="BrowseAfterActionButton" Grid.Column="2"
+                                        Content="{DynamicResource loc.gs-browse}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                        Height="30" Click="OnBrowseAfterActionFile"
+                                        AutomationProperties.Name="{DynamicResource loc.gs-browse-open-file}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}"
+                    BorderThickness="0,1,0,0" CornerRadius="0,0,18,18" SnapsToDevicePixels="True">
+                <Grid Margin="16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StatusLine" Grid.Column="0"
+                               Style="{StaticResource DialogHelperTextStyle}"
+                               VerticalAlignment="Center" Margin="0,0,12,0"
+                               TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="{DynamicResource loc.gs-cancel-button}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="32" MinWidth="76" Margin="0,0,8,0"
+                                IsCancel="True" Click="OnCancel" AutomationProperties.Name="{DynamicResource loc.gs-cancel-button}" />
+                        <Button Content="{DynamicResource loc.gs-ok-button}" Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Height="32" MinWidth="76" IsDefault="True"
+                                Click="OnOk" AutomationProperties.Name="{DynamicResource loc.gs-save-schedule}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

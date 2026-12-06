@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Gannet.Host</AssemblyName>
+    <RootNamespace>Gannet.Host</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>Gannet Native Host</AssemblyTitle>
+    <Product>Gannet Download Manager</Product>
+    <Company>Gannet</Company>
+    <Description>Dives fast. Brings it back.</Description>
+    <SatelliteResourceLanguages>en;de;es;fr;ru</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gannet.Core\Gannet.Core.csproj" />
+  </ItemGroup>
+
+</Project>

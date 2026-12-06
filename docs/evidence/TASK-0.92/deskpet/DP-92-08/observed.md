@@ -1,7 +1,7 @@
 # DP-92-08 — REAL-ENGINE observed (POST-FIX RECHECK)
 
 - **tier**: REAL-ENGINE
-- **tier_qualifier**: SHIPPED composition root of the FIXED source: fresh Release ReaDM.sln -c Release -> temp -o q92-shipped-r2; ReaDM.Shell.exe SHA 8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606 (stub, unchanged), ReaDM.Shell.dll SHA d810731da030cfb938a74afcda43ac8d67511df3bd700c79802abcf7e8e84b0e (carries the owner's MainWindow.xaml.cs fix; previous build DLL SHA was c279f0b79bfe7314c1c84933a36ca0eb00b54873d31a96935cd000467d078464). TEST-MODE-ONLY --test-mode --test-profile launches against NEW disposable profiles only; REAL locally-served DASH MPD / HLS master+media playlists; production profile %LOCALAPPDATA%\ReaDM never opened. Composition qualifier 'shipped' describes the build and the intake, not an assumption that each DP passed.
+- **tier_qualifier**: SHIPPED composition root of the FIXED source: fresh Release Gannet.sln -c Release -> temp -o q92-shipped-r2; Gannet.Shell.exe SHA 8068ae074984a202a88673c22bc1d6c480ec921761031845da120487f62fa606 (stub, unchanged), Gannet.Shell.dll SHA d810731da030cfb938a74afcda43ac8d67511df3bd700c79802abcf7e8e84b0e (carries the owner's MainWindow.xaml.cs fix; previous build DLL SHA was c279f0b79bfe7314c1c84933a36ca0eb00b54873d31a96935cd000467d078464). TEST-MODE-ONLY --test-mode --test-profile launches against NEW disposable profiles only; REAL locally-served DASH MPD / HLS master+media playlists; production profile %LOCALAPPDATA%\Gannet never opened. Composition qualifier 'shipped' describes the build and the intake, not an assumption that each DP passed.
 - **composition**: shipped
 - **composition_qualifier**: shipped
 - **timestamp (UTC)**: 2026-11-22T17:47:40Z
@@ -16,11 +16,11 @@ dash_m4a, dash_mp3
 
 ## measured (verbatim from measured-r3.json)
 
-### case: dash_m4a (profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\46305f2231504d0999aa773fb483dc5c, app_pid 4204)
+### case: dash_m4a (profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\46305f2231504d0999aa773fb483dc5c, app_pid 4204)
 
 #### hook_report + readback (verbatim fields)
 - `hook_report.HOOK`: AudioExtractSmoke/AutoSmokeAudio
-- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\46305f2231504d0999aa773fb483dc5c
+- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\46305f2231504d0999aa773fb483dc5c
 - `hook_report.TEST_MODE_ENABLED`: True
 - `hook_report.INJECTED_SOURCE`: test-mode injected stream URL via --smoke-audio-url (real locally-served DASH/HLS fixture); host/AddDownloadAsync/row/journal readback are real — no new muxer, probe or download path
 - `hook_report.URL`: http://127.0.0.1:27583/dash/manifest.mpd
@@ -52,7 +52,7 @@ dash_m4a, dash_mp3
 - `hook_report.ROW_CATEGORY`: Videos
 - `hook_report.ROW_DASH_VIDEO_ID`: audio
 - `hook_report.ROW_DASH_AUDIO_ID`: 
-- `hook_report.ROW_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\46305f2231504d0999aa773fb483dc5c\downloads\Videos\audio-extract-b46423691613415dbb08202ebb55a515.m4a
+- `hook_report.ROW_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\46305f2231504d0999aa773fb483dc5c\downloads\Videos\audio-extract-b46423691613415dbb08202ebb55a515.m4a
 - `hook_report.TARGET_EXTENSION_READBACK`: .m4a
 - `hook_report.TARGET_EXTENSION_MATCHES`: True
 - `hook_report.AUDIO_ONLY_STATE_CONFIRMED`: True
@@ -67,7 +67,7 @@ dash_m4a, dash_mp3
 - `hook_report.DONE`: 1
 
 #### persisted row readback (verbatim)
-- `persisted.persisted_rows`: [{"Url": "http://127.0.0.1:27583/dash/manifest.mpd", "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\46305f2231504d0999aa773fb483dc5c\\downloads\\Videos\\audio-extract-b46423691613415dbb08202ebb55a515.m4a", "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\46305f2231504d0999aa773fb483dc5c\\journal\\ac789cbaa6e64e8aab7a166c3ec3ba88.state.json", "CycleId": "8f4b176fe06e42bcb0d268a06229f491", "FileName": "audio-extract-b46423691613415dbb08202ebb55a515.m4a", "TotalSize": 24613, "Connections": 8, "Category": "Videos", "Queue": "General", "SourceProject": "", "AllowOverwrite": false, "Description": "Music", "ProxyProfile": "", "AuthUser": "", "AuthPass": "", "Referrer": "", "ParentUrl": "", "SourceUrl": "", "BrowserCookies": null, "UserAgent": "", "LastAttemptUtc": "2026-11-22T17:43:55.1483975Z", "StartedUtc": "2026-11-22T17:43:55.1153469Z", "CompletedUtc": "2026-11-22T17:43:55.6273706Z", "ActiveMilliseconds": 172.1266, "State": 3, "Error": null, "StreamType": "dash", "TorrentPayloadIndex": null, "TorrentFileSelection": null, "TorrentRecoveryIntent": "RecoveryRequired", "PayloadCompleteAtUtc": null, "TorrentTrackers": null, "SeedingActive": false, "SeedingStopped": false, "PriorSessionUploadedBytes": 0, "PayloadCompletionNotifiedAtUtc": null, "IsPrivateTorrent": false, "TorrentInfoHash": "", "TorrentRemoveUnselectedFiles": false, "SeedExistingFiles": false, "TorrentAllFiles": null, "TorrentRootFolder": "", "Aria2Gid": "", "TorrentOverrides": null, "TorrentSelectedFiles": null, "DashVideoId": "audio", "DashAudioId": "", "DashTextId": "", "Held": false, "ManualPause": false, "IsDeferred": false, "ConnectionsUseGlobal": false, "SpeedLimitKbPerSec": null, "ShutdownOnComplete": false, "ShowCompletionDialog": null, "TorrentJobOptionsSnapshot": null}]
+- `persisted.persisted_rows`: [{"Url": "http://127.0.0.1:27583/dash/manifest.mpd", "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\46305f2231504d0999aa773fb483dc5c\\downloads\\Videos\\audio-extract-b46423691613415dbb08202ebb55a515.m4a", "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\46305f2231504d0999aa773fb483dc5c\\journal\\ac789cbaa6e64e8aab7a166c3ec3ba88.state.json", "CycleId": "8f4b176fe06e42bcb0d268a06229f491", "FileName": "audio-extract-b46423691613415dbb08202ebb55a515.m4a", "TotalSize": 24613, "Connections": 8, "Category": "Videos", "Queue": "General", "SourceProject": "", "AllowOverwrite": false, "Description": "Music", "ProxyProfile": "", "AuthUser": "", "AuthPass": "", "Referrer": "", "ParentUrl": "", "SourceUrl": "", "BrowserCookies": null, "UserAgent": "", "LastAttemptUtc": "2026-11-22T17:43:55.1483975Z", "StartedUtc": "2026-11-22T17:43:55.1153469Z", "CompletedUtc": "2026-11-22T17:43:55.6273706Z", "ActiveMilliseconds": 172.1266, "State": 3, "Error": null, "StreamType": "dash", "TorrentPayloadIndex": null, "TorrentFileSelection": null, "TorrentRecoveryIntent": "RecoveryRequired", "PayloadCompleteAtUtc": null, "TorrentTrackers": null, "SeedingActive": false, "SeedingStopped": false, "PriorSessionUploadedBytes": 0, "PayloadCompletionNotifiedAtUtc": null, "IsPrivateTorrent": false, "TorrentInfoHash": "", "TorrentRemoveUnselectedFiles": false, "SeedExistingFiles": false, "TorrentAllFiles": null, "TorrentRootFolder": "", "Aria2Gid": "", "TorrentOverrides": null, "TorrentSelectedFiles": null, "DashVideoId": "audio", "DashAudioId": "", "DashTextId": "", "Held": false, "ManualPause": false, "IsDeferred": false, "ConnectionsUseGlobal": false, "SpeedLimitKbPerSec": null, "ShutdownOnComplete": false, "ShowCompletionDialog": null, "TorrentJobOptionsSnapshot": null}]
 - `persisted.persisted_row_label`: Completed
 
 #### produced file readback (verbatim)
@@ -94,11 +94,11 @@ dash_m4a, dash_mp3
 - `journal_audio.audio.recovered`: []
 - `journal_audio.audio.invalid_store`: []
 
-### case: dash_mp3 (profile C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\0bacfde811334327872b8135aee5cebe, app_pid 1824)
+### case: dash_mp3 (profile C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\0bacfde811334327872b8135aee5cebe, app_pid 1824)
 
 #### hook_report + readback (verbatim fields)
 - `hook_report.HOOK`: AudioExtractSmoke/AutoSmokeAudio
-- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\0bacfde811334327872b8135aee5cebe
+- `hook_report.PROFILE_ROOT`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\0bacfde811334327872b8135aee5cebe
 - `hook_report.TEST_MODE_ENABLED`: True
 - `hook_report.INJECTED_SOURCE`: test-mode injected stream URL via --smoke-audio-url (real locally-served DASH/HLS fixture); host/AddDownloadAsync/row/journal readback are real — no new muxer, probe or download path
 - `hook_report.URL`: http://127.0.0.1:27583/dash/manifest.mpd
@@ -130,7 +130,7 @@ dash_m4a, dash_mp3
 - `hook_report.ROW_CATEGORY`: Videos
 - `hook_report.ROW_DASH_VIDEO_ID`: audio
 - `hook_report.ROW_DASH_AUDIO_ID`: 
-- `hook_report.ROW_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\ReaDM-TestRuns\0bacfde811334327872b8135aee5cebe\downloads\Videos\audio-extract-4edb254cb37d495dbd728238fbab47a9.mp3
+- `hook_report.ROW_TARGET_PATH`: C:\Users\Akash\AppData\Local\Temp\Gannet-TestRuns\0bacfde811334327872b8135aee5cebe\downloads\Videos\audio-extract-4edb254cb37d495dbd728238fbab47a9.mp3
 - `hook_report.TARGET_EXTENSION_READBACK`: .mp3
 - `hook_report.TARGET_EXTENSION_MATCHES`: True
 - `hook_report.AUDIO_ONLY_STATE_CONFIRMED`: True
@@ -145,7 +145,7 @@ dash_m4a, dash_mp3
 - `hook_report.DONE`: 1
 
 #### persisted row readback (verbatim)
-- `persisted.persisted_rows`: [{"Url": "http://127.0.0.1:27583/dash/manifest.mpd", "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\0bacfde811334327872b8135aee5cebe\\downloads\\Videos\\audio-extract-4edb254cb37d495dbd728238fbab47a9.mp3", "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\ReaDM-TestRuns\\0bacfde811334327872b8135aee5cebe\\journal\\a5c599e1a82749a3bfa8a9bbda7fe9a1.state.json", "CycleId": "3b36594623124e12a03fc9d7ee73d9cb", "FileName": "audio-extract-4edb254cb37d495dbd728238fbab47a9.mp3", "TotalSize": 24613, "Connections": 8, "Category": "Videos", "Queue": "General", "SourceProject": "", "AllowOverwrite": false, "Description": "Music", "ProxyProfile": "", "AuthUser": "", "AuthPass": "", "Referrer": "", "ParentUrl": "", "SourceUrl": "", "BrowserCookies": null, "UserAgent": "", "LastAttemptUtc": "2026-11-22T17:44:19.3125722Z", "StartedUtc": "2026-11-22T17:44:19.069268Z", "CompletedUtc": "2026-11-22T17:44:23.1542208Z", "ActiveMilliseconds": 3212.269, "State": 3, "Error": null, "StreamType": "dash", "TorrentPayloadIndex": null, "TorrentFileSelection": null, "TorrentRecoveryIntent": "RecoveryRequired", "PayloadCompleteAtUtc": null, "TorrentTrackers": null, "SeedingActive": false, "SeedingStopped": false, "PriorSessionUploadedBytes": 0, "PayloadCompletionNotifiedAtUtc": null, "IsPrivateTorrent": false, "TorrentInfoHash": "", "TorrentRemoveUnselectedFiles": false, "SeedExistingFiles": false, "TorrentAllFiles": null, "TorrentRootFolder": "", "Aria2Gid": "", "TorrentOverrides": null, "TorrentSelectedFiles": null, "DashVideoId": "audio", "DashAudioId": "", "DashTextId": "", "Held": false, "ManualPause": false, "IsDeferred": false, "ConnectionsUseGlobal": false, "SpeedLimitKbPerSec": null, "ShutdownOnComplete": false, "ShowCompletionDialog": null, "TorrentJobOptionsSnapshot": null}]
+- `persisted.persisted_rows`: [{"Url": "http://127.0.0.1:27583/dash/manifest.mpd", "TargetPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\0bacfde811334327872b8135aee5cebe\\downloads\\Videos\\audio-extract-4edb254cb37d495dbd728238fbab47a9.mp3", "JournalPath": "C:\\Users\\Akash\\AppData\\Local\\Temp\\Gannet-TestRuns\\0bacfde811334327872b8135aee5cebe\\journal\\a5c599e1a82749a3bfa8a9bbda7fe9a1.state.json", "CycleId": "3b36594623124e12a03fc9d7ee73d9cb", "FileName": "audio-extract-4edb254cb37d495dbd728238fbab47a9.mp3", "TotalSize": 24613, "Connections": 8, "Category": "Videos", "Queue": "General", "SourceProject": "", "AllowOverwrite": false, "Description": "Music", "ProxyProfile": "", "AuthUser": "", "AuthPass": "", "Referrer": "", "ParentUrl": "", "SourceUrl": "", "BrowserCookies": null, "UserAgent": "", "LastAttemptUtc": "2026-11-22T17:44:19.3125722Z", "StartedUtc": "2026-11-22T17:44:19.069268Z", "CompletedUtc": "2026-11-22T17:44:23.1542208Z", "ActiveMilliseconds": 3212.269, "State": 3, "Error": null, "StreamType": "dash", "TorrentPayloadIndex": null, "TorrentFileSelection": null, "TorrentRecoveryIntent": "RecoveryRequired", "PayloadCompleteAtUtc": null, "TorrentTrackers": null, "SeedingActive": false, "SeedingStopped": false, "PriorSessionUploadedBytes": 0, "PayloadCompletionNotifiedAtUtc": null, "IsPrivateTorrent": false, "TorrentInfoHash": "", "TorrentRemoveUnselectedFiles": false, "SeedExistingFiles": false, "TorrentAllFiles": null, "TorrentRootFolder": "", "Aria2Gid": "", "TorrentOverrides": null, "TorrentSelectedFiles": null, "DashVideoId": "audio", "DashAudioId": "", "DashTextId": "", "Held": false, "ManualPause": false, "IsDeferred": false, "ConnectionsUseGlobal": false, "SpeedLimitKbPerSec": null, "ShutdownOnComplete": false, "ShowCompletionDialog": null, "TorrentJobOptionsSnapshot": null}]
 - `persisted.persisted_row_label`: Completed
 
 #### produced file readback (verbatim)
@@ -184,4 +184,4 @@ dash_m4a, dash_mp3
 PASS: real MPD, shipped audio-only branch, real AAC/fMP4 .m4a bytes and independent file/probe readback. NO self-acceptance; owner acceptance pending.
 
 ## Trigger disclosure
-No DeskPet UI gesture was used. The shipped TEST-MODE-ONLY switches (--smoke-audio-report/--smoke-audio-url/--smoke-audio-format/--smoke-audio-kind; plus the shipped --smoke-dash-*/--smoke-hls-* paths for the unchanged DP-11) drove the shipped composition root. Inert unless --test-mode AND a validated disposable --test-profile are present. Production file changes for this recheck were made ONLY by the owner in src/ReaDM.Shell/MainWindow.xaml.cs (stream-kind derivation); no production file was changed by this evidence package and the test-mode hook was not modified. INJECTED_SOURCE is a source label, never a tier. NO self-acceptance; owner acceptance pending.
+No DeskPet UI gesture was used. The shipped TEST-MODE-ONLY switches (--smoke-audio-report/--smoke-audio-url/--smoke-audio-format/--smoke-audio-kind; plus the shipped --smoke-dash-*/--smoke-hls-* paths for the unchanged DP-11) drove the shipped composition root. Inert unless --test-mode AND a validated disposable --test-profile are present. Production file changes for this recheck were made ONLY by the owner in src/Gannet.Shell/MainWindow.xaml.cs (stream-kind derivation); no production file was changed by this evidence package and the test-mode hook was not modified. INJECTED_SOURCE is a source label, never a tier. NO self-acceptance; owner acceptance pending.

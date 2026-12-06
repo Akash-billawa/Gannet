@@ -2,22 +2,22 @@
 
 **Date:** 2026-11-17
 **Executor:** OpenCode (autonomous Gemini loop)
-**Profile:** disposable `%TEMP%\ReaDM-TestRuns\a1b2c3d4e5f60718293a4b5c6d7e8f90` (sentinel `test-run.json`, harness `task-0.70-deskpet`), launched **only** with `--test-mode --test-profile <abs>` (argument vector verified via `Win32_Process.CommandLine`). Production `%LOCALAPPDATA%\ReaDM` never written. No Git operations. No installer rebuild.
+**Profile:** disposable `%TEMP%\Gannet-TestRuns\a1b2c3d4e5f60718293a4b5c6d7e8f90` (sentinel `test-run.json`, harness `task-0.70-deskpet`), launched **only** with `--test-mode --test-profile <abs>` (argument vector verified via `Win32_Process.CommandLine`). Production `%LOCALAPPDATA%\Gannet` never written. No Git operations. No installer rebuild.
 **Build:** Release net8.0 + net8.0-windows - **0 warnings / 0 errors**.
 **Suite:** Release `dotnet test --no-build` - **Core.Tests 1228/1228**, **Installer.Tests 4/4** (total **1232**), up from the 1202/1202 pre-task baseline (+30 new/expanded pins). AT-01 golden option maps remain byte-identical (default `follow-torrent=mem`).
 
 ## Incidents (honest record)
 
-1. **XAML recovery.** A broad PowerShell line-range edit (`fix070-xaml.ps1`, authored this session) over-matched and truncated `src\ReaDM.Shell\SettingsDialog.xaml` to 1412 lines (leaving only `</Window>` after the new hint block). The file was **recovered** from the 2026-11-12 Release build copy (`%TEMP%\opencode\ReaDM-build\src\ReaDM.Shell\SettingsDialog.xaml`) plus a 42-field reconstruction validated against the authoritative pre-corruption generated `obj\Release\net8.0-windows\SettingsDialog.g.cs` (167 fields) and the code-behind Click-handler set (42 handlers). All 167 fields present, 0 duplicates, 1 `</Window>`, all Click handlers resolve. The bad script was **not** re-run. The single-time hint XAML was then reapplied with narrow `edit` calls only.
+1. **XAML recovery.** A broad PowerShell line-range edit (`fix070-xaml.ps1`, authored this session) over-matched and truncated `src\Gannet.Shell\SettingsDialog.xaml` to 1412 lines (leaving only `</Window>` after the new hint block). The file was **recovered** from the 2026-11-12 Release build copy (`%TEMP%\opencode\Gannet-build\src\Gannet.Shell\SettingsDialog.xaml`) plus a 42-field reconstruction validated against the authoritative pre-corruption generated `obj\Release\net8.0-windows\SettingsDialog.g.cs` (167 fields) and the code-behind Click-handler set (42 handlers). All 167 fields present, 0 duplicates, 1 `</Window>`, all Click handlers resolve. The bad script was **not** re-run. The single-time hint XAML was then reapplied with narrow `edit` calls only.
 2. **SDK path.** The default `dotnet` on PATH has no SDK (`DOTNET_ROOT=C:\Users\Akash\.dotnet`); all builds/tests used `C:\Users\Akash\.dotnet\dotnet.exe` (SDK 8.0.427).
-3. **Build lock.** First post-persistence-edit build hit MSB3027 because the disposable app (pid 5040) still held `ReaDM.Core.dll`. Closed the app gracefully, rebuild went 0/0.
+3. **Build lock.** First post-persistence-edit build hit MSB3027 because the disposable app (pid 5040) still held `Gannet.Core.dll`. Closed the app gracefully, rebuild went 0/0.
 
 ## Clause A - 90-day metadata cache eviction
 
 **Code:**
-- `src\ReaDM.Core\Engine\TorrentStoragePathResolver.cs` - `MetadataCacheCleaner.PruneUnusedEntries(cacheDirectory, activeInfoHashes, utcNow, maxUnusedDays = 90)` returns `MetadataCacheCleanupResult(ScannedCount, EvictedCount, EvictedFiles)`; uses `Max(LastWriteTimeUtc, LastAccessTimeUtc)`, case-insensitive active-infohash guard, deterministic `utcNow` injection; `TouchCacheEntry(path, utcNow)` refreshes last-write on a cache hit. Returns `(0,0,[])` for missing dir / non-positive days.
-- `src\ReaDM.Shell\MetadataCacheCleanup.cs` - single spec-shaped pass; writes `metadata-cache-evicted: count={n} maxAgeDays=90` iff `n > 0`.
-- `src\ReaDM.Shell\DownloadManager.cs` - `TryReadMagnetMetadata` calls `TouchCacheEntry` on a cache hit.
+- `src\Gannet.Core\Engine\TorrentStoragePathResolver.cs` - `MetadataCacheCleaner.PruneUnusedEntries(cacheDirectory, activeInfoHashes, utcNow, maxUnusedDays = 90)` returns `MetadataCacheCleanupResult(ScannedCount, EvictedCount, EvictedFiles)`; uses `Max(LastWriteTimeUtc, LastAccessTimeUtc)`, case-insensitive active-infohash guard, deterministic `utcNow` injection; `TouchCacheEntry(path, utcNow)` refreshes last-write on a cache hit. Returns `(0,0,[])` for missing dir / non-positive days.
+- `src\Gannet.Shell\MetadataCacheCleanup.cs` - single spec-shaped pass; writes `metadata-cache-evicted: count={n} maxAgeDays=90` iff `n > 0`.
+- `src\Gannet.Shell\DownloadManager.cs` - `TryReadMagnetMetadata` calls `TouchCacheEntry` on a cache hit.
 
 **TEST A (live, disposable profile) - PASS.**
 Pre-seeded `<profile>\metadata-cache\` with `1111...1111.torrent` (LWT/LAT = 100 days ago) and `2222...2222.torrent` (5 days ago). Launched with the verified argvector. After startup:
@@ -34,7 +34,7 @@ Pre-seeded `<profile>\metadata-cache\` with `1111...1111.torrent` (LWT/LAT = 100
 **Code:**
 - `TorrentSettings.cs` - `enum TorrentLinkFollowMode { Payload=0, TorrentFileOnly=1, PayloadInMemory=2 }`, `.ToAria2Value()` → `true` / `false` / `mem`. `LinkFollowMode` is a **persisted** property (default `PayloadInMemory` → golden `mem`). `TorrentLinksAsPayload` is a sync'd compatibility view (true for both payload modes, false for file-only).
 - `TorrentOptionBuilder.Build` now emits `settings.LinkFollowMode.ToAria2Value()`. **Factory default still emits `follow-torrent=mem`** (AT-01 golden unchanged).
-- `SettingsDialog.xaml[.cs]` - "Downloads and metadata" exposes a `Torrent links` combo (`TorrentLinkFollowModeCombo`) with all three labelled choices; the legacy checkbox row is hidden but kept for code-behind compatibility. Load mirrors the effective mode; Read maps the chosen tag back to `LinkFollowMode`. Local `.torrent` files continue to be parsed directly by ReaDM (descriptor path unchanged) - this selector governs `.torrent` **URLs** only.
+- `SettingsDialog.xaml[.cs]` - "Downloads and metadata" exposes a `Torrent links` combo (`TorrentLinkFollowModeCombo`) with all three labelled choices; the legacy checkbox row is hidden but kept for code-behind compatibility. Load mirrors the effective mode; Read maps the chosen tag back to `LinkFollowMode`. Local `.torrent` files continue to be parsed directly by Gannet (descriptor path unchanged) - this selector governs `.torrent` **URLs** only.
 
 **TEST B (live, disposable profile) - UI legs PASS, RPC leg environment-blocked.**
 - (1) UIA inspection of the expanded combo showed exactly the three options: `Download payload (follow-torrent=true)`, `Download .torrent file only (follow-torrent=false)`, `Download payload, keep .torrent in memory (follow-torrent=mem)`. Selected the `mem` option via UIA (`dismissed` verification). PASS.
@@ -57,8 +57,8 @@ Switched `Seeding goal` to `Seed until ratio` with `Overall upload limit` at def
 ## TEST C - cleanup & production integrity - PASS
 
 - Disposable app closed gracefully via DeskPet (pid 5040 exited; no crash telemetry). No loopback fixtures were started (RPC leg blocked before any engine launch), so none to stop.
-- Disposable profile left under `%TEMP%\ReaDM-TestRuns\a1b2c3d4e5f60718293a4b5c6d7e8f90` (not deleted, so the audit log/cache evidence remains inspectable; contains only the 5-day-old fixture after the eviction). No production profile writes.
-- Production `%LOCALAPPDATA%\ReaDM\downloads.json` = **13 rows** (unchanged), mtime predates this task's live session; recursive sentinel scan for `a1b2c3d4...` / `task-0.70` in production: **NONE**.
+- Disposable profile left under `%TEMP%\Gannet-TestRuns\a1b2c3d4e5f60718293a4b5c6d7e8f90` (not deleted, so the audit log/cache evidence remains inspectable; contains only the 5-day-old fixture after the eviction). No production profile writes.
+- Production `%LOCALAPPDATA%\Gannet\downloads.json` = **13 rows** (unchanged), mtime predates this task's live session; recursive sentinel scan for `a1b2c3d4...` / `task-0.70` in production: **NONE**.
 - No Git operations performed.
 
 ## Release gates

@@ -1,6 +1,6 @@
 # Liquid Glass — Visual Evidence
 
-Captured from the running `ReaDM.Shell` (Debug, 1280×1100 capture) with `PrintWindow(PW_RENDERFULLCONTENT)`.
+Captured from the running `Gannet.Shell` (Debug, 1280×1100 capture) with `PrintWindow(PW_RENDERFULLCONTENT)`.
 
 | File | Surface | Theme |
 | --- | --- | --- |

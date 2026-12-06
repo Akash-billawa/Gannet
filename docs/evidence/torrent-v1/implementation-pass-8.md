@@ -31,7 +31,7 @@ This provides a session-local recovery anchor. It does not prove the GID is usab
 
 `SharedAria2Engine` now:
 
-- creates `%LOCALAPPDATA%\ReaDM\sessions\`,
+- creates `%LOCALAPPDATA%\Gannet\sessions\`,
 - rejects using session directory if it is a reparse point,
 - passes `--save-session=<path>` and `--save-session-interval=30` to aria2,
 - calls `aria2.saveSession()` on application shutdown before disposing the engine,
