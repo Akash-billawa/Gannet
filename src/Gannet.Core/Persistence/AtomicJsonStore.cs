@@ -44,7 +44,7 @@ public sealed class AtomicJsonStore : IAtomicJsonStore
     {
         var target = Resolve(fileName);
         var gate = LockFor(target);
-        await gate.WaitAsync(ct);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var hash = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
@@ -63,11 +63,12 @@ public sealed class AtomicJsonStore : IAtomicJsonStore
             var tmp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                await using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                                 4096, FileOptions.WriteThrough | FileOptions.Asynchronous))
+                var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    4096, FileOptions.WriteThrough | FileOptions.Asynchronous);
+                await using (fs.ConfigureAwait(false))
                 {
-                    await fs.WriteAsync(bytes, ct);
-                    await fs.FlushAsync(ct);
+                    await fs.WriteAsync(bytes, ct).ConfigureAwait(false);
+                    await fs.FlushAsync(ct).ConfigureAwait(false);
                     fs.Flush(flushToDisk: true);
                 }
                 Swap(tmp, target);
@@ -129,18 +130,18 @@ public sealed class AtomicJsonStore : IAtomicJsonStore
     }
 
     public async Task<StoreLoadResult<T>> LoadAsync<T>(string fileName, CancellationToken ct = default) 
-        => Cast<T>(await LoadRawAsync(fileName, ct));
+        => Cast<T>(await LoadRawAsync(fileName, ct).ConfigureAwait(false));
 
     public async Task<StoreLoadResult<JsonElement>> LoadRawAsync(string fileName, CancellationToken ct = default)
     {
         var target = Resolve(fileName);
         var gate = LockFor(target);
-        await gate.WaitAsync(ct);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (!File.Exists(target)) return StoreLoadResult<JsonElement>.Missing();
             byte[] bytes;
-            try { bytes = await File.ReadAllBytesAsync(target, ct); }
+            try { bytes = await File.ReadAllBytesAsync(target, ct).ConfigureAwait(false); }
             catch (IOException ex) when (IsDiskFull(ex)) { throw new PersistenceDiskFullException("Cannot read persistence store.", ex); }
 
             JsonDocument doc;

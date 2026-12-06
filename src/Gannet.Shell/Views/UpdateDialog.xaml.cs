@@ -67,14 +67,17 @@ public sealed partial class UpdateDialog : Window
 
         CurrentVersionRun.Text = _currentVersion.ToString();
         if (localization.IsRightToLeft) FlowDirection = FlowDirection.RightToLeft;
-        // Load synchronously off-context: no fire-and-forget continuation may
-        // ever touch UI controls from a worker thread.
-        ApplyPolicy(_store.LoadAsync<UpdatePolicyState>("update_state.json")
-            .ConfigureAwait(false).GetAwaiter().GetResult());
+        _ = LoadPolicyAsync();
     }
 
     public Task InitializeAsync(CancellationToken ct = default)
         => ReloadPolicyAsync(updateStatus: true, ct);
+
+    private async Task LoadPolicyAsync()
+    {
+        try { await ReloadPolicyAsync(updateStatus: true).ConfigureAwait(true); }
+        catch { }
+    }
 
     private async Task ReloadPolicyAsync(bool updateStatus, CancellationToken ct = default)
     {
