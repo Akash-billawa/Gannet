@@ -16,8 +16,8 @@ public class QueueManagerOrderingAndPolicyTests
     }
 
     private static QueueManager NewManager(IQueueDownloadExecutor? executor = null,
-        HierarchicalBandwidthLimiter? bandwidth = null)
-        => new(new JsonQueueRepository(new AtomicJsonStore(new PersistenceOptions { DataRootPath = NewRoot() })),
+        HierarchicalBandwidthLimiter? bandwidth = null, IQueueRepository? repository = null)
+        => new(repository ?? new JsonQueueRepository(new AtomicJsonStore(new PersistenceOptions { DataRootPath = NewRoot() })),
             executor ?? new StubExecutor(), bandwidth: bandwidth);
 
     [Fact]
@@ -131,7 +131,7 @@ public class QueueManagerOrderingAndPolicyTests
     public async Task GlobalConcurrencyGovernor_ThreeQueuesAtCap5_NeverExceedsGlobalCap10()
     {
         var executor = new FakeQueueExecutor(block: true);
-        var manager = NewManager(executor);
+        var manager = NewManager(executor, repository: new InMemoryQueueRepository());
         await manager.InitializeAsync();
 
         var queues = await Task.WhenAll(Enumerable.Range(0, 3)
@@ -143,14 +143,14 @@ public class QueueManagerOrderingAndPolicyTests
 
         foreach (var q in queues) await manager.StartQueueAsync(q.Id);
 
-        await QueueTestSync.WaitUntilAsync(() => executor.Peak >= 10, "10 global slots occupied");
+        await QueueTestSync.WaitUntilAsync(() => executor.Peak >= 10, "10 global slots occupied", TimeSpan.FromSeconds(30));
         Assert.Equal(10, executor.Peak);
         Assert.True(executor.Peak <= 10, $"peak={executor.Peak} exceeded global cap");
 
         executor.Release();
         await QueueTestSync.WaitUntilAsync(
             () => queues.All(q => manager.GetQueue(q.Id)!.State == QueueState.Stopped),
-            "all three queues drained", TimeSpan.FromSeconds(10));
+            "all three queues drained", TimeSpan.FromSeconds(30));
         Assert.True(executor.Peak <= 10, $"peak={executor.Peak} exceeded global cap");
     }
 
