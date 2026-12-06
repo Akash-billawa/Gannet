@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
@@ -8,7 +10,7 @@ namespace Gannet.CrashReporter;
 
 public partial class App : Application
 {
-    private const string SingleInstanceMutexName = @"Local\Gannet.CrashReporter";
+    private const string SingleInstanceMutexPrefix = @"Local\Gannet.CrashReporter";
     private Mutex? _singleInstanceMutex;
     private bool _ownsMutex;
     private string? _logPath;
@@ -17,15 +19,18 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        if (!TryAcquireSingleWindowGuard())
+        var options = HelperOptions.Parse(e.Args);
+
+        // One window per report directory. A global guard silently discarded a
+        // new crash whenever an older report window was still open, which left
+        // the new report pending until a later launch opened it "randomly".
+        if (!TryAcquireSingleWindowGuard(options.ReportPath))
         {
             Shutdown(0);
             return;
         }
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
-
-        var options = HelperOptions.Parse(e.Args);
         _logPath = ResolveLogPath(options.SessionPath);
         ReportTheme.Apply(options.Theme);
 
@@ -79,11 +84,11 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private bool TryAcquireSingleWindowGuard()
+    private bool TryAcquireSingleWindowGuard(string? reportPath)
     {
         try
         {
-            _singleInstanceMutex = new Mutex(initiallyOwned: false, name: SingleInstanceMutexName);
+            _singleInstanceMutex = new Mutex(initiallyOwned: false, name: GuardName(reportPath));
             try
             {
                 _ownsMutex = _singleInstanceMutex.WaitOne(0);
@@ -105,6 +110,22 @@ public partial class App : Application
         catch
         {
             return true;
+        }
+    }
+
+    private static string GuardName(string? reportPath)
+    {
+        if (string.IsNullOrWhiteSpace(reportPath)) return SingleInstanceMutexPrefix;
+
+        try
+        {
+            var full = Path.GetFullPath(reportPath);
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(full));
+            return SingleInstanceMutexPrefix + "." + Convert.ToHexString(hash)[..16];
+        }
+        catch
+        {
+            return SingleInstanceMutexPrefix;
         }
     }
 

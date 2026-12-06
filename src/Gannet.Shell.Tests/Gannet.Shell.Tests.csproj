@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Gannet.Shell\Gannet.Shell.csproj" />
     <ProjectReference Include="..\Gannet.Core\Gannet.Core.csproj" />
+    <ProjectReference Include="..\Gannet.CrashReporter\Gannet.CrashReporter.csproj" />
   </ItemGroup>
   <!-- WP-M4: reuse the managed RFC 8032 test signer (no new runtime package). -->
   <ItemGroup>

@@ -51,16 +51,20 @@ public static class CrashKinds
     public static bool IsKnown(string? value) => value is Crash or BackgroundCrash or NativeCrash
         or Freeze or AbnormalExit or TaskException;
 
-    public static string Heading(string? kind) => kind == Freeze
-        ? "Gannet stopped responding"
-        : "Gannet crashed";
+    public static string Heading(string? kind) => kind switch
+    {
+        Freeze => "Gannet stopped responding",
+        AbnormalExit => "Gannet closed unexpectedly",
+        BackgroundCrash or TaskException => "A Gannet background task failed",
+        _ => "Gannet crashed"
+    };
 
     public static string Describe(string? kind) => kind switch
     {
-        Freeze => "The main window did not respond for the configured timeout.",
+        Freeze => "The main window stopped answering for longer than the freeze timeout.",
         NativeCrash => "Gannet's native crash filter caught an unhandled native exception.",
         BackgroundCrash => "A background thread raised an unhandled exception.",
-        AbnormalExit => "The previous session ended without a clean shutdown.",
+        AbnormalExit => "The previous session ended without a clean shutdown, so no error details were saved.",
         TaskException => "A background task ended with an unobserved exception.",
         _ => "The application raised an unhandled exception."
     };

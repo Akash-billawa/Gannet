@@ -15,6 +15,7 @@ public sealed class CrashSessionState
     public string SessionId { get; set; } = "";
     public DateTimeOffset StartedUtc { get; set; }
     public DateTimeOffset? EndedUtc { get; set; }
+    public DateTimeOffset? MainWindowLoadedUtc { get; set; }
     public DateTimeOffset? ReportWrittenUtc { get; set; }
     public bool CleanExit { get; set; }
     public bool ReportWritten { get; set; }
@@ -123,6 +124,22 @@ public sealed class CrashSessionStore
         }
     }
 
+    /// <summary>
+    /// Records that this session reached its main window. A session that got
+    /// this far was not a startup crash, even if it was later ended abruptly.
+    /// </summary>
+    public void MarkMainWindowLoaded(DateTimeOffset loadedUtc)
+    {
+        lock (_gate)
+        {
+            _current ??= ReadPreviousCore();
+            if (_current is null || _current.MainWindowLoadedUtc is not null) return;
+
+            _current.MainWindowLoadedUtc = loadedUtc;
+            WriteStateCore(_current);
+        }
+    }
+
     public void MarkCleanExit(DateTimeOffset endedUtc)
     {
         lock (_gate)
@@ -142,6 +159,9 @@ public sealed class CrashSessionStore
     public static bool IsStartupCrash(CrashSessionState? previous, DateTimeOffset now, TimeSpan window)
     {
         if (previous is null || previous.CleanExit) return false;
+        // A session that reached its main window lived past startup; an abrupt
+        // end later is an abnormal exit, not a repeated startup crash.
+        if (previous.MainWindowLoadedUtc is not null) return false;
         var end = previous.EndedUtc ?? previous.ReportWrittenUtc ?? now;
         return end - previous.StartedUtc <= window;
     }

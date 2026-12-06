@@ -139,7 +139,6 @@ public partial class App : Application
             appVersion,
             CrashSessionStore.DefaultStartupWindow);
         _crashReporting.InstallUnhandledHandlers(Dispatcher);
-        _crashReporting.Breadcrumb("startup", "startup validated");
 
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         // Every window born after this point (main shell, child dialogs,
@@ -175,8 +174,11 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        _crashReporting.Breadcrumb("startup", "single instance acquired");
+        // Begin the session before recording this launch's own breadcrumbs so
+        // an unexpected-exit report only shows what the previous session did.
         _crashReporting.BeginSession(Environment.ProcessId, DateTimeOffset.UtcNow);
+        _crashReporting.Breadcrumb("startup", "startup validated");
+        _crashReporting.Breadcrumb("startup", "single instance acquired");
 
         try
         {

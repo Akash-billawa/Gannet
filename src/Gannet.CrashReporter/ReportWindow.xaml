@@ -3,12 +3,102 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Gannet crash report"
         Icon="app.ico"
-        Width="1040" Height="800" MinWidth="720" MinHeight="650"
+        Width="1060" Height="800" MinWidth="760" MinHeight="640"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
         Background="{DynamicResource BgBrush}"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         AutomationProperties.Name="Gannet crash report">
-    <Grid Margin="24,14,24,12">
+    <Window.Resources>
+        <Style x:Key="Eyebrow" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        </Style>
+        <Style x:Key="MetaLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        </Style>
+        <Style x:Key="MetaValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <!-- Kept on the window so the page also renders correctly when hosted
+             outside the shell (tests, previews). -->
+        <Style x:Key="SecondaryButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ButtonBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="13,7" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ButtonHoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryForegroundBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+        </Style>
+
+        <Style x:Key="MonoBox" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ReportSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="24,16,24,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -16,93 +106,162 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Identity and heading -->
-        <Grid Grid.Row="0" Margin="0,0,0,10">
+        <Grid Grid.Row="0" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="52" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource CardBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                     VerticalAlignment="Top">
                 <Image x:Name="LogoImage" Source="gannet-logo.png" Width="34" Height="34" Stretch="Uniform" />
             </Border>
-            <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                <TextBlock x:Name="CrashHeading" Text="Gannet crashed" FontSize="24" FontWeight="Bold" />
-                <TextBlock x:Name="CrashSubtitle" Margin="0,3,0,0" FontSize="12.5"
+            <StackPanel Grid.Column="1" Margin="14,0,16,0" VerticalAlignment="Center">
+                <TextBlock x:Name="CrashHeading" Text="Gannet crashed" FontSize="25" FontWeight="Bold" />
+                <TextBlock x:Name="CrashSubtitle" Margin="0,2,0,0" FontSize="12.5"
                            Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Border Background="{DynamicResource CardAltBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1" CornerRadius="999" Padding="10,3" HorizontalAlignment="Right">
+                    <TextBlock x:Name="KindBadgeText" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrush}" Text="CRASH REPORT" />
+                </Border>
+                <TextBlock x:Name="CapturedText" Margin="0,6,0,0" FontSize="11"
+                           Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right" />
             </StackPanel>
         </Grid>
 
-        <TextBlock Grid.Row="1" x:Name="IntroText" TextWrapping="Wrap" FontSize="12.5"
-                   LineHeight="18" LineStackingStrategy="BlockLineHeight"
-                   Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10" />
-
-        <!-- Optional description -->
-        <StackPanel Grid.Row="2" Margin="0,0,0,10">
-            <TextBlock Text="What were you doing when it happened? (optional)"
-                       FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
-            <TextBox x:Name="DescriptionBox" AcceptsReturn="True" TextWrapping="Wrap"
-                     MinHeight="54" MaxHeight="84" VerticalScrollBarVisibility="Auto"
-                     TabIndex="0"
-                     AutomationProperties.Name="What were you doing when it happened" />
-        </StackPanel>
-
-        <Grid Grid.Row="3" Margin="0,0,0,4">
-            <TextBlock Text="Full report" FontWeight="SemiBold" FontSize="12.5" />
-            <TextBlock Text="Read-only. Select any text to copy it."
-                       HorizontalAlignment="Right" FontSize="11.5"
-                       Foreground="{DynamicResource MutedBrush}" />
-        </Grid>
-
-        <!-- The report is selectable, scrollable and monospace. -->
-        <Border Grid.Row="4" Background="{DynamicResource ReportSurfaceBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="1" CornerRadius="8">
-            <TextBox x:Name="ReportBox" IsReadOnly="True" AcceptsReturn="True"
-                     TextWrapping="NoWrap"
-                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                     Background="Transparent" BorderThickness="0" Padding="10,8"
-                     FontFamily="Consolas" FontSize="11.5" TabIndex="1"
-                     AutomationProperties.Name="Full crash report text" />
+        <!-- What actually happened -->
+        <Border Grid.Row="1" Background="{DynamicResource CardBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10"
+                Padding="16,12,16,14" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Eyebrow}" Text="WHAT HAPPENED" />
+                <TextBlock x:Name="SummaryTitle" Margin="0,4,0,0" FontSize="16.5" FontWeight="SemiBold"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="SummaryText" Margin="0,3,0,0" FontSize="12.8" LineHeight="19"
+                           TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+                <TextBlock x:Name="SummaryLocation" Margin="0,7,0,0" FontFamily="Consolas" FontSize="11.5"
+                           TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                           Visibility="Collapsed" />
+            </StackPanel>
         </Border>
 
-        <CheckBox Grid.Row="5" x:Name="DumpCheckBox" Margin="0,8,0,0" TabIndex="2"
-                  Content="Also include the crash dump: it may hold addresses, cookies and passwords" />
+        <!-- Captured session facts -->
+        <Border Grid.Row="2" Background="{DynamicResource CardAltBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8"
+                Padding="14,9" Margin="0,0,0,10">
+            <UniformGrid Columns="5">
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Style="{StaticResource MetaLabel}" Text="VERSION" />
+                    <TextBlock x:Name="MetaVersionText" Style="{StaticResource MetaValue}" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Style="{StaticResource MetaLabel}" Text="PROCESS" />
+                    <TextBlock x:Name="MetaProcessText" Style="{StaticResource MetaValue}" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Style="{StaticResource MetaLabel}" Text="CAPTURED" />
+                    <TextBlock x:Name="MetaTimeText" Style="{StaticResource MetaValue}" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Style="{StaticResource MetaLabel}" Text="UPTIME" />
+                    <TextBlock x:Name="MetaUptimeText" Style="{StaticResource MetaValue}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource MetaLabel}" Text="SYSTEM" />
+                    <TextBlock x:Name="MetaSystemText" Style="{StaticResource MetaValue}" />
+                </StackPanel>
+            </UniformGrid>
+        </Border>
 
-        <TextBlock Grid.Row="6" x:Name="DuplicateText" Margin="0,6,0,0"
-                   TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource AmberBrush}"
-                   Text="Duplicate check: not run yet." />
+        <!-- Optional description -->
+        <StackPanel Grid.Row="3" Margin="0,0,0,10">
+            <TextBlock x:Name="DescriptionLabel" Text="What were you doing when it happened? (optional)"
+                       FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
+            <TextBox x:Name="DescriptionBox" AcceptsReturn="True" TextWrapping="Wrap"
+                     MinHeight="40" MaxHeight="64" VerticalScrollBarVisibility="Auto"
+                     TabIndex="0" AutomationProperties.Name="What were you doing when it happened" />
+        </StackPanel>
 
-        <!-- Actions. WrapPanel keeps every button reachable at narrow widths and high DPI. -->
-        <Border Grid.Row="7" Margin="0,10,0,0" Padding="0,10,0,0"
+        <!-- The real evidence, not a template -->
+        <Border Grid.Row="4" Background="{DynamicResource CardBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10"
+                Padding="14,10,8,10">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,6,0">
+                    <Grid Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Eyebrow}" Text="STACK TRACE" />
+                        <TextBlock Text="Select any text to copy it" HorizontalAlignment="Right"
+                                   FontSize="11" Foreground="{DynamicResource MutedBrush}" />
+                    </Grid>
+                    <TextBox x:Name="StackText" Style="{StaticResource MonoBox}"
+                             MinHeight="64" TabIndex="1"
+                             VerticalScrollBarVisibility="Hidden"
+                             AutomationProperties.Name="Stack trace" />
+
+                    <TextBlock Style="{StaticResource Eyebrow}" Text="LAST ACTIONS" Margin="0,12,0,4" />
+                    <TextBox x:Name="ActionsText" Style="{StaticResource MonoBox}"
+                             MinHeight="64" TabIndex="2"
+                             VerticalScrollBarVisibility="Hidden"
+                             AutomationProperties.Name="Last actions" />
+
+                    <Expander x:Name="MoreDetailsExpander" Margin="0,12,0,0" TabIndex="3"
+                              Header="More details (state, logs, threads, modules)">
+                        <TextBox x:Name="MoreText" Style="{StaticResource MonoBox}"
+                                 MinHeight="120" Margin="0,6,0,0"
+                                 VerticalScrollBarVisibility="Hidden"
+                                 AutomationProperties.Name="Additional crash details" />
+                    </Expander>
+
+                    <CheckBox x:Name="DumpCheckBox" Margin="0,12,0,0" TabIndex="4"
+                              Content="Include the crash dump path when you copy or report (the dump is never uploaded)" />
+                    <TextBlock x:Name="DumpNoteText" Margin="26,3,0,0" FontSize="11"
+                               Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Actions -->
+        <Border Grid.Row="5" Margin="0,10,0,0" Padding="0,10,0,0"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
-                           TextWrapping="Wrap" Margin="0,0,0,6" />
-                <WrapPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="DuplicateText" Margin="0,0,0,6" Grid.ColumnSpan="2"
+                           TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource AmberBrush}"
+                           Text="Duplicate check: not run yet." />
+                <TextBlock Grid.Row="1" x:Name="StatusText" FontSize="11.5"
+                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Margin="0,0,16,4" />
+                <WrapPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="ReportButton" Content="Report on GitHub" Style="{StaticResource PrimaryButton}"
-                            Margin="0,0,8,4" TabIndex="3" Click="OnReportOnGitHub"
+                            Margin="0,0,8,4" TabIndex="5" Click="OnReportOnGitHub"
                             AutomationProperties.Name="Report on GitHub" />
                     <Button x:Name="CopyButton" Content="Copy report" Style="{StaticResource SecondaryButton}"
-                            Margin="0,0,8,4" TabIndex="4" Click="OnCopyReport"
+                            Margin="0,0,8,4" TabIndex="6" Click="OnCopyReport"
                             AutomationProperties.Name="Copy report" />
                     <Button x:Name="OpenFolderButton" Content="Open folder" Style="{StaticResource SecondaryButton}"
-                            Margin="0,0,8,4" TabIndex="5" Click="OnOpenFolder"
+                            Margin="0,0,8,4" TabIndex="7" Click="OnOpenFolder"
                             AutomationProperties.Name="Open report folder" />
                     <Button x:Name="RestartButton" Content="End and restart Gannet"
-                            Style="{StaticResource DangerButton}" Margin="0,0,8,4" TabIndex="6"
+                            Style="{StaticResource DangerButton}" Margin="0,0,8,4" TabIndex="8"
                             Click="OnRestart" AutomationProperties.Name="End and restart Gannet" />
                     <Button x:Name="CloseButton" Content="Close" Style="{StaticResource SecondaryButton}"
-                            Margin="0,0,0,4" TabIndex="7" IsCancel="True" Click="OnClose"
+                            Margin="0,0,0,4" TabIndex="9" IsCancel="True" Click="OnClose"
                             AutomationProperties.Name="Close" />
                 </WrapPanel>
             </Grid>

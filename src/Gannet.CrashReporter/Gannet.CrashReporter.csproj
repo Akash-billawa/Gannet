@@ -16,6 +16,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Gannet.Shell.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="..\Gannet.Shell\app.ico" Link="app.ico" />
     <Resource Include="..\Gannet.Shell\app-light.ico" Link="app-light.ico" />
     <Resource Include="..\Gannet.Shell\gannet-logo.png" Link="gannet-logo.png" />

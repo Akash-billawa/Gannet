@@ -42,6 +42,28 @@ public sealed class CrashBreadcrumbBuffer
         lock (_gate) return _items.ToArray();
     }
 
+    // Rehydrates an entry that already has a timestamp (e.g. loaded from the
+    // journal) without stamping it as "now".
+    internal void AddExisting(CrashBreadcrumb crumb)
+    {
+        if (crumb is null || string.IsNullOrWhiteSpace(crumb.Message)) return;
+        var safeCategory = string.IsNullOrWhiteSpace(crumb.Category) ? "app" : crumb.Category.Trim();
+        var safeMessage = CrashRedactor.Redact(crumb.Message.Trim());
+        if (safeMessage.Length > 400) safeMessage = safeMessage[..400] + "...";
+        if (safeCategory.Length > 40) safeCategory = safeCategory[..40];
+
+        lock (_gate)
+        {
+            _items.Enqueue(new CrashBreadcrumb
+            {
+                At = crumb.At == default ? DateTimeOffset.UtcNow : crumb.At,
+                Category = safeCategory,
+                Message = safeMessage
+            });
+            while (_items.Count > _capacity) _items.Dequeue();
+        }
+    }
+
     public void Clear()
     {
         lock (_gate) _items.Clear();

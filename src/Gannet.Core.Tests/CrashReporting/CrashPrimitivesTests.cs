@@ -91,6 +91,25 @@ public sealed class CrashPrimitivesTests
     }
 
     [Fact]
+    public void AbnormalExitReportHasNoFakeErrorSectionOrTemplateHeading()
+    {
+        var report = CrashReportFactory.Create(CrashKinds.AbnormalExit, null, new CrashCaptureContext
+        {
+            StackUnavailableNote = "unavailable (previous process exited without writing a crash report)"
+        });
+
+        var markdown = CrashMarkdown.Render(report);
+
+        Assert.Null(report.Error);
+        Assert.DoesNotContain("## Error", markdown);
+        Assert.Contains("## Summary", markdown);
+        Assert.Contains("## Loaded modules", markdown);
+        Assert.DoesNotContain("## Other threads\r\n\r\nunavailable\r\n## Loaded modules", markdown);
+        Assert.DoesNotContain("## Other threads\n\nunavailable\n## Loaded modules", markdown);
+        Assert.Equal("Gannet closed unexpectedly", CrashKinds.Heading(CrashKinds.AbnormalExit));
+    }
+
+    [Fact]
     public void RedactsCredentialsAwsKeysGithubTokensAndPreservesOrdinaryWords()
     {
         var input =
@@ -162,6 +181,13 @@ public sealed class CrashPrimitivesTests
             var s3 = store.Begin("1.0.0", 1003, t0.AddSeconds(45));
             Assert.Equal(0, s3.StartupCrashes);
             Assert.Equal(s3.SessionId, store.Current?.SessionId);
+
+            // A session that reached its main window and was then killed is an
+            // abnormal exit, not a startup crash.
+            store.Begin("1.0.0", 1004, t0.AddSeconds(50));
+            store.MarkMainWindowLoaded(t0.AddSeconds(56));
+            var s5 = store.Begin("1.0.0", 1005, t0.AddSeconds(70));
+            Assert.Equal(0, s5.StartupCrashes);
         }
         finally
         {
@@ -203,6 +229,19 @@ public sealed class CrashPrimitivesTests
             reloaded.Clear();
             Assert.Equal(0, reloaded.Count);
             Assert.Empty(reloaded.LoadRecent());
+
+            // Reloading must not rewrite old action times to "now".
+            var fixedPath = Path.Combine(root, "breadcrumbs", "fixed.jsonl");
+            var fixedAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            File.WriteAllLines(fixedPath, new[]
+            {
+                $"{{\"at\":\"{fixedAt:O}\",\"category\":\"ui\",\"message\":\"open settings\"}}"
+            });
+            var fixedJournal = new CrashBreadcrumbJournal(fixedPath);
+            var fixedSnapshot = fixedJournal.Snapshot();
+            Assert.Single(fixedSnapshot);
+            Assert.Equal(fixedAt, fixedSnapshot[0].At);
+            Assert.Equal("open settings", fixedSnapshot[0].Message);
         }
         finally
         {

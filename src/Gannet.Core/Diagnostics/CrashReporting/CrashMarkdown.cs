@@ -43,12 +43,17 @@ public static class CrashMarkdown
         sb.AppendLine($"- Crash dump: {Value(report.DumpPath ?? "unavailable")}");
         sb.AppendLine();
 
-        sb.AppendLine("## Error");
-        sb.AppendLine();
-        sb.AppendLine($"- Exception type: {Value(report.Error?.Type)}");
-        sb.AppendLine($"- Message: {Value(report.Error?.Message)}");
-        sb.AppendLine($"- Causes: {Value(report.Error?.CauseChain)}");
-        sb.AppendLine();
+        // No exception object means no error block: do not print a placeholder
+        // "Abnormal exit" type that reads like a template.
+        if (report.Error is not null)
+        {
+            sb.AppendLine("## Error");
+            sb.AppendLine();
+            sb.AppendLine($"- Exception type: {Value(report.Error.Type)}");
+            sb.AppendLine($"- Message: {Value(report.Error.Message)}");
+            sb.AppendLine($"- Causes: {Value(report.Error.CauseChain)}");
+            sb.AppendLine();
+        }
 
         sb.AppendLine("## Stack trace");
         sb.AppendLine();
@@ -136,6 +141,7 @@ public static class CrashMarkdown
                 sb.AppendLine();
             }
         }
+        sb.AppendLine();
 
         sb.AppendLine("## Loaded modules");
         sb.AppendLine();

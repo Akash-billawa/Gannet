@@ -112,7 +112,9 @@ public sealed class CrashBreadcrumbJournal
 
         foreach (var item in recent)
         {
-            _buffer.Add(CrashRedactor.Redact(item.Category), item.Message);
+            // Preserve the original time; re-adding through Add would rewrite
+            // every old action as if it happened at this launch.
+            _buffer.AddExisting(item);
         }
     }
 

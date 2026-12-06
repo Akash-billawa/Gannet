@@ -45,6 +45,8 @@ public sealed class CrashReportingHost
     private Thread? _uiThread;
     private int _uiThreadId;
     private string? _sessionId;
+    private DateTimeOffset _sessionStartedUtc;
+    private CrashSessionState? _previousSession;
     private string _theme = "dark";
     private string _currentScreen = "unavailable";
     private string? _pendingAbnormalReportDir;
@@ -146,10 +148,16 @@ public sealed class CrashReportingHost
             var current = _sessionStore.Begin(_appVersion, processId, startedUtc, _startupWindow);
 
             _sessionId = current.SessionId;
+            _sessionStartedUtc = startedUtc;
+            _previousSession = previous;
             StartupCrashes = current.StartupCrashes;
             Interlocked.Exchange(ref _sessionBegun, 1);
 
-            if (wasAbnormal)
+            // Only an exit during startup is worth a window: once the main
+            // window has been up, an abrupt end is almost always a deliberate
+            // kill (Task Manager, a dev stop) and would be pure noise.
+            var wasStartupExit = wasAbnormal && previous?.MainWindowLoadedUtc is null;
+            if (wasStartupExit)
             {
                 var prevState = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 if (!string.IsNullOrWhiteSpace(previous?.SessionId))
@@ -167,13 +175,28 @@ public sealed class CrashReportingHost
                     ? endedUtc.ToString("O", CultureInfo.InvariantCulture)
                     : "unavailable";
 
+                // Only actions from before this launch belong to the session
+                // that ended; the entries added while starting up must not be
+                // presented as the last things the crashed session did.
+                List<CrashBreadcrumb>? previousTrail = null;
+                try
+                {
+                    var previousStart = previous?.StartedUtc ?? DateTimeOffset.MinValue;
+                    previousTrail = _journal?.Snapshot()
+                        .Where(b => b.At >= previousStart && b.At <= startedUtc)
+                        .ToList();
+                }
+                catch
+                {
+                }
+
                 var context = BuildCaptureContext(
-                    syntheticErrorType: "Abnormal exit",
-                    syntheticErrorMessage: "The previous session ended without a clean shutdown.",
                     stackUnavailableNote: "unavailable (previous process exited without writing a crash report)",
                     extraState: prevState,
+                    breadcrumbs: previousTrail,
                     includeRuntimeSnapshot: false);
                 var report = CrashReportFactory.Create(CrashKinds.AbnormalExit, null, context);
+                ApplyPreviousSessionMetadata(report, previous);
                 var dir = SaveReportWithOptionalDump(report, writeDump: false);
                 if (!string.IsNullOrWhiteSpace(dir))
                     _pendingAbnormalReportDir = dir;
@@ -245,6 +268,9 @@ public sealed class CrashReportingHost
                     {
                         Interlocked.Exchange(ref _mainWindowHandle, handle.ToInt64());
                         _currentScreen = "main window";
+                        // Startup is over: an abrupt end from here on is an
+                        // abnormal exit, not a repeated startup crash.
+                        _sessionStore?.MarkMainWindowLoaded(DateTimeOffset.UtcNow);
                     }
                 }
                 catch
@@ -313,27 +339,92 @@ public sealed class CrashReportingHost
 
         try
         {
-            string? targetDir = null;
-            if (!string.IsNullOrWhiteSpace(_pendingAbnormalReportDir) &&
-                _reportStore.IsPending(_pendingAbnormalReportDir))
+            var targetDir = ResolveReportToPresent();
+
+            // Anything else that is still pending is stale: it belongs to an
+            // older session (or its helper never opened). Archive it so it can
+            // never pop up at a later, unrelated launch.
+            foreach (var directory in _reportStore.EnumerateReportDirectories())
             {
-                targetDir = _pendingAbnormalReportDir;
-            }
-            else
-            {
-                var latestPendingJson = _reportStore.FindLatestPendingReportJson();
-                if (!string.IsNullOrWhiteSpace(latestPendingJson))
-                    targetDir = Path.GetDirectoryName(latestPendingJson);
+                if (!_reportStore.IsPending(directory)) continue;
+                if (targetDir is not null &&
+                    string.Equals(directory, targetDir, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                _reportStore.MarkPresented(directory);
             }
 
             if (!string.IsNullOrWhiteSpace(targetDir) && _reportStore.IsPending(targetDir))
             {
-                LaunchReporter(targetDir, includeProcessId: false);
+                // The report is opened by the process that is running now, so
+                // its restart button can end this instance before relaunching.
+                LaunchReporter(targetDir, includeProcessId: true);
             }
         }
         catch
         {
         }
+    }
+
+    /// <summary>
+    /// Chooses at most one report to open: the one for the session that just
+    /// ended. A pending report from an older session must not reopen later.
+    /// </summary>
+    private string? ResolveReportToPresent()
+    {
+        if (!string.IsNullOrWhiteSpace(_pendingAbnormalReportDir) &&
+            _reportStore!.IsPending(_pendingAbnormalReportDir))
+        {
+            return _pendingAbnormalReportDir;
+        }
+
+        if (_previousSession is not { } previous) return null;
+
+        string? newest = null;
+        var newestCreated = previous.StartedUtc;
+        foreach (var directory in _reportStore!.EnumerateReportDirectories())
+        {
+            if (!_reportStore.IsPending(directory)) continue;
+            var report = _reportStore.LoadFromDirectory(directory);
+            if (report is null) continue;
+            // Only a report created during the session that just ended may open.
+            if (report.CreatedUtc < previous.StartedUtc) continue;
+            if (newest is null || report.CreatedUtc > newestCreated)
+            {
+                newest = directory;
+                newestCreated = report.CreatedUtc;
+            }
+        }
+
+        return newest;
+    }
+
+    private static void ApplyPreviousSessionMetadata(CrashReport report, CrashSessionState? previous)
+    {
+        if (previous is null) return;
+
+        // The report describes the previous process, not the one that just
+        // started. Showing this process's uptime and PID made every unexpected
+        // exit look like a fresh template crash.
+        if (!string.IsNullOrWhiteSpace(previous.AppVersion) &&
+            !string.Equals(previous.AppVersion, "unavailable", StringComparison.OrdinalIgnoreCase))
+            report.Metadata.AppVersion = previous.AppVersion;
+        report.Metadata.Build = "unavailable";
+        report.Metadata.Commit = "unavailable";
+        report.Metadata.UptimeSeconds = 0;
+        if (previous.ProcessId > 0)
+            report.Metadata.ProcessId = previous.ProcessId;
+        // Details of the process that is running now would be misread as
+        // details of the session that ended.
+        report.State.Values.Remove("process threads");
+        report.State.Values.Remove("ui thread id");
+        report.State.Values.Remove("session id");
+        if (previous.StartedUtc != default)
+        {
+            report.Metadata.ProcessStartedUtc = previous.StartedUtc;
+            if ((previous.EndedUtc ?? previous.ReportWrittenUtc) is { } ended)
+                report.Metadata.UptimeSeconds = Math.Max(0, (ended - previous.StartedUtc).TotalSeconds);
+        }
+        report.Metadata.WorkingSetBytes = 0;
     }
 
     public void RunCrashTest(string kind, int freezeSeconds)
@@ -411,6 +502,11 @@ public sealed class CrashReportingHost
     {
         var now = Environment.TickCount64;
         Volatile.Write(ref _lastHeartbeatTick64, now);
+
+        // The UI pumped again. Allow a later, separate freeze to be reported
+        // instead of silently ignoring every stall after the first one.
+        if (Volatile.Read(ref _freezeReported) != 0)
+            Interlocked.Exchange(ref _freezeReported, 0);
 
         try
         {
@@ -776,6 +872,7 @@ public sealed class CrashReportingHost
         string? stackUnavailableNote = null,
         List<string>? sampledUiStack = null,
         Dictionary<string, string>? extraState = null,
+        List<CrashBreadcrumb>? breadcrumbs = null,
         bool includeRuntimeSnapshot = true)
     {
         var screen = Volatile.Read(ref _mainWindowHandle) != 0 ? "main window" : _currentScreen;
@@ -798,9 +895,19 @@ public sealed class CrashReportingHost
                 state[pair.Key] = pair.Value;
         }
 
-        List<CrashBreadcrumb>? breadcrumbs = null;
-        try { breadcrumbs = _journal?.Snapshot().ToList(); }
-        catch { }
+        List<CrashBreadcrumb>? trail = breadcrumbs;
+        if (trail is null)
+        {
+            try
+            {
+                trail = _journal?.Snapshot().ToList();
+                // Only this session's actions explain this session's failure;
+                // older launches' startup steps are noise in a crash report.
+                if (trail is not null && _sessionStartedUtc != default)
+                    trail = trail.Where(b => b.At >= _sessionStartedUtc).ToList();
+            }
+            catch { }
+        }
 
         return new CrashCaptureContext
         {
@@ -810,7 +917,7 @@ public sealed class CrashReportingHost
             StackUnavailableNote = stackUnavailableNote,
             SampledUiStack = sampledUiStack,
             UiThreadId = _uiThreadId,
-            Breadcrumbs = breadcrumbs,
+            Breadcrumbs = trail,
             RecentLogs = CrashLogReader.ReadRecent(_profileRoot, 100),
             OtherThreads = includeRuntimeSnapshot ? CrashRuntimeInfo.CollectThreads(_uiThreadId) : null,
             Modules = includeRuntimeSnapshot ? CrashRuntimeInfo.CollectModules() : null,
