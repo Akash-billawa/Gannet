@@ -374,6 +374,7 @@ public partial class App : Application
             grabberFtpServerLog = null;
         string? resumeGuardReport = null, resumeGuardDir = null, resumeGuardSource = null;
         string? smokeUrlHistoryFile = null;
+        string? mainShotReport = null, mainShotPath = null;
         for (var i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -629,6 +630,8 @@ public partial class App : Application
                 case "--smoke-resume-guard-report" when i + 1 < e.Args.Length: resumeGuardReport = e.Args[++i]; break;
                 case "--smoke-resume-guard-dir" when i + 1 < e.Args.Length: resumeGuardDir = e.Args[++i]; break;
                 case "--smoke-resume-guard-source" when i + 1 < e.Args.Length: resumeGuardSource = e.Args[++i]; break;
+                case "--smoke-main-shot-report" when i + 1 < e.Args.Length: mainShotReport = e.Args[++i]; break;
+                case "--smoke-main-shot" when i + 1 < e.Args.Length: mainShotPath = e.Args[++i]; break;
             }
         }
         string? crashTestKind = null;
@@ -1222,6 +1225,15 @@ public partial class App : Application
             {
                 if (MainWindow is MainWindow window)
                     await window.AutoSmokeLocalizationAsync(localizationReport!);
+            }));
+        }
+        if (mainShotReport is not null && mainShotPath is not null
+            && testModeRequested && Gannet.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                if (MainWindow is MainWindow window)
+                    await window.AutoSmokeMainShotAsync(mainShotReport!, mainShotPath!);
             }));
         }
         if (quotaRollReport is not null)

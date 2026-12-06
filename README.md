@@ -19,7 +19,12 @@ Gannet is a Windows download manager with browser integration, media downloading
 
 ## Screenshots
 
-The source repository does not bundle screenshots. Real screenshots captured on Windows will be added here.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png">
+  <img alt="Gannet main window with a large ISO downloading alongside paused, queued, and completed sample downloads" src="docs/assets/screenshots/main-light.png">
+</picture>
+
+<sub>Sample downloads shown. Host names use the reserved <code>.example</code> domain; no personal files or paths are depicted.</sub>
 
 ## Key benefits
 

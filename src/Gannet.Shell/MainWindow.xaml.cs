@@ -8413,6 +8413,209 @@ public partial class MainWindow : Window
         SmokeWrite(report, lines);
     }
 
+    // TEST-MODE-ONLY README screenshot hook. Inert unless --test-mode
+    // (isolated disposable profile) and ProfileRoot.TestModeEnabled both hold.
+    internal async Task AutoSmokeMainShotAsync(string report, string shot)
+    {
+        if (!Gannet.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            SmokeWrite(report, new[] { "SKIPPED=test-mode-required" });
+            return;
+        }
+
+        _refreshTimer.Stop();
+        _manager.Rows.Clear();
+        _categoryFilter = "All";
+        _statusFilter = "All";
+        _searchText = "";
+
+        var downloadsRoot = Gannet.Core.Engine.ProfileRoot.DownloadsRoot;
+        var now = DateTime.UtcNow;
+
+        DownloadRow MakeRow(string fileName, string host, string category) => new()
+        {
+            Url = $"https://{host}/{category.ToLowerInvariant()}/{fileName}",
+            TargetPath = Path.Combine(downloadsRoot, category, fileName),
+            Category = category
+        };
+
+        var runningRow = MakeRow("nebula-os-2026.1-desktop-amd64.iso", "mirrors.example.net", "Compressed");
+        runningRow.Connections = 8;
+        runningRow.NoteProgress(3_221_225_472, 8_589_934_592);
+        runningRow.State = DownloadState.Running;
+
+        var paused1 = MakeRow("aurora-falls-2160p-hdr.mkv", "media.example.org", "Video");
+        paused1.NoteProgress(2_445_554_378, 3_919_157_657);
+        paused1.ManualPause = true;
+        paused1.State = DownloadState.Paused;
+
+        var paused2 = MakeRow("wallpapers-4k-collection.7z", "assets.example.net", "Compressed");
+        paused2.NoteProgress(432_168_501, 1_033_895_936);
+        paused2.ManualPause = true;
+        paused2.State = DownloadState.Paused;
+
+        var paused3 = MakeRow("documentary-raw-footage.mov", "media.example.org", "Video");
+        paused3.NoteProgress(1_331_439_862, 13_314_398_618);
+        paused3.ManualPause = true;
+        paused3.State = DownloadState.Paused;
+
+        DownloadRow MakeCompleted(string fileName, string host, string category, long totalBytes, TimeSpan ago, double activeMs)
+        {
+            var row = MakeRow(fileName, host, category);
+            row.NoteProgress(totalBytes, totalBytes);
+            row.SetTerminated(DownloadState.Completed);
+            var completedUtc = now - ago;
+            row.RestoreTiming(completedUtc - TimeSpan.FromMilliseconds(activeMs), completedUtc, activeMs);
+            row.RefreshUi();
+            return row;
+        }
+
+        DownloadRow MakeQueued(string fileName, string host, string category, long totalBytes)
+        {
+            var row = MakeRow(fileName, host, category);
+            row.NoteProgress(0, totalBytes);
+            row.State = DownloadState.Queued;
+            return row;
+        }
+
+        var cancelled = MakeRow("podcast-season-03.zip", "audio.example.org", "Compressed");
+        cancelled.NoteProgress(0, 450_887_680);
+        cancelled.SetTerminated(DownloadState.Cancelled);
+
+        var rows = new[]
+        {
+            runningRow,
+            paused1,
+            paused2,
+            paused3,
+            MakeCompleted("midnight-sessions-flac.tar", "audio.example.org", "Music", 1_385_126_953, TimeSpan.FromMinutes(42.5), 48_000),
+            MakeCompleted("field-notes-2026.pdf", "docs.example.org", "Documents", 14_050_918, TimeSpan.FromHours(2.1), 1_400),
+            MakeCompleted("studio-toolkit-4.2.1.msi", "software.example.com", "Programs", 342_884_352, TimeSpan.FromHours(5.1), 18_500),
+            MakeCompleted("photo-library-export.zip", "files.example.com", "Compressed", 2_254_857_830, TimeSpan.FromHours(7.1), 95_000),
+            MakeQueued("open-source-fonts.zip", "files.example.com", "Compressed", 61_551_411),
+            MakeQueued("conference-talk-1080p.mp4", "media.example.org", "Video", 851_443_712),
+            MakeQueued("dataset-weather-2025.csv", "data.example.org", "Documents", 255_852_544),
+            cancelled,
+            MakeCompleted("linux-firmware-update.tar.gz", "mirrors.example.net", "Compressed", 288_358_400, TimeSpan.FromDays(1.1), 14_200),
+            MakeCompleted("brand-guidelines.pdf", "docs.example.org", "Documents", 9_332_326, TimeSpan.FromDays(2.1), 900)
+        };
+
+        foreach (var row in rows)
+        {
+            _manager.Rows.Add(row);
+        }
+
+        await Task.Delay(1200);
+        runningRow.NoteProgress(3_255_000_000, 8_589_934_592);
+        runningRow.RefreshUi();
+
+        RebuildTree();
+        Downloads.SelectedItem = runningRow;
+        var seededRunning = rows.Count(r => r.State == DownloadState.Running);
+        var seededQueued = rows.Count(r => r.State == DownloadState.Queued);
+        StatusLine.Text = Strings.Format("status-running-queued", seededRunning, seededQueued);
+
+        if (EngineStatusText is not null)
+        {
+            var emeraldBrush = ThemeManager.GetBrush("EmeraldBrush");
+            EngineStatusText.Text = "ONLINE";
+            EngineStatusText.Foreground = emeraldBrush;
+            if (EngineStatusDotOuter is not null) EngineStatusDotOuter.Fill = emeraldBrush;
+            if (EngineStatusDotInner is not null) EngineStatusDotInner.Fill = emeraldBrush;
+        }
+        if (BandwidthStateText is not null)
+        {
+            BandwidthStateText.Text = "ACTIVE";
+        }
+
+        WindowState = WindowState.Normal;
+        Width = 1280;
+        Height = 960;
+        Left = -20000;
+        Top = -20000;
+        UpdateLayout();
+        UpdateHeaderResponsiveLayout(ActualWidth > 0 ? ActualWidth : Width);
+
+        await Dispatcher.Yield(DispatcherPriority.Render);
+        await Task.Delay(150);
+        UpdateLayout();
+
+        var shotDir = Path.GetDirectoryName(shot);
+        if (!string.IsNullOrEmpty(shotDir)) Directory.CreateDirectory(shotDir);
+        CaptureDialog(this, shot);
+
+        var prodRoot = Gannet.Core.Engine.ProfileRoot.ProductionRoot;
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var userDownloads = string.IsNullOrWhiteSpace(userProfile)
+            ? string.Empty
+            : Path.Combine(userProfile, "Downloads");
+
+        static bool ContainsSensitivePath(string? text, string prodRoot, string userDownloads)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            if (!string.IsNullOrWhiteSpace(prodRoot)
+                && text.Contains(prodRoot, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrWhiteSpace(userDownloads)
+                && text.Contains(userDownloads, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return false;
+        }
+
+        var pathLeak = _manager.Rows.Any(r =>
+            ContainsSensitivePath(r.FileNameText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.HostText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.CategoryLabel, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.IdentityMetaText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.SavePathText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.FileTooltipText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.TimelineText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.TelemetryPrimaryText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.TelemetrySecondaryText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.StatusText, prodRoot, userDownloads) ||
+            ContainsSensitivePath(r.StateLabel, prodRoot, userDownloads));
+
+        var shotExists = File.Exists(shot);
+        var shotBytes = shotExists ? new FileInfo(shot).Length : 0L;
+        var runningCount = _manager.Rows.Count(r => r.State == DownloadState.Running);
+        var pausedCount = _manager.Rows.Count(r => r.State == DownloadState.Paused);
+        var completedCount = _manager.Rows.Count(r => r.State == DownloadState.Completed);
+        var queuedCount = _manager.Rows.Count(r => r.State == DownloadState.Queued);
+        var cancelledCount = _manager.Rows.Count(r => r.State == DownloadState.Cancelled);
+        var hosts = _manager.Rows.Select(r => r.HostText).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var passed = shotExists && shotBytes > 0
+            && _manager.Rows.Count == 14
+            && runningCount == 1
+            && pausedCount == 3
+            && completedCount == 6
+            && queuedCount == 3
+            && cancelledCount == 1
+            && !pathLeak;
+
+        var reportDir = Path.GetDirectoryName(report);
+        if (!string.IsNullOrEmpty(reportDir)) Directory.CreateDirectory(reportDir);
+        SmokeWrite(report, new[]
+        {
+            $"SHOT={shotExists}",
+            $"SHOT_BYTES={shotBytes}",
+            $"WIDTH={ActualWidth.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)}",
+            $"HEIGHT={ActualHeight.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)}",
+            $"ROWS={_manager.Rows.Count}",
+            $"RUNNING={runningCount}",
+            $"PAUSED={pausedCount}",
+            $"COMPLETED={completedCount}",
+            $"QUEUED={queuedCount}",
+            $"CANCELLED={cancelledCount}",
+            $"HOSTS={string.Join(",", hosts)}",
+            $"PATH_LEAK={(pathLeak ? "true" : "false")}",
+            $"RESULT={(passed ? "pass" : "error")}"
+        });
+
+        _bypassCloseToTray = true;
+        _bypassExitPrompt = true;
+        Close();
+    }
+
     // Walks up from the build output to the checkout that owns the sources.
     // The literal scan is a developer smoke, so a missing checkout is a clear
     // reported failure rather than a silent pass.
