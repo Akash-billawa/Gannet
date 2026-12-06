@@ -1599,6 +1599,8 @@
   "upd-ready-active-downloads": "Активно загрузок: {0}; они продолжат работу после перезапуска.",
   "upd-status-checking": "Проверка обновлений...",
   "upd-status-up-to-date": "Вы используете последнюю версию Gannet.",
+  "upd-status-newer-than-latest": "У вас установлена более новая версия, чем последняя опубликованная.",
+  "upd-error-code-suffix": " (Код ошибки: {0})",
   "upd-status-available": "Доступно криптографически подписанное обновление.",
   "upd-status-snoozed": "Обновления отложены до {0}.",
   "upd-status-snoozed-version": "Обновления до {0} отложены до {1}.",

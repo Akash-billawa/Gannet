@@ -572,6 +572,65 @@ public class UxScreensAndA11yTests
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
+    // 6e
+    [Fact]
+    public void UpdateDialog_StaTest_DowngradeBlocked_ShowsNewerVersionStatusWithoutTryAgain()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var updates = new FakeUpdates(store)
+            {
+                CheckResult = new UpdateCheckResult(
+                    UpdateCheckOutcome.Failed, null, "ERR_UPDATE_DOWNGRADE_BLOCKED",
+                    "This update is older than the installed version.")
+            };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 2), new Uri("https://updates.gannet.app/manifest.json"), root);
+                await dialog.CheckNowAsync();
+
+                Assert.Contains("newer version", dialog.Status, StringComparison.OrdinalIgnoreCase);
+                Assert.Equal(Visibility.Collapsed, dialog.TryAgainButton.Visibility);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    // 6f
+    [Fact]
+    public void UpdateDialog_StaTest_ServerUnavailable_ShowsUserMessageWithErrorCode()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var updates = new FakeUpdates(store)
+            {
+                CheckResult = new UpdateCheckResult(
+                    UpdateCheckOutcome.Failed, null, "ERR_SERVER_UNAVAILABLE",
+                    "The update service is unavailable.")
+            };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+                await dialog.CheckNowAsync();
+
+                Assert.Contains("update service is unavailable", dialog.Status, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("ERR_SERVER_UNAVAILABLE", dialog.Status);
+                Assert.Equal(Visibility.Visible, dialog.TryAgainButton.Visibility);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
     // 7
     [Fact]
     public void CompletionSafetyGuard_FlagsExecutableExtensions_AllowsSafeDocuments_AndOpenFolderIsDefault()

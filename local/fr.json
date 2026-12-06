@@ -1599,6 +1599,8 @@
   "upd-ready-active-downloads": "{0} téléchargement(s) sont actifs et reprendront après le redémarrage.",
   "upd-status-checking": "Recherche de mises à jour...",
   "upd-status-up-to-date": "Vous utilisez la dernière version de Gannet.",
+  "upd-status-newer-than-latest": "Vous utilisez une version plus récente que la dernière version publiée.",
+  "upd-error-code-suffix": " (Code d'erreur : {0})",
   "upd-status-available": "Une mise à jour signée cryptographiquement est disponible.",
   "upd-status-snoozed": "Les mises à jour sont reportées jusqu'au {0}.",
   "upd-status-snoozed-version": "Les mises à jour vers {0} sont reportées jusqu'au {1}.",

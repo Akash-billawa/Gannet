@@ -169,8 +169,10 @@ public sealed partial class UpdateDialog : Window
                 default:
                     var presentation = Services.ShellErrorPresenter.Present(
                         errorCode: result.ErrorCode, localization: _localization);
-                    SetStatus(presentation.Message);
-                    TryAgainButton.Visibility = Visibility.Visible;
+                    SetStatus(StatusForFailure(result.ErrorCode, result.UserMessage));
+                    TryAgainButton.Visibility = string.Equals(result.ErrorCode, "ERR_UPDATE_DOWNGRADE_BLOCKED", StringComparison.Ordinal)
+                        ? Visibility.Collapsed
+                        : Visibility.Visible;
                     OpenReleaseButton.Visibility = Visibility.Visible;
                     var checkDetail = $"{result.ErrorCode ?? Strings.GetOr("upd-error-unknown-code", "unknown")} {result.UserMessage ?? presentation.Message}".Trim();
                     Log(FormatLocalized("upd-log-check-failed", "Update check failed: {0}", checkDetail));
@@ -279,7 +281,7 @@ public sealed partial class UpdateDialog : Window
         {
             if (result.Verification is not null) ShowVerification(result.Verification);
             Progress.IsIndeterminate = false;
-            SetStatus(PlainError(result.ErrorCode, result.Reason));
+            SetStatus(StatusForFailure(result.ErrorCode, result.Reason));
             DownloadButton.IsEnabled = true;
             TryAgainButton.Visibility = Visibility.Visible;
             OpenReleaseButton.Visibility = Visibility.Visible;
@@ -377,6 +379,15 @@ public sealed partial class UpdateDialog : Window
     {
         StatusText.Text = message;
         StatusText.Visibility = Visibility.Visible;
+    }
+
+    private string StatusForFailure(string? errorCode, string? userMessage)
+    {
+        if (string.Equals(errorCode, "ERR_UPDATE_DOWNGRADE_BLOCKED", StringComparison.Ordinal))
+            return Strings.GetOr("upd-status-newer-than-latest", "You're using a newer version than the latest published release.");
+        if (!string.IsNullOrWhiteSpace(userMessage))
+            return userMessage.Trim() + FormatLocalized("upd-error-code-suffix", " (Error code: {0})", errorCode ?? "unknown");
+        return Services.ShellErrorPresenter.Present(errorCode: errorCode, localization: _localization).Message;
     }
 
     private string GetPartPath(string version)
