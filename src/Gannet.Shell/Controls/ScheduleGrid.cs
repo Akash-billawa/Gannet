@@ -253,12 +253,22 @@ public sealed class ScheduleGrid : Canvas
         InvalidateVisual();
     }
 
+    private static DependencyObject? GetParentSafe(DependencyObject dep)
+    {
+        if (dep is ContentElement contentElement)
+            return ContentOperations.GetParent(contentElement)
+                ?? LogicalTreeHelper.GetParent(contentElement);
+        if (dep is Visual visual)
+            return VisualTreeHelper.GetParent(visual) ?? LogicalTreeHelper.GetParent(visual);
+        return LogicalTreeHelper.GetParent(dep);
+    }
+
     private bool HitTestBlock(DependencyObject? source)
     {
         while (source is not null and not ScheduleGrid)
         {
             if (source is UIElement element && Children.Contains(element)) return true;
-            source = VisualTreeHelper.GetParent(source);
+            source = GetParentSafe(source);
         }
         return false;
     }

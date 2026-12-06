@@ -12041,6 +12041,7 @@ public partial class MainWindow : Window
 
     private static IEnumerable<T> EnumerateVisualDescendants<T>(DependencyObject root) where T : DependencyObject
     {
+        if (root is not System.Windows.Media.Visual) yield break;
         var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)
         {
@@ -12050,12 +12051,23 @@ public partial class MainWindow : Window
         }
     }
 
+    private static DependencyObject? GetParentSafe(DependencyObject dep)
+    {
+        if (dep is System.Windows.ContentElement contentElement)
+            return System.Windows.ContentOperations.GetParent(contentElement)
+                ?? System.Windows.LogicalTreeHelper.GetParent(contentElement);
+        if (dep is System.Windows.Media.Visual visual)
+            return (DependencyObject?)System.Windows.Media.VisualTreeHelper.GetParent(visual)
+                ?? System.Windows.LogicalTreeHelper.GetParent(visual);
+        return System.Windows.LogicalTreeHelper.GetParent(dep);
+    }
+
     private static ListViewItem? HitListItem(DependencyObject? source)
     {
         var dep = source;
         while (dep is not null && dep is not ListViewItem)
         {
-            dep = System.Windows.Media.VisualTreeHelper.GetParent(dep);
+            dep = GetParentSafe(dep);
         }
         return dep as ListViewItem;
     }
@@ -12065,7 +12077,7 @@ public partial class MainWindow : Window
         var dep = source;
         while (dep is not null && dep is not T)
         {
-            dep = System.Windows.Media.VisualTreeHelper.GetParent(dep);
+            dep = GetParentSafe(dep);
         }
         return dep as T;
     }

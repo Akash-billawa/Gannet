@@ -657,4 +657,68 @@ public class UxScreensAndA11yTests
         Assert.True(scanned > 100, $"only scanned {scanned} labels");
         Assert.Empty(violations);
     }
+
+    private static T? InvokeFindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        var openMethod = typeof(MainWindow).GetMethod(
+            "FindAncestor",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(openMethod);
+        var closedMethod = openMethod!.MakeGenericMethod(typeof(T));
+        return (T?)closedMethod.Invoke(null, new object?[] { source });
+    }
+
+    private static ListViewItem? InvokeHitListItem(DependencyObject? source)
+    {
+        var method = typeof(MainWindow).GetMethod(
+            "HitListItem",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(method);
+        return (ListViewItem?)method!.Invoke(null, new object?[] { source });
+    }
+
+    [Fact]
+    public void FindAncestor_RunTextInsideButton_FindsButtonWithoutThrowing()
+    {
+        RunSta(() =>
+        {
+            var button = new System.Windows.Controls.Button();
+            var text = new System.Windows.Controls.TextBlock();
+            var run = new System.Windows.Documents.Run("hello");
+            text.Inlines.Add(run);
+            button.Content = text;
+
+            var result = InvokeFindAncestor<System.Windows.Controls.Button>(run);
+            Assert.Same(button, result);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public void HitListItem_RunTextInsideListViewItem_FindsListViewItemWithoutThrowing()
+    {
+        RunSta(() =>
+        {
+            var item = new ListViewItem();
+            var text = new System.Windows.Controls.TextBlock();
+            var run = new System.Windows.Documents.Run("row text");
+            text.Inlines.Add(run);
+            item.Content = text;
+
+            var result = InvokeHitListItem(run);
+            Assert.Same(item, result);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public void FindAncestor_NullSource_ReturnsNullWithoutThrowing()
+    {
+        RunSta(() =>
+        {
+            var result = InvokeFindAncestor<System.Windows.Controls.Button>(null);
+            Assert.Null(result);
+            return Task.CompletedTask;
+        });
+    }
 }
