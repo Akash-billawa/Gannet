@@ -402,45 +402,55 @@ public sealed class DownloadManager
             handler.ConnectCallback = async (context, cancellationToken) =>
             {
                 var targetEndPoint = context.DnsEndPoint;
-                var socket = new Socket(effectiveBindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-                try
+                IReadOnlyList<IPAddress> candidates;
+                if (IPAddress.TryParse(targetEndPoint.Host, out var literalIp))
                 {
-                    socket.NoDelay = true;
-                    socket.Bind(new IPEndPoint(effectiveBindAddress, 0));
-                    if (IPAddress.TryParse(targetEndPoint.Host, out var literalIp))
-                    {
-                        await socket.ConnectAsync(new IPEndPoint(literalIp, targetEndPoint.Port), cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        var addresses = await Dns.GetHostAddressesAsync(targetEndPoint.Host, cancellationToken)
-                            .ConfigureAwait(false);
-                        var matchingFamily = Array.Find(addresses,
-                            a => a.AddressFamily == effectiveBindAddress.AddressFamily);
-                        if (matchingFamily is not null)
-                        {
-                            await socket.ConnectAsync(new IPEndPoint(matchingFamily, targetEndPoint.Port), cancellationToken)
-                                .ConfigureAwait(false);
-                        }
-                        else if (addresses.Length > 0)
-                        {
-                            await socket.ConnectAsync(new IPEndPoint(addresses[0], targetEndPoint.Port), cancellationToken)
-                                .ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            await socket.ConnectAsync(targetEndPoint, cancellationToken)
-                                .ConfigureAwait(false);
-                        }
-                    }
-                    return new NetworkStream(socket, ownsSocket: true);
+                    candidates = new[] { literalIp };
                 }
-                catch
+                else
                 {
-                    socket.Dispose();
-                    throw;
+                    var addresses = await Dns.GetHostAddressesAsync(targetEndPoint.Host, cancellationToken)
+                        .ConfigureAwait(false);
+                    var matchingFamily = Array.FindAll(addresses,
+                        a => a.AddressFamily == effectiveBindAddress.AddressFamily);
+                    candidates = matchingFamily.Length > 0 ? matchingFamily : addresses;
                 }
+
+                if (candidates.Count == 0)
+                {
+                    var socket = new Socket(effectiveBindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                    try
+                    {
+                        socket.NoDelay = true;
+                        socket.Bind(new IPEndPoint(effectiveBindAddress, 0));
+                        await socket.ConnectAsync(targetEndPoint, cancellationToken)
+                            .ConfigureAwait(false);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                }
+
+                return await TlsPolicyFactory.ConnectFirstSuccessAsync(candidates, async (address, token) =>
+                {
+                    var socket = new Socket(effectiveBindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                    try
+                    {
+                        socket.NoDelay = true;
+                        socket.Bind(new IPEndPoint(effectiveBindAddress, 0));
+                        await socket.ConnectAsync(new IPEndPoint(address, targetEndPoint.Port), token)
+                            .ConfigureAwait(false);
+                        return (Stream)new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                }, cancellationToken).ConfigureAwait(false);
             };
         }
         if (useSystemProxy)
@@ -470,6 +480,11 @@ public sealed class DownloadManager
         {
             handler.UseProxy = false;
             handler.Proxy = null;
+            if (effectiveBindAddress is null)
+            {
+                handler.ConnectCallback = TlsPolicyFactory.CreateValidatedConnectCallback(
+                    new UrlGuard(), new UrlValidationContext(UrlSourceKind.UserTypedDirect));
+            }
         }
         if (!string.IsNullOrWhiteSpace(authUser))
         {

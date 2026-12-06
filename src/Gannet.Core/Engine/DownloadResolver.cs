@@ -584,6 +584,7 @@ public sealed class DownloadResolver
             return new HeadResult(ProbeOutcome.Failed, uri, chain.ToArray(), null, null, -1, false,
                 "Too many redirects (possible redirect loop).");
         chain.Add(uri.ToString());
+        bool headAuthChallenge = false;
         try
         {
             // HEAD first; many servers answer it and never start the body.
@@ -601,10 +602,8 @@ public sealed class DownloadResolver
                 return await ProbeCoreAsync(client, target, redirectsLeft - 1, chain, callerCt, timeoutCt).ConfigureAwait(false);
             }
             if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                return new HeadResult(ProbeOutcome.AuthenticationRequired, uri, chain.ToArray(),
-                    headResponse.Content.Headers.ContentType?.ToString(), null, -1, false, null,
-                    IsChallengeResponse(headResponse));
-            if (headResponse.IsSuccessStatusCode)
+                headAuthChallenge = IsChallengeResponse(headResponse);
+            else if (headResponse.IsSuccessStatusCode)
                 return ResultFrom(headResponse, chain, uri);
         }
         catch (OperationCanceledException) when (callerCt.IsCancellationRequested)
@@ -635,7 +634,7 @@ public sealed class DownloadResolver
             if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 return new HeadResult(ProbeOutcome.AuthenticationRequired, uri, chain.ToArray(),
                     rangeResponse.Content.Headers.ContentType?.ToString(), null, -1, false, null,
-                    IsChallengeResponse(rangeResponse));
+                    headAuthChallenge || IsChallengeResponse(rangeResponse));
             if (!rangeResponse.IsSuccessStatusCode)
                 return new HeadResult(ProbeOutcome.Failed, uri, chain.ToArray(), null, null, -1, false,
                     $"HTTP {(int)status}");

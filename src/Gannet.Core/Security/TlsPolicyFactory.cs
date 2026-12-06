@@ -45,6 +45,10 @@ public static class TlsPolicyFactory
         return handler;
     }
 
+    public static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> CreateValidatedConnectCallback(
+        UrlGuard urlGuard, UrlValidationContext context)
+        => (connectContext, ct) => ConnectAsync(connectContext, ct, urlGuard, context);
+
     private static async ValueTask<Stream> ConnectAsync(
         SocketsHttpConnectionContext connectContext,
         CancellationToken ct,

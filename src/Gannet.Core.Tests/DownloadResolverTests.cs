@@ -635,6 +635,69 @@ public sealed class DownloadResolverTests
         Assert.Equal("The probe timed out.", result.Diagnostic);
     }
 
+    [Fact]
+    public async Task HeadForbidden_RangeSucceeds_ResolvesDirect()
+    {
+        using var handler = new StubHandler(HttpStatusCode.Forbidden, HttpStatusCode.PartialContent);
+        using var client = new HttpClient(handler);
+        var result = await DownloadResolver.ResolveAsync(client, new Uri("https://example.com/file.exe"));
+
+        Assert.Equal(DownloadResolutionKind.Direct, result.Kind);
+        Assert.Equal(12345, result.ContentLength);
+    }
+
+    [Fact]
+    public async Task HeadAndRangeForbidden_ResolvesAuthenticationRequired()
+    {
+        using var handler = new StubHandler(HttpStatusCode.Forbidden, HttpStatusCode.Forbidden);
+        using var client = new HttpClient(handler);
+        var result = await DownloadResolver.ResolveAsync(client, new Uri("https://example.com/file.exe"));
+
+        Assert.Equal(DownloadResolutionKind.AuthenticationRequired, result.Kind);
+    }
+
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        private readonly HttpStatusCode _headStatus;
+        private readonly HttpStatusCode _rangeStatus;
+
+        public StubHandler(HttpStatusCode headStatus, HttpStatusCode rangeStatus)
+        {
+            _headStatus = headStatus;
+            _rangeStatus = rangeStatus;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Head)
+            {
+                var headResp = new HttpResponseMessage(_headStatus)
+                {
+                    Content = new ByteArrayContent(Array.Empty<byte>())
+                };
+                if ((int)_headStatus >= 200 && (int)_headStatus < 300)
+                {
+                    headResp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                }
+                return Task.FromResult(headResp);
+            }
+
+            if (request.Method == HttpMethod.Get && _rangeStatus == HttpStatusCode.PartialContent)
+            {
+                var rangeResp = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(new byte[] { 0 })
+                };
+                rangeResp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                rangeResp.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 0, 12345);
+                return Task.FromResult(rangeResp);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(_rangeStatus));
+        }
+    }
+
     private sealed class DelegateHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
