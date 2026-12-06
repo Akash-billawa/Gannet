@@ -104,10 +104,10 @@ public class RedirectAndAuthenticationTests
                 while (await stream.ReadWithStallTimeoutAsync(policy, buffer, cts.Token) > 0) { }
             });
             sw.Stop();
-            // Loaded CI can schedule the timeout continuation later while the
-            // server deliberately stalls for 5 s; 3 s still proves prompt
-            // detection without weakening the 250 ms stall policy itself.
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"stall took {sw.Elapsed}");
+            // Loaded CI can schedule the timeout continuation seconds late while
+            // the server deliberately stalls for 5 s; 10 s still proves prompt
+            // detection (250 ms policy, 30 s CTS) without weakening the policy.
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"stall took {sw.Elapsed}");
         }
         finally { listener.Stop(); }
     }

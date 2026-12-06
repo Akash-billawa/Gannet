@@ -55,13 +55,14 @@ $tools = @(
     LicenseFile = 'yt-dlp-LICENSE.txt'
     LicenseUrl  = 'https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.10.26/LICENSE'
   },
+  # Immutable autobuild tag only - never /latest/ (rolling builds break the SHA pin daily).
   @{
     Name        = 'ffmpeg.exe'
-    Version     = 'N-127989-gc6f044e604-20261023 (BtbN FFmpeg-Builds master GPL)'
-    Url         = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
+    Version     = 'N-128227-g4811625b5f-20261031 (BtbN FFmpeg-Builds master GPL)'
+    Url         = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-N-128227-g4811625b5f-win64-gpl.zip'
     Archive     = $true
-    InnerPath   = 'ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe'
-    Sha256      = '755BE569577CD9A5A712020FE6F895965712BE494635F03C32FBC419B533D915'
+    InnerPath   = 'ffmpeg-N-128227-g4811625b5f-win64-gpl/bin/ffmpeg.exe'
+    Sha256      = '63F7CAD2DA68519366EEE578EE2BCEBB09B2BDE58B06A410EF4BBF4FC00E2D2C'
     LicenseFile = 'ffmpeg-GPL-3.0.txt'
     LicenseUrl  = 'https://www.gnu.org/licenses/gpl-3.0.txt'
   }

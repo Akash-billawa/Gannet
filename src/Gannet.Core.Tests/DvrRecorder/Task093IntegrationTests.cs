@@ -280,7 +280,11 @@ public sealed class Task093IntegrationTests : IDisposable
     [SkippableFact] public void Dvr_NoInfiniteDvrClaim()
     {
         var spec = ReadRepoFile("docs", "specs", "TASK-0.93-SPEC.md");
-        var actual = Convert.ToHexString(SHA256.HashData(ReadRepoBytes("docs", "specs", "TASK-0.93-SPEC.md")));
+        // Normalize CRLF -> LF so Windows autocrlf checkouts match the frozen LF hash.
+        var specBytes = ReadRepoBytes("docs", "specs", "TASK-0.93-SPEC.md");
+        var normalized = System.Text.Encoding.UTF8.GetBytes(
+            System.Text.Encoding.UTF8.GetString(specBytes).Replace("\r\n", "\n"));
+        var actual = Convert.ToHexString(SHA256.HashData(normalized));
         var freeze = ReadRepoFile("docs", "evidence", "TASK-0.93", "spec-freeze.txt");
         var matches = System.Text.RegularExpressions.Regex.Matches(freeze,
             @"SHA256:\s*([0-9A-F]{64})");
