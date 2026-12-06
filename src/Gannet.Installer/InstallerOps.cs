@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
+using Gannet.Core.Diagnostics.CrashReporting;
 using Gannet.Core.Networking;
 using Gannet.Core.Updates;
 
@@ -235,6 +236,7 @@ namespace Gannet.Installer
             IProgress<InstallerProgress>? engineProgress = progress is null
                 ? null
                 : new MappedProgress(progress, 8, 100);
+            MarkSessionCleanIfRunning(InstallRoot, DataRoot, log);
             var result = engine.InstallAsync(new InstallTransactionConfig(
                 InstallRoot, DataRoot, payloadRoot, installed, target, hashes,
                 RequireAuthenticode: false), System.Threading.CancellationToken.None, engineProgress).GetAwaiter().GetResult();
@@ -282,6 +284,7 @@ namespace Gannet.Installer
             else
             {
                 log.Add("stopping running app for file refresh");
+                MarkSessionCleanIfRunning(installRoot, dataRoot, log);
                 StopProcesses("Gannet.Shell", installRoot);
                 StopProcesses("Gannet.CrashReporter", installRoot);
                 StopProcesses("Gannet.Host", installRoot);
@@ -402,6 +405,7 @@ namespace Gannet.Installer
             Report(progress, InstallerStage.Uninstalling, 0, "Preparing to uninstall");
             Report(progress, InstallerStage.StoppingApps, 10, "Stopping app components");
             log.Add("stopping app components");
+            MarkSessionCleanIfRunning(InstallRoot, DataRoot, log);
             StopProcesses("Gannet.Shell", InstallRoot);
             StopProcesses("Gannet.CrashReporter", InstallRoot);
             StopProcesses("Gannet.Host", InstallRoot);
@@ -552,6 +556,51 @@ namespace Gannet.Installer
         static void Check(List<string> log, bool pass, string what)
         {
             log.Add((pass ? "PASS " : "FAIL ") + what);
+        }
+
+        internal static bool TryMarkPreviousSessionClean(string dataRoot, List<string> log)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(dataRoot)) return false;
+                var store = new CrashSessionStore(Path.Combine(dataRoot, "crash"));
+                var previous = store.ReadPrevious();
+                if (previous is null) return false;
+                store.MarkCleanExit(DateTimeOffset.UtcNow);
+                log?.Add("previous session marked clean for installer shutdown");
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static bool IsShellRunningUnder(string installRoot)
+        {
+            try
+            {
+                var rootPrefix = string.IsNullOrEmpty(installRoot)
+                    ? null
+                    : Path.GetFullPath(installRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                foreach (var p in Process.GetProcessesByName("Gannet.Shell"))
+                {
+                    try
+                    {
+                        var modPath = p.MainModule?.FileName;
+                        if (string.IsNullOrEmpty(modPath)) continue;
+                        if (rootPrefix is null || Path.GetFullPath(modPath).StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static void MarkSessionCleanIfRunning(string installRoot, string dataRoot, List<string> log)
+        {
+            if (IsShellRunningUnder(installRoot))
+                TryMarkPreviousSessionClean(dataRoot, log);
         }
 
         static void StopProcesses(string name, string installRoot = null)

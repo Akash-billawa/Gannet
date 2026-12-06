@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Gannet.Core.BrowserBridge;
+using Gannet.Core.Diagnostics.CrashReporting;
 using Gannet.Core.Networking;
 
 namespace Gannet.Installer.Tests
@@ -178,6 +179,31 @@ namespace Gannet.Installer.Tests
             Assert.Contains("exit /b 0", cmd, StringComparison.Ordinal);
             Assert.Contains("ping -n 3", cmd, StringComparison.Ordinal);
             Assert.True(cmd.IndexOf("ping -n 2", StringComparison.Ordinal) < cmd.IndexOf("rd /s /q", StringComparison.Ordinal), "delay must precede rd inside the loop");
+        }
+
+        [Fact]
+        public void TryMarkPreviousSessionClean_MarksAbnormalSessionClean()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "gannet-crash-session-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var sessionDir = Path.Combine(root, "crash");
+                var store = new CrashSessionStore(sessionDir);
+                store.Begin("1.0.1", 1234, DateTimeOffset.UtcNow);
+
+                Assert.True(CrashSessionStore.IsAbnormalExit(store.ReadPrevious()));
+
+                Assert.True(InstallerOps.TryMarkPreviousSessionClean(root, new List<string>()));
+
+                var after = new CrashSessionStore(sessionDir).ReadPrevious();
+                Assert.NotNull(after);
+                Assert.True(after.CleanExit);
+                Assert.False(CrashSessionStore.IsAbnormalExit(after));
+            }
+            finally
+            {
+                try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+            }
         }
     }
 }
