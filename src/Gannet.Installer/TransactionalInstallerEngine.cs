@@ -44,6 +44,7 @@ public sealed class TransactionalInstallerEngine
         CancellationToken ct = default, IProgress<InstallerProgress>? progress = null)
     {
         var installDir = Path.GetFullPath(config.InstallDir);
+        EnsureCurrentDirectoryOutsideInstallRoot(installDir);
         var stateRoot = Path.GetFullPath(config.StateRootDir);
         var payloadSource = Path.GetFullPath(config.PayloadSourceDir);
         var staging = installDir + ".staging." + Guid.NewGuid().ToString("N");
@@ -264,5 +265,18 @@ public sealed class TransactionalInstallerEngine
             else if (File.Exists(path)) File.Delete(path);
         }
         catch { }
+    }
+
+    private static void EnsureCurrentDirectoryOutsideInstallRoot(string installDir)
+    {
+        try
+        {
+            var cwd = Path.GetFullPath(Directory.GetCurrentDirectory());
+            var root = installDir.TrimEnd(Path.DirectorySeparatorChar);
+            if (cwd.Equals(root, StringComparison.OrdinalIgnoreCase)
+                || cwd.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                Directory.SetCurrentDirectory(Path.GetTempPath());
+        }
+        catch { /* best effort; the launcher/App startup layers also set this */ }
     }
 }

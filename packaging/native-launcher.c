@@ -550,6 +550,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nShow
     parse_args();
     static wchar_t temp[CAP], dir[CAP], zip[CAP], self[CAP];
     GetTempPathW(CAP, temp);
+    SetCurrentDirectoryW(temp); /* never hold a CWD inside the install root during the swap */
     setw(dir, temp); addw(dir, L"gannet-payload-", CAP);
     DWORD pid = GetCurrentProcessId();
     wchar_t digits[16];

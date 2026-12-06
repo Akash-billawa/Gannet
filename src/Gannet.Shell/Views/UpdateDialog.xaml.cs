@@ -117,6 +117,10 @@ public sealed partial class UpdateDialog : Window
     public async Task CheckNowAsync(CancellationToken ct = default)
     {
         CheckBusyText.Visibility = Visibility.Visible;
+        AvailablePanel.Visibility = Visibility.Collapsed;
+        ReleaseNotesPanel.Visibility = Visibility.Collapsed;
+        DownloadButton.Visibility = Visibility.Collapsed;
+        LaterButton.Visibility = Visibility.Collapsed;
         TryAgainButton.Visibility = Visibility.Collapsed;
         OpenReleaseButton.Visibility = Visibility.Collapsed;
         InstallButton.Visibility = Visibility.Collapsed;
@@ -133,9 +137,11 @@ public sealed partial class UpdateDialog : Window
                 isManualCheck: true, ct).ConfigureAwait(true);
             _manifest = result.Outcome == UpdateCheckOutcome.UpdateAvailable ? result.Manifest : null;
             AvailablePanel.Visibility = _manifest is null ? Visibility.Collapsed : Visibility.Visible;
-            ReleaseNotesBox.Visibility = _manifest is null ? Visibility.Collapsed : Visibility.Visible;
+            ReleaseNotesPanel.Visibility = _manifest is null ? Visibility.Collapsed : Visibility.Visible;
             DownloadButton.IsEnabled = _manifest is not null;
             SnoozeButton.IsEnabled = _manifest is not null;
+            DownloadButton.Visibility = _manifest is null ? Visibility.Collapsed : Visibility.Visible;
+            LaterButton.Visibility = _manifest is null ? Visibility.Collapsed : Visibility.Visible;
 
             switch (result.Outcome)
             {
@@ -216,8 +222,15 @@ public sealed partial class UpdateDialog : Window
         VerificationPanel.Visibility = Visibility.Collapsed;
         ReadyPanel.Visibility = Visibility.Collapsed;
         DownloadPanel.Visibility = Visibility.Visible;
+        AvailablePanel.Visibility = Visibility.Collapsed;
+        ReleaseNotesPanel.Visibility = Visibility.Collapsed;
+        DownloadButton.Visibility = Visibility.Collapsed;
+        LaterButton.Visibility = Visibility.Collapsed;
+        BodyScroll.ScrollToEnd();
         ResumeButton.Visibility = Visibility.Collapsed;
         PauseButton.Visibility = Visibility.Visible;
+        CancelDownloadButton.Visibility = Visibility.Visible;
+        SpeedSeparator.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
         Progress.Value = 0;
         SetStatus(Strings.GetOr("upd-status-downloading", "Downloading update..."));
@@ -261,6 +274,10 @@ public sealed partial class UpdateDialog : Window
             Progress.IsIndeterminate = false;
             SetStatus(PlainError(null, ex.Message));
             DownloadButton.IsEnabled = true;
+            AvailablePanel.Visibility = Visibility.Visible;
+            ReleaseNotesPanel.Visibility = Visibility.Visible;
+            DownloadButton.Visibility = Visibility.Visible;
+            LaterButton.Visibility = Visibility.Visible;
             TryAgainButton.Visibility = Visibility.Visible;
             OpenReleaseButton.Visibility = Visibility.Visible;
             Log(FormatLocalized("upd-log-download-failed", "Download failed: {0}", ex.Message));
@@ -283,6 +300,13 @@ public sealed partial class UpdateDialog : Window
             ResumeButton.Visibility = Visibility.Collapsed;
             ShowVerification(result.Verification);
             ShowReady();
+            LaterButton.Visibility = Visibility.Visible;
+            BodyScroll.ScrollToEnd();
+            CancelDownloadButton.Visibility = Visibility.Collapsed;
+            SpeedText.Text = string.Empty;
+            TimeLeftText.Text = string.Empty;
+            SpeedSeparator.Visibility = Visibility.Collapsed;
+            OpenReleaseButton.Visibility = Visibility.Collapsed;
             InstallButton.Visibility = Visibility.Visible;
             SetStatus(Strings.GetOr("upd-status-installed-verified", "The update was verified. Review it, then install when you are ready."));
             Log(Strings.GetOr("upd-log-download-verified", "Download verified and ready to install."));
@@ -293,6 +317,10 @@ public sealed partial class UpdateDialog : Window
             Progress.IsIndeterminate = false;
             SetStatus(StatusForFailure(result.ErrorCode, result.Reason));
             DownloadButton.IsEnabled = true;
+            AvailablePanel.Visibility = Visibility.Visible;
+            ReleaseNotesPanel.Visibility = Visibility.Visible;
+            DownloadButton.Visibility = Visibility.Visible;
+            LaterButton.Visibility = Visibility.Visible;
             TryAgainButton.Visibility = Visibility.Visible;
             OpenReleaseButton.Visibility = Visibility.Visible;
             Log(FormatLocalized("upd-log-download-failed", "Download failed: {0}", $"{result.ErrorCode} {result.Reason}".Trim()));
@@ -417,6 +445,10 @@ public sealed partial class UpdateDialog : Window
     private void ApplyCancelledAndDiscardedUi()
     {
         DownloadPanel.Visibility = Visibility.Collapsed;
+        AvailablePanel.Visibility = Visibility.Visible;
+        ReleaseNotesPanel.Visibility = Visibility.Visible;
+        DownloadButton.Visibility = Visibility.Visible;
+        LaterButton.Visibility = Visibility.Visible;
         ResumeButton.Visibility = Visibility.Collapsed;
         PauseButton.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = false;
@@ -499,6 +531,7 @@ public sealed partial class UpdateDialog : Window
             Process.Start(new ProcessStartInfo(_stagedPath)
             {
                 UseShellExecute = true,
+                WorkingDirectory = Path.GetTempPath(),
                 Arguments = "--update --from-version " + _currentVersion + " --to-version " + _manifest.Version + " --restart" + " --progress-file \"" + Path.Combine(Path.GetTempPath(), "gannet-update-progress.txt") + "\""
             });
 

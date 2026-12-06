@@ -46,6 +46,7 @@ namespace Gannet.Installer
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            try { Environment.CurrentDirectory = Path.GetTempPath(); } catch { }
             // WP-M5 / REQ-SEC-013: harden DLL search order before any load.
             Gannet.Core.Security.ProcessHardening.ApplySafeDllSearchOrder();
             base.OnStartup(e);
