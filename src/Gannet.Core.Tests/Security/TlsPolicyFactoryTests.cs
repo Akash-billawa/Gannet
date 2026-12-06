@@ -69,4 +69,67 @@ public class TlsPolicyFactoryTests
             await server;
         }
     }
+
+    [Fact]
+    public async Task FirstAddressFails_SecondSucceeds_ReturnsSecondStream()
+    {
+        var first = IPAddress.Parse("10.0.0.1");
+        var addresses = new[] { first, IPAddress.Loopback };
+        var attempted = new List<IPAddress>();
+
+        using var stream = await TlsPolicyFactory.ConnectFirstSuccessAsync(
+            addresses,
+            (address, _) =>
+            {
+                lock (attempted)
+                {
+                    attempted.Add(address);
+                }
+
+                if (!address.Equals(IPAddress.Loopback))
+                    throw new SocketException((int)SocketError.HostUnreachable);
+
+                return new ValueTask<Stream>(new MemoryStream(new byte[] { 1, 2, 3 }));
+            },
+            CancellationToken.None);
+
+        byte[] bytes;
+        if (stream is MemoryStream ms)
+        {
+            bytes = ms.ToArray();
+        }
+        else
+        {
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            bytes = copy.ToArray();
+        }
+
+        Assert.Equal(new byte[] { 1, 2, 3 }, bytes);
+        Assert.Equal(2, attempted.Count);
+        Assert.Contains(first, attempted);
+        Assert.Contains(IPAddress.Loopback, attempted);
+    }
+
+    [Fact]
+    public async Task AllFail_ThrowsSocketException()
+    {
+        var addresses = new[] { IPAddress.Parse("10.0.0.1"), IPAddress.Parse("10.0.0.2") };
+
+        await Assert.ThrowsAnyAsync<SocketException>(async () =>
+            await TlsPolicyFactory.ConnectFirstSuccessAsync(
+                addresses,
+                (_, _) => throw new SocketException((int)SocketError.HostUnreachable),
+                CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task EmptyAddresses_Throws()
+    {
+        await Assert.ThrowsAnyAsync<SocketException>(async () =>
+            await TlsPolicyFactory.ConnectFirstSuccessAsync(
+                Array.Empty<IPAddress>(),
+                (_, _) => new ValueTask<Stream>(new MemoryStream()),
+                CancellationToken.None));
+    }
 }
