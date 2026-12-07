@@ -253,6 +253,8 @@ public sealed class AppSettings
     // Automatic browser/clipboard capture policy (Options -> File types):
     // allowed extensions plus site/address exclusions. Explicit user actions
     // (context menu, media panel, manual Add URL, drop target, CLI) bypass it.
+    public const int CurrentCaptureRulesVersion = 1;
+    public int CaptureRulesVersion { get; set; } = CurrentCaptureRulesVersion;
     public CaptureRuleSet CaptureRules { get; set; } = new();
 
     // Browser media panel policy: hide the pill when every known stream size
@@ -411,6 +413,28 @@ public sealed class AppSettings
             // persisted the old false default; migrate once to close-to-tray.
             loaded.CloseToTray = true;
             loaded.CloseToTrayDefaultMigrated = true;
+            needsSave = true;
+        }
+        using (var doc = JsonDocument.Parse(json))
+        {
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && !doc.RootElement.TryGetProperty(nameof(CaptureRulesVersion), out _))
+            {
+                loaded.CaptureRulesVersion = 0;
+            }
+        }
+        if (loaded.CaptureRulesVersion < AppSettings.CurrentCaptureRulesVersion)
+        {
+            loaded.CaptureRules ??= new CaptureRuleSet();
+            if (loaded.CaptureRules.FileTypes is null)
+            {
+                loaded.CaptureRules.FileTypes = CaptureRuleSet.DefaultFileTypes.ToList();
+            }
+            else
+            {
+                CaptureRuleSet.AddMissingDefaultFileTypes(loaded.CaptureRules.FileTypes);
+            }
+            loaded.CaptureRulesVersion = AppSettings.CurrentCaptureRulesVersion;
             needsSave = true;
         }
         return loaded;

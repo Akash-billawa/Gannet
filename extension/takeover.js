@@ -29,7 +29,9 @@
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3", "csv",
     "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "cab", "z",
     "exe", "msi", "msix", "appx", "apk", "xapk", "apkm", "dmg", "pkg", "deb", "rpm", "torrent",
-    "jar", "bin", "img"
+    "jar", "bin", "img",
+    "jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif", "heic", "heif",
+    "woff", "woff2", "ttf", "otf", "eot"
   ]);
   let captureTypes = DEFAULT_TYPES;
   let excludedSites = [];

@@ -65,7 +65,9 @@ const DEFAULT_CAPTURE_TYPES = [
   "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3", "csv",
   "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "cab", "z",
   "exe", "msi", "msix", "appx", "apk", "xapk", "apkm", "dmg", "pkg", "deb", "rpm", "torrent",
-  "jar", "bin", "img"
+  "jar", "bin", "img",
+  "jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif", "heic", "heif",
+  "woff", "woff2", "ttf", "otf", "eot"
 ];
 const CAPTURE_MIME_MAP = {
   "application/zip": "zip",
@@ -123,7 +125,29 @@ const CAPTURE_MIME_MAP = {
   "image/png": "png",
   "image/webp": "webp",
   "image/gif": "gif",
-  "image/svg+xml": "svg"
+  "image/svg+xml": "svg",
+  "image/bmp": "bmp",
+  "image/x-icon": "ico",
+  "image/vnd.microsoft.icon": "ico",
+  "image/tiff": "tif",
+  "image/avif": "avif",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "font/woff": "woff",
+  "font/woff2": "woff2",
+  "font/ttf": "ttf",
+  "font/otf": "otf",
+  "application/font-woff": "woff",
+  "application/x-font-woff": "woff",
+  "application/x-font-ttf": "ttf",
+  "application/x-font-truetype": "ttf",
+  "application/x-font-opentype": "otf",
+  "application/vnd.ms-fontobject": "eot",
+  "application/font-sfnt": "ttf",
+  "text/csv": "csv",
+  "application/csv": "csv",
+  "application/java-archive": "jar",
+  "application/vnd.ms-cab-compressed": "cab"
 };
 const CAPTURE_RULES_KEY = "captureRules";
 const CAPTURE_RULES_TTL_MS = 60000;
@@ -1577,6 +1601,31 @@ function isCapturableBlob(item) {
   return true;
 }
 
+function dataUrlExtension(item) {
+  if (!item || typeof item.url !== "string" || !item.url.startsWith("data:")) return "";
+  const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
+  const byName = extensionFromName(rawName);
+  if (byName) return byName;
+  if (item.mime) {
+    const byMime = mimeExtension(item.mime);
+    if (byMime) return byMime;
+  }
+  const comma = item.url.indexOf(",");
+  if (comma > 5) {
+    const mediaType = item.url.slice(5, comma).split(";")[0].trim();
+    const byDataMime = mimeExtension(mediaType);
+    if (byDataMime) return byDataMime;
+  }
+  return "";
+}
+
+function isCapturableDataUrl(item, rules) {
+  const ext = dataUrlExtension(item);
+  if (!ext) return false;
+  const active = rules || defaultCaptureRules();
+  return active.types.has(ext);
+}
+
 function getBlobCleanName(item) {
   const rawName = (item && item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
   let defaultPrefix = isWhatsAppBlob(item)
@@ -1608,6 +1657,12 @@ function getBlobCleanName(item) {
 // the native host acknowledges. If Gannet is down the browser download survives.
 async function onBrowserDownload(item) {
   if (!item || typeof item.id !== "number" || item.byExtensionId) return;
+  if (typeof item.url === "string" && item.url.startsWith("data:")) {
+    // Staged data: URL download (e.g. client-generated SVG/image/file export).
+    // Let the browser write the data payload to disk. When completed,
+    // chrome.downloads.onChanged forwards it to Gannet shell.
+    return;
+  }
   if (item.url && item.url.startsWith("blob:")) {
     // Staged blob download (e.g. decrypted media from WhatsApp Web).
     // Let the browser write the blob to disk. When completed,
@@ -1819,7 +1874,18 @@ if (typeof chrome !== "undefined" && chrome.downloads && chrome.downloads.onDete
         return false;
       }
 
-      // 1. Blob downloads (e.g. WhatsApp Web, Telegram Web):
+      // 1. Data URL downloads (client-generated exports):
+      if (typeof item.url === "string" && item.url.startsWith("data:")) {
+        const cleanName = getBlobCleanName(item);
+        if (cleanName && extensionFromName(cleanName)) {
+          safeSuggest({ filename: cleanName, conflictAction: "uniquify" });
+          return false;
+        }
+        safeSuggest();
+        return false;
+      }
+
+      // 2. Blob downloads (e.g. WhatsApp Web, Telegram Web):
       if (rawUrl.startsWith("blob:")) {
         if (isCapturableBlob(item)) {
           const cleanName = getBlobCleanName(item);
@@ -1909,7 +1975,13 @@ chrome.downloads.onChanged.addListener((delta) => {
     if (completedBlobCaptures.has(delta.id)) return;
     chrome.downloads.search({ id: delta.id }).then(async (found) => {
       const item = found && found[0];
-      if (item && !item.byExtensionId && (isCapturableBlob(item) || isTelegramDownload(item))) {
+      const dataUrl = item && typeof item.url === "string" ? item.url : "";
+      let captureData = false;
+      if (dataUrl.startsWith("data:")) {
+        const rules = await getCaptureRules();
+        captureData = !(await isCapturePaused()) && isCapturableDataUrl(item, rules);
+      }
+      if (item && !item.byExtensionId && (isCapturableBlob(item) || isTelegramDownload(item) || captureData)) {
         if (completedBlobCaptures.has(delta.id)) return;
         completedBlobCaptures.add(delta.id);
         if (completedBlobCaptures.size > 200) {
@@ -1920,13 +1992,15 @@ chrome.downloads.onChanged.addListener((delta) => {
         const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
         const cleanName = sanitizeFileName(rawName || getBlobCleanName(item));
         if (fullDiskPath) {
-          const source = isWhatsAppBlob(item) ? "whatsapp" : (isTelegramDownload(item) ? "telegram" : "browser");
+          const source = captureData
+            ? "browser"
+            : (isWhatsAppBlob(item) ? "whatsapp" : (isTelegramDownload(item) ? "telegram" : "browser"));
           const defaultRef = source === "whatsapp"
             ? "https://web.whatsapp.com/"
             : (source === "telegram" ? "https://web.telegram.org/" : "https://browser.download/");
           try {
             const reply = await sendStagedCapture({
-              url: item.url,
+              url: captureData ? "" : item.url,
               referrer: item.referrer || defaultRef,
               name: cleanName,
               stagedFilePath: fullDiskPath,

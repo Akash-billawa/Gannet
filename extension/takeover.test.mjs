@@ -19,7 +19,7 @@ import vm from "node:vm";
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, "takeover.js"), "utf8");
 
-function makeHarness({ reply, lastError, throwOnSend } = {}) {
+function makeHarness({ reply, lastError, throwOnSend, href } = {}) {
   const listeners = {};
   const sent = [];
   const navigated = [];
@@ -28,7 +28,7 @@ function makeHarness({ reply, lastError, throwOnSend } = {}) {
     open: (u) => navigated.push("open:" + u),
   };
   const anchor = {
-    href: "http://127.0.0.1:8899/attachment.pdf",
+    href: href || "http://127.0.0.1:8899/attachment.pdf",
     getAttribute: (k) => (k === "target" ? "" : ""),
     hasAttribute: () => false,
     closest: (sel) => (sel === "a[href]" || sel === "a" ? anchor : null),
@@ -102,4 +102,9 @@ click(H);
 assert.equal(H.sent.filter((m) => m.type === "gannet-takeover").length, 0, "throwing host cannot emit takeover (it throws first)");
 assert.equal(H.navigated.length, 1, "exception path still falls back to browser navigation");
 
-console.log("takeover.test.mjs: all 4 handoff scenarios pass");
+H = makeHarness({ reply: { ok: true }, href: "http://127.0.0.1:8899/logo.svg" });
+click(H);
+assert.equal(H.event.defaultPrevented, true, "eligible .svg click is intercepted");
+assert.equal(H.sent.filter((m) => m.type === "gannet-takeover").length, 1, "svg takeover message sent once");
+
+console.log("takeover.test.mjs: all 5 handoff scenarios pass");

@@ -8,6 +8,16 @@ This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**. The section for the running version also
 opens by itself the first time a new version starts.
 
+## [Unreleased]
+
+### Fixed
+
+- Browser downloads generated from data: URLs are now captured. This fixes
+  icon downloads such as the SVG files on simpleicons.org, which the connector
+  previously ignored. Default file types now include SVG, common image and
+  font formats, and CSV/CAB/XAPK/APK-mirror/JAR/BIN/IMG names; existing
+  settings adopt the new types once without restoring types you removed.
+
 ## [1.0.5] - 2026-12-07
 
 ### Added

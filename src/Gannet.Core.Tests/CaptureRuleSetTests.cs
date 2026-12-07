@@ -15,6 +15,14 @@ public class CaptureRuleSetTests
         Assert.Contains("mp4", rules.FileTypes);
         Assert.Contains("exe", rules.FileTypes);
         Assert.Contains("torrent", rules.FileTypes);
+        Assert.Contains("svg", rules.FileTypes);
+        Assert.Contains("png", rules.FileTypes);
+        Assert.Contains("ico", rules.FileTypes);
+        Assert.Contains("woff2", rules.FileTypes);
+        Assert.Contains("csv", rules.FileTypes);
+        Assert.Contains("cab", rules.FileTypes);
+        Assert.Contains("xapk", rules.FileTypes);
+        Assert.Contains("jar", rules.FileTypes);
         Assert.DoesNotContain("html", rules.FileTypes);
     }
 
@@ -52,6 +60,10 @@ public class CaptureRuleSetTests
         Assert.Equal("docx", CaptureRuleSet.ExtensionFromMime(
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"));
         Assert.Equal("mp4", CaptureRuleSet.ExtensionFromMime("video/mp4"));
+        Assert.Equal("svg", CaptureRuleSet.ExtensionFromMime("image/svg+xml; charset=utf-8"));
+        Assert.Equal("woff2", CaptureRuleSet.ExtensionFromMime("font/woff2"));
+        Assert.Equal("ico", CaptureRuleSet.ExtensionFromMime("image/vnd.microsoft.icon"));
+        Assert.Equal("csv", CaptureRuleSet.ExtensionFromMime("text/csv"));
         Assert.Equal("", CaptureRuleSet.ExtensionFromMime("application/octet-stream"));
         Assert.Equal("", CaptureRuleSet.ExtensionFromMime("text/html"));
     }
@@ -62,6 +74,7 @@ public class CaptureRuleSetTests
         var rules = new CaptureRuleSet();
 
         Assert.True(rules.IsAutomaticCaptureAllowed("https://example.com/file.zip"));
+        Assert.True(rules.IsAutomaticCaptureAllowed("https://example.com/icon.svg"));
     }
 
     [Fact]
@@ -162,6 +175,21 @@ public class CaptureRuleSetTests
         Assert.False(rules.IsAutomaticCaptureAllowed("ftp://example.com/file.zip"));
         Assert.False(rules.IsAutomaticCaptureAllowed("file:///C:/file.zip"));
         Assert.False(rules.IsAutomaticCaptureAllowed("not a url"));
+    }
+
+    [Fact]
+    public void DefaultFileTypes_IncludeConnectorImageAndFontAdditions_AndExcludeHtml()
+    {
+        string[] expectedAdditions =
+        {
+            "jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif", "heic", "heif",
+            "woff", "woff2", "ttf", "otf", "eot"
+        };
+        foreach (var ext in expectedAdditions)
+        {
+            Assert.Contains(ext, CaptureRuleSet.DefaultFileTypes);
+        }
+        Assert.DoesNotContain("html", CaptureRuleSet.DefaultFileTypes);
     }
 
     [Fact]

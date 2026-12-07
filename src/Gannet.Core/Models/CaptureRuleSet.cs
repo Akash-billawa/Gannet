@@ -8,9 +8,7 @@ namespace Gannet.Core.Models;
 /// </summary>
 public sealed class CaptureRuleSet
 {
-    // Mirrors the connector's built-in list. Keeping it here lets the shell apply
-    // the same policy to clipboard URLs, which have no browser MIME metadata.
-    public static IReadOnlyList<string> DefaultFileTypes { get; } = new[]
+    private static readonly string[] LegacyDefaultFileTypes =
     {
         "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "ts", "ogv",
         "mp3", "m4a", "aac", "opus", "ogg", "oga", "wav", "flac", "wma",
@@ -19,6 +17,39 @@ public sealed class CaptureRuleSet
         "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso",
         "exe", "msi", "msix", "appx", "apk", "dmg", "pkg", "deb", "rpm", "torrent"
     };
+
+    // Mirrors the connector's built-in list. Keeping it here lets the shell apply
+    // the same policy to clipboard URLs, which have no browser MIME metadata.
+    public static IReadOnlyList<string> DefaultFileTypes { get; } = new[]
+    {
+        "mp4", "webm", "mkv", "mov", "m4v", "avi", "flv", "wmv", "ts", "ogv",
+        "mp3", "m4a", "aac", "opus", "ogg", "oga", "wav", "flac", "wma",
+        "srt", "vtt", "sub", "ass", "ttml", "dfxp", "lrc",
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "mobi", "azw3", "csv",
+        "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "cab", "z",
+        "exe", "msi", "msix", "appx", "apk", "xapk", "apkm", "dmg", "pkg", "deb", "rpm", "torrent",
+        "jar", "bin", "img",
+        "jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif", "heic", "heif",
+        "woff", "woff2", "ttf", "otf", "eot"
+    };
+
+    public static IReadOnlyList<string> AddedDefaultFileTypes { get; } =
+        DefaultFileTypes.Where(t => !LegacyDefaultFileTypes.Contains(t, StringComparer.OrdinalIgnoreCase)).ToArray();
+
+    public static bool AddMissingDefaultFileTypes(List<string>? fileTypes)
+    {
+        if (fileTypes is null || fileTypes.Count == 0) return false;
+        var added = false;
+        foreach (var type in AddedDefaultFileTypes)
+        {
+            if (!fileTypes.Contains(type, StringComparer.OrdinalIgnoreCase))
+            {
+                fileTypes.Add(type);
+                added = true;
+            }
+        }
+        return added;
+    }
 
     private static readonly Dictionary<string, string> MimeTypeMap = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -72,7 +103,34 @@ public sealed class CaptureRuleSet
         ["audio/wav"] = "wav",
         ["audio/x-wav"] = "wav",
         ["audio/flac"] = "flac",
-        ["audio/x-ms-wma"] = "wma"
+        ["audio/x-ms-wma"] = "wma",
+        ["image/jpeg"] = "jpg",
+        ["image/png"] = "png",
+        ["image/webp"] = "webp",
+        ["image/gif"] = "gif",
+        ["image/svg+xml"] = "svg",
+        ["image/bmp"] = "bmp",
+        ["image/x-icon"] = "ico",
+        ["image/vnd.microsoft.icon"] = "ico",
+        ["image/tiff"] = "tif",
+        ["image/avif"] = "avif",
+        ["image/heic"] = "heic",
+        ["image/heif"] = "heif",
+        ["font/woff"] = "woff",
+        ["font/woff2"] = "woff2",
+        ["font/ttf"] = "ttf",
+        ["font/otf"] = "otf",
+        ["application/font-woff"] = "woff",
+        ["application/x-font-woff"] = "woff",
+        ["application/x-font-ttf"] = "ttf",
+        ["application/x-font-truetype"] = "ttf",
+        ["application/x-font-opentype"] = "otf",
+        ["application/vnd.ms-fontobject"] = "eot",
+        ["application/font-sfnt"] = "ttf",
+        ["text/csv"] = "csv",
+        ["application/csv"] = "csv",
+        ["application/java-archive"] = "jar",
+        ["application/vnd.ms-cab-compressed"] = "cab"
     };
 
     public List<string> FileTypes { get; set; } = DefaultFileTypes.ToList();

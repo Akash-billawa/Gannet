@@ -308,7 +308,7 @@ equal(oversized.error, "ERR_FRAME_TOO_LARGE", "Oversized capture returns the pro
 equal(nativeMessages.length, 1, "Oversized capture is not sent to the native host");
 
 // WhatsApp and Telegram blob and traffic filtering tests
-const { isCapturableBlob, isWhatsAppTraffic, isTelegramDownload, getBlobCleanName } = sandbox;
+const { isCapturableBlob, isCapturableDataUrl, isWhatsAppTraffic, isTelegramDownload, getBlobCleanName, mimeExtension } = sandbox;
 equal(isTelegramDownload({ url: "https://web.telegram.org/k/d/72322117" }), true, "Identifies Telegram Web K ServiceWorker stream download");
 equal(isTelegramDownload({ url: "https://web.telegram.org/a/d/72322117" }), true, "Identifies Telegram Web A stream download");
 equal(isTelegramDownload({ url: "blob:https://web.telegram.org/d00e0ad0-0db5-4025-b6de-30c852ab2d4f" }), true, "Identifies Telegram blob download");
@@ -335,6 +335,54 @@ equal(isCapturableBlob({ url: "blob:https://web.telegram.org/d00e0ad0-0db5-4025-
 equal(getBlobCleanName({ filename: "C:\\Downloads\\WhatsApp Video 2026-11-22 at 6.45.09 PM.mp4" }), "WhatsApp Video 2026-11-22 at 6.45.09 PM.mp4", "Extracts clean basename from full disk path");
 equal(getBlobCleanName({ filename: "CapCraft v0.0.1_oft_android.apk" }), "CapCraft v0.0.1_oft_android.apk", "Preserves Telegram clean filename");
 equal(getBlobCleanName({ filename: "photo", mime: "image/jpeg" }), "photo.jpg", "Appends .jpg from image/jpeg mime");
+
+equal(mimeExtension("image/svg+xml"), "svg", "Maps image/svg+xml to svg");
+equal(mimeExtension("font/woff2"), "woff2", "Maps font/woff2 to woff2");
+equal(mimeExtension("image/vnd.microsoft.icon"), "ico", "Maps image/vnd.microsoft.icon to ico");
+
+const defaultRules = sandbox.normalizeCaptureRules(null);
+equal(defaultRules.types.has("svg"), true, "Default capture rules include svg");
+equal(defaultRules.types.has("png"), true, "Default capture rules include png");
+equal(defaultRules.types.has("woff2"), true, "Default capture rules include woff2");
+
+equal(
+  isCapturableDataUrl({ url: "data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E", filename: "C:\\Downloads\\icon.svg" }),
+  true,
+  "Accepts data: SVG download with filename"
+);
+equal(
+  isCapturableDataUrl({ url: "data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E" }),
+  true,
+  "Accepts data: SVG download without filename via data media type"
+);
+equal(
+  isCapturableDataUrl({ url: "data:image/png;base64,iVBORw0KGgo=", filename: "pixel.png" }),
+  true,
+  "Accepts data: PNG download"
+);
+equal(
+  isCapturableDataUrl({ url: "data:text/html;charset=utf-8,%3Chtml%3E", filename: "page.html" }),
+  false,
+  "Rejects data: HTML download"
+);
+equal(
+  isCapturableDataUrl({ url: "https://example.com/icon.svg", filename: "icon.svg" }),
+  false,
+  "Rejects non-data URL in isCapturableDataUrl"
+);
+equal(
+  isCapturableDataUrl({ url: "data:application/octet-stream;base64,AA==", filename: "download" }),
+  false,
+  "Rejects extensionless data: octet-stream download"
+);
+equal(
+  isCapturableDataUrl(
+    { url: "data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E", filename: "C:\\Downloads\\icon.svg" },
+    sandbox.normalizeCaptureRules({ fileTypes: ["pdf"] })
+  ),
+  false,
+  "Rejects data: SVG download when svg is excluded from custom rules"
+);
 
 // 10. Telegram Web Service Worker stream/progressive URL parsing & extension accuracy
 const tgStreamWithName = "https://web.telegram.org/k/stream/%7B%22dcId%22%3A2%2C%22size%22%3A85226370%2C%22mimeType%22%3A%22video%2Fmp4%22%2C%22fileName%22%3A%22clip.mp4%22%7D";
