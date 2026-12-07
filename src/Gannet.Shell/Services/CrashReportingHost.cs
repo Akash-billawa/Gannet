@@ -25,7 +25,6 @@ public sealed class CrashReportingHost
     private const uint SendMessageTimeoutMs = 800;
     private const long SleepResumeGapMs = 4000;
     private const long UiStackSampleIntervalMs = 3000;
-    private const int UiStackSampleGraceSeconds = 5;
     private const int MaxSampledUiStackFrames = 40;
     private const uint NativeTestExceptionCode = 0xE0000001;
 
@@ -309,6 +308,17 @@ public sealed class CrashReportingHost
         try
         {
             _journal.Add(category, message);
+        }
+        catch
+        {
+        }
+    }
+
+    public static void LogBreadcrumb(string category, string message)
+    {
+        try
+        {
+            Volatile.Read(ref s_activeHost)?.Breadcrumb(category, message);
         }
         catch
         {
@@ -716,13 +726,9 @@ public sealed class CrashReportingHost
         if (cached is not null)
         {
             var ageMs = Math.Max(0L, Environment.TickCount64 - cachedTick);
-            var maxAge = _freezeTimeout + TimeSpan.FromSeconds(UiStackSampleGraceSeconds);
-            if (TimeSpan.FromMilliseconds(ageMs) <= maxAge)
-            {
-                unavailableNote = null;
-                sampleAgeSeconds = ageMs / 1000;
-                return cached;
-            }
+            unavailableNote = null;
+            sampleAgeSeconds = ageMs / 1000;
+            return cached;
         }
 
         unavailableNote = "unavailable (no recent UI stack sample; see crash dump if written)";

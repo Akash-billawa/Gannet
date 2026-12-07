@@ -2569,6 +2569,7 @@ public partial class SettingsDialog : Window
         }
 
         if (!ApplyAutoStart()) return;
+        Services.CrashReportingHost.LogBreadcrumb("settings", "settings saved");
         DialogResult = true;
     }
 

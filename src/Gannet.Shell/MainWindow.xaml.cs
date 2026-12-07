@@ -2093,6 +2093,7 @@ public partial class MainWindow : Window
     {
         if (RowFrom(sender) is not { } row) return;
         _manager.Pause(row);
+        Services.CrashReportingHost.LogBreadcrumb("download", "paused");
         StatusLine.Text = $"Pausing {row.FileNameText}.";
         e.Handled = true;
     }
@@ -2101,6 +2102,7 @@ public partial class MainWindow : Window
     {
         if (RowFrom(sender) is not { } row) return;
         _manager.Resume(row);
+        Services.CrashReportingHost.LogBreadcrumb("download", "resumed");
         StatusLine.Text = $"Resuming {row.FileNameText}.";
         e.Handled = true;
     }
@@ -2114,6 +2116,7 @@ public partial class MainWindow : Window
             ? _manager.RetryStalledRow(row)
             : _manager.RetryRow(row))
         {
+            Services.CrashReportingHost.LogBreadcrumb("download", "retry requested");
             StatusLine.Text = $"Retrying {row.FileNameText}.";
         }
         e.Handled = true;
@@ -2192,6 +2195,7 @@ public partial class MainWindow : Window
         if (RowFrom(sender) is not { } row) return;
         var ask = new RemoveDownloadDialog(row.FileNameText, 1) { Owner = this };
         if (ask.ShowDialog() != true) { e.Handled = true; return; }
+        Services.CrashReportingHost.LogBreadcrumb("download", "removed from list");
         if (ask.DeleteFromDisk)
         {
             RemoveRow(row, Gannet.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile);
@@ -4379,6 +4383,7 @@ public partial class MainWindow : Window
                     if (IsTorrentLifecycleRow(row))
                     {
                         DownloadManager.EnqueuePayloadCompleteIntentsForRow(row);
+                        Services.CrashReportingHost.LogBreadcrumb("download", "completed");
                     }
                     else
                     {
@@ -4429,6 +4434,7 @@ public partial class MainWindow : Window
             {
                 if (_failedSeen.Add(row))
                 {
+                    Services.CrashReportingHost.LogBreadcrumb("download", "failed");
                     SoundService.Play(_settings.Sounds.DownloadFailed, System.Media.SystemSounds.Hand, "DownloadFailed");
                     if (_windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible)
                     {
@@ -4528,6 +4534,7 @@ public partial class MainWindow : Window
 
         if (started)
         {
+            Services.CrashReportingHost.LogBreadcrumb("download", "started");
             SoundService.Play(_settings.Sounds.DownloadStarted,
                 System.Media.SystemSounds.Question, "DownloadStarted");
         }
@@ -4768,6 +4775,7 @@ public partial class MainWindow : Window
         // Restored rows are historical: only a completion observed in this session
         // runs the extras (mirrors ShowCompleteDialog's session-time guard).
         if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is not { } completedAt || completedAt < _runStartedUtc.AddSeconds(-1)) return;
+        Services.CrashReportingHost.LogBreadcrumb("download", "completed");
         // M19 extras, all on the once-per-row completion edge: stamp the file
         // with the server's Last-Modified, run the configured AV command, play
         // the completion sound.
