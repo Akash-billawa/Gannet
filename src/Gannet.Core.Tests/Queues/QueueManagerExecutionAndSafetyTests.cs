@@ -403,6 +403,79 @@ public class QueueManagerExecutionAndSafetyTests
         finally { await reloaded.DisposeAsync(); TryDelete(root); }
     }
 
+    [Fact]
+    public async Task ResumeWhilePausedWorkersAreUnwinding_StillDrainsTheQueue()
+    {
+        var executor = new PauseAwareExecutor();
+        var (manager, root) = NewManager(executor);
+        try
+        {
+            await manager.InitializeAsync();
+            var ids = Enumerable.Range(0, 2).Select(_ => Guid.NewGuid()).ToArray();
+            foreach (var id in ids)
+                await manager.EnqueueAsync(WellKnownQueueIds.MainQueueId, id);
+
+            await manager.StartQueueAsync(WellKnownQueueIds.MainQueueId);
+            await QueueTestSync.WaitUntilAsync(() => executor.StartedCount >= 2,
+                "both items started", TimeSpan.FromSeconds(10));
+
+            await manager.PauseQueueAsync(WellKnownQueueIds.MainQueueId);
+            // Both calls observe cancellation but stay inside ExecuteAsync, so the
+            // manager still holds the old loop when resume runs.
+            await executor.WaitForCanceledAsync(2);
+            await manager.ResumeQueueAsync(WellKnownQueueIds.MainQueueId);
+            executor.LetWorkersExit();
+
+            await QueueTestSync.WaitUntilAsync(
+                () => manager.GetQueue(WellKnownQueueIds.MainQueueId)!.State == QueueState.Stopped,
+                "resumed queue drained", TimeSpan.FromSeconds(10));
+            Assert.All(manager.GetQueue(WellKnownQueueIds.MainQueueId)!.Items,
+                item => Assert.Equal(QueueItemState.Completed, item.ItemState));
+            Assert.Equal(4, executor.StartedCount);
+        }
+        finally { await manager.DisposeAsync(); TryDelete(root); }
+    }
+
+    private sealed class PauseAwareExecutor : IQueueDownloadExecutor
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly SemaphoreSlim _canceled = new(0);
+        private int _remainingBlocks = 2;
+        private int _started;
+
+        public int StartedCount => Volatile.Read(ref _started);
+
+        public void LetWorkersExit() => _release.TrySetResult();
+
+        public async Task WaitForCanceledAsync(int count)
+        {
+            for (var i = 0; i < count; i++)
+                Assert.True(await _canceled.WaitAsync(TimeSpan.FromSeconds(10)),
+                    "executor did not observe cancellation");
+        }
+
+        public async Task<DownloadExecutionResult> ExecuteAsync(Guid downloadId, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _started);
+            if (Interlocked.Decrement(ref _remainingBlocks) >= 0)
+            {
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    _canceled.Release();
+                    // Hold the worker inside ExecuteAsync until the test has resumed
+                    // the queue, so the old loop is still registered at resume time.
+                    await _release.Task.ConfigureAwait(false);
+                    throw;
+                }
+            }
+            return new DownloadExecutionResult(DownloadLifecycleState.Completed, downloadId + ".bin", 1);
+        }
+    }
+
     private static void TryDelete(string root)
     {
         try { Directory.Delete(root, true); } catch { }

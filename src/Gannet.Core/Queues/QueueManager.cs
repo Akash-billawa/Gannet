@@ -330,13 +330,31 @@ public sealed class QueueManager : IQueueManager
 
     private async Task WorkerExitedAsync(Guid queueId, CancellationToken ct)
     {
-        bool fireCompletion;
+        var fireCompletion = false;
         lock (_gate)
         {
             if (!_loops.TryGetValue(queueId, out var loop)) return;
             if (Interlocked.Decrement(ref loop.RemainingWorkers) > 0) return;
             _loops.Remove(queueId);
-            fireCompletion = !ct.IsCancellationRequested;
+
+            if (!_queues.TryGetValue(queueId, out var queue)) return;
+
+            if (ct.IsCancellationRequested)
+            {
+                // A pause or stop cancelled this worker set. If the queue was
+                // resumed (or started) while the workers were still unwinding,
+                // SetStateAsync saw this loop and started nothing. Start a fresh
+                // set now so a resumed queue can never be stranded.
+                if (queue.State == QueueState.Running)
+                {
+                    var workerCount = Math.Clamp(queue.Policy.MaxConcurrentDownloads, 1,
+                        Security.ResourceLimitsPolicy.Default.MaxGlobalConcurrentDownloads);
+                    StartLoopLocked(queueId, workerCount);
+                }
+                return;
+            }
+
+            fireCompletion = true;
         }
         if (fireCompletion) await CompleteIfDrainedAsync(queueId).ConfigureAwait(false);
     }
