@@ -57,7 +57,11 @@ internal static class QueueTestSync
 {
     public static async Task WaitUntilAsync(Func<bool> condition, string because, TimeSpan? timeout = null)
     {
-        using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(5));
+        // These waits assert progress, not latency (the performance budget tests
+        // cover latency). A contended CI runner can delay worker start or state
+        // persistence by many seconds, so a genuine hang still fails at 30 s but a
+        // correct run cannot flap on scheduling.
+        using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(30));
         while (!condition())
         {
             if (cts.IsCancellationRequested)

@@ -367,7 +367,7 @@ public class QueueManagerExecutionAndSafetyTests
                 {
                     return false;
                 }
-            }, "completed main-queue items persisted", TimeSpan.FromSeconds(5));
+            }, "completed main-queue items persisted", TimeSpan.FromSeconds(30));
         }
         finally { await manager.DisposeAsync(); }
 
