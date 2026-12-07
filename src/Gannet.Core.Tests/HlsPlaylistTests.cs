@@ -214,22 +214,17 @@ public class HlsPlaylistTests
             ["/media.m3u8"] = Encoding.UTF8.GetBytes(playlist.ToString())
         };
         for (var i = 0; i < segments.Length; i++) routes[$"/seg{i + 1}.ts"] = segments[i];
-        using var server = new RouteServer(routes);
-        for (var i = 0; i < segments.Length; i++)
-        {
-            // Every media GET is slow enough that the run can be cancelled
-            // while a later segment is still in flight.
-            server.SetDelay($"/seg{i + 1}.ts", TimeSpan.FromMilliseconds(500));
-        }
-
-        using var client = new HttpClient();
-        var plan = await HlsDownloader.PrepareAsync(client, server.Uri("/media.m3u8"));
+        using var handler = new FirstSegmentHoldHandler(routes);
+        using var client = new HttpClient(handler);
+        var manifestUri = new Uri("https://media.test/media.m3u8");
+        var plan = await HlsDownloader.PrepareAsync(client, manifestUri);
         var target = Path.Combine(Path.GetTempPath(), $"gannet-hls-resume-{Guid.NewGuid():N}.ts");
         var work = Path.Combine(Path.GetTempPath(), $"gannet-hls-resume-work-{Guid.NewGuid():N}");
         try
         {
             using (var cts = new CancellationTokenSource())
             {
+                // The held GETs make the interruption deterministic regardless of test-runner scheduling.
                 var run = new HlsDownloader(client, connections: 1)
                     .RunAsync(plan, target, null, work, cts.Token);
                 await WaitUntilAsync(
@@ -247,13 +242,13 @@ public class HlsPlaylistTests
             Assert.True(completed.Count < segments.Length);
             var hitsAfterCancel = completed.ToDictionary(
                 i => $"/seg{i + 1}.ts",
-                i => server.Hits($"/seg{i + 1}.ts"),
+                i => handler.Hits($"/seg{i + 1}.ts"),
                 StringComparer.OrdinalIgnoreCase);
 
-            for (var i = 0; i < segments.Length; i++) server.SetDelay($"/seg{i + 1}.ts", TimeSpan.Zero);
+            handler.ServeAll();
             // Re-prepare like an app restart would; the identical plan must
             // keep the saved parts instead of invalidating them.
-            var resumedPlan = await HlsDownloader.PrepareAsync(client, server.Uri("/media.m3u8"));
+            var resumedPlan = await HlsDownloader.PrepareAsync(client, manifestUri);
             var written = await new HlsDownloader(client, connections: 1)
                 .RunAsync(resumedPlan, target, null, work);
 
@@ -261,7 +256,7 @@ public class HlsPlaylistTests
             Assert.Equal(segments.SelectMany(segment => segment).ToArray(), await File.ReadAllBytesAsync(target));
             foreach (var pair in hitsAfterCancel)
             {
-                Assert.Equal(pair.Value, server.Hits(pair.Key));
+                Assert.Equal(pair.Value, handler.Hits(pair.Key));
             }
             Assert.False(Directory.Exists(work));
         }
@@ -457,6 +452,37 @@ public class HlsPlaylistTests
         aes.Padding = PaddingMode.PKCS7;
         using var encryptor = aes.CreateEncryptor();
         return encryptor.TransformFinalBlock(plain, 0, plain.Length);
+    }
+
+    private sealed class FirstSegmentHoldHandler : HttpMessageHandler
+    {
+        private readonly Dictionary<string, byte[]> _routes;
+        private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.OrdinalIgnoreCase);
+        private int _segmentGetStarted;
+        private volatile bool _serveAll;
+
+        public FirstSegmentHoldHandler(Dictionary<string, byte[]> routes) => _routes = routes;
+
+        public void ServeAll() => _serveAll = true;
+
+        public int Hits(string path) => _hits.TryGetValue(path, out var hits) ? hits : 0;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (!_routes.TryGetValue(path, out var body))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            var isSegment = !string.Equals(path, "/media.m3u8", StringComparison.Ordinal);
+            if (isSegment && request.Method == HttpMethod.Get && request.Headers.Range is null)
+            {
+                _hits.AddOrUpdate(path, 1, (_, current) => current + 1);
+                if (!_serveAll && Interlocked.Exchange(ref _segmentGetStarted, 1) == 1)
+                    await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+        }
     }
 
     private sealed class RouteServer : IDisposable
