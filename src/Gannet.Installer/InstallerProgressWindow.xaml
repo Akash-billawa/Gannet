@@ -1,0 +1,32 @@
+<Window x:Class="Gannet.Installer.InstallerProgressWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Installing Gannet"
+        Width="440"
+        Height="150"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        ShowInTaskbar="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="12">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="StageText"
+                   Grid.Row="0"
+                   Text="Extracting files..."
+                   FontSize="14" />
+        <ProgressBar x:Name="InstallProgressBar"
+                     Grid.Row="1"
+                     Minimum="0"
+                     Maximum="100"
+                     Height="18"
+                     Margin="0,12,0,0" />
+        <TextBlock x:Name="DetailText"
+                   Grid.Row="2"
+                   Margin="0,8,0,0" />
+    </Grid>
+</Window>

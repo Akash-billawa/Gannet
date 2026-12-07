@@ -247,7 +247,7 @@ namespace Gannet.Installer
         }
 #nullable disable
 
-        public static void Install(string appLayoutDir, string hostLayoutDir, List<string> log, InstallOptions options)
+        public static void Install(string appLayoutDir, string hostLayoutDir, List<string> log, InstallOptions options, IProgress<InstallerProgress> progress = null)
         {
             if (string.IsNullOrEmpty(appLayoutDir) || !File.Exists(Path.Combine(appLayoutDir, "Gannet.Shell.exe")))
                 throw new ArgumentException("--app-layout must point to a Shell build output dir");
@@ -276,6 +276,7 @@ namespace Gannet.Installer
             bool sandbox = options?.InstallRoot is not null || options?.DataRoot is not null;
             bool skipKill = options?.SkipProcessKill == true;
             bool skipIntegration = options?.SkipShellIntegration == true;
+            Report(progress, InstallerStage.Preparing, 5, "Preparing installation files");
 
             if (skipKill)
             {
@@ -310,10 +311,12 @@ namespace Gannet.Installer
             var connectorManifest = Directory.Exists(connectorDir)
                 ? ComputeManifest(connectorDir) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             SweepStaleFiles(installRoot, appManifest, hostManifest, runtimeManifest, installerManifest, connectorManifest, log);
+            Report(progress, InstallerStage.CopyingFiles, 25, "Installing Gannet", "Copying application files");
             DeployTree(appLayoutDir, shellDir, "app", log);
             DeployTree(hostLayoutDir, hostDir, "host", log);
             if (Directory.Exists(runtimeDir))
             {
+                Report(progress, InstallerStage.VerifyingPayload, 45, "Checking .NET runtime");
                 log.Add("deploy shared runtime (single copy for shell + host)");
                 DeployTree(runtimeDir, Path.Combine(installRoot, "runtime"), "runtime", log);
             }
@@ -339,6 +342,7 @@ namespace Gannet.Installer
                 SelfCopy(log, installerDir);
             }
 
+            Report(progress, InstallerStage.FinalizingFiles, 65, "Finalizing installation");
             log.Add("2 native messaging host manifest");
             string idsText = null;
             if (options?.ExtensionIds != null)
@@ -372,6 +376,7 @@ namespace Gannet.Installer
             }
             else
             {
+                Report(progress, InstallerStage.RegisteringBrowsers, 80, "Registering browser integration");
                 log.Add("3 browser registration");
                 var detected = new List<string>();
                 if (ChromeDetected()) { log.Add("Chrome: detected"); detected.Add("chrome"); }
@@ -396,6 +401,7 @@ namespace Gannet.Installer
                 SetUninstallEntry();
             }
             File.WriteAllText(recoveryDoc, RecoveryText());
+            Report(progress, InstallerStage.VerifyingInstall, 90, "Verifying installation");
             log.Add("install layout " + appLayoutDir + " + " + hostLayoutDir);
         }
 

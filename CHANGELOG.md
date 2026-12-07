@@ -13,6 +13,7 @@ opens by itself the first time a new version starts.
 ### Changed
 
 - **.NET 10 migration.** All projects now target .NET 10 and the installer bundles a private .NET 10.0.15 Desktop runtime instead of .NET 8; the fallback runtime provisioner verifies the staged runtime against a per-file SHA-256 manifest. No user-facing behaviour changes.
+- **WinGet SilentWithProgress.** SetupGannet.exe now supports --silent-with-progress for unattended installation with a small non-interactive progress window that closes automatically. Existing --silent behaviour is unchanged.
 
 ### Fixed
 

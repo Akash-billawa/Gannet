@@ -92,6 +92,27 @@ reinstalls.
 The desktop app is Windows-only. The `Gannet.Core` library targets `net10.0`, but
 the shell, installer and browser host are Windows components.
 
+### Silent installation (WinGet)
+
+SetupGannet.exe supports unattended installation for WinGet and scripts.
+No confirmation or button clicks are required in either automated mode.
+The process exits 0 on success and 1 on failure.
+
+| WinGet mode | Switch | Behaviour |
+| --- | --- | --- |
+| Silent | --silent | No installer UI is displayed. |
+| SilentWithProgress | --silent-with-progress | A small, non-interactive progress window shows the current installation stage (extracting files, checking the .NET runtime, installing Gannet, completing installation). It closes automatically when installation finishes or fails. |
+
+The /silent-with-progress spelling is also accepted. In a WinGet manifest
+(installerType: exe) configure:
+
+    Switches:
+      Silent: --silent
+      SilentWithProgress: --silent-with-progress
+
+Installation remains per-user (no elevation) and uses the same install paths,
+logging and rollback behaviour as interactive installation.
+
 ## Browser extension installation
 
 ### Published Edge connector

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -72,6 +73,9 @@ namespace Gannet.Installer
             if (a.Contains("--host-layout")) LayoutHost = Opt("--host-layout");
             if (a.Contains("--payload-root")) PayloadRoot = Opt("--payload-root");
             bool smokeInstall = Flag("--smoke-install") || Flag("--silent") || Flag("/SILENT") || Flag("/S") || Flag("-s") || Flag("--install");
+            var silentMode = InstallerCommandLine.GetSilentMode(a);
+            bool silentWithProgress = silentMode == InstallerSilentMode.SilentWithProgress;
+            if (silentMode != InstallerSilentMode.None) smokeInstall = true;
             // TASK 0.65 (v2.0.2): deterministic test-harness entrypoint for the
             // changed-locked-file rename-swap. Runs the exact compiled Install
             // pipeline against <dir>\Gannet-Installer-Swap-Test, with all
@@ -102,6 +106,11 @@ namespace Gannet.Installer
                 }
                 if (smokeInstall)
                 {
+                    if (smokeInstall && silentWithProgress)
+                    {
+                        _ = RunSilentWithProgressInstallAsync(log, report, sandboxRoot, smokeInstallDir);
+                        return;
+                    }
                     try
                     {
                         if (!EnsureLayout(log)) log.Add("INSTALL-FAIL: no usable layout");
@@ -181,6 +190,76 @@ namespace Gannet.Installer
             if (update)
             {
                 w.RunUpdateInstallAsync(fromVersion, toVersion, restart, reportPath);
+            }
+        }
+
+        private async Task RunSilentWithProgressInstallAsync(List<string> log, string report, string sandboxRoot, string smokeInstallDir)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            InstallerProgressWindow window = null;
+            try
+            {
+                window = new InstallerProgressWindow();
+                window.SourceInitialized += (_, _) => ApplyGlassChrome(window);
+                window.Show();
+            }
+            catch
+            {
+                window = null;
+            }
+
+            IProgress<InstallerProgress> progress = new Progress<InstallerProgress>(p => window?.SetProgress(p));
+            try
+            {
+                var ok = await Task.Run(() =>
+                {
+                    progress.Report(new InstallerProgress(InstallerStage.Preparing, 0, "Extracting files..."));
+                    try
+                    {
+                        if (!EnsureLayout(log))
+                        {
+                            log.Add("INSTALL-FAIL: no usable layout");
+                            return false;
+                        }
+                        var installRootForSmoke = sandboxRoot is null
+                            ? null
+                            : Path.Combine(sandboxRoot, smokeInstallDir is null ? "install" : "Gannet-Installer-Swap-Test");
+                        if (smokeInstallDir is { Length: > 0 } && installRootForSmoke is not null)
+                            log.Add("install root: " + installRootForSmoke);
+                        InstallerOps.InstallOptions options = sandboxRoot is null
+                            ? null
+                            : new InstallerOps.InstallOptions(
+                                InstallRoot: installRootForSmoke,
+                                DataRoot: Path.Combine(sandboxRoot, "data"),
+                                SkipProcessKill: true,
+                                SkipShellIntegration: true);
+                        InstallerOps.Install(LayoutApp, LayoutHost, log, options, progress);
+                        InstallerOps.VerifyInstall(log, options);
+                        log.Add(sandboxRoot is null ? "INSTALL-OK" : "INSTALL-OK (sandbox)");
+                        return !log.Exists(l => l.Contains("FAIL"));
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Add("INSTALL-FAIL: " + ex.Message);
+                        return false;
+                    }
+                });
+                progress.Report(ok
+                    ? new InstallerProgress(InstallerStage.Completed, 100, "Completing installation")
+                    : new InstallerProgress(InstallerStage.Failed, 100, "Installation failed"));
+            }
+            catch (Exception ex)
+            {
+                log.Add("INSTALL-FAIL: " + ex.Message);
+                progress.Report(new InstallerProgress(InstallerStage.Failed, 100, "Installation failed"));
+            }
+            finally
+            {
+                try { File.WriteAllLines(report, log); } catch { }
+                var exitCode = log.Exists(l => l.Contains("FAIL")) ? 1 : 0;
+                try { Environment.ExitCode = exitCode; } catch { }
+                try { window?.CompleteAndClose(); } catch { }
+                try { Shutdown(exitCode); } catch { }
             }
         }
 

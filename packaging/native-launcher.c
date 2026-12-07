@@ -214,6 +214,19 @@ static int find_hostfxr(const wchar_t *runtimeDir, wchar_t *out, size_t cap)
     return 1;
 }
 
+static int has_command_arg(const wchar_t *name);
+
+static int is_automated_mode(void)
+{
+    return has_command_arg(L"--silent")
+        || has_command_arg(L"/SILENT")
+        || has_command_arg(L"/S")
+        || has_command_arg(L"-s")
+        || has_command_arg(L"--silent-with-progress")
+        || has_command_arg(L"/silent-with-progress")
+        || has_command_arg(L"--smoke-install");
+}
+
 static void fail(const wchar_t *what)
 {
 #ifdef LAUNCH_HOST
@@ -228,7 +241,9 @@ static void fail(const wchar_t *what)
         }
     }
 #else
-    MessageBoxW(NULL, what, L"Gannet", MB_ICONERROR | MB_OK);
+    if (!is_automated_mode()) {
+        MessageBoxW(NULL, what, L"Gannet", MB_ICONERROR | MB_OK);
+    }
 #endif
 }
 
@@ -484,7 +499,7 @@ static const char unpack_progress_ps1[] =
     "$f.StartPosition = \"CenterScreen\"\r\n"
     "$f.TopMost = $true\r\n"
     "$l = New-Object System.Windows.Forms.Label\r\n"
-    "$l.Text = \"Unpacking Gannet update...\"\r\n"
+    "$l.Text = \"Extracting Gannet files...\"\r\n"
     "$l.SetBounds(12, 16, 400, 22)\r\n"
     "$p = New-Object System.Windows.Forms.ProgressBar\r\n"
     "$p.Style = \"Marquee\"\r\n"
@@ -497,15 +512,6 @@ static const char unpack_progress_ps1[] =
     "$t.Add_Tick({ if ($DoneFile -and (Test-Path -LiteralPath $DoneFile)) { $t.Stop(); $f.Close() } })\r\n"
     "$t.Start()\r\n"
     "[void]$f.ShowDialog()\r\n";
-
-static int has_command_arg(const wchar_t *name)
-{
-    if (!name || !g_argv) return 0;
-    for (int i = 1; i < g_argc; i++) {
-        if (g_argv[i] && lstrcmpW(g_argv[i], name) == 0) return 1;
-    }
-    return 0;
-}
 
 static int write_unpack_progress_script(const wchar_t *dir)
 {
@@ -571,7 +577,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nShow
 
     PROCESS_INFORMATION piProgress = {0};
     int progressShown = 0;
-    if (has_command_arg(L"--progress-file") && write_unpack_progress_script(dir)) {
+    if ((has_command_arg(L"--progress-file") || has_command_arg(L"--silent-with-progress") || has_command_arg(L"/silent-with-progress")) && write_unpack_progress_script(dir)) {
         static wchar_t psExe[CAP], psScript[CAP], doneFile[CAP], psCmd[CMDCAP];
         const wchar_t *psSuffix = L"\\WindowsPowerShell\\v1.0\\powershell.exe";
         UINT sysLen = GetSystemDirectoryW(psExe, CAP);
@@ -697,3 +703,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nShow
     ExitProcess((UINT)(rc == -1 ? 1 : rc));
 }
 #endif
+
+static int has_command_arg(const wchar_t *name)
+{
+    if (!name || !g_argv) return 0;
+    for (int i = 1; i < g_argc; i++) {
+        if (g_argv[i] && lstrcmpW(g_argv[i], name) == 0) return 1;
+    }
+    return 0;
+}
