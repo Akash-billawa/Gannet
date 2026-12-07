@@ -1,6 +1,6 @@
 # Privacy policy — Gannet
 
-**Effective:** 2026-11-28 · **Release:** v1.0.4 (latest published); source version 1.0.5 (unreleased)
+**Effective:** 2026-11-28 · **Release:** v1.0.5 (latest published and current source)
 
 This policy describes what the Gannet desktop app and its browser connector do
 with data. It applies to the installer published at

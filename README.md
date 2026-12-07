@@ -26,6 +26,11 @@ Gannet is a Windows download manager with browser integration, media downloading
 
 <sub>Sample downloads shown. Host names use the reserved <code>.example</code> domain; no personal files or paths are depicted.</sub>
 
+| Configuration | Site Grabber |
+| --- | --- |
+| <img alt="Gannet Configuration dialog with language, startup, tray and clipboard options" src="docs/assets/screenshots/configuration-dark.png" width="440"> | <img alt="Gannet Site Grabber wizard on step 1, with start page, project name and template fields" src="docs/assets/screenshots/site-grabber-dark.png" width="440"> |
+| Settings stay grouped by section, in the same dark theme as the main window. | A four-step wizard walks from the start page to the list of saved files. |
+
 ## Key benefits
 
 - **Per-user and private:** runs per user, needs no administrator rights, has no account and sends no telemetry.
@@ -58,20 +63,19 @@ Gannet is a Windows download manager with browser integration, media downloading
 
 ## Download and installation
 
-The latest published release is **v1.0.4**. The current source tree is
-version **1.0.5** (unreleased); the next release will be published from this source.
+The latest published release is **v1.0.5**, built from the current source tree.
 Downloads are published as releases on this repository.
 
 | File | Purpose |
 | --- | --- |
 | [`SetupGannet.exe`](https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 8 Desktop runtime, download tools, browser connector) |
-| [`Gannet-Connector-Chrome-v1.0.4.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v1.0.4.zip) | Chromium MV3 extension package |
-| [`Gannet-Connector-Firefox-v1.0.4.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v1.0.4.zip) | Firefox extension package |
+| [`Gannet-Connector-Chrome-v1.0.5.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v1.0.5.zip) | Chromium MV3 extension package |
+| [`Gannet-Connector-Firefox-v1.0.5.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v1.0.5.zip) | Firefox extension package |
 
 Version-pinned files are on the
-[v1.0.4 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v1.0.4).
+[v1.0.5 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v1.0.5).
 SHA-256 checksums are published in
-[`SHA256SUMS-v1.0.4.txt`](https://github.com/Akash-billawa/Gannet/releases/download/v1.0.4/SHA256SUMS-v1.0.4.txt).
+[`SHA256SUMS-v1.0.5.txt`](https://github.com/Akash-billawa/Gannet/releases/download/v1.0.5/SHA256SUMS-v1.0.5.txt).
 
 Installation is per-user and does not require elevation. The installer keeps
 downloads, the journal and settings under `%LOCALAPPDATA%\Gannet` across
@@ -251,8 +255,6 @@ Copyright (C) 2026 the Gannet authors.
   `ffmpeg.exe`; the installer build expects them in `publish_out\`.
 - The Android app stores download history in memory and does not download in the
   background.
-- The published binary release (v1.0.4) predates the version in this source
-  tree.
 - CI runs on Windows only.
 
 ## Links
