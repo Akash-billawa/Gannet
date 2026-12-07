@@ -6,6 +6,7 @@
 - **Security reports:** email **poojaryakash55@gmail.com**.
   Please do not open a public issue for a security problem.
 - **Privacy questions:** see [`PRIVACY.md`](PRIVACY.md).
+- **Financial support:** [Buy Me a Coffee](https://buymeacoffee.com/akash_billawa)
 
 When reporting a problem, include:
 

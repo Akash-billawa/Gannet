@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../core/url_utils.dart';
 import '../data/download_manager.dart';
 import 'qr_tools_screen.dart';
+import 'support_card.dart';
 
 /// Main screen for entering download URLs, launching QR tools, and viewing downloads.
 class HomeScreen extends StatefulWidget {
@@ -22,6 +23,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _urlController = TextEditingController();
+  final UrlLauncher _urlLauncher = UrlLauncherImpl();
   String? _urlError;
 
   @override
@@ -149,11 +151,30 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 8),
                       Expanded(
                         child: items.isEmpty
-                            ? _buildEmptyState(context)
+                            ? ListView(
+                                children: <Widget>[
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 24,
+                                    ),
+                                    child: _buildEmptyState(context),
+                                  ),
+                                  SupportAboutSection(launcher: _urlLauncher),
+                                ],
+                              )
                             : ListView.builder(
-                                itemCount: items.length,
-                                itemBuilder: (context, index) =>
-                                    _buildDownloadCard(context, items[index]),
+                                itemCount: items.length + 1,
+                                itemBuilder: (context, index) {
+                                  if (index == items.length) {
+                                    return SupportAboutSection(
+                                      launcher: _urlLauncher,
+                                    );
+                                  }
+                                  return _buildDownloadCard(
+                                    context,
+                                    items[index],
+                                  );
+                                },
                               ),
                       ),
                     ],

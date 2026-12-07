@@ -55,3 +55,7 @@ font or stock image set is bundled.
 
 If you believe a component is missing a required notice, email
 poojaryakash55@gmail.com with the file and component concerned.
+
+## Buy Me a Coffee name and mark
+
+The Buy Me a Coffee name and cup mark are trademarks of their owner. They are used unmodified in Gannet only to link to the developer's own Buy Me a Coffee page. No endorsement is implied, and they are not covered by the GPL-3.0 license that covers Gannet's code.

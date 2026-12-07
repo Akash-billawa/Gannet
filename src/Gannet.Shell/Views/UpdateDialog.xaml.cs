@@ -66,6 +66,7 @@ public sealed partial class UpdateDialog : Window
         _closeApplication = closeApplication;
 
         CurrentVersionRun.Text = _currentVersion.ToString();
+        LogEmptyText.Text = Strings.GetOr("upd-log-empty", "No update activity yet. Run a check to see activity here.");
         if (localization.IsRightToLeft) FlowDirection = FlowDirection.RightToLeft;
         _ = LoadPolicyAsync();
     }
@@ -105,6 +106,8 @@ public sealed partial class UpdateDialog : Window
 
     private void Log(string message)
     {
+        if (LogEmptyText is not null) LogEmptyText.Visibility = Visibility.Collapsed;
+        if (LogBox is not null) LogBox.Visibility = Visibility.Visible;
         var line = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + message;
         _logLines.Add(line);
         if (LogBox is not null)

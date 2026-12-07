@@ -1,3 +1,4 @@
+#pragma warning disable CS8632
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -193,6 +194,10 @@ namespace Gannet.Installer
             {
                 ActivityText.Text = "Rolling back changes…";
             }
+            else if (p.Stage == InstallerStage.Failed)
+            {
+                if (!string.IsNullOrWhiteSpace(p.Message)) ActivityText.Text = p.Message;
+            }
             else if (p.Stage != InstallerStage.Failed)
             {
                 InstallProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
@@ -310,6 +315,9 @@ namespace Gannet.Installer
         }
 
         private void ShowError(string title, string message, WorkKind kind)
+            => ShowError(title, message, kind, null);
+
+        private void ShowError(string title, string message, WorkKind kind, string? code)
         {
             _ = kind;
             ProgressPanel.Visibility = Visibility.Collapsed;
@@ -317,11 +325,12 @@ namespace Gannet.Installer
             ResultGlyph.Text = "!";
             ResultGlyph.Foreground = RedBrush;
             ResultTitle.Text = title;
-            ResultMessage.Text = message;
-            if (string.IsNullOrWhiteSpace(StatusBox.Text))
-            {
-                StatusBox.Text = message;
-            }
+            var clean = CleanFailureReason(message);
+            if (string.IsNullOrEmpty(clean)) clean = "The operation did not complete.";
+            ResultMessage.Text = clean;
+            StatusBox.Text = BuildFailureDetails(title, clean, code, _log.ToArray());
+            StatusBox.CaretIndex = 0;
+            StatusBox.ScrollToHome();
             PrimaryResultButton.Content = "Try again";
             SecondaryResultButton.Visibility = Visibility.Collapsed;
             CloseResultButton.Visibility = Visibility.Visible;
@@ -331,6 +340,48 @@ namespace Gannet.Installer
         private string FirstFailure()
         {
             return _log.FirstOrDefault(l => l.Contains("FAIL", StringComparison.OrdinalIgnoreCase))?.Trim();
+        }
+
+        internal static string CleanFailureReason(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var s = raw.Trim();
+            foreach (var prefix in new[] { "INSTALL-FAIL:", "UNINSTALL-FAIL:", "UPDATE-FAIL:", "TRANSACTION-" })
+            {
+                if (s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { s = s.Substring(prefix.Length).Trim(); break; }
+            }
+            if (s.StartsWith("FAIL ", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5).Trim();
+            var code = ExtractErrorCode(s);
+            if (!string.IsNullOrEmpty(code) && s.StartsWith(code, StringComparison.Ordinal))
+            {
+                s = s.Substring(code.Length).Trim();
+                if (s.StartsWith(":", StringComparison.Ordinal)) s = s.Substring(1).Trim();
+            }
+            return s;
+        }
+
+        internal static string ExtractErrorCode(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var i = raw.IndexOf("ERR_", StringComparison.Ordinal);
+            if (i < 0) return string.Empty;
+            var end = i;
+            while (end < raw.Length && (char.IsUpper(raw[end]) || char.IsDigit(raw[end]) || raw[end] == '_')) end++;
+            return end > i ? raw.Substring(i, end - i) : string.Empty;
+        }
+
+        internal static string BuildFailureDetails(string title, string reason, string? code, IReadOnlyList<string> log)
+        {
+            var clean = string.IsNullOrWhiteSpace(reason) ? "The operation did not complete." : reason.Trim();
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine(title);
+            sb.AppendLine("Reason: " + clean);
+            if (!string.IsNullOrWhiteSpace(code)) sb.AppendLine("Error code: " + code.Trim());
+            sb.AppendLine();
+            sb.AppendLine("--- Details log ---");
+            if (log is null || log.Count == 0) sb.AppendLine("(no log lines were recorded)");
+            else foreach (var line in log) sb.AppendLine(line);
+            return sb.ToString().TrimEnd();
         }
 
         private void OnMinimizeClick(object sender, RoutedEventArgs e)
@@ -406,6 +457,7 @@ namespace Gannet.Installer
             var progress = new Progress<InstallerProgress>(OnProgress);
             bool ok;
             string finalReason = "";
+            string? failureCode = null;
             try
             {
                 ok = await Task.Run(() =>
@@ -413,6 +465,7 @@ namespace Gannet.Installer
                     if (!App.EnsureLayout(_log))
                     {
                         _log.Add("UPDATE-FAIL: no usable layout");
+                        failureCode = "ERR_NO_LAYOUT";
                         return false;
                     }
 
@@ -421,12 +474,14 @@ namespace Gannet.Installer
                     if (!tx.Succeeded)
                     {
                         _log.Add("UPDATE-FAIL: " + tx.ErrorCode + " " + tx.Reason);
+                        failureCode = tx.ErrorCode;
                         return false;
                     }
 
                     InstallerOps.VerifyInstall(_log);
                     var failed = _log.Any(l => l.Contains("FAIL", StringComparison.OrdinalIgnoreCase));
                     _log.Add(failed ? "UPDATE-FAIL: verification reported failures" : "UPDATE-OK");
+                    if (failed) failureCode = "ERR_VERIFY_FAILED";
                     return !failed;
                 });
             }
@@ -434,6 +489,7 @@ namespace Gannet.Installer
             {
                 ok = false;
                 finalReason = ex.Message;
+                failureCode = ex.GetType().Name;
                 _log.Add("UPDATE-FAIL: " + ex.Message);
             }
 
@@ -468,7 +524,7 @@ namespace Gannet.Installer
             }
             else
             {
-                ShowError("Update failed", FirstFailure() ?? finalReason, WorkKind.Install);
+                ShowError("Update failed", FirstFailure() ?? finalReason, WorkKind.Install, failureCode);
                 try { File.WriteAllLines(Path.Combine(Path.GetTempPath(), "gannet-update-log.txt"), _log); } catch { }
             }
         }
@@ -484,11 +540,13 @@ namespace Gannet.Installer
             try
             {
                 var progress = new Progress<InstallerProgress>(OnProgress);
+                string? failureCode = null;
                 var ok = await Task.Run(() =>
                 {
                     if (!App.EnsureLayout(_log))
                     {
                         _log.Add("INSTALL-FAIL: no usable layout (see packaging\\build-installer.ps1)");
+                        failureCode = "ERR_NO_LAYOUT";
                         return false;
                     }
 
@@ -496,12 +554,14 @@ namespace Gannet.Installer
                     if (!transaction.Succeeded)
                     {
                         _log.Add("INSTALL-FAIL: " + transaction.Reason);
+                        failureCode = transaction.ErrorCode;
                         return false;
                     }
 
                     InstallerOps.VerifyInstall(_log);
                     var failed = _log.Any(l => l.Contains("FAIL", StringComparison.OrdinalIgnoreCase));
                     _log.Add(failed ? "INSTALL-FAIL: verification reported failures" : "INSTALL-OK");
+                    if (failed) failureCode = "ERR_VERIFY_FAILED";
                     return !failed;
                 });
 
@@ -512,14 +572,14 @@ namespace Gannet.Installer
                 }
                 else
                 {
-                    ShowError("Installation failed", FirstFailure() ?? "The installation did not complete.", WorkKind.Install);
+                    ShowError("Installation failed", FirstFailure() ?? "The installation did not complete.", WorkKind.Install, failureCode);
                 }
             }
             catch (Exception ex)
             {
                 _log.Add("INSTALL-FAIL: " + ex.Message);
                 EndWork();
-                ShowError("Installation failed", ex.Message, WorkKind.Install);
+                ShowError("Installation failed", ex.Message, WorkKind.Install, ex.GetType().Name);
             }
         }
 
@@ -541,12 +601,14 @@ namespace Gannet.Installer
             try
             {
                 var progress = new Progress<InstallerProgress>(OnProgress);
+                string? failureCode = null;
                 var ok = await Task.Run(() =>
                 {
                     InstallerOps.Uninstall(true, _log, progress);
                     InstallerOps.VerifyUninstall(_log);
                     var failed = _log.Any(l => l.Contains("FAIL", StringComparison.OrdinalIgnoreCase));
                     _log.Add(failed ? "UNINSTALL-FAIL: verification reported failures" : "UNINSTALL-OK");
+                    if (failed) failureCode = "ERR_VERIFY_FAILED";
                     return !failed;
                 });
 
@@ -562,14 +624,14 @@ namespace Gannet.Installer
                 }
                 else
                 {
-                    ShowError("Uninstall failed", FirstFailure() ?? "The uninstall did not complete.", WorkKind.Uninstall);
+                    ShowError("Uninstall failed", FirstFailure() ?? "The uninstall did not complete.", WorkKind.Uninstall, failureCode);
                 }
             }
             catch (Exception ex)
             {
                 _log.Add("UNINSTALL-FAIL: " + ex.Message);
                 EndWork();
-                ShowError("Uninstall failed", ex.Message, WorkKind.Uninstall);
+                ShowError("Uninstall failed", ex.Message, WorkKind.Uninstall, ex.GetType().Name);
             }
         }
     }

@@ -120,6 +120,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Downloads.PreviewMouseWheel += OnDownloadsPreviewMouseWheel;
         // The schedule legend speaks the same lane names as the Transfers rail;
         // both read QueueNames so a rename cannot split the two surfaces.
         ScheduleMainQueueLegend.Text = QueueNames.MainQueueName;
@@ -1759,6 +1760,17 @@ public partial class MainWindow : Window
         viewer.ScrollToVerticalOffset(viewer.VerticalOffset - step);
         e.Handled = true;
     }
+
+    private void OnDownloadsPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        var sv = FindAncestor<ScrollViewer>(e.OriginalSource as DependencyObject);
+        if (sv is null) return;
+        var target = Math.Clamp(sv.VerticalOffset + DownloadsWheelPixels(e.Delta), 0, sv.ScrollableHeight);
+        sv.ScrollToVerticalOffset(target);
+        e.Handled = true;
+    }
+
+    internal static double DownloadsWheelPixels(int delta) => -delta * 0.45;
 
     private void OnQueuePlayClick(object sender, RoutedEventArgs e)
     {
@@ -9586,6 +9598,7 @@ public partial class MainWindow : Window
 
     internal void OpenUpdatesPage()
     {
+        if (_windowHiddenToTray) ShowFromTray();
         if (_updateDialog is not null)
         {
             if (!_updateDialog.IsVisible) _updateDialog.Show();

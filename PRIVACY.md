@@ -64,6 +64,8 @@ browser registration; user data under `%LOCALAPPDATA%\Gannet` is retained so a
 later reinstall can restore your queue and settings. Remove that folder
 manually if you want local data deleted as well.
 
+Gannet contains links (for example the Buy Me a Coffee link in About). Links open only in your web browser when you click them; Gannet itself sends nothing to those sites. Buy Me a Coffee's own privacy policy applies once you are on its site.
+
 ## Contact
 
 Questions about this policy: **poojaryakash55@gmail.com**.

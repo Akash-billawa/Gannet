@@ -9,6 +9,7 @@ This changelog is bundled with the installer and shown in-app from
 
 ## [Unreleased]
 
+- Added: Support card in About; GitHub Sponsor button.
 - Added: signed Updates page (ellipsis menu, About, Settings) backed by one policy in `update_state.json`: check against the Ed25519-signed GitHub `stable.json` manifest, transparent download with progress/pause/resume/cancel, separate size/SHA-256/manifest/publisher verification results, activity log, and install-and-restart via the transactional installer. Legacy `UpdateChecker` feed setting removed (migrated at startup).
 - Added: F25 reactive SOFT emergency-brake contributor `watchdog.f25` (C1), driven by the real background
   engine poll completion. Connection pressure lowers only `-j`; speed caps are never throttled.

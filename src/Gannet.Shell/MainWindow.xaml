@@ -83,7 +83,7 @@
 
         <!-- ==================================================================
              Composite 76px row with rigid column tracks:
-             identity (flex) | status 88 | size 88 | timeline 160 | actions 118.
+             identity (flex) | status 88 | size 88 | timeline 160 | actions 128.
              Fixed tracks keep the badge, payload size, and telemetry columns on
              the same X-coordinate on every row. Progress is reserved under the
              identity but only painted for live or resumable transfers.
@@ -95,7 +95,7 @@
                     <ColumnDefinition Width="88" />
                     <ColumnDefinition Width="88" />
                     <ColumnDefinition Width="152" />
-                    <ColumnDefinition Width="116" />
+                    <ColumnDefinition Width="128" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Identity: 44px glass tile + filename/meta/progress -->
@@ -234,50 +234,62 @@
                 <Grid Grid.Column="4" Margin="0,0,14,0">
                     <StackPanel Orientation="Horizontal"
                                 HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Grid x:Name="PrimaryActions" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False">
+                        <StackPanel x:Name="PrimaryActions" Orientation="Horizontal" Margin="0,0,4,0" Opacity="0" IsHitTestVisible="False">
                             <Button Style="{StaticResource RowActionButtonStyle}"
                                     Visibility="{Binding ShowPauseAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="OnRowPauseClick" ToolTip="{DynamicResource loc.pause-download}"
                                     AutomationProperties.Name="Pause download">
-                                <Path Data="M 6,4 L 6,16 M 14,4 L 14,16"
+                                <Path Data="M 0,0 L 0,12 M 8,0 L 8,12"
                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                       StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      Width="14" Height="14" Stretch="Uniform" />
+                                      Width="14" Height="14" Stretch="Uniform">
+                                    <Path.RenderTransform>
+                                        <TranslateTransform X="1" />
+                                    </Path.RenderTransform>
+                                </Path>
                             </Button>
                             <Button Style="{StaticResource RowActionButtonStyle}"
                                     Visibility="{Binding ShowResumeAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="OnRowResumeClick" ToolTip="{DynamicResource loc.resume-download}"
                                     AutomationProperties.Name="Resume download">
-                                <Path Data="M 5,3 L 16,10 L 5,17 Z"
+                                <Path Data="M0,0 L10,7 L0,14 Z"
                                       Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                      Width="13" Height="13" Stretch="Uniform" />
+                                      Width="14" Height="14" Stretch="Uniform">
+                                    <Path.RenderTransform>
+                                        <TranslateTransform X="1.5" />
+                                    </Path.RenderTransform>
+                                </Path>
                             </Button>
                             <Button Style="{StaticResource RowActionButtonStyle}"
                                     Visibility="{Binding ShowRetryAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="OnRowRetryClick" ToolTip="{DynamicResource loc.retry-download}"
                                     AutomationProperties.Name="Retry download">
-                                <Path Data="M 17.65,6.35 C 16.2,4.9 14.21,4 12,4 C 7.58,4 4.01,7.58 4.01,12 C 4.01,16.42 7.58,20 12,20 C 15.73,20 18.84,17.45 19.73,14 L 17.65,14 C 16.83,16.33 14.61,18 12,18 C 8.69,18 6,15.31 6,12 C 6,8.69 8.69,6 12,6 C 13.66,6 15.14,6.69 16.22,7.78 L 13,11 L 20,11 L 20,4 Z"
+                                <Path Data="M 13.65,2.35 C 12.2,0.9 10.21,0 8,0 C 3.58,0 0.01,3.58 0.01,8 C 0.01,12.42 3.58,16 8,16 C 11.73,16 14.84,13.45 15.73,10 L 13.65,10 C 12.83,12.33 10.61,14 8,14 C 4.69,14 2,11.31 2,8 C 2,4.69 4.69,2 8,2 C 9.66,2 11.14,2.69 12.22,3.78 L 9,7 L 16,7 L 16,0 Z"
                                       Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                      Width="16" Height="16" Stretch="Uniform" />
+                                      Width="16" Height="16" Stretch="Uniform">
+                                    <Path.RenderTransform>
+                                        <TranslateTransform X="1" />
+                                    </Path.RenderTransform>
+                                </Path>
                             </Button>
                             <Button Style="{StaticResource DangerRowActionButtonStyle}"
                                     Visibility="{Binding ShowDeleteAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="OnRowDeleteClick" ToolTip="{DynamicResource loc.remove-from-list-file-kept}"
                                     AutomationProperties.Name="Remove download">
-                                <Path Data="M 4,6 H 16 M 8,3 H 12 M 6,6 L 7,17 H 13 L 14,6 M 9,9 V 14 M 11,9 V 14"
+                                <Path Data="M 0,3 H 12 M 4,0 H 8 M 2,3 L 3,14 H 9 L 10,3 M 5,6 V 11 M 7,6 V 11"
                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                       StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                      Width="15" Height="15" Stretch="Uniform" />
+                                      Width="16" Height="16" Stretch="Uniform" />
                             </Button>
-                        </Grid>
+                        </StackPanel>
 
                         <Button Style="{StaticResource MutedRowActionButtonStyle}"
                                 Click="OnRowOpenFolderClick" ToolTip="{DynamicResource loc.open-containing-folder}"
                                 AutomationProperties.Name="Open containing folder">
-                            <Path Data="M 2,5 H 8 L 10,7 H 18 V 16 H 2 Z M 2,8 H 18"
+                            <Path Data="M 0,0 H 6 L 8,2 H 16 V 11 H 0 Z M 0,3 H 16"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                                   StrokeThickness="1.4" StrokeLineJoin="Round"
-                                  Width="15" Height="14" Stretch="Uniform" />
+                                  Width="16" Height="14" Stretch="Uniform" />
                         </Button>
                         <Button Style="{StaticResource MutedRowActionButtonStyle}"
                                 Click="OnRowMoreClick" ToolTip="{DynamicResource loc.more-actions}"

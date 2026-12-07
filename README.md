@@ -221,6 +221,12 @@ Bug reports, feature requests and patches are welcome. Read
 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) first. Security issues follow
 [`SECURITY.md`](SECURITY.md).
 
+## Support Gannet
+
+Gannet is free and open source, with no ads and no telemetry. If it saves you time, you can support its development by buying me a coffee.
+
+<a href="https://buymeacoffee.com/akash_billawa"><img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=☕&slug=akash_billawa&button_colour=FFDD00&font_colour=000000&font_family=Poppins&outline_colour=000000&coffee_colour=ffffff" alt="Buy Me a Coffee" /></a>
+
 ## License
 
 Gannet Download Manager is free software licensed under the **GNU General

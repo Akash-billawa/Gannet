@@ -1,7 +1,7 @@
 <Window x:Class="Gannet.Shell.Views.UpdateDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{DynamicResource loc.upd-title}" Width="620" Height="720" MinHeight="600"
+        Title="{DynamicResource loc.upd-title}" Width="640" SizeToContent="Height" MinHeight="430" MaxHeight="880"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource DialogWindowStyle}">
 
@@ -11,15 +11,15 @@
             SnapsToDevicePixels="True">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="52" />
+                <RowDefinition Height="46" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Custom Liquid Glass Caption -->
-            <Grid Grid.Row="0">
+            <Grid Grid.Row="0" WindowChrome.IsHitTestVisibleInChrome="True">
                 <StackPanel Orientation="Horizontal" Margin="20,0,60,0" VerticalAlignment="Center">
-                    <Border Width="24" Height="24" CornerRadius="8"
+                    <Border Width="28" Height="28" CornerRadius="9"
                             Background="{DynamicResource EmeraldMutedBrush}"
                             BorderBrush="{DynamicResource GlassSubtleBorderBrush}"
                             BorderThickness="1"
@@ -34,9 +34,11 @@
                                Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Button Style="{DynamicResource ModalCloseButtonStyle}"
-                        Width="28" Height="28" Margin="0,0,8,0"
+                        Width="28" Height="28" Margin="0,0,10,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center"
                         IsCancel="True" Click="OnClose" ToolTip="{DynamicResource loc.upd-close}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        AutomationProperties.AutomationId="UpdatesCloseButton"
                         AutomationProperties.Name="Close">
                     <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
@@ -47,10 +49,10 @@
             <!-- Body -->
             <ScrollViewer x:Name="BodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                <StackPanel Margin="20,2,20,16">
+                <StackPanel Margin="16,4,16,14">
 
                     <!-- Hero: current version, privacy note, check controls -->
-                    <Border Style="{DynamicResource GlassSectionCardStyle}" Padding="18,16,18,14">
+                    <Border Style="{DynamicResource GlassSectionCardStyle}">
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -69,7 +71,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right">
                                     <Button x:Name="CheckNowButton" Content="{DynamicResource loc.upd-check-now}"
-                                            MinWidth="112" Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                            MinWidth="124" Height="34" Style="{DynamicResource DialogPrimaryButtonStyle}"
                                             Click="OnCheckNow"
                                             AutomationProperties.Name="Check for updates now" />
                                     <TextBlock x:Name="CheckBusyText" Text="{DynamicResource loc.upd-checking}"
@@ -82,7 +84,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Border Height="1" Margin="0,14,0,12"
+                            <Border Height="1" Margin="0,12,0,10"
                                     Background="{DynamicResource ModalDividerBrush}" />
 
                             <Grid>
@@ -103,14 +105,14 @@
                                       Content="{DynamicResource loc.upd-weekly-check}"
                                       IsChecked="False" Click="OnAutoCheckChanged"
                                       AutomationProperties.Name="Automatically check for updates once a week" />
+
+                            <!-- Live status line -->
+                            <TextBlock x:Name="StatusText" Margin="0,10,0,0" Visibility="Collapsed" TextWrapping="Wrap"
+                                       FontSize="12.5" LineHeight="18" LineStackingStrategy="BlockLineHeight"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       AutomationProperties.Name="Update status" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                     </Border>
-
-                    <!-- Live status line -->
-                    <TextBlock x:Name="StatusText" Margin="2,14,2,0" TextWrapping="Wrap"
-                               FontSize="12.5" LineHeight="18" LineStackingStrategy="BlockLineHeight"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               AutomationProperties.Name="Update status" AutomationProperties.LiveSetting="Polite" />
 
                     <!-- Available update -->
                     <Border x:Name="AvailablePanel" Margin="0,12,0,0" Visibility="Collapsed"
@@ -301,23 +303,29 @@
                     </StackPanel>
 
                     <!-- Activity log -->
-                    <Expander Margin="0,14,0,0" Header="{DynamicResource loc.upd-activity-log}"
-                              Foreground="{DynamicResource TextPrimaryBrush}"
-                              AutomationProperties.Name="Update activity log">
-                        <StackPanel Margin="0,8,0,0">
-                            <TextBox x:Name="LogBox" IsReadOnly="True"
-                                     Style="{DynamicResource DialogTextBoxStyle}" Height="Auto"
-                                     MinHeight="120" MaxHeight="150" Padding="10,8"
-                                     TextWrapping="Wrap" AcceptsReturn="True"
-                                     VerticalScrollBarVisibility="Auto"
-                                     AutomationProperties.Name="Activity log output" />
-                            <Button x:Name="CopyLogButton" Content="{DynamicResource loc.upd-copy-log}"
-                                    Width="100" Margin="0,8,0,0" HorizontalAlignment="Right"
-                                    Style="{DynamicResource DialogSecondaryButtonStyle}"
-                                    Click="OnCopyLog"
-                                    AutomationProperties.Name="Copy activity log" />
-                        </StackPanel>
-                    </Expander>
+                    <Border Margin="0,14,0,0" Style="{DynamicResource GlassSectionCardStyle}" Padding="14,10">
+                        <Expander Margin="0" Header="{DynamicResource loc.upd-activity-log}"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                  AutomationProperties.Name="Update activity log">
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock x:Name="LogEmptyText" Text="No update activity yet. Run a check to see activity here."
+                                           Margin="2,0,2,8" FontSize="12" LineHeight="17"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           AutomationProperties.Name="Activity log empty" />
+                                <TextBox x:Name="LogBox" IsReadOnly="True" Visibility="Collapsed"
+                                         Style="{DynamicResource DialogTextBoxStyle}" Height="Auto"
+                                         MinHeight="96" MaxHeight="160" Padding="10,8"
+                                         TextWrapping="Wrap" AcceptsReturn="True"
+                                         VerticalScrollBarVisibility="Auto"
+                                         AutomationProperties.Name="Activity log output" />
+                                <Button x:Name="CopyLogButton" Content="{DynamicResource loc.upd-copy-log}"
+                                        Width="100" Margin="0,10,0,0" HorizontalAlignment="Right"
+                                        Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                        Click="OnCopyLog"
+                                        AutomationProperties.Name="Copy activity log" />
+                            </StackPanel>
+                        </Expander>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -349,9 +357,10 @@
                                 Margin="0,0,8,0" Style="{DynamicResource DialogSecondaryButtonStyle}"
                                 Visibility="Collapsed"
                                 Click="OnLater" AutomationProperties.Name="Install update later" />
-                        <Button Content="{DynamicResource loc.upd-close}" MinWidth="68"
-                                Height="34" Padding="12,0" IsCancel="True" Click="OnClose"
-                                Style="{DynamicResource DialogGhostButtonStyle}"
+                        <Button x:Name="FooterCloseButton" Content="{DynamicResource loc.upd-close}" MinWidth="76"
+                                Height="34" Padding="12,0" Click="OnClose"
+                                Style="{DynamicResource DialogSecondaryButtonStyle}"
+                                AutomationProperties.AutomationId="UpdatesFooterCloseButton"
                                 AutomationProperties.Name="Close the Updates dialog" />
                         <Button x:Name="InstallButton" Content="{DynamicResource loc.upd-install-restart}"
                                 MinWidth="170" Margin="8,0,0,0" Padding="18,0"

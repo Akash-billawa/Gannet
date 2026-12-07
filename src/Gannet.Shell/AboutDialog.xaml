@@ -1,6 +1,7 @@
 <Window x:Class="Gannet.Shell.AboutDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Gannet.Shell"
         Title="About Gannet" Icon="gannet-logo.png" Width="460" SizeToContent="Height" MinHeight="250"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Style="{StaticResource DialogWindowStyle}"
@@ -81,6 +82,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <local:SupportCard Margin="0,12,0,0" />
                 </StackPanel>
             </ScrollViewer>
 

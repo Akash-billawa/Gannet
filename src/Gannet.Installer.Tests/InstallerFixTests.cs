@@ -205,5 +205,69 @@ namespace Gannet.Installer.Tests
                 try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
             }
         }
+
+        [Fact]
+        public void CleanFailureReason_StripsLogPrefixesAndCodeToken()
+        {
+            Assert.Equal(
+                "Payload file 'app/x.dll' is missing or tampered.",
+                MainWindow.CleanFailureReason("INSTALL-FAIL: Payload file 'app/x.dll' is missing or tampered."));
+            Assert.Equal(
+                "Payload file missing",
+                MainWindow.CleanFailureReason("UPDATE-FAIL: ERR_INSTALL_PAYLOAD_TAMPERED Payload file missing"));
+            Assert.Equal(
+                "manifest allowed_origins",
+                MainWindow.CleanFailureReason("FAIL manifest allowed_origins"));
+            Assert.Equal(
+                "The update was rolled back safely. boom",
+                MainWindow.CleanFailureReason("TRANSACTION-ERR_INTERRUPTED_UPGRADE: The update was rolled back safely. boom"));
+            Assert.Equal(string.Empty, MainWindow.CleanFailureReason(null));
+            Assert.Equal(string.Empty, MainWindow.CleanFailureReason("   "));
+        }
+
+        [Fact]
+        public void ExtractErrorCode_FindsTokenAnywhere()
+        {
+            Assert.Equal(
+                "ERR_INSTALL_APP_RUNNING",
+                MainWindow.ExtractErrorCode("TRANSACTION-ERR_INSTALL_APP_RUNNING: Please close Gannet"));
+            Assert.Equal(string.Empty, MainWindow.ExtractErrorCode("no code here"));
+        }
+
+        [Fact]
+        public void BuildFailureDetails_ShowsReasonCodeThenLog()
+        {
+            var log = new[]
+            {
+                "line one",
+                "INSTALL-FAIL: Payload file 'app/x.dll' is missing or tampered."
+            };
+
+            var result = MainWindow.BuildFailureDetails(
+                "Installation failed",
+                "Payload file 'app/x.dll' is missing or tampered.",
+                "ERR_INSTALL_PAYLOAD_TAMPERED",
+                log);
+
+            Assert.StartsWith("Installation failed" + Environment.NewLine, result, StringComparison.Ordinal);
+            Assert.Contains("Reason: Payload file", result, StringComparison.Ordinal);
+            Assert.Contains("Error code: ERR_INSTALL_PAYLOAD_TAMPERED", result, StringComparison.Ordinal);
+            Assert.Contains("--- Details log ---", result, StringComparison.Ordinal);
+            Assert.Contains("line one", result, StringComparison.Ordinal);
+            Assert.Contains("INSTALL-FAIL: Payload file 'app/x.dll' is missing or tampered.", result, StringComparison.Ordinal);
+            Assert.True(
+                result.IndexOf("Reason:", StringComparison.Ordinal) < result.IndexOf("--- Details log ---", StringComparison.Ordinal),
+                "Reason must appear before the log section.");
+        }
+
+        [Fact]
+        public void BuildFailureDetails_EmptyLogAndNoCode()
+        {
+            var result = MainWindow.BuildFailureDetails("Installation failed", string.Empty, null, Array.Empty<string>());
+
+            Assert.Contains("Reason: The operation did not complete.", result, StringComparison.Ordinal);
+            Assert.DoesNotContain("Error code:", result, StringComparison.Ordinal);
+            Assert.Contains("(no log lines were recorded)", result, StringComparison.Ordinal);
+        }
     }
 }
