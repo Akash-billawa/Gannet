@@ -13,7 +13,7 @@
  * single private runtime\ folder so process identity (Environment.ProcessPath,
  * Taskbar, single-instance focus, CloseMainWindow, Startup registration) stays
  * Gannet.Shell.exe / Gannet.CrashReporter.exe / Gannet.Host.exe / Gannet.Installer.exe while sharing ONE
- * .NET 8 Desktop Runtime installation.
+ * .NET 10 Desktop Runtime installation.
  */
 
 #include <windows.h>
@@ -84,12 +84,12 @@ static void dir_of(const wchar_t *file, wchar_t *out, size_t cap)
     out[m] = L'\0';
 }
 
-static int is_net8_dir(const wchar_t *name)
+static int is_net10_dir(const wchar_t *name)
 {
-    return name && name[0] == L'8' && name[1] == L'.';
+    return name && name[0] == L'1' && name[1] == L'0' && name[2] == L'.';
 }
 
-static int has_net8_desktop(const wchar_t *root)
+static int has_net10_desktop(const wchar_t *root)
 {
     if (!root || !root[0]) return 0;
     const wchar_t *sub = L"\\shared\\Microsoft.WindowsDesktop.App\\*";
@@ -105,7 +105,7 @@ static int has_net8_desktop(const wchar_t *root)
     int found = 0;
     do {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        if (is_net8_dir(fd.cFileName)) {
+        if (is_net10_dir(fd.cFileName)) {
             found = 1;
             break;
         }
@@ -120,7 +120,7 @@ static int try_runtime_candidate(const wchar_t *base, const wchar_t *suffix, wch
     if (!base || !base[0]) return 0;
     if (lstrlenW(base) + lstrlenW(suffix) + 1 >= CAP) return 0;
     setw(c, base); addw(c, suffix, CAP);
-    if ((size_t)lstrlenW(c) >= cap || !has_net8_desktop(c)) return 0;
+    if ((size_t)lstrlenW(c) >= cap || !has_net10_desktop(c)) return 0;
     setw(out, c);
     return 1;
 }
@@ -143,7 +143,7 @@ static int try_env_runtime(const wchar_t *var, const wchar_t *suffix, wchar_t *o
         if (lstrlenW(c) + lstrlenW(suffix) + 1 >= CAP) return 0;
         addw(c, suffix, CAP);
     }
-    if ((size_t)lstrlenW(c) >= cap || !has_net8_desktop(c)) return 0;
+    if ((size_t)lstrlenW(c) >= cap || !has_net10_desktop(c)) return 0;
     setw(out, c);
     return 1;
 }
@@ -184,8 +184,8 @@ static int find_hostfxr(const wchar_t *runtimeDir, wchar_t *out, size_t cap)
     HANDLE h = FindFirstFileW(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) return 0;
 
-    wchar_t best8[MAX_PATH], bestAny[MAX_PATH];
-    best8[0] = L'\0';
+    wchar_t best10[MAX_PATH], bestAny[MAX_PATH];
+    best10[0] = L'\0';
     bestAny[0] = L'\0';
     do {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
@@ -195,9 +195,9 @@ static int find_hostfxr(const wchar_t *runtimeDir, wchar_t *out, size_t cap)
         setw(candidate, fxrBase); addw(candidate, L"\\", CAP);
         addw(candidate, fd.cFileName, CAP); addw(candidate, L"\\hostfxr.dll", CAP);
         if (!exists_w(candidate)) continue;
-        if (is_net8_dir(fd.cFileName)) {
-            if (!best8[0] || lstrcmpW(fd.cFileName, best8) > 0) {
-                lstrcpynW(best8, fd.cFileName, MAX_PATH);
+        if (is_net10_dir(fd.cFileName)) {
+            if (!best10[0] || lstrcmpW(fd.cFileName, best10) > 0) {
+                lstrcpynW(best10, fd.cFileName, MAX_PATH);
             }
         }
         if (!bestAny[0] || lstrcmpW(fd.cFileName, bestAny) > 0) {
@@ -206,7 +206,7 @@ static int find_hostfxr(const wchar_t *runtimeDir, wchar_t *out, size_t cap)
     } while (FindNextFileW(h, &fd));
     FindClose(h);
 
-    const wchar_t *chosen = best8[0] ? best8 : bestAny;
+    const wchar_t *chosen = best10[0] ? best10 : bestAny;
     if (!chosen[0]) return 0;
     if ((size_t)(lstrlenW(fxrBase) + 1 + lstrlenW(chosen) + 12 + 1) >= cap) return 0;
     setw(out, fxrBase); addw(out, L"\\", cap);
@@ -249,7 +249,7 @@ static int launch_in_process(void)
 
     find_runtime(exeDir, runtime, CAP);
     if (!runtime[0]) {
-        fail(L".NET 8 Desktop runtime was not found. Please install .NET 8 Desktop Runtime or reinstall Gannet.");
+        fail(L".NET 10 Desktop runtime was not found. Please install .NET 10 Desktop Runtime or reinstall Gannet.");
         return 1;
     }
     find_dll(exeDir, dll, CAP);
@@ -258,7 +258,7 @@ static int launch_in_process(void)
         return 1;
     }
     if (!find_hostfxr(runtime, fxrPath, CAP)) {
-        fail(L"A usable .NET 8 Desktop runtime (hostfxr.dll) was not found. Please install .NET 8 Desktop Runtime or reinstall Gannet.");
+        fail(L"A usable .NET 10 Desktop runtime (hostfxr.dll) was not found. Please install .NET 10 Desktop Runtime or reinstall Gannet.");
         return 1;
     }
 
@@ -638,13 +638,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nShow
         addw(psScript, L"\\installer\\runtime-provision.ps1", CAP);
         if (!exists_w(psScript)) {
             delete_tree(dir);
-            fail(L"No usable .NET 8 Desktop runtime was found and the provisioning script is missing.");
+            fail(L"No usable .NET 10 Desktop runtime was found and the provisioning script is missing.");
             ExitProcess(1);
         }
 
         if (!resolve_provision_runtime_dir(runtimeDir, CAP)) {
             delete_tree(dir);
-            fail(L"No usable .NET 8 Desktop runtime was found and LOCALAPPDATA could not be resolved.");
+            fail(L"No usable .NET 10 Desktop runtime was found and LOCALAPPDATA could not be resolved.");
             ExitProcess(1);
         }
 
@@ -669,12 +669,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR lpCmdLine, int nShow
         int ok = (rc == 0 && read_result_ok(workDir));
         if (!ok) {
             delete_tree(dir);
-            fail(L"No usable .NET 8 Desktop runtime was found and online provisioning failed. Check your internet connection or install .NET 8 Desktop Runtime, then retry.");
+            fail(L"No usable .NET 10 Desktop runtime was found and online provisioning failed. Check your internet connection or install .NET 10 Desktop Runtime, then retry.");
             ExitProcess(1);
         }
-        if (!has_net8_desktop(runtimeDir)) {
+        if (!has_net10_desktop(runtimeDir)) {
             delete_tree(dir);
-            fail(L"No usable .NET 8 Desktop runtime was found after provisioning. Please install .NET 8 Desktop Runtime manually and retry.");
+            fail(L"No usable .NET 10 Desktop runtime was found after provisioning. Please install .NET 10 Desktop Runtime manually and retry.");
             ExitProcess(1);
         }
         delete_tree(workDir);

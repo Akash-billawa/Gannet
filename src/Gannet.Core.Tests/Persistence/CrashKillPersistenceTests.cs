@@ -28,8 +28,12 @@ public class CrashKillPersistenceTests
 
     private static string FindDotnet(string repoRoot)
     {
-        var local = Path.Combine(repoRoot, ".tmp-ui", "dotnet", "dotnet.exe");
-        if (File.Exists(local)) return local;
+        var localRoot = Path.Combine(repoRoot, ".tmp-ui", "dotnet");
+        var local = Path.Combine(localRoot, "dotnet.exe");
+        var localSdk = Path.Combine(localRoot, "sdk");
+        if (File.Exists(local) && Directory.Exists(localSdk) &&
+            Directory.GetDirectories(localSdk, "10.*").Length > 0)
+            return local;
         var hostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
         if (!string.IsNullOrEmpty(hostPath) && File.Exists(hostPath)) return hostPath;
         var processDirectory = Path.GetDirectoryName(Environment.ProcessPath ?? string.Empty);

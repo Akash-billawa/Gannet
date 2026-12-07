@@ -2,7 +2,7 @@
 #   1. framework-dependent publishes of Shell + CrashReporter (app/), Host (host/)
 #      and the managed installer (installer/) - no runtime copied into each one
 #   2. yt-dlp.exe + ffmpeg.exe + aria2c.exe staged into app/ with notices
-#   3. ONE private .NET 8 Desktop Runtime staged into runtime/ (shared by the
+#   3. ONE private .NET 10 Desktop Runtime staged into runtime/ (shared by the
 #      shell, crash reporter, and browser host)
 #   4. tiny Win32 launchers (packaging\native-launcher.c) replace the apphosts:
 #      they set DOTNET_ROOT and run the managed dll through runtime\dotnet.exe
@@ -17,8 +17,20 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $sdkCandidates = @("$env:USERPROFILE\.dotnet", 'C:\Program Files\dotnet')
+$selectedSdkRoot = $null
 foreach ($sdkDir in $sdkCandidates) {
-  if (Test-Path (Join-Path $sdkDir 'dotnet.exe')) { $env:PATH = "$sdkDir;$env:PATH"; break }
+  $sdkSub = Join-Path $sdkDir 'sdk'
+  if ((Test-Path -LiteralPath (Join-Path $sdkDir 'dotnet.exe') -PathType Leaf) -and (Test-Path -LiteralPath $sdkSub -PathType Container)) {
+    $hasNet10 = Get-ChildItem -LiteralPath $sdkSub -Directory -Filter '10.*' | Select-Object -First 1
+    if ($hasNet10) {
+      $selectedSdkRoot = $sdkDir
+      $env:PATH = "$sdkDir;$env:PATH"
+      break
+    }
+  }
+}
+if (-not $selectedSdkRoot) {
+  throw ".NET 10 SDK not found in any candidate root ($($sdkCandidates -join ', '))"
 }
 
 function Get-Tool([string[]]$names, [string]$label) {
@@ -129,31 +141,30 @@ if (Test-Path $updateKeysSrc) {
   Write-Warning 'update-public-keys.json missing; updates will fail closed'
 }
 
-Write-Host '= 1c = stage ONE shared .NET 8 Desktop Runtime'
+Write-Host '= 1c = stage ONE shared .NET 10 Desktop Runtime'
 $dotnetRoot = Split-Path (Get-Command dotnet).Source -Parent
-$coreVer = Get-ChildItem (Join-Path $dotnetRoot 'shared\Microsoft.NETCore.App') -Directory |
-  Where-Object { $_.Name -like '8.*' } | Sort-Object Name -Descending |
-  Select-Object -First 1 -ExpandProperty Name
-$deskVer = Get-ChildItem (Join-Path $dotnetRoot 'shared\Microsoft.WindowsDesktop.App') -Directory |
-  Where-Object { $_.Name -like '8.*' } | Sort-Object Name -Descending |
-  Select-Object -First 1 -ExpandProperty Name
-if (-not $coreVer -or -not $deskVer) { throw '.NET 8 shared frameworks not found in the SDK install' }
-$fxrVer = Get-ChildItem (Join-Path $dotnetRoot 'host\fxr') -Directory |
-  Where-Object { $_.Name -like '8.*' } | Sort-Object Name -Descending |
-  Select-Object -First 1 -ExpandProperty Name
+$runtimeVer = '10.0.15'
+$coreSrc = Join-Path $dotnetRoot "shared\Microsoft.NETCore.App\$runtimeVer"
+$deskSrc = Join-Path $dotnetRoot "shared\Microsoft.WindowsDesktop.App\$runtimeVer"
+$fxrSrc  = Join-Path $dotnetRoot "host\fxr\$runtimeVer\hostfxr.dll"
+$dotnetExeSrc = Join-Path $dotnetRoot 'dotnet.exe'
+if (-not (Test-Path -LiteralPath $coreSrc -PathType Container)) { throw "Missing .NET $runtimeVer runtime directory: $coreSrc" }
+if (-not (Test-Path -LiteralPath $deskSrc -PathType Container)) { throw "Missing .NET $runtimeVer desktop runtime directory: $deskSrc" }
+if (-not (Test-Path -LiteralPath $fxrSrc  -PathType Leaf))      { throw "Missing .NET $runtimeVer hostfxr.dll: $fxrSrc" }
+if (-not (Test-Path -LiteralPath $dotnetExeSrc -PathType Leaf)) { throw "Missing dotnet.exe: $dotnetExeSrc" }
 foreach ($f in 'dotnet.exe', 'LICENSE.txt', 'ThirdPartyNotices.txt') {
   $p = Join-Path $dotnetRoot $f
-  if (Test-Path $p) { Copy-Item $p $stageRuntime -Force }
+  if (Test-Path -LiteralPath $p -PathType Leaf) { Copy-Item -LiteralPath $p -Destination $stageRuntime -Force }
 }
-[IO.Directory]::CreateDirectory((Join-Path $stageRuntime "host\fxr\$fxrVer")) | Out-Null
-Copy-Item (Join-Path $dotnetRoot "host\fxr\$fxrVer\hostfxr.dll") (Join-Path $stageRuntime "host\fxr\$fxrVer") -Force
+$fxrDstDir = Join-Path $stageRuntime "host\fxr\$runtimeVer"
+[IO.Directory]::CreateDirectory($fxrDstDir) | Out-Null
+Copy-Item -LiteralPath $fxrSrc -Destination $fxrDstDir -Force
 foreach ($pair in @(
-    @{ name = 'Microsoft.NETCore.App'; ver = $coreVer },
-    @{ name = 'Microsoft.WindowsDesktop.App'; ver = $deskVer })) {
-  $src = Join-Path $dotnetRoot "shared\$($pair.name)\$($pair.ver)"
-  $dst = Join-Path $stageRuntime "shared\$($pair.name)\$($pair.ver)"
+    @{ name = 'Microsoft.NETCore.App'; src = $coreSrc },
+    @{ name = 'Microsoft.WindowsDesktop.App'; src = $deskSrc })) {
+  $dst = Join-Path $stageRuntime "shared\$($pair.name)\$runtimeVer"
   [IO.Directory]::CreateDirectory($dst) | Out-Null
-  Copy-Item (Join-Path $src '*') $dst -Recurse -Force
+  Copy-Item (Join-Path $pair.src '*') $dst -Recurse -Force
 }
 $runtimeSize = (Get-ChildItem $stageRuntime -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("shared runtime = {0:N0} MB (one copy)" -f $runtimeSize)
@@ -214,6 +225,34 @@ $pruneLangs = @('cs', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'tr', 'zh-Hans', 'zh-Hant
 @(Get-ChildItem (Join-Path $stagePayload 'runtime') -Recurse -Directory) |
   Where-Object { $_.Name -in $pruneLangs } |
   ForEach-Object { if (Test-Path $_.FullName) { Remove-Item $_.FullName -Recurse -Force } }
+
+$stagedRuntimeRoot = ([IO.Path]::GetFullPath((Join-Path $stagePayload 'runtime'))).TrimEnd('\', '/')
+$manifestExcludes = @('LICENSE.txt', 'ThirdPartyNotices.txt')
+$manifestEntries = @{}
+$sha256 = [Security.Cryptography.SHA256]::Create()
+try {
+  foreach ($file in (Get-ChildItem -LiteralPath $stagedRuntimeRoot -Recurse -File)) {
+    $rel = $file.FullName.Substring($stagedRuntimeRoot.Length + 1).Replace('\', '/')
+    if ($manifestExcludes -contains $rel) { continue }
+    $stream = [IO.File]::OpenRead($file.FullName)
+    try {
+      $hashBytes = $sha256.ComputeHash($stream)
+    } finally {
+      $stream.Dispose()
+    }
+    $hex = ([BitConverter]::ToString($hashBytes) -replace '-', '').ToUpperInvariant()
+    $manifestEntries[$rel] = $hex
+  }
+} finally {
+  $sha256.Dispose()
+}
+$sortedRels = [string[]]@($manifestEntries.Keys)
+[Array]::Sort($sortedRels, [StringComparer]::Ordinal)
+$manifestLines = [string[]]@(foreach ($rel in $sortedRels) { "$($manifestEntries[$rel])  $rel" })
+$manifestPath = Join-Path $stagePayload "installer\runtime-$runtimeVer.sha256"
+[IO.File]::WriteAllLines($manifestPath, $manifestLines, [Text.UTF8Encoding]::new($false))
+Write-Host "runtime manifest = $($manifestLines.Count) entries ($manifestPath)"
+
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(

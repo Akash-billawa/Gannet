@@ -5,7 +5,7 @@
     <!-- TASK 0.99 / AD-F29-04: direct inbox WinRT toast API needs a Windows 10
          19041+ TFM. No Microsoft.WindowsAppSDK package, no self-contained flag,
          no AppxPackage MSBuild tasks (AD-F29-01 superseded by AD-F29-04). -->
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -62,8 +62,8 @@
 
   <Target Name="CopyCrashReporterToOutput" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
-      <_CrashReporterOutDir>..\Gannet.CrashReporter\bin\$(Configuration)\net8.0-windows10.0.19041.0\</_CrashReporterOutDir>
-      <_CrashReporterOutDir Condition="'$(RuntimeIdentifier)' != '' and !Exists('$(_CrashReporterOutDir)Gannet.CrashReporter.dll') and Exists('..\Gannet.CrashReporter\bin\$(Configuration)\net8.0-windows10.0.19041.0\$(RuntimeIdentifier)\Gannet.CrashReporter.dll')">..\Gannet.CrashReporter\bin\$(Configuration)\net8.0-windows10.0.19041.0\$(RuntimeIdentifier)\</_CrashReporterOutDir>
+      <_CrashReporterOutDir>..\Gannet.CrashReporter\bin\$(Configuration)\net10.0-windows10.0.19041.0\</_CrashReporterOutDir>
+      <_CrashReporterOutDir Condition="'$(RuntimeIdentifier)' != '' and !Exists('$(_CrashReporterOutDir)Gannet.CrashReporter.dll') and Exists('..\Gannet.CrashReporter\bin\$(Configuration)\net10.0-windows10.0.19041.0\$(RuntimeIdentifier)\Gannet.CrashReporter.dll')">..\Gannet.CrashReporter\bin\$(Configuration)\net10.0-windows10.0.19041.0\$(RuntimeIdentifier)\</_CrashReporterOutDir>
     </PropertyGroup>
     <ItemGroup>
       <_CrashReporterFiles Include="$(_CrashReporterOutDir)Gannet.CrashReporter.exe" />

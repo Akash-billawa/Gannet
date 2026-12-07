@@ -3,7 +3,7 @@
 **Status:** Proposed for owner review  
 **Date:** 2026-12-01  
 **Scope:** Bring the Gannet download experience to Linux, macOS, Android, and iOS, with adaptive layouts from 320 px phones through ultrawide desktops  
-**Current product:** Windows 10/11, WPF, .NET 8, per-user installer, MV3 browser connector, native-messaging host
+**Current product:** Windows 10/11, WPF, .NET 10, per-user installer, MV3 browser connector, native-messaging host
 
 ---
 
@@ -33,10 +33,10 @@ This is not a compromise for its own sake. It is the smallest architecture that 
 
 | Area | Evidence | Portability today |
 |---|---|---|
-| `Gannet.Core` | 455 C# files, ~571 public types, `net8.0` | Mostly portable, but contains Windows-specific services |
-| `Gannet.Shell` | 650 C# files, WPF, `net8.0-windows10.0.19041.0` | Windows-only UI and integrations |
-| `Gannet.Host` | .NET 8 console, native-messaging stdio bridge | Protocol portable; pipe implementation is Windows-specific |
-| `Gannet.Installer` | WPF, `net8.0-windows` | Windows-only; each platform needs its own installer/package |
+| `Gannet.Core` | 455 C# files, ~571 public types, `net10.0` | Mostly portable, but contains Windows-specific services |
+| `Gannet.Shell` | 650 C# files, WPF, `net10.0-windows10.0.19041.0` | Windows-only UI and integrations |
+| `Gannet.Host` | .NET 10 console, native-messaging stdio bridge | Protocol portable; pipe implementation is Windows-specific |
+| `Gannet.Installer` | WPF, `net10.0-windows` | Windows-only; each platform needs its own installer/package |
 | `extension/` | MV3 Chromium extension, Firefox build script | Reusable on desktop browsers; not in Chrome Android |
 | Tests | Core 294 files; Shell and Installer test projects | Core tests must be made to run on Linux/macOS CI |
 

@@ -22,8 +22,11 @@ $report = Join-Path $ReportDir "phase7-overnight-soak-$stamp.json"
 $reportFull = [System.IO.Path]::GetFullPath((Join-Path $repo $report))
 $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $reportFull)
 
-$dotnet = Join-Path $repo '.tmp-ui\dotnet\dotnet.exe'
-if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet' }
+$localDotnet = Join-Path $repo '.tmp-ui\dotnet\dotnet.exe'
+$localSdkRoot = Join-Path $repo '.tmp-ui\dotnet\sdk'
+$hasNet10Sdk = (Test-Path $localDotnet -PathType Leaf) -and (Test-Path $localSdkRoot -PathType Container) -and
+    (@(Get-ChildItem -Path $localSdkRoot -Directory -Filter '10.*' -ErrorAction SilentlyContinue).Count -gt 0)
+$dotnet = if ($hasNet10Sdk) { $localDotnet } else { 'dotnet' }
 & $dotnet build Gannet.sln -c Release -warnaserror --verbosity minimal
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

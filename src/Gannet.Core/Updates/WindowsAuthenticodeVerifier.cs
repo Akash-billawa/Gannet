@@ -151,13 +151,67 @@ public sealed class WindowsAuthenticodeVerifier : IAuthenticodeVerifier
     /// </summary>
     private static (string? Subject, string? Thumbprint) ReadSignerMetadata(string filePath)
     {
+        const uint CertQueryObjectFile = 0x00000001;
+        const uint CertQueryContentFlagPkcs7SignedEmbed = 1u << 10;
+        const uint CertQueryFormatFlagBinary = 1u << 1;
+        const uint CmsgSignerCertInfoParam = 7;
+
+        var pathPointer = IntPtr.Zero;
+        var certStore = IntPtr.Zero;
+        var cryptMsg = IntPtr.Zero;
+        var certInfoPointer = IntPtr.Zero;
+        var certContextPointer = IntPtr.Zero;
         try
         {
-            using var certificate = X509Certificate.CreateFromSignedFile(filePath);
-            using var certificate2 = new X509Certificate2(certificate);
+            pathPointer = Marshal.StringToCoTaskMemUni(filePath);
+            if (!CryptQueryObject(
+                    CertQueryObjectFile,
+                    pathPointer,
+                    CertQueryContentFlagPkcs7SignedEmbed,
+                    CertQueryFormatFlagBinary,
+                    0,
+                    out var encodingType,
+                    out _,
+                    out _,
+                    out certStore,
+                    out cryptMsg,
+                    IntPtr.Zero)
+                || certStore == IntPtr.Zero
+                || cryptMsg == IntPtr.Zero)
+            {
+                return (null, null);
+            }
+
+            uint cbCertInfo = 0;
+            if (!CryptMsgGetParam(cryptMsg, CmsgSignerCertInfoParam, 0, IntPtr.Zero, ref cbCertInfo) || cbCertInfo == 0)
+                return (null, null);
+
+            certInfoPointer = Marshal.AllocHGlobal(checked((int)cbCertInfo));
+            if (!CryptMsgGetParam(cryptMsg, CmsgSignerCertInfoParam, 0, certInfoPointer, ref cbCertInfo))
+                return (null, null);
+
+            certContextPointer = CertGetSubjectCertificateFromStore(certStore, encodingType, certInfoPointer);
+            if (certContextPointer == IntPtr.Zero)
+                return (null, null);
+
+            var certContext = Marshal.PtrToStructure<CertContext>(certContextPointer);
+            if (certContext.pbCertEncoded == IntPtr.Zero || certContext.cbCertEncoded == 0)
+                return (null, null);
+
+            var rawBytes = new byte[checked((int)certContext.cbCertEncoded)];
+            Marshal.Copy(certContext.pbCertEncoded, rawBytes, 0, rawBytes.Length);
+            using var certificate2 = X509CertificateLoader.LoadCertificate(rawBytes);
             return (certificate2.Subject, certificate2.Thumbprint);
         }
         catch { return (null, null); }
+        finally
+        {
+            if (certContextPointer != IntPtr.Zero) CertFreeCertificateContext(certContextPointer);
+            if (certInfoPointer != IntPtr.Zero) Marshal.FreeHGlobal(certInfoPointer);
+            if (cryptMsg != IntPtr.Zero) CryptMsgClose(cryptMsg);
+            if (certStore != IntPtr.Zero) CertCloseStore(certStore, 0);
+            if (pathPointer != IntPtr.Zero) Marshal.FreeCoTaskMem(pathPointer);
+        }
     }
 
     private static string NormalizeHex(string value)
@@ -190,7 +244,60 @@ public sealed class WindowsAuthenticodeVerifier : IAuthenticodeVerifier
         public IntPtr pSignatureSettings;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CertContext
+    {
+        public uint dwCertEncodingType;
+        public IntPtr pbCertEncoded;
+        public uint cbCertEncoded;
+        public IntPtr pCertInfo;
+        public IntPtr hCertStore;
+    }
+
     [DllImport("wintrust.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int WinVerifyTrust(IntPtr hwnd, ref Guid pgActionID, ref WintrustData data);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool CryptQueryObject(
+        uint dwObjectType,
+        IntPtr pvObject,
+        uint dwExpectedContentTypeFlags,
+        uint dwExpectedFormatTypeFlags,
+        uint dwFlags,
+        out uint pdwMsgAndCertEncodingType,
+        out uint pdwContentType,
+        out uint pdwFormatType,
+        out IntPtr phCertStore,
+        out IntPtr phMsg,
+        IntPtr ppvContext);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool CryptMsgGetParam(
+        IntPtr hCryptMsg,
+        uint dwParamType,
+        uint dwIndex,
+        IntPtr pvData,
+        ref uint pcbData);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr CertGetSubjectCertificateFromStore(
+        IntPtr hCertStore,
+        uint dwCertEncodingType,
+        IntPtr pCertId);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool CertFreeCertificateContext(IntPtr pCertContext);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool CertCloseStore(IntPtr hCertStore, uint dwFlags);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool CryptMsgClose(IntPtr hCryptMsg);
 }

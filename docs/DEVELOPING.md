@@ -29,7 +29,7 @@ download instructions are in the root [README](../README.md) and
 ### Prerequisites
 
 - Windows 10 build 19041+ or Windows 11, x64
-- .NET 8 SDK (8.0.x)
+- .NET 10 SDK (10.0.404; see global.json)
 - PowerShell 7 (`pwsh`) for the build and packaging scripts
 - Node.js 20 or later for the browser-extension tests
 - Optional, for `android-app/`: Flutter 3.41+ and an Android SDK
@@ -37,7 +37,7 @@ download instructions are in the root [README](../README.md) and
   10/11 SDK (`rc.exe`, `windows.h`), and the third-party tool binaries described
   under [Installer loop](#installer-loop)
 
-Build-time .NET 8 requirement is separate from the runtime that the installer
+Build-time .NET 10 requirement is separate from the runtime that the installer
 bundles.
 
 ```powershell
@@ -54,7 +54,7 @@ dotnet build .\src\Gannet.Host\Gannet.Host.csproj -c Release
 ```
 
 The shell output is under
-`src\Gannet.Shell\bin\Release\net8.0-windows10.0.19041.0\`. The shell loads the
+`src\Gannet.Shell\bin\Release\net10.0-windows10.0.19041.0\`. The shell loads the
 bundled UI catalogs from `local\` and the in-app changelog from `CHANGELOG.md`;
 both are copied beside the executable by the build. When
 `publish_out\aria2c.exe`, `publish_out\yt-dlp.exe` and `publish_out\ffmpeg.exe`
@@ -111,7 +111,7 @@ Do not set these in normal CI runs.
 After a Release build, start:
 
 ```text
-src\Gannet.Shell\bin\Release\net8.0-windows10.0.19041.0\Gannet.Shell.exe
+src\Gannet.Shell\bin\Release\net10.0-windows10.0.19041.0\Gannet.Shell.exe
 ```
 
 State and logs live under `%LOCALAPPDATA%\Gannet`; the crash journal is under
@@ -145,7 +145,7 @@ folder before testing destructive download scenarios.
    browser:
 
    ```powershell
-   .\src\Gannet.Harness\bin\Release\net8.0\Gannet.Harness.exe --nm-send "https://example.com/file.zip"
+   .\src\Gannet.Harness\bin\Release\net10.0\Gannet.Harness.exe --nm-send "https://example.com/file.zip"
    ```
 
 The host writes its generated manifests under `%LOCALAPPDATA%\Gannet`. The
@@ -161,7 +161,7 @@ pwsh .\packaging\build-installer.ps1
 
 1. framework-dependent publish of the shell, host and installer;
 2. staging of `aria2c.exe`, `yt-dlp.exe` and `ffmpeg.exe` from `publish_out\`;
-3. staging of one private .NET 8 Desktop runtime;
+3. staging of one private .NET 10 Desktop runtime;
 4. native launchers compiled with `clang` and `lld-link`;
 5. `payload.zip` appended to the native bootstrap, producing
    `dist\SetupGannet.exe`.

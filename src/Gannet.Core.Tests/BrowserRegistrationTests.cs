@@ -71,7 +71,7 @@ public sealed class BrowserRegistrationTests : IDisposable
     public void Reg01_TestMode_ValidSentinel_NoManifestWrite()
     {
         // D-021 precondition: development host path referenced by the manifest.
-        const string devPath = @"C:\repo\src\Gannet.Host\bin\Debug\net8.0\Gannet.Host.exe";
+        const string devPath = @"C:\repo\src\Gannet.Host\bin\Debug\net10.0\Gannet.Host.exe";
         File.WriteAllText(_productionChromium,
             "{\"name\":\"com.gannet.host\",\"description\":\"Gannet native messaging host\",\"path\":\"" + devPath + "\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/\"]}");
         File.WriteAllText(_productionFirefox,
@@ -136,7 +136,7 @@ public sealed class BrowserRegistrationTests : IDisposable
     [Fact] // REG-04: existing development host manifest -> preserved unchanged in test mode
     public void Reg04_DevHostManifest_Preserved_InTestMode()
     {
-        const string devPath = @"C:\dev\Gannet\src\Gannet.Host\bin\Debug\net8.0\Gannet.Host.exe";
+        const string devPath = @"C:\dev\Gannet\src\Gannet.Host\bin\Debug\net10.0\Gannet.Host.exe";
         File.WriteAllText(_productionChromium,
             "{\"name\":\"com.gannet.host\",\"description\":\"Gannet native messaging host\",\"path\":\"" + devPath + "\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://haeddpbbkachpmpefgcpcpifedljcicm/\"]}");
         File.WriteAllText(_productionFirefox,

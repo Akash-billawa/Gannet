@@ -111,7 +111,11 @@ public class CrashRecoverySoakTests
     {
         if (!OperatingSystem.IsWindows()) return;
         var repo = RepoRoot();
-        var dotnet = Path.Combine(repo, ".tmp-ui", "dotnet", "dotnet.exe");
+        var localDotnetRoot = Path.Combine(repo, ".tmp-ui", "dotnet");
+        var localDotnetSdk = Path.Combine(localDotnetRoot, "sdk");
+        var dotnet = Directory.Exists(localDotnetSdk) && Directory.GetDirectories(localDotnetSdk, "10.*").Length > 0
+            ? Path.Combine(localDotnetRoot, "dotnet.exe")
+            : "dotnet";
         var project = Path.Combine(repo, "src", "Gannet.Core.Tests", "Gannet.Core.Tests.csproj");
         var baseRoot = NewRoot("gannet-wp72-kill-");
         try

@@ -9,7 +9,7 @@
 # The shortcut target may be overridden with -Exe, e.g. a published test build.
 
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\src\Gannet.Shell\bin\Debug\net8.0-windows10.0.19041.0\Gannet.Shell.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '..\src\Gannet.Shell\bin\Debug\net10.0-windows10.0.19041.0\Gannet.Shell.exe'),
     [string]$Name = 'Gannet (Test)',
     [switch]$Remove
 )

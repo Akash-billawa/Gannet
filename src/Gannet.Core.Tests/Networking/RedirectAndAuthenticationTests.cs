@@ -77,7 +77,7 @@ public class RedirectAndAuthenticationTests
         {
             using var client = await listener.AcceptTcpClientAsync();
             var buf = new byte[1024];
-            await client.GetStream().ReadAsync(buf);
+            _ = await client.GetStream().ReadAsync(buf);
             var header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 10000\r\nConnection: close\r\n\r\n");
             await client.GetStream().WriteAsync(header);
             await client.GetStream().WriteAsync(new byte[64]);

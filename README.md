@@ -68,7 +68,7 @@ Downloads are published as releases on this repository.
 
 | File | Purpose |
 | --- | --- |
-| [`SetupGannet.exe`](https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 8 Desktop runtime, download tools, browser connector) |
+| [`SetupGannet.exe`](https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 10 Desktop runtime, download tools, browser connector) |
 | [`Gannet-Connector-Chrome-v1.0.5.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v1.0.5.zip) | Chromium MV3 extension package |
 | [`Gannet-Connector-Firefox-v1.0.5.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v1.0.5.zip) | Firefox extension package |
 
@@ -89,7 +89,7 @@ reinstalls.
 | Browser connector | Chrome, Edge, Opera, Brave, Vivaldi (Chromium MV3); Firefox 128+ |
 | Android app | Android 10 (API 29)+ — separate Flutter app in `android-app/` |
 
-The desktop app is Windows-only. The `Gannet.Core` library targets `net8.0`, but
+The desktop app is Windows-only. The `Gannet.Core` library targets `net10.0`, but
 the shell, installer and browser host are Windows components.
 
 ## Browser extension installation
@@ -158,14 +158,14 @@ the browser connector.
 
 | Project | Target | Role |
 | --- | --- | --- |
-| `Gannet.Core` | `net8.0` | Engine, models, policies, persistence, protocols, torrent logic |
-| `Gannet.Core.Tests` | `net8.0` | Unit and integration tests, loopback servers, crash harness |
-| `Gannet.Harness` | `net8.0` | Test servers and child-process crash/resume harness |
-| `Gannet.Shell` | `net8.0-windows10.0.19041.0` | WPF desktop application |
-| `Gannet.Host` | `net8.0` | Native messaging host for the browser connector |
-| `Gannet.Installer` | `net8.0-windows` | Per-user installer |
-| `Gannet.Installer.Tests` | `net8.0-windows` | Installer transaction and rollback tests |
-| `Gannet.Shell.Tests` | `net8.0-windows10.0.19041.0` | Shell wiring, update and UX tests |
+| `Gannet.Core` | `net10.0` | Engine, models, policies, persistence, protocols, torrent logic |
+| `Gannet.Core.Tests` | `net10.0` | Unit and integration tests, loopback servers, crash harness |
+| `Gannet.Harness` | `net10.0` | Test servers and child-process crash/resume harness |
+| `Gannet.Shell` | `net10.0-windows10.0.19041.0` | WPF desktop application |
+| `Gannet.Host` | `net10.0` | Native messaging host for the browser connector |
+| `Gannet.Installer` | `net10.0-windows` | Per-user installer |
+| `Gannet.Installer.Tests` | `net10.0-windows` | Installer transaction and rollback tests |
+| `Gannet.Shell.Tests` | `net10.0-windows10.0.19041.0` | Shell wiring, update and UX tests |
 
 Component flow:
 
@@ -243,12 +243,53 @@ components or to the names and marks of their authors.
 
 Copyright (C) 2026 the Gannet authors.
 
+## Code signing
+
+**Status: not yet active.** Gannet is in the process of applying for free code
+signing through SignPath. No Gannet binary is currently signed through
+SignPath; signing will only be used after SignPath approval and integration
+are complete, and this section will be updated at that time.
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+### Responsibilities
+
+- **Project author** — the maintainer of Gannet, currently Akash-billawa
+  (repository owner). The author develops the software, prepares releases,
+  and submits release artifacts for signing.
+- **Reviewer** — reviews proposed changes and verifies that a release
+  artifact corresponds to the reviewed source code in this repository before
+  it is submitted for signing. Gannet currently has a single maintainer, so
+  the author also acts as reviewer.
+- **Approver** — explicitly approves each signing request in the SignPath
+  service. No certificate is issued unless a signing request has been
+  approved; approving a request confirms that the artifact is the intended
+  Gannet release binary built from this repository. The maintainer holds the
+  approver role in SignPath.
+
+### Privacy
+
+How Gannet handles data is described in the [Privacy Policy](PRIVACY.md).
+
+### Binaries covered by signing
+
+Once signing is active, only the Windows release binaries produced by
+packaging/build-installer.ps1 from this repository will be signed:
+
+- SetupGannet.exe — the per-user installer/bootstrapper
+- app\Gannet.Shell.exe and app\Gannet.CrashReporter.exe
+- host\Gannet.Host.exe
+- installer\Gannet.Installer.exe
+
+Browser connector packages are distributed and signed separately through the
+browser stores and are not covered by this policy.
+
 ## Current limitations
 
 - The desktop application is Windows-only.
-- The projects target .NET 8. Microsoft support for .NET 8 ended on
-  10 November 2026; a framework upgrade is tracked separately and is not part of
-  this source publication.
+- The projects target .NET 10 (LTS, supported to November 2028). The
+  installer bundles a private .NET 10.0.15 Desktop runtime, so no separate
+  runtime install is required.
 - Firefox cannot permanently load the unsigned connector; the temporary add-on
   lasts until Firefox restarts unless the add-on is signed and published.
 - A clean source checkout does not contain `aria2c.exe`, `yt-dlp.exe` or

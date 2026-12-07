@@ -239,7 +239,7 @@ public static class BrowserRegistrationService
         {
             dir = Path.GetDirectoryName(dir);
             if (dir is null) break;
-            var dev = Path.Combine(dir, "Gannet.Host", "bin", "Debug", "net8.0", "Gannet.Host.exe");
+            var dev = Path.Combine(dir, "Gannet.Host", "bin", "Debug", "net10.0", "Gannet.Host.exe");
             if (File.Exists(dev)) return dev;
         }
         return null;

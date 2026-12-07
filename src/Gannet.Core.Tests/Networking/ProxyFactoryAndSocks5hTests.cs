@@ -151,7 +151,7 @@ public class ProxyFactoryAndSocks5hTests
                         using (client)
                         {
                             var buf = new byte[4096];
-                            await client.GetStream().ReadAsync(buf);
+                            _ = await client.GetStream().ReadAsync(buf);
                             var header = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
                             await client.GetStream().WriteAsync(header);
                             await client.GetStream().WriteAsync(payload);
@@ -250,7 +250,7 @@ public class ProxyFactoryAndSocks5hTests
                         using (client)
                         {
                             var buf = new byte[4096];
-                            await client.GetStream().ReadAsync(buf);
+                            _ = await client.GetStream().ReadAsync(buf);
                             await client.GetStream().WriteAsync(System.Text.Encoding.ASCII.GetBytes(
                                 "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\ndirect-ok"));
                         }

@@ -3,7 +3,7 @@
 Installed files (per-user, no admin):
 - app: `C:\Users\Akash\AppData\Local\Programs\Gannet\app\Gannet.Shell.exe` (main app, capture pipe `Gannet.Capture.<UserSID>`, config `%LOCALAPPDATA%\Gannet`)
 - host: `C:\Users\Akash\AppData\Local\Programs\Gannet\host\Gannet.Host.exe` (native launcher -> `host\Gannet.Host.dll`, registered as `com.gannet.host`)
-- runtime: `runtime\` (ONE private .NET 8 Desktop Runtime shared by app and host; launchers set `DOTNET_ROOT` and start `runtime\dotnet.exe`)
+- runtime: `runtime\` (ONE private .NET 10 Desktop Runtime shared by app and host; launchers set `DOTNET_ROOT` and start `runtime\dotnet.exe`)
 - browser manifest: `C:\Users\Akash\AppData\Local\Gannet\com.gannet.host.json` - HKCU keys point here:
   - `Software\Google\Chrome\NativeMessagingHosts\com.gannet.host`
   - `Software\Microsoft\Edge\NativeMessagingHosts\com.gannet.host`

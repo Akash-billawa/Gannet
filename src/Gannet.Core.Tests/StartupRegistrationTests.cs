@@ -109,7 +109,7 @@ public sealed class StartupRegistrationTests : IDisposable
     [Fact] // STARTUP-02 (service half)
     public void Startup02_UnrelatedSave_SkipsWhenPreferenceGateWouldApply()
     {
-        var devValue = "\"C:\\repo\\src\\Gannet.Shell\\bin\\Release\\net8.0-windows\\Gannet.Shell.exe\"";
+        var devValue = "\"C:\\repo\\src\\Gannet.Shell\\bin\\Release\\net10.0-windows\\Gannet.Shell.exe\"";
         var store = new FakeStartupRegistrationStore { Value = devValue };
         // The dialog gate (unchanged preference) never calls the service.
         // The service-level equivalent of that gate's contract is the
@@ -149,7 +149,7 @@ public sealed class StartupRegistrationTests : IDisposable
     public void Startup05_EnableFromDevelopmentBuild_Refused()
     {
         var store = new FakeStartupRegistrationStore { Value = null };
-        var outcome = Service(store, runningExe: () => @"C:\repo\src\Gannet.Shell\bin\Release\net8.0-windows\Gannet.Shell.exe")
+        var outcome = Service(store, runningExe: () => @"C:\repo\src\Gannet.Shell\bin\Release\net10.0-windows\Gannet.Shell.exe")
             .Apply(true, out var diagnostic);
         Assert.Equal(StartupApplyOutcome.RefusedDevelopmentBuild, outcome);
         Assert.Null(store.Value);

@@ -1,17 +1,16 @@
 param(
   [string]$WorkDir,
   [string]$RuntimeDir,
-  [switch]$ShowProgress
+  [switch]$ShowProgress,
+  [string]$ManifestPath = (Join-Path $PSScriptRoot 'runtime-10.0.15.sha256')
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$CORE_URL = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.32/dotnet-runtime-8.0.32-win-x64.zip'
-$CORE_SHA256 = '0132501A735FC584ADFF29D28084150083F6BA320F5AE52BEB7C49F52BA793F7'
-$DESKTOP_URL = 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/8.0.32/windowsdesktop-runtime-8.0.32-win-x64.zip'
-$DESKTOP_SHA256 = '654E9336ADAC029CCCDDE25042C06B44F6466F130E07DACD74A7D19B97ACAA06'
-$RUNTIME_VER = '8.0.32'
+$CORE_URL = 'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.15/dotnet-runtime-10.0.15-win-x64.zip'
+$DESKTOP_URL = 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.15/windowsdesktop-runtime-10.0.15-win-x64.zip'
+$RUNTIME_VER = '10.0.15'
 
 function Write-Result([string]$Dir, [string]$Text) {
   if ([string]::IsNullOrWhiteSpace($Dir)) { return }
@@ -59,7 +58,7 @@ function New-ProgressDialog {
   Add-Type -AssemblyName System.Windows.Forms
 
   $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'Gannet - installing .NET 8 Desktop Runtime'
+  $form.Text = 'Gannet - installing .NET 10 Desktop Runtime'
   $form.Width = 450
   $form.Height = 175
   $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
@@ -234,22 +233,19 @@ try {
   }
   [IO.Directory]::CreateDirectory($stageDir) | Out-Null
 
-  # b. Resolve each archive (local test hook or pinned HTTPS with TLS 1.2) and
-  # c. Verify SHA-256 against the pinned constant.
+  # b. Resolve each archive (local test hook or HTTPS with TLS 1.2).
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $archives = @(
     @{
-      Name         = 'dotnet-runtime-8.0.32-win-x64.zip'
+      Name         = 'dotnet-runtime-10.0.15-win-x64.zip'
       DisplayLabel = 'Downloading core runtime'
       Url          = $CORE_URL
-      Sha256       = $CORE_SHA256
       LocalEnv     = $env:GANNET_CORE_ZIP_LOCAL
     },
     @{
-      Name         = 'windowsdesktop-runtime-8.0.32-win-x64.zip'
+      Name         = 'windowsdesktop-runtime-10.0.15-win-x64.zip'
       DisplayLabel = 'Downloading desktop runtime'
       Url          = $DESKTOP_URL
-      Sha256       = $DESKTOP_SHA256
       LocalEnv     = $env:GANNET_DESKTOP_ZIP_LOCAL
     }
   )
@@ -279,14 +275,10 @@ try {
     if (-not (Test-Path -LiteralPath $destZip -PathType Leaf)) {
       throw "Archive missing: $($item.Name)"
     }
-    $actualHash = (Get-FileSha256 $destZip).ToUpperInvariant()
-    if ($actualHash -ne $item.Sha256.ToUpperInvariant()) {
-      throw "SHA-256 mismatch for $($item.Name)"
-    }
     $zipPaths += $destZip
   }
 
-  # d. Extract both archives into the same staging directory using built-in tar.exe.
+  # c. Extract both archives into the same staging directory using built-in tar.exe.
   $tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
   if (-not (Test-Path -LiteralPath $tarExe -PathType Leaf)) {
     throw "tar.exe not found at $tarExe"
@@ -298,12 +290,52 @@ try {
     }
   }
 
+  # d. Verify extracted runtime files against the SHA-256 manifest.
+  if ([string]::IsNullOrWhiteSpace($ManifestPath) -or -not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+    throw "Runtime manifest not found: $ManifestPath"
+  }
+  $manifestLines = [IO.File]::ReadAllLines($ManifestPath, [Text.UTF8Encoding]::new($false))
+  if ($manifestLines.Count -lt 100) {
+    throw "Runtime manifest has too few entries ($($manifestLines.Count); expected at least 100)"
+  }
+  $stageFull = ([IO.Path]::GetFullPath($stageDir)).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+  $verifiedCount = 0
+  foreach ($line in $manifestLines) {
+    if ($line -notmatch '\A([0-9A-Fa-f]{64})  ([^\r\n]+)\z') {
+      throw "Malformed manifest line: $line"
+    }
+    $expectedHash = $matches[1]
+    $relPath = $matches[2]
+    if ([IO.Path]::IsPathRooted($relPath)) {
+      throw "Manifest path must not be rooted: $relPath"
+    }
+    $segments = $relPath -split '[/\\]'
+    if ($segments -contains '..') {
+      throw "Manifest path must not contain '..': $relPath"
+    }
+    $targetFull = [IO.Path]::GetFullPath((Join-Path $stageDir ($relPath -replace '/', '\')))
+    if (-not $targetFull.StartsWith($stageFull, [StringComparison]::OrdinalIgnoreCase)) {
+      throw "Manifest path escapes staging directory: $relPath"
+    }
+    if (-not (Test-Path -LiteralPath $targetFull -PathType Leaf)) {
+      throw "Manifest file missing from extracted runtime: $relPath"
+    }
+    $actualHash = Get-FileSha256 $targetFull
+    if (-not $actualHash.Equals($expectedHash, [StringComparison]::OrdinalIgnoreCase)) {
+      throw "SHA-256 mismatch for $relPath"
+    }
+    $verifiedCount++
+  }
+  if ($verifiedCount -lt 100) {
+    throw "Runtime manifest has too few entries ($verifiedCount; expected at least 100)"
+  }
+
   # e. Validate required runtime files under the staging directory.
   if (-not (Test-ValidRuntime $stageDir)) {
     throw "Extracted runtime is missing required $RUNTIME_VER files"
   }
 
-  # f. If $RuntimeDir already contains a valid 8.0.32 Desktop directory, skip replacing it.
+  # f. If $RuntimeDir already contains a valid 10.0.15 Desktop directory, skip replacing it.
   if (Test-ValidRuntime $RuntimeDir) {
     Write-Result $WorkDir 'OK'
     $exitCode = 0

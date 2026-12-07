@@ -920,7 +920,7 @@ namespace Gannet.Installer
             b.AppendLine("Installed files (per-user, no admin):");
             b.AppendLine("- app: `" + ShellExe + "` (main app, capture pipe `Gannet.Capture.<UserSID>`, config `%LOCALAPPDATA%\\Gannet`)");
             b.AppendLine("- host: `" + HostExe + "` (native launcher -> `host\\Gannet.Host.dll`, registered as `" + NmHostId + "`)");
-            b.AppendLine("- runtime: `runtime\\` (ONE private .NET 8 Desktop Runtime shared by app and host; launchers set `DOTNET_ROOT` and start `runtime\\dotnet.exe`)");
+            b.AppendLine("- runtime: `runtime\\` (ONE private .NET 10 Desktop Runtime shared by app and host; launchers set `DOTNET_ROOT` and start `runtime\\dotnet.exe`)");
             b.AppendLine("- browser manifest: `" + ManifestPath + "` - HKCU keys point here:");
             b.AppendLine("  - `Software\\Google\\Chrome\\NativeMessagingHosts\\" + NmHostId + "`");
             b.AppendLine("  - `Software\\Microsoft\\Edge\\NativeMessagingHosts\\" + NmHostId + "`");

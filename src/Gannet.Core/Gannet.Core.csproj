@@ -1,14 +1,13 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Explicit named-pipe ACLs for Windows platform. -->
-    <PackageReference Include="System.IO.Pipes.AccessControl" Version="5.0.0" />
     <!-- DPAPI (ProtectedData) for protecting stored secrets at rest. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <!-- TASK 0.72: SQLite WAL append-only event journal. -->

@@ -21,14 +21,14 @@ flowchart LR
 
 | Project | Target framework | Role |
 | --- | --- | --- |
-| `Gannet.Core` | `net8.0` | Engine, models, policies, persistence, protocols, torrent logic |
-| `Gannet.Core.Tests` | `net8.0` | Unit and integration tests, loopback servers, crash harness |
-| `Gannet.Harness` | `net8.0` | Test servers and child-process crash/resume harness |
-| `Gannet.Shell` | `net8.0-windows10.0.19041.0` | WPF desktop application |
-| `Gannet.Host` | `net8.0` | Native messaging host for the browser connector |
-| `Gannet.Installer` | `net8.0-windows` | Per-user installer |
-| `Gannet.Installer.Tests` | `net8.0-windows` | Installer transaction and rollback tests |
-| `Gannet.Shell.Tests` | `net8.0-windows10.0.19041.0` | Shell wiring, update and UX tests |
+| `Gannet.Core` | `net10.0` | Engine, models, policies, persistence, protocols, torrent logic |
+| `Gannet.Core.Tests` | `net10.0` | Unit and integration tests, loopback servers, crash harness |
+| `Gannet.Harness` | `net10.0` | Test servers and child-process crash/resume harness |
+| `Gannet.Shell` | `net10.0-windows10.0.19041.0` | WPF desktop application |
+| `Gannet.Host` | `net10.0` | Native messaging host for the browser connector |
+| `Gannet.Installer` | `net10.0-windows` | Per-user installer |
+| `Gannet.Installer.Tests` | `net10.0-windows` | Installer transaction and rollback tests |
+| `Gannet.Shell.Tests` | `net10.0-windows10.0.19041.0` | Shell wiring, update and UX tests |
 
 ## Runtime flows
 

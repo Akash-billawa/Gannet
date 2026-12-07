@@ -34,7 +34,7 @@ single, shared, long-lived application (not one process per download), with:
 
 | Concern | Choice |
 |---|---|
-| Language / runtime | C# 12 / .NET 8 (`net8.0`, `net8.0-windows`) |
+| Language / runtime | C# 14 / .NET 10 (`net10.0`, `net10.0-windows`) |
 | Desktop UI | WPF (XAML + MVVM-ish code-behind), Win32 integration |
 | HTTP | `SocketsHttpHandler`, HTTP/2 preferred with HTTP/1.1 fallback, TLS 1.3 |
 | Torrent engine | Bundled **aria2** driven over loopback JSON-RPC + WebSocket notifications |
@@ -49,13 +49,13 @@ single, shared, long-lived application (not one process per download), with:
 
 | Project | Target | Type | Role |
 |---|---|---|---|
-| `Gannet.Core` | `net8.0` | library | Engine, models, policies, persistence, protocols, torrent logic |
-| `Gannet.Core.Tests` | `net8.0` | tests | Unit + integration tests (loopback HTTP/FTP servers, crash-kill harness) |
-| `Gannet.Harness` | `net8.0` | exe | Test servers & child-process crash/resume harness |
-| `Gannet.Shell` | `net8.0-windows` | WinExe | WPF application — main window, dialogs, services, tray |
-| `Gannet.Host` | `net8.0` | exe | Native messaging host (browser extension ↔ app bridge) |
-| `Gannet.Installer` | `net8.0-windows` | WinExe | Installer / setup authoring |
-| `Gannet.Installer.Tests` | `net8.0-windows` | tests | Installer smoke/assertion tests |
+| `Gannet.Core` | `net10.0` | library | Engine, models, policies, persistence, protocols, torrent logic |
+| `Gannet.Core.Tests` | `net10.0` | tests | Unit + integration tests (loopback HTTP/FTP servers, crash-kill harness) |
+| `Gannet.Harness` | `net10.0` | exe | Test servers & child-process crash/resume harness |
+| `Gannet.Shell` | `net10.0-windows10.0.19041.0` | WinExe | WPF application — main window, dialogs, services, tray |
+| `Gannet.Host` | `net10.0` | exe | Native messaging host (browser extension ↔ app bridge) |
+| `Gannet.Installer` | `net10.0-windows` | WinExe | Installer / setup authoring |
+| `Gannet.Installer.Tests` | `net10.0-windows` | tests | Installer smoke/assertion tests |
 
 > Note: the CLI contract is **not a separate project** — it is implemented by
 > `Gannet.Core.CommandLine.IdmCliArgs` and dispatched in `App.OnStartup`, so the
@@ -410,7 +410,7 @@ legacy plaintext limitation is documented and being replaced incrementally.
 
 ## 11. Build, test & verification
 
-- **Build:** `Gannet.sln`, .NET 8 SDK; Release build is the shipping configuration.
+- **Build:** `Gannet.sln`, .NET 10 SDK; Release build is the shipping configuration.
 - **Unit/integration:** `Gannet.Core.Tests` (xUnit) — Core suite grew from 14 →
   2,975+ tests alongside the task backlog; includes in-process FTP/HTTP servers,
   DASH/HLS fixtures, policy matrices, and crash-kill resume tests.
