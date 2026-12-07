@@ -10,6 +10,8 @@ opens by itself the first time a new version starts.
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-08
+
 ### Changed
 
 - **.NET 10 migration.** All projects now target .NET 10 and the installer bundles a private .NET 10.0.15 Desktop runtime instead of .NET 8; the fallback runtime provisioner verifies the staged runtime against a per-file SHA-256 manifest. No user-facing behaviour changes.

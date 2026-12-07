@@ -63,19 +63,19 @@ Gannet is a Windows download manager with browser integration, media downloading
 
 ## Download and installation
 
-The latest published release is **v1.0.5**, built from the current source tree.
+The latest published release is **v1.0.6**, built from the current source tree.
 Downloads are published as releases on this repository.
 
 | File | Purpose |
 | --- | --- |
 | [`SetupGannet.exe`](https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 10 Desktop runtime, download tools, browser connector) |
-| [`Gannet-Connector-Chrome-v1.0.5.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v1.0.5.zip) | Chromium MV3 extension package |
-| [`Gannet-Connector-Firefox-v1.0.5.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v1.0.5.zip) | Firefox extension package |
+| [`Gannet-Connector-Chrome-v1.0.6.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v1.0.6.zip) | Chromium MV3 extension package |
+| [`Gannet-Connector-Firefox-v1.0.6.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v1.0.6.zip) | Firefox extension package |
 
 Version-pinned files are on the
-[v1.0.5 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v1.0.5).
+[v1.0.6 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v1.0.6).
 SHA-256 checksums are published in
-[`SHA256SUMS-v1.0.5.txt`](https://github.com/Akash-billawa/Gannet/releases/download/v1.0.5/SHA256SUMS-v1.0.5.txt).
+[`SHA256SUMS-v1.0.6.txt`](https://github.com/Akash-billawa/Gannet/releases/download/v1.0.6/SHA256SUMS-v1.0.6.txt).
 
 Installation is per-user and does not require elevation. The installer keeps
 downloads, the journal and settings under `%LOCALAPPDATA%\Gannet` across
