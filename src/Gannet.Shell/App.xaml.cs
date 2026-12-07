@@ -1409,6 +1409,18 @@ public partial class App : Application
             _crashReporting?.Breadcrumb("lifecycle", "main window loaded");
             _crashReporting?.PresentPendingReportOnStartup();
 
+            // First launch of a new version: show that version's bundled
+            // changelog once. Smoke, isolated test runs and CLI downloads
+            // stay uninterrupted.
+            if (!SmokeMode && !Gannet.Core.Engine.ProfileRoot.TestModeEnabled && !StartupHasDownloadRequest
+                && MainWindow is Window changelogOwner)
+            {
+                ChangelogPrompt.TryShow(
+                    changelogOwner,
+                    Gannet.Core.Engine.ProfileRoot.UnderRoot(ChangelogPrompt.MarkerFileName),
+                    appVersion);
+            }
+
             if (crashTestKind is not null)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>

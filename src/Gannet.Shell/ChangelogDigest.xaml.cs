@@ -17,13 +17,18 @@ public partial class ChangelogDigest : Window
     // (corrupt-install) file from being slurped into the UI unbounded.
     private const long MaxChangelogBytes = 1 << 20; // 1 MiB
 
-    public ChangelogDigest()
+    public ChangelogDigest() : this(null) { }
+
+    internal ChangelogDigest(string? focusVersion)
     {
         InitializeComponent();
         var (text, available) = ReadBundled();
         if (available)
         {
-            NotesBox.Document = MarkdownRender(text);
+            var toRender = focusVersion is not null
+                ? ExtractVersionSection(text, focusVersion) ?? text
+                : text;
+            NotesBox.Document = MarkdownRender(toRender);
         }
         else
         {
@@ -40,7 +45,7 @@ public partial class ChangelogDigest : Window
         }
     }
 
-    private static (string Text, bool Available) ReadBundled()
+    internal static (string Text, bool Available) ReadBundled()
     {
         try
         {
@@ -55,6 +60,80 @@ public partial class ChangelogDigest : Window
             // A missing changelog is a graceful empty state, never a crash.
             return (string.Empty, false);
         }
+    }
+
+    internal static string? ExtractVersionSection(string markdown, string version)
+    {
+        if (string.IsNullOrEmpty(markdown) || string.IsNullOrWhiteSpace(version))
+        {
+            return null;
+        }
+
+        var target = version.Trim();
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        var startIndex = -1;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (IsMatchingVersionHeading(lines[i], target))
+            {
+                startIndex = i;
+                break;
+            }
+        }
+
+        if (startIndex < 0)
+        {
+            return null;
+        }
+
+        var endIndex = lines.Length;
+        for (var i = startIndex + 1; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("## ", StringComparison.Ordinal))
+            {
+                endIndex = i;
+                break;
+            }
+        }
+
+        return string.Join("\n", lines[startIndex..endIndex]).Trim();
+    }
+
+    private static bool IsMatchingVersionHeading(string line, string targetVersion)
+    {
+        if (!line.StartsWith("## ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var headingBody = line[3..].Trim();
+        if (headingBody.Length == 0)
+        {
+            return false;
+        }
+
+        string headingVersion;
+        if (headingBody.StartsWith('['))
+        {
+            var closeIdx = headingBody.IndexOf(']');
+            if (closeIdx <= 1)
+            {
+                return false;
+            }
+            headingVersion = headingBody[1..closeIdx].Trim();
+        }
+        else
+        {
+            var endIdx = 0;
+            while (endIdx < headingBody.Length && !char.IsWhiteSpace(headingBody[endIdx]))
+            {
+                endIdx++;
+            }
+            headingVersion = headingBody[..endIdx];
+        }
+
+        return string.Equals(headingVersion, targetVersion, StringComparison.OrdinalIgnoreCase);
     }
 
     // Minimal, dependency-free Markdown -> FlowDocument renderer for the
