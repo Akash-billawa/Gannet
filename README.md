@@ -58,20 +58,20 @@ Gannet is a Windows download manager with browser integration, media downloading
 
 ## Download and installation
 
-The latest published release is **v0.5.11**. The current source tree is
-version **1.0.1** (unreleased); the next release will be published from this source.
+The latest published release is **v1.0.4**. The current source tree is
+version **1.0.5** (unreleased); the next release will be published from this source.
 Downloads are published as releases on this repository.
 
 | File | Purpose |
 | --- | --- |
 | [`SetupGannet.exe`](https://github.com/Akash-billawa/Gannet/releases/latest/download/SetupGannet.exe) | Full installer (app, host, private .NET 8 Desktop runtime, download tools, browser connector) |
-| [`Gannet-Connector-Chrome-v0.5.11.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v0.5.11.zip) | Chromium MV3 extension package |
-| [`Gannet-Connector-Firefox-v0.5.11.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v0.5.11.zip) | Firefox extension package |
+| [`Gannet-Connector-Chrome-v1.0.4.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Chrome-v1.0.4.zip) | Chromium MV3 extension package |
+| [`Gannet-Connector-Firefox-v1.0.4.zip`](https://github.com/Akash-billawa/Gannet/releases/latest/download/Gannet-Connector-Firefox-v1.0.4.zip) | Firefox extension package |
 
 Version-pinned files are on the
-[v0.5.11 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v0.5.11).
+[v1.0.4 release page](https://github.com/Akash-billawa/Gannet/releases/tag/v1.0.4).
 SHA-256 checksums are published in
-[`checksums/SHA-256SUMS-v0.5.11.txt`](checksums/SHA-256SUMS-v0.5.11.txt).
+[`SHA256SUMS-v1.0.4.txt`](https://github.com/Akash-billawa/Gannet/releases/download/v1.0.4/SHA256SUMS-v1.0.4.txt).
 
 Installation is per-user and does not require elevation. The installer keeps
 downloads, the journal and settings under `%LOCALAPPDATA%\Gannet` across
@@ -251,7 +251,7 @@ Copyright (C) 2026 the Gannet authors.
   `ffmpeg.exe`; the installer build expects them in `publish_out\`.
 - The Android app stores download history in memory and does not download in the
   background.
-- The published binary release (v0.5.11) predates the version in this source
+- The published binary release (v1.0.4) predates the version in this source
   tree.
 - CI runs on Windows only.
 

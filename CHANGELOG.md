@@ -5,7 +5,45 @@ All notable changes to Gannet are documented here. The format is
 semantic versioning.
 
 This changelog is bundled with the installer and shown in-app from
-**About Gannet → View changelog**.
+**About Gannet → View changelog**. The section for the running version also
+opens by itself the first time a new version starts.
+
+## [1.0.5] - 2026-12-07
+
+### Added
+
+- **What's new after an update.** The bundled changelog now opens by itself the
+  first time Gannet runs a new version, showing only that version's notes. The
+  full history stays available from **About Gannet → View changelog**.
+- **Support card.** About offers Buy Me a Coffee and GitHub Sponsors links, and
+  the Android app has the same card.
+- **Release notes in Updates.** The signed update manifest now carries the
+  version's changelog, so the Updates page describes what changed before you
+  install it.
+
+### Fixed
+
+- Resuming a paused queue no longer leaves it stopped when the resume races a
+  worker finishing its last download; the worker restarts instead of being
+  lost.
+- Installer failures now show a plain reason, an error code, and a details log
+  instead of a generic message.
+- Crash reports record the last download and settings actions as breadcrumbs,
+  so an unexpected-exit report explains what led to it.
+
+### Changed
+
+- The Updates dialog uses a 640 px auto-height layout with a footer close
+  button and an explicit empty activity-log state; opening Updates from the
+  tray brings the right window forward.
+- Download-list scrolling is pixel-smooth, and row-action icons and the column
+  width line up with the rest of the shell.
+- README screenshots now show a labelled sample library, never a real one.
+
+### Build
+
+- CI and CodeQL now target master; the duplicate legacy build workflow was
+  removed.
 
 ## [Unreleased]
 

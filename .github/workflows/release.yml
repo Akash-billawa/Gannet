@@ -19,6 +19,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Extract changelog section
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v', 'V')
+          $text = Get-Content -Raw -Path 'CHANGELOG.md'
+          $pattern = '(?ms)^##\s+\[?' + [regex]::Escape($version) + '\]?(?=\s|\r?$)[^\r\n]*\r?\n(.*?)(?=^##\s+|\z)'
+          $match = [regex]::Match($text, $pattern)
+          if (-not $match.Success) {
+            Write-Host "No CHANGELOG.md section for v$version; the release will use generated notes."
+            Remove-Item -LiteralPath 'release-notes.md' -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath 'release-notes.txt' -Force -ErrorAction SilentlyContinue
+            exit 0
+          }
+          $body = $match.Groups[1].Value.Trim()
+          $markdown = "## Gannet v$version`n`n$body`n"
+          Set-Content -Path 'release-notes.md' -Value $markdown -Encoding utf8
+          $plain = [regex]::Replace($markdown, '(?m)^#{1,6}\s*', '')
+          $plain = [regex]::Replace($plain, '\[([^\]]+)\]\(([^)]+)\)', '$1 ($2)')
+          $plain = $plain -replace '\*\*([^*]+)\*\*', '$1'
+          $plain = $plain -replace '(?m)^-\s+', ([char]0x2022 + ' ')
+          Set-Content -Path 'release-notes.txt' -Value $plain.Trim() -Encoding utf8
+          Write-Host "Extracted CHANGELOG.md notes for v$version ($($body.Length) characters)."
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
@@ -92,12 +115,18 @@ jobs:
           # manifests expire after 90 days; renew by publishing a new release before expiry; clients refuse expired manifests
           $published = [DateTimeOffset]::UtcNow
           $expires = $published.AddDays(90)
+          $notesPath = Join-Path (Get-Location) 'release-notes.txt'
+          $releaseNotes = if (Test-Path -LiteralPath $notesPath) {
+            (Get-Content -Raw -Path $notesPath).Trim()
+          } else {
+            "Gannet $version - see the GitHub release page for full notes."
+          }
           $payload = [ordered]@{
             version              = $version
             channel              = 'stable'
             publishedUtc         = $published.ToString('o')
             expiresUtc           = $expires.ToString('o')
-            releaseNotesMarkdown = "Gannet $version - see the GitHub release page for full notes."
+            releaseNotesMarkdown = $releaseNotes
             installerUrl         = "https://github.com/Akash-billawa/Gannet/releases/download/$tag/SetupGannet.exe"
             installerSha256      = $hash
             installerSizeBytes   = $size
@@ -166,7 +195,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $assets = Get-ChildItem 'release-assets' -File | ForEach-Object { $_.FullName }
-          gh release create $env:GITHUB_REF_NAME --draft --title "Gannet $env:GITHUB_REF_NAME" --generate-notes --verify-tag $assets
+          $notesFile = Join-Path (Get-Location) 'release-notes.md'
+          if (Test-Path -LiteralPath $notesFile) {
+            gh release create $env:GITHUB_REF_NAME --draft --title "Gannet $env:GITHUB_REF_NAME" --notes-file $notesFile --verify-tag $assets
+          } else {
+            gh release create $env:GITHUB_REF_NAME --draft --title "Gannet $env:GITHUB_REF_NAME" --generate-notes --verify-tag $assets
+          }
           if ($LASTEXITCODE -ne 0) {
             throw "gh release create failed with exit code $LASTEXITCODE"
           }
