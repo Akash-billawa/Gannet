@@ -133,7 +133,7 @@ Legend: **✅** full; **◐** limited/conditional; **—** not supported.
 | Tray / menu bar | ✅ | ◐ desktop-dependent | ✅ | — | — |
 | Autostart | ✅ | ✅ XDG | ✅ login item | — | — |
 | Arbitrary save folder | ✅ | ✅ | ✅ | ◐ SAF tree | ◐ app container/Files |
-| Update check | ✅ manual | ✅ manual | ✅ manual | store | store |
+| Update check | ✅ manual + opt-in weekly | ✅ manual + opt-in weekly | ✅ manual + opt-in weekly | store | store |
 | RTL / 200% text | ◐ RTL missing | target ✅ | target ✅ | target ✅ | target ✅ |
 
 This matrix is the contract. A platform is not "done" because it compiles; it is done when its rows in the matrix and its acceptance gates pass.
@@ -216,6 +216,15 @@ Windows keeps `Gannet.Shell`; it does **not** switch to Avalonia in this plan. T
 | `IClipboardReader` | URL clipboard capture | polling allowed | polling allowed | polling allowed | foreground only |
 
 Core must reference **only** `Gannet.Platform`; no `DllImport`, registry, WPF, WinRT, or `Microsoft.Win32` types. A CI rule can enforce this: `rg "DllImport|Microsoft.Win32|System.Windows|Windows\." src/Gannet.Core` must return only approved files.
+
+### 5.1.1 `IUpdateTrust` on Linux and macOS
+
+All desktops share the manifest and artifact checksum path: `UpdateVerifier` validates the pinned Ed25519 key, expiry, channel, anti-downgrade rules, exact installer size, and SHA-256 before `UpdateClient` stages the file. `IUpdateTrust` then supplies the platform's publisher/artifact check before the staged installer is launched:
+
+- **macOS:** verify the staged `.app`/`.pkg` with Security.framework (`SecStaticCodeCheckValidity`, `kSecCSCheckAllArchitectures`), require the pinned Developer ID team identifier rather than merely a valid signature, require a valid notarization ticket (stapled, or accepted by Gatekeeper), and assess with `spctl` for the artifact type. A wrong team ID, missing hardened runtime, or failed notarization deletes the staged file and aborts the install.
+- **Linux:** recheck the artifact against the signed manifest SHA-256, then verify a detached Ed25519 signature from the pinned release key set over the artifact (or over a `SHA256SUMS` file naming it). For deb/rpm, a distribution package signature is accepted only if its key is pinned; AppImage has no OS-level verification, so the signed manifest plus detached signature is the trust boundary.
+
+Both implementations run after download and again immediately before launch, mirroring the Windows Authenticode recheck, and report every failure as a verification error that blocks installation rather than a dismissible warning.
 
 ### 5.2 IPC design
 
@@ -318,6 +327,8 @@ A Linux/macOS build is releasable only when:
 8. App works at 100%, 150%, 200% scaling and at 800×600, 1280×720, 1920×1080, 3840×2160.
 9. macOS: `spctl -a -vv` accepts the notarized app; no Gatekeeper bypass instructions.
 10. Uninstall preserves user data and leaves no owned autostart/browser entries.
+11. Opt-in weekly update check: off by default and no scheduled request while off; when on and due, exactly one signed-manifest request per 7 days (using the time seam); manual **Check Now** still works with the schedule off; Settings and the Updates page agree after either is toggled.
+12. Update trust: a tampered manifest (bad Ed25519 signature, expired, wrong channel, downgrade) and a tampered installer (wrong size/SHA-256, wrong macOS Team ID or notarization, missing Linux detached signature) are rejected before launch with no staged installer left behind.
 
 ---
 
@@ -586,7 +597,7 @@ Estimates assume **two experienced engineers** (one desktop/C#, one mobile) plus
 
 **Work**
 - Move Windows-specific services out of `Gannet.Core` behind `Gannet.Platform`.
-- Add `IAppPaths`, `ISecretStore`, `ICaptureEndpoint`, `INotificationService`, `IAutostartService`, `IPowerService`, `IProxyResolver`, `IFilePreallocator`, `IMediaMuxer`, `IFileQuarantine`, `IToolProvider`.
+- Add `IAppPaths`, `ISecretStore`, `ICaptureEndpoint`, `INotificationService`, `IAutostartService`, `IPowerService`, `IProxyResolver`, `IFilePreallocator`, `IMediaMuxer`, `IFileQuarantine`, `IToolProvider`, `IUpdateTrust`.
 - Upgrade Windows, Host, Core, tests to .NET 10; keep WPF/WinRT working.
 - Implement macOS/Linux path, secret, socket, notification, autostart, proxy, power, quarantine services.
 - Make Core tests run on Linux/macOS; add CI matrix.
@@ -618,9 +629,9 @@ Estimates assume **two experienced engineers** (one desktop/C#, one mobile) plus
 - Safari web extension for macOS.
 - RTL, localization expansion, accessibility, high-DPI and ultrawide polish.
 - Performance profiling (startup, memory, 10k rows, throughput).
-- Auto-update check remains manual; release notes/changelog on all platforms.
+- Opt-in weekly update checks on Linux/macOS, reusing the Core `UpdateClient`/`UpdateVerifier` signed-manifest path (default-off, 7-day policy in `update_state.json`); manual checks and release notes/changelog on all platforms, with installer trust through `IUpdateTrust` (macOS codesign/notary, Linux checksums/signatures; §5.1.1).
 
-**Exit criteria:** desktop feature matrix complete; macOS notarization + Safari capture; accessibility audit; public 1.0 for Linux/macOS.
+**Exit criteria:** desktop feature matrix complete; §6.5 gates 1–12; macOS notarization + Safari capture; accessibility audit; public 1.0 for Linux/macOS.
 
 ### Phase 4 — Android (10–12 weeks)
 

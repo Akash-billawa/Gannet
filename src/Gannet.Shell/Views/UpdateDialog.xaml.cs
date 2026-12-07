@@ -591,8 +591,21 @@ public sealed partial class UpdateDialog : Window
 
     private async void OnAutoCheckChanged(object sender, RoutedEventArgs e)
     {
-        _policy = _policy with { AutoCheckEnabled = AutoCheckEnabled };
-        await _store.SaveAsync("update_state.json", "update-state", 1, _policy).ConfigureAwait(true);
+        var enabled = AutoCheckEnabled;
+        _policy = _policy with { AutoCheckEnabled = enabled };
+        try
+        {
+            // Route the write through the shared UpdateClient: it owns the
+            // in-memory policy that a later check persists. Writing
+            // update_state.json directly here left that copy stale, so the next
+            // Check Now reverted the toggle to off.
+            await _updates.SetAutoCheckEnabledAsync(enabled).ConfigureAwait(true);
+        }
+        catch
+        {
+            // A failed save must not leave the box claiming a persisted choice.
+            await ReloadPolicyAsync(updateStatus: false).ConfigureAwait(true);
+        }
     }
 
     private sealed class DispatcherProgress(Dispatcher dispatcher, Action<UpdateProgress> handler)

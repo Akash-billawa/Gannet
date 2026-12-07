@@ -197,6 +197,45 @@ public class UpdateClientIntegrationTests
     }
 
     [Fact]
+    public async Task CheckForUpdates_KeepsAutoCheckOptInChangedWhileRequestIsInFlight()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "gannet-wp61-merge-" + Guid.NewGuid().ToString("N"));
+        var options = new PersistenceOptions { DataRootPath = root };
+        Directory.CreateDirectory(options.StateDirectory);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            var manifest = new UpdateManifest("1.0.0", "stable", clock.GetUtcNow(),
+                DateTimeOffset.Parse("2027-01-01Z"), "notes", "https://updates.gannet.app/Gannet-1.0.0.exe",
+                new string('A', 64), 4096);
+            var body = JsonSerializer.SerializeToUtf8Bytes(Sign(manifest));
+            using var handler = new DelegateHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(body)
+            });
+
+            var store = new AtomicJsonStore(options);
+            // Stale in-memory copy: the client started before the user opted in.
+            var client = NewClient(store, clock, handler, new UpdatePolicyState(AutoCheckEnabled: false));
+
+            // The Updates page tick was persisted while the check was running.
+            await store.SaveAsync("update_state.json", "update-state", 1,
+                new UpdatePolicyState(AutoCheckEnabled: true));
+
+            var result = await client.CheckForUpdatesAsync(
+                new Uri("https://updates.gannet.app/stable.json"), "1.0.0", isManualCheck: true);
+
+            Assert.Equal(UpdateCheckOutcome.UpToDate, result.Outcome);
+            Assert.True(client.Policy.AutoCheckEnabled);
+            var loaded = await store.LoadAsync<UpdatePolicyState>("update_state.json");
+            Assert.Equal(StoreLoadStatus.Valid, loaded.Status);
+            Assert.True(loaded.Value!.AutoCheckEnabled);
+            Assert.Equal(clock.GetUtcNow(), loaded.Value.LastCheckedUtc);
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
     public async Task EndToEndSignedDownload_StagesWithHashThenDeletesOnTamper()
     {
         if (!OperatingSystem.IsWindows()) return;

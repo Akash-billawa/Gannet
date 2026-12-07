@@ -139,7 +139,7 @@ public partial class SettingsDialog : Window
 
     public bool ClipboardMonitoring => ClipboardCheck.IsChecked == true;
 
-    // Opt-in once-a-day background update check (FF-0012). Off by default and
+    // Opt-in once-a-week background update check (FF-0012). Off by default and
     // additive in settings.json, so an existing install never gains a check.
     public bool CheckForUpdatesDaily => AutoUpdateCheck?.IsChecked == true;
 

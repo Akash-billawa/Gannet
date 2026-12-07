@@ -2598,6 +2598,7 @@
 
     <Style TargetType="{x:Type ScrollViewer}">
         <Setter Property="PanningMode" Value="VerticalOnly" />
+        <Setter Property="shell:ScrollWheelBehavior.IsEnabled" Value="True" />
     </Style>
 
     <Style TargetType="{x:Type ToggleButton}">

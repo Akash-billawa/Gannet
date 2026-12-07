@@ -120,7 +120,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        Downloads.PreviewMouseWheel += OnDownloadsPreviewMouseWheel;
         // The schedule legend speaks the same lane names as the Transfers rail;
         // both read QueueNames so a rename cannot split the two surfaces.
         ScheduleMainQueueLegend.Text = QueueNames.MainQueueName;
@@ -1756,21 +1755,12 @@ public partial class MainWindow : Window
     private void OnRailPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
     {
         if (sender is not ScrollViewer viewer) return;
-        var step = e.Delta / 120.0 * 96.0;
-        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - step);
+        var step = DownloadsWheelPixels(e.Delta);
+        viewer.ScrollToVerticalOffset(Math.Clamp(viewer.VerticalOffset + step, 0, viewer.ScrollableHeight));
         e.Handled = true;
     }
 
-    private void OnDownloadsPreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
-    {
-        var sv = FindAncestor<ScrollViewer>(e.OriginalSource as DependencyObject);
-        if (sv is null) return;
-        var target = Math.Clamp(sv.VerticalOffset + DownloadsWheelPixels(e.Delta), 0, sv.ScrollableHeight);
-        sv.ScrollToVerticalOffset(target);
-        e.Handled = true;
-    }
-
-    internal static double DownloadsWheelPixels(int delta) => -delta * 0.45;
+    internal static double DownloadsWheelPixels(int delta) => ScrollWheelBehavior.WheelPixels(delta);
 
     private void OnQueuePlayClick(object sender, RoutedEventArgs e)
     {
@@ -3062,8 +3052,8 @@ public partial class MainWindow : Window
     {
         if (sender is ScrollViewer sv && sv.ScrollableWidth > 0)
         {
-            if (e.Delta < 0) sv.LineRight();
-            else sv.LineLeft();
+            var target = Math.Clamp(sv.HorizontalOffset + DownloadsWheelPixels(e.Delta), 0, sv.ScrollableWidth);
+            sv.ScrollToHorizontalOffset(target);
             e.Handled = true;
         }
     }

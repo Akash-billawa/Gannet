@@ -78,6 +78,22 @@ public class UxScreensAndA11yTests
         public TimeSpan? LastSnoozeDuration { get; private set; }
         public SemanticVersion? LastSnoozedVersion { get; private set; }
 
+        private UpdatePolicyState _policy = UpdatePolicyState.Default;
+        public UpdatePolicyState Policy => _policy;
+        public int SetAutoCheckCount { get; private set; }
+
+        // Mirrors the real UpdateClient contract: the client owns the in-memory
+        // policy and a check persists that copy, so the dialog must go through
+        // SetAutoCheckEnabledAsync instead of writing the store itself.
+        public Task SetAutoCheckEnabledAsync(bool enabled, CancellationToken ct = default)
+        {
+            SetAutoCheckCount++;
+            _policy = _policy with { AutoCheckEnabled = enabled };
+            _store.SaveAsync("update_state.json", "update-state", 1, _policy, ct)
+                .ConfigureAwait(false).GetAwaiter().GetResult();
+            return Task.CompletedTask;
+        }
+
         public Task<UpdateCheckResult> CheckForUpdatesAsync(Uri manifestUrl, string currentVersion,
             bool isManualCheck = false, CancellationToken ct = default)
         {
@@ -215,6 +231,34 @@ public class UxScreensAndA11yTests
         var matcher = new CategoryMatcher(new JsonCategoryRepository(store));
         matcher.InitializeAsync().GetAwaiter().GetResult();
         return matcher;
+    }
+
+    // STA harness WITH a dispatcher pump, for tests that must await real async
+    // work (HTTP + file I/O) and then touch WPF objects on the same thread.
+    private static void RunStaPumped(Func<Task> action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherSynchronizationContext(dispatcher));
+                dispatcher.InvokeAsync(async () =>
+                {
+                    try { await action(); }
+                    catch (Exception ex) { failure = ex; }
+                    finally { dispatcher.InvokeShutdown(); }
+                });
+                Dispatcher.Run();
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "STA test timed out");
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     private static void RunSta(Func<Task> action)
@@ -654,6 +698,94 @@ public class UxScreensAndA11yTests
                 Assert.True(dialog.CheckNowButton.IsEnabled);
                 dialog.Close();
             });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    // 6h
+    [Fact]
+    public async Task UpdateDialog_StaTest_AutoCheckToggle_RoutesThroughClientAndPersists()
+    {
+        var root = NewRoot();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var updates = new FakeUpdates(store);
+
+            RunSta(() =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+
+                // Tick the opt-in; the shared UpdateClient must own the write so
+                // a later Check Now cannot persist a stale "off" copy.
+                dialog.AutoCheckBox.IsChecked = true;
+                dialog.AutoCheckBox.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                Assert.True(dialog.AutoCheckEnabled);
+                Assert.True(updates.Policy.AutoCheckEnabled);
+                Assert.Equal(1, updates.SetAutoCheckCount);
+                dialog.Close();
+                return Task.CompletedTask;
+            });
+
+            var saved = await store.LoadAsync<UpdatePolicyState>("update_state.json");
+            Assert.True(saved.Value!.AutoCheckEnabled);
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    // 6i: end-to-end reproduction of the reported bug. Ticks the opt-in, then
+    // presses Check Now while it is on; the tick must stay on. Uses the real
+    // UpdateDialog, the real UpdateClient and a real HTTP fetch on a pumped STA
+    // dispatcher, so this exercises the shipping code path, not a fake.
+    [Fact]
+    public async Task UpdateDialog_InteractiveTest_CheckNowWhileAutoCheckOn_LeavesToggleOn()
+    {
+        var root = NewRoot();
+        var clock = new TestClock();
+        using var server = new LoopbackServer(
+            JsonSerializer.SerializeToUtf8Bytes(Sign(Manifest(clock))));
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey }, clock);
+            using var http = new HttpClient();
+            var updates = new UpdateClient(verifier, store, http, clock);
+            await updates.InitializeAsync();
+
+            RunStaPumped(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), server.BaseUrl, root);
+                await dialog.InitializeAsync();
+
+                dialog.AutoCheckBox.IsChecked = true;
+                dialog.AutoCheckBox.RaiseEvent(new RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var persisted = false;
+                for (var i = 0; i < 100 && !persisted; i++)
+                {
+                    var loaded = await store.LoadAsync<UpdatePolicyState>("update_state.json");
+                    persisted = loaded.Status == StoreLoadStatus.Valid
+                        && loaded.Value?.AutoCheckEnabled == true;
+                    if (!persisted) await Task.Delay(20);
+                }
+                Assert.True(persisted, "the opt-in toggle was not persisted");
+                Assert.True(dialog.AutoCheckEnabled);
+
+                await dialog.CheckNowAsync();
+
+                Assert.True(dialog.AutoCheckEnabled);
+                Assert.True(updates.Policy.AutoCheckEnabled);
+                Assert.Contains("available", dialog.Status, StringComparison.OrdinalIgnoreCase);
+                dialog.Close();
+            });
+
+            var saved = await store.LoadAsync<UpdatePolicyState>("update_state.json");
+            Assert.True(saved.Value!.AutoCheckEnabled);
+            Assert.NotNull(saved.Value.LastCheckedUtc);
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }

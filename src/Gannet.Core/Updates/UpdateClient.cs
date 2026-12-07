@@ -109,7 +109,15 @@ public sealed class UpdateClient : IUpdateClient
                 && _policy.SnoozeUntilUtc is { } until && now < until)
                 result = result with { Outcome = UpdateCheckOutcome.Snoozed };
 
-            _policy = _policy with { LastCheckedUtc = now };
+            // The opt-in toggle can be flipped by another surface (Updates page,
+            // Settings) while this request is in flight, so re-read the policy
+            // before stamping the timestamp. A check never rewrites the user's
+            // AutoCheckEnabled choice from a stale in-memory copy.
+            var persisted = await _store.LoadAsync<UpdatePolicyState>(StateFileName, ct).ConfigureAwait(false);
+            var latest = persisted.Status == StoreLoadStatus.Valid && persisted.Value is not null
+                ? persisted.Value
+                : _policy;
+            _policy = latest with { LastCheckedUtc = now };
             await PersistAsync(ct).ConfigureAwait(false);
             return result;
         }

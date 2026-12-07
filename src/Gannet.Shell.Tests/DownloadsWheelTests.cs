@@ -27,4 +27,24 @@ public class DownloadsWheelTests
     {
         Assert.Equal(0.0, MainWindow.DownloadsWheelPixels(0), 6);
     }
+
+    [Theory]
+    [InlineData(-120, 54.0)]
+    [InlineData(-30, 13.5)]
+    [InlineData(120, -54.0)]
+    [InlineData(0, 0.0)]
+    public void ScrollWheelBehavior_WheelPixels_MatchesExpected(int delta, double expected)
+    {
+        Assert.Equal(expected, ScrollWheelBehavior.WheelPixels(delta), 6);
+    }
+
+    [Theory]
+    [InlineData(-120)]
+    [InlineData(-30)]
+    [InlineData(120)]
+    [InlineData(0)]
+    public void MainWindow_DownloadsWheelPixels_MatchesScrollWheelBehavior(int delta)
+    {
+        Assert.Equal(ScrollWheelBehavior.WheelPixels(delta), MainWindow.DownloadsWheelPixels(delta), 6);
+    }
 }

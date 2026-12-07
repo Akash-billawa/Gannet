@@ -145,7 +145,7 @@
                                 <CheckBox x:Name="AutoUpdateCheck"
                                           Content="{DynamicResource loc.check-for-updates-once-a-day}"
                                           ToolTip="{DynamicResource loc.one-silent-check-per-day-against-the-configured-release-feed-not}"
-                                          AutomationProperties.Name="Check for updates once a day" />
+                                          AutomationProperties.Name="Check for updates once a week" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
                                            Text="{DynamicResource loc.release-notes-always-stay-readable-offline-via-about-gannet-view}"
                                            Margin="0,6,0,0" />

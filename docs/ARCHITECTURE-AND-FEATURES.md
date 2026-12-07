@@ -344,7 +344,7 @@ legacy plaintext limitation is documented and being replaced incrementally.
 | CLI (`/d /s /a /h /n /q /f /p`) | Strict, fail-closed IDM-compatible contract |
 | Zip / Tar / Torrent preview | Read-only inspection before download |
 | Completion dialog & actions | Open file/folder, sound, AV scan, queue after-actions |
-| Update checker & in-app changelog | Opt-in daily check, manual check, About → changelog |
+| Update checker & in-app changelog | Opt-in weekly check, manual check, About → changelog |
 
 ### 10.2 Media & streaming
 
