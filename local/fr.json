@@ -234,6 +234,7 @@
   "connection-exception": "Exception de connexion",
   "connection-profile": "Profil de connexion",
   "connections": "Connexions",
+  "cancel-all-queued": "Tout annuler",
   "connections-count": "%1 connexions",
   "continue-without-cache": "Continuer sans cache",
   "contribution": "Contribution",

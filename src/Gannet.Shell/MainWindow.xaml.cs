@@ -81,8 +81,7 @@ public partial class MainWindow : Window
     internal bool _bypassExitPrompt;
     private bool _windowHiddenToTray;
     private bool _startupDownloadIntake;
-    private readonly Dictionary<DownloadRow, DownloadProgressDialog> _progressDialogs = new();
-    private readonly Dictionary<DownloadRow, DownloadCompleteDialog> _completeDialogs = new();
+    private readonly WindowCoordinator _windows = new();
     // Rows whose cancel was requested with file disposal attached: remember
     // the requested mode until the row reaches a terminal state, then delete
     // per the 3-choice mode (TASK 0.55 / Feature F14).
@@ -4580,37 +4579,18 @@ public partial class MainWindow : Window
 
     private void SyncProgressDialogs(IReadOnlyList<DownloadRow> running)
     {
-        if (!DialogUiEnabled || _settings.ProgressStartView == "never")
-        {
-            foreach (var dialog in _progressDialogs.Values.ToList()) dialog.CloseForTerminal();
-            return;
-        }
-
-        foreach (var row in running)
-        {
-            if (_progressDialogs.ContainsKey(row) || row.StartedUtc is null) continue;
-            var dialog = new DownloadProgressDialog(row,
+        _windows.SyncProgress(
+            running,
+            _settings.ProgressStartView,
+            DialogUiEnabled,
+            row => new DownloadProgressDialog(row,
                 () => _manager.SnapshotConnections(row),
                 _manager.Pause, _manager.Resume, _manager.Cancel, CancelAndDeleteRow,
                 _settings, () => { _settings.Save(); Persist(); })
             {
                 Owner = this
-            };
-            _progressDialogs[row] = dialog;
-            dialog.Closed += (_, _) => _progressDialogs.Remove(row);
-            dialog.Show();
-            if (_settings.ProgressStartView == "minimized") dialog.WindowState = WindowState.Minimized;
-        }
-
-        foreach (var pair in _progressDialogs.ToList())
-        {
-            var row = pair.Key;
-            if (!_manager.Rows.Contains(row) ||
-                row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error)
-            {
-                pair.Value.CloseForTerminal();
-            }
-        }
+            },
+            _manager.Rows.ToList());
     }
 
     // Shutdown evaluation at a genuine in-session completion edge. Per-row arm
@@ -4652,37 +4632,23 @@ public partial class MainWindow : Window
     private void ShowCompleteDialog(DownloadRow row)
     {
         var wantsDialog = row.ShowCompletionDialog ?? _settings.ShowDownloadCompleteDialog;
-        if (!DialogUiEnabled || !wantsDialog) return;
         // Restored completed tasks are historical: only a completion observed
         // in this session gets a fresh complete window.
-        if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is not { } completed
-            || completed < _runStartedUtc.AddSeconds(-1)) return;
-        // TASK 0.39 (D-045): deterministic at-most-one-per-completion-lifecycle
-        // latch. The inline refresh path and the outbox dispatcher both call
-        // here (and a row can be finalized on two adjacent refresh ticks);
-        // this guard is atomic w.r.t. both callers. A row removed from the
-        // store between the finalize tick and this call is never given a
-        // fresh dialog - its artifacts are being deleted right now.
-        lock (_completeDialogs)
-        {
-            if (_completeDialogs.ContainsKey(row)) return;
-            if (!_manager.Rows.Contains(row)) return;
-            var dialog = new DownloadCompleteDialog(row, _settings) { Owner = this };
-            if (!_completeDialogs.TryAdd(row, dialog)) return;
-            dialog.Closed += (_, _) => { lock (_completeDialogs) { _completeDialogs.Remove(row); } };
-            dialog.Show();
-        }
+        var sessionFresh = (row.CompletedUtc ?? row.PayloadCompleteAtUtc) is { } completed
+            && completed >= _runStartedUtc.AddSeconds(-1);
+        _windows.ShowComplete(
+            row,
+            wantsDialog,
+            DialogUiEnabled,
+            sessionFresh,
+            _manager.Rows.Contains(row),
+            r => new DownloadCompleteDialog(r, _settings) { Owner = this });
     }
 
     // TASK 0.39 (D-045): rows leaving the store (remove-only or
     // delete-from-disk) must not leave a stale completion window behind.
     private void CloseCompletionDialogForRow(DownloadRow row)
-    {
-        lock (_completeDialogs)
-        {
-            if (_completeDialogs.Remove(row, out var dialog)) dialog.Close();
-        }
-    }
+        => _windows.CloseCompleteForRow(row);
 
     internal void CancelAndDeleteRow(DownloadRow row) => CancelAndDisposeRow(row, Gannet.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile);
 
@@ -4955,13 +4921,16 @@ public partial class MainWindow : Window
             browserReferrer: capture?.Referrer, capture: capture)
         {
             // Standalone captures (browser link, main window hidden) must not
-            // drag the full Gannet window to the foreground; the dialog is a
-            // topmost window of its own and floats above everything else.
+            // drag the full Gannet window to the foreground.
             Owner = standalone ? null : ownerOverride ?? this
         };
+        dialog.IsStandaloneModeless = standalone;
         if (standalone)
         {
             dialog.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen;
+            // Standalone capture prompts must be created topmost (WS_EX_TOPMOST at
+            // HWND creation) because post-Show topmost transitions can be dropped,
+            // so the browser capture prompt stays visible from the moment it appears.
             dialog.Topmost = true;
         }
         // Eager pre-transfer: the dialog asks the shell to start a real row as
@@ -5001,6 +4970,35 @@ public partial class MainWindow : Window
             dialog.ConnectionsBox.SelectedItem = c;
         }
         SetBasketIntakeBlocked(true);
+        if (standalone)
+        {
+            dialog.Closed += (_, _) =>
+            {
+                SetBasketIntakeBlocked(false);
+                if (dialog.TryGetResult(out var result))
+                {
+                    RunFileInfoResult(result, dialog.StartNow, dialog);
+                }
+                else
+                {
+                    // Cancel: the eager transfer and any partial file go with it.
+                    // If it already reached a terminal state the row is dropped from
+                    // Downloads but the bytes and journal are left untouched.
+                    dialog.DiscardEager(EagerDiscardReason.Cancel);
+                }
+            };
+            try
+            {
+                dialog.Show();
+                dialog.ForceForeground();
+                return dialog;
+            }
+            catch
+            {
+                SetBasketIntakeBlocked(false);
+                throw;
+            }
+        }
         try
         {
             var dlgRes = dialog.ShowDialog();
@@ -5518,7 +5516,27 @@ public partial class MainWindow : Window
         {
             if (_settings.ShowStartDialog)
             {
-                OpenFileInfoDialog(item.Url, null, null, capture: item, standalone: true);
+                var decision = _windows.DecideCapture(item.Url);
+                if (decision == CaptureDecision.ActivateExisting)
+                {
+                    var existing = Application.Current?.Windows
+                        .OfType<FileInfoDialog>()
+                        .FirstOrDefault(w => w.IsVisible);
+                    existing?.ForceForeground();
+                    return;
+                }
+
+                if (decision == CaptureDecision.Queue || !_windows.TryBeginCapture(item.Url))
+                {
+                    _windows.EnqueueCapture(item);
+                    var activeDialog = Application.Current?.Windows
+                        .OfType<FileInfoDialog>()
+                        .FirstOrDefault(w => w.IsVisible);
+                    activeDialog?.SetCaptureQueueStatus(_windows.CurrentCapturePosition, _windows.TotalCaptures);
+                    return;
+                }
+
+                OpenStandaloneCapture(item);
                 return;
             }
             _ = AddCapturedUrlAsync(item);
@@ -5526,6 +5544,46 @@ public partial class MainWindow : Window
         catch
         {
         }
+    }
+
+    private void OpenStandaloneCapture(CaptureItem item)
+    {
+        FileInfoDialog? dialog;
+        try
+        {
+            dialog = OpenFileInfoDialog(item.Url, null, null, capture: item, standalone: true);
+        }
+        catch (Exception ex)
+        {
+            _windows.FailCurrentCapture(item);
+            StatusLine.Text = $"Could not open download dialog for {item.Url}: {ex.Message} The link is kept in the queue.";
+            return;
+        }
+
+        if (dialog is null)
+        {
+            _windows.FailCurrentCapture(item);
+            StatusLine.Text = $"Could not open download dialog for {item.Url}: The link is kept in the queue.";
+            return;
+        }
+
+        dialog.SetCaptureQueueStatus(_windows.CurrentCapturePosition, _windows.TotalCaptures);
+
+        dialog.Closed += (_, _) =>
+        {
+            if (dialog.IsCancelAllRequested)
+            {
+                _windows.CancelAllCaptures();
+            }
+            else
+            {
+                var accepted = dialog.TryGetResult(out _);
+                if (_windows.TryCompleteCapture(accepted, out var nextItem))
+                {
+                    OpenStandaloneCapture(nextItem);
+                }
+            }
+        };
     }
 
     private async System.Threading.Tasks.Task AddCapturedUrlAsync(CaptureItem item)
@@ -9517,6 +9575,110 @@ public partial class MainWindow : Window
         }
     }
 
+    private static void ClickSmokeButton(FileInfoDialog? dialog, string name)
+    {
+        if (dialog?.FindName(name) is Button button)
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    internal async void AutoSmokeCapture(string report)
+    {
+        var lines = new List<string>();
+        try
+        {
+            static FileInfoDialog? VisibleCaptureDialog() =>
+                Application.Current?.Windows.OfType<FileInfoDialog>().FirstOrDefault(w => w.IsVisible);
+            static int VisibleCaptureCount() =>
+                Application.Current?.Windows.OfType<FileInfoDialog>().Count(w => w.IsVisible) ?? 0;
+
+            const string urlA = "https://example.com/g1-a.zip";
+            const string urlB = "https://example.com/g1-b.zip";
+            const string urlC = "https://example.com/g1-c.zip";
+            const string urlD = "https://example.com/g1-d.zip";
+
+            _settings.ShowStartDialog = true;
+            _settings.Save();
+
+            CaptureUrl(new CaptureItem(urlA, "", "file.bin", "file"));
+            await System.Threading.Tasks.Task.Delay(1500);
+            var dialogAfterA = VisibleCaptureCount();
+            lines.Add($"DIALOG_AFTER_A={dialogAfterA}");
+            var dialog1 = VisibleCaptureDialog();
+            lines.Add($"DIALOG_ACTIVE_AFTER_A={dialog1?.IsActive}");
+            lines.Add($"DIALOG_TOPMOST_AFTER_A={dialog1?.Topmost}");
+
+            CaptureUrl(new CaptureItem(urlA, "", "file.bin", "file"));
+            await System.Threading.Tasks.Task.Delay(800);
+            var dialogAfterDup = VisibleCaptureCount();
+            lines.Add($"DIALOG_AFTER_DUP={dialogAfterDup}");
+
+            CaptureUrl(new CaptureItem(urlB, "", "file.bin", "file"));
+            CaptureUrl(new CaptureItem(urlC, "", "file.bin", "file"));
+            await System.Threading.Tasks.Task.Delay(800);
+            dialog1 = VisibleCaptureDialog();
+            var pending1 = _windows.PendingCaptureCount;
+            var queueText1 = dialog1?.CaptureQueueStatusText ?? "";
+            var cancelAllVisible1 = dialog1?.CancelAllButtonVisible ?? false;
+            lines.Add($"PENDING={pending1}");
+            lines.Add($"QUEUE_TEXT={queueText1}");
+            lines.Add($"CANCELALL_VISIBLE={cancelAllVisible1}");
+
+            ClickSmokeButton(dialog1, "CancelButton");
+            lines.Add("CANCEL_VIA=button");
+            await System.Threading.Tasks.Task.Delay(1800);
+            var dialogAfterCancel = VisibleCaptureCount();
+            var dialog2 = VisibleCaptureDialog();
+            var queueText2 = dialog2?.CaptureQueueStatusText ?? "";
+            var pending2 = _windows.PendingCaptureCount;
+            lines.Add($"DIALOG_AFTER_CANCEL={dialogAfterCancel}");
+            lines.Add($"QUEUE_TEXT2={queueText2}");
+            lines.Add($"PENDING2={pending2}");
+
+            ClickSmokeButton(dialog2, "CancelAllCapturesButton");
+            lines.Add("CANCELALL_VIA=button");
+            await System.Threading.Tasks.Task.Delay(1500);
+            var dialogAfterCancelAll = VisibleCaptureCount();
+            var pendingAfterCancelAll = _windows.PendingCaptureCount;
+            lines.Add($"DIALOG_AFTER_CANCELALL={dialogAfterCancelAll}");
+            lines.Add($"PENDING_AFTER_CANCELALL={pendingAfterCancelAll}");
+
+            CaptureUrl(new CaptureItem(urlD, "", "file.bin", "file"));
+            await System.Threading.Tasks.Task.Delay(1200);
+            var dialogAfterD = VisibleCaptureCount();
+            lines.Add($"DIALOG_AFTER_D={dialogAfterD}");
+            VisibleCaptureDialog()?.RequestCancel();
+            await System.Threading.Tasks.Task.Delay(1200);
+
+            var smokeUrls = new[] { urlA, urlB, urlC, urlD };
+            var orphanRows = _manager.Rows.Count(r =>
+                smokeUrls.Any(u => string.Equals(r.Url, u, StringComparison.OrdinalIgnoreCase)));
+            lines.Add($"ORPHAN_ROWS={orphanRows}");
+
+            var ok = dialogAfterA == 1
+                && dialogAfterDup == 1
+                && pending1 == 2
+                && string.Equals(queueText1, "1 of 3", StringComparison.Ordinal)
+                && cancelAllVisible1
+                && dialogAfterCancel == 1
+                && string.Equals(queueText2, "2 of 3", StringComparison.Ordinal)
+                && pending2 == 1
+                && dialogAfterCancelAll == 0
+                && pendingAfterCancelAll == 0
+                && dialogAfterD == 1
+                && orphanRows == 0;
+            lines.Add($"CAPTURE_SMOKE_OK={ok}");
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"ERR={ex.GetType().Name}: {ex.Message}");
+            lines.Add("CAPTURE_SMOKE_OK=False");
+        }
+        finally
+        {
+            SmokeWrite(report, lines);
+        }
+    }
+
     internal async void AutoSmokeDuplicate(string report, string policy)
     {
         var action = ParseDuplicatePolicy(policy);
@@ -10254,7 +10416,7 @@ public partial class MainWindow : Window
             DownloadProgressDialog? progress = null;
             for (var i = 0; i < 400; i++)
             {
-                if (_progressDialogs.TryGetValue(first, out var dialog) && dialog.SegmentBarCount > 0)
+                if (_windows.ProgressDialogs.TryGetValue(first, out var dialog) && dialog.SegmentBarCount > 0)
                 {
                     progress = dialog;
                     break;
@@ -10311,12 +10473,12 @@ public partial class MainWindow : Window
             await System.Threading.Tasks.Task.Delay(300);
             lines.Add($"RESUME_STATE={first.State}");
 
-            for (var i = 0; i < 400 && !_completeDialogs.ContainsKey(first); i++)
+            for (var i = 0; i < 400 && !_windows.HasComplete(first); i++)
             {
                 if (first.State is DownloadState.Error or DownloadState.Cancelled) break;
                 await System.Threading.Tasks.Task.Delay(100);
             }
-            if (_completeDialogs.TryGetValue(first, out var complete))
+            if (_windows.CompleteDialogs.TryGetValue(first, out var complete))
             {
                 lines.Add("COMPLETE_SHOWN=True");
                 lines.Add($"COMPLETE_FILE={complete.ShownFile}");
@@ -10342,13 +10504,13 @@ public partial class MainWindow : Window
             var suppressedProgress = false;
             for (var i = 0; i < 400; i++)
             {
-                if (_progressDialogs.ContainsKey(second)) suppressedProgress = true;
+                if (_windows.HasProgress(second)) suppressedProgress = true;
                 if (second.State is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled) break;
                 await System.Threading.Tasks.Task.Delay(100);
             }
             await System.Threading.Tasks.Task.Delay(800);
             lines.Add($"SUPPRESS_PROGRESS={!suppressedProgress}");
-            lines.Add($"SUPPRESS_COMPLETE={!_completeDialogs.ContainsKey(second)}");
+            lines.Add($"SUPPRESS_COMPLETE={!_windows.HasComplete(second)}");
             lines.Add($"SECOND_STATE={second.State}");
 
             _settings.ProgressStartView = "minimized";
@@ -10357,7 +10519,7 @@ public partial class MainWindow : Window
             DownloadProgressDialog? minimized = null;
             for (var i = 0; i < 400; i++)
             {
-                if (_progressDialogs.TryGetValue(third, out var dialog))
+                if (_windows.ProgressDialogs.TryGetValue(third, out var dialog))
                 {
                     minimized = dialog;
                     break;
@@ -10400,8 +10562,8 @@ public partial class MainWindow : Window
 
             foreach (var row in created.ToList())
             {
-                if (_progressDialogs.TryGetValue(row, out var dialog)) dialog.CloseForTerminal();
-                if (_completeDialogs.TryGetValue(row, out var completeDialog)) completeDialog.Close();
+                if (_windows.ProgressDialogs.TryGetValue(row, out var dialog)) dialog.CloseForTerminal();
+                if (_windows.CompleteDialogs.TryGetValue(row, out var completeDialog)) completeDialog.Close();
                 RemoveRow(row, Gannet.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile);
             }
         }
@@ -12499,7 +12661,7 @@ public partial class MainWindow : Window
         if (IsRowActionSource(e.OriginalSource as DependencyObject)) return;
         if (HitListItem(e.OriginalSource as DependencyObject) is null) return;
         if (Downloads.SelectedItem is DownloadRow row &&
-            _progressDialogs.TryGetValue(row, out var progress))
+            _windows.ProgressDialogs.TryGetValue(row, out var progress))
         {
             progress.Show();
             progress.WindowState = WindowState.Normal;

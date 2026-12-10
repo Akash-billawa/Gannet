@@ -234,6 +234,7 @@
   "connection-exception": "Ошибка соединения",
   "connection-profile": "Профиль подключения",
   "connections": "Подключения",
+  "cancel-all-queued": "Отменить все",
   "connections-count": "%1 соединений",
   "continue-without-cache": "Продолжить без кэша",
   "contribution": "Вклад",

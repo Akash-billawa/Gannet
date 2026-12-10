@@ -265,6 +265,90 @@ public partial class FileInfoDialog : Window
     private bool _programmaticName;
     private bool _userTouchedName;
     private bool _startNow;
+    private bool _dialogAccepted;
+    private bool IsDialogAccepted => DialogResult == true || _dialogAccepted;
+
+    internal string CaptureQueueStatusText => CaptureQueueText.Text;
+    internal bool CancelAllButtonVisible => CancelAllCapturesButton.Visibility == Visibility.Visible;
+    internal bool IsCancelAllRequested { get; private set; }
+    internal bool IsStandaloneModeless { get; set; }
+
+    private bool _attentionTopmostPinned;
+
+    internal void ForceForeground()
+    {
+        if (!IsStandaloneModeless)
+        {
+            Activate();
+            return;
+        }
+
+        // Activate first: when Windows denies foreground rights, WPF's activation
+        // fallback can demote a window that is already topmost. Pin after the attempt
+        // so the capture prompt stays above the browser for its whole lifetime.
+        Activate();
+        if (!_attentionTopmostPinned)
+        {
+            _attentionTopmostPinned = true;
+            Topmost = true;
+        }
+    }
+
+    internal void SetCaptureQueueStatus(int position, int total)
+    {
+        if (total <= 1)
+        {
+            CaptureQueuePanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        CaptureQueuePanel.Visibility = Visibility.Visible;
+        CaptureQueueText.Text = position + " of " + total;
+        CancelAllCapturesButton.Visibility = total > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        if (!IsStandaloneModeless)
+            return;
+
+        RequestCancel();
+    }
+
+    private void OnDialogKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (IsStandaloneModeless && e.Key == System.Windows.Input.Key.Escape)
+        {
+            e.Handled = true;
+            RequestCancel();
+        }
+    }
+
+    private void OnCancelAllCaptures(object sender, RoutedEventArgs e)
+    {
+        RequestCancelAll();
+    }
+
+    internal void RequestCancel() => SetDialogResultSafe(false);
+
+    internal void RequestCancelAll()
+    {
+        IsCancelAllRequested = true;
+        SetDialogResultSafe(false);
+    }
+
+    private void SetDialogResultSafe(bool accepted)
+    {
+        _dialogAccepted = accepted;
+        try
+        {
+            DialogResult = accepted;
+        }
+        catch (InvalidOperationException)
+        {
+            Close();
+        }
+    }
     private readonly bool _eagerEnabled;
     private readonly int _smokeEagerHoldMs;
     private readonly bool _smokeCancelEager;
@@ -368,7 +452,7 @@ public partial class FileInfoDialog : Window
             // Start - KeepFetchedMetadata=false means the probe's cached
             // <infohash>.torrent is not retained. The Start path deletes its
             // own copy after the payload job is created (DownloadManager).
-            if (DialogResult != true)
+            if (!IsDialogAccepted)
             {
                 TryDeleteProbedCachedMetadata();
                 if (_isStaged && !string.IsNullOrEmpty(_stagedPath))
@@ -603,7 +687,10 @@ public partial class FileInfoDialog : Window
         timer.Tick += (_, _) =>
         {
             attempts++;
-            Activate();
+            if (IsStandaloneModeless)
+                ForceForeground();
+            else
+                Activate();
             if (IsActive)
             {
                 Keyboard.Focus(UrlBox);
@@ -987,7 +1074,7 @@ public partial class FileInfoDialog : Window
         var bytes = selected.Sum(f => Math.Max(f.Length, 0));
         if (bytes <= 0 || bytes > _settings.Torrents.AutoStartSizeLimitBytes) return;
         _startNow = true;
-        DialogResult = true;
+        SetDialogResultSafe(true);
     }
 
     private void OnMagnetDownloadAnyway(object sender, RoutedEventArgs e)
@@ -1624,7 +1711,7 @@ public partial class FileInfoDialog : Window
                 ProbeText.Text = "Opening FTP directory…";
                 ProbeText.ToolTip = null;
                 ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
-                DialogResult = false;
+                SetDialogResultSafe(false);
                 return;
             }
             SetResolutionPending();
@@ -2891,7 +2978,7 @@ public partial class FileInfoDialog : Window
         if (!string.IsNullOrWhiteSpace(FileNameBox.Text))
         {
             _startNow = startNow;
-            DialogResult = true;
+            SetDialogResultSafe(true);
             return;
         }
         SetInlineHint("Enter a file name before starting.");
@@ -2900,7 +2987,7 @@ public partial class FileInfoDialog : Window
     public bool TryGetResult(out Result result)
     {
         var original = GetUrlBoxText().Trim();
-        if (DialogResult != true
+        if (!IsDialogAccepted
             || !_resolutionOk
             || _isMagnet && MagnetPreflightError() is not null
             || !TryGetFreshUrl(out var uri))

@@ -234,6 +234,7 @@
   "connection-exception": "Verbindungsausnahme",
   "connection-profile": "Verbindungsprofil",
   "connections": "Verbindungen",
+  "cancel-all-queued": "Alle abbrechen",
   "connections-count": "%1 Verbindungen",
   "continue-without-cache": "Ohne Cache fortfahren",
   "contribution": "Beitrag",

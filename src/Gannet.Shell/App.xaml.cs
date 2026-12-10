@@ -1093,8 +1093,15 @@ public partial class App : Application
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 if (MainWindow is MainWindow window)
+                {
+                    if (captureUrl is null && Gannet.Core.Engine.ProfileRoot.TestModeEnabled)
+                    {
+                        window.AutoSmokeCapture(captureReport!);
+                        return;
+                    }
                     window.AutoSmokeCapture(captureReport!, captureUrl ?? "", captureDir,
                         smokeQueueOnly == true);
+                }
             }));
         }
         if (dupReport is not null)

@@ -8,6 +8,7 @@
         Style="{StaticResource DialogWindowStyle}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         Loaded="OnLoaded" SourceInitialized="OnSourceInitialized"
+        KeyDown="OnDialogKeyDown"
         AutomationProperties.Name="Download File Info">
     <Window.Resources>
         <!-- Editable URL field: the shared 34pt input shell, with a real
@@ -249,6 +250,20 @@
                     </Button>
                 </Grid>
             </Grid>
+
+            <StackPanel x:Name="CaptureQueuePanel" Orientation="Horizontal"
+                        Visibility="Collapsed" Margin="0,10,0,0">
+                <TextBlock x:Name="CaptureQueueText"
+                           Style="{StaticResource DialogHelperTextStyle}"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <Button x:Name="CancelAllCapturesButton"
+                        Content="{DynamicResource loc.cancel-all-queued}"
+                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                        Height="26" Padding="8,0" Margin="8,0,0,0"
+                        Click="OnCancelAllCaptures"
+                        AutomationProperties.Name="Cancel all queued downloads" />
+            </StackPanel>
 
             <!-- Row 1b: download identification. Fixed height — asynchronous
                  resolution updates never reflow the window. -->
@@ -653,8 +668,8 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                             VerticalAlignment="Center">
-                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
-                            Width="80" IsCancel="True" AutomationProperties.Name="Cancel" />
+                    <Button x:Name="CancelButton" Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="80" IsCancel="True" Click="OnCancelClick" AutomationProperties.Name="Cancel" />
                     <Button x:Name="LaterButton" Content="{DynamicResource loc.add-later}"
                             Style="{StaticResource DialogSecondaryButtonStyle}"
                             Width="88" Margin="8,0,0,0" Click="OnLater" IsEnabled="False"
