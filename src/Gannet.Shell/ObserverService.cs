@@ -22,6 +22,14 @@ internal sealed class ObserverService : IDisposable
         var path = Path.Combine(ProfileRoot.Root, "journal", "observer-journal.db");
         _journal = new TorrentJournal(path);
         _observer = new TorrentObserver(_journal, _identity);
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            // Delayed background retention: startup (including the first
+            // RecordAdded calls on the UI thread) must never wait on prune
+            // or VACUUM of an oversized journal. Failures are non-fatal.
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+            try { _journal.PruneRetention(); } catch { }
+        });
     }
 
     public string JournalPath => _journal.Path;

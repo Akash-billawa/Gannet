@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Gannet.Core.Journal;
 using Xunit;
 
@@ -112,5 +114,106 @@ public sealed class Task072JournalTests : IDisposable
         Assert.Equal(JournalRetention.EnvBucket.Medium, r.BucketFor(TimeSpan.FromDays(3)));
         Assert.Equal(JournalRetention.EnvBucket.Rollup, r.BucketFor(TimeSpan.FromDays(30)));
         Assert.Equal(JournalRetention.EnvBucket.Drop, r.BucketFor(TimeSpan.FromDays(100)));
+    }
+
+    [Fact]
+    public void Journal_PruneRetention_ThinsRepetitiveKindsAndRespectsGuard()
+    {
+        var now = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+        var recentMin = new DateTimeOffset(2026, 12, 9, 11, 50, 0, TimeSpan.Zero);
+        var mediumBlock = new DateTimeOffset(2026, 12, 6, 10, 15, 0, TimeSpan.Zero);
+        var rollupHour = new DateTimeOffset(2026, 11, 29, 8, 0, 0, TimeSpan.Zero);
+        var expired = now.AddDays(-95);
+
+        using var j = new TorrentJournal(_db);
+
+        // Clusters for speedgraph.flag_changed: 5 in recent minute, 5 in 5-min block 3d ago, 5 in hour 10d ago, 2 >90d
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.True(j.Append(JournalEvent.Create("speedgraph.flag_changed", "r-fine-" + i, ts: recentMin.AddSeconds(i * 5))));
+            Assert.True(j.Append(JournalEvent.Create("speedgraph.flag_changed", "r-med-" + i, ts: mediumBlock.AddSeconds(i * 30))));
+            Assert.True(j.Append(JournalEvent.Create("speedgraph.flag_changed", "r-roll-" + i, ts: rollupHour.AddMinutes(i * 10))));
+        }
+        for (var i = 0; i < 2; i++)
+            Assert.True(j.Append(JournalEvent.Create("speedgraph.flag_changed", "r-drop-" + i, ts: expired.AddMinutes(i))));
+
+        // Also seed unparseable ts_utc on a sample kind -> must be kept
+        var badTs = JournalEvent.Create("env.disk.free", "r-bad-ts");
+        badTs.ts_utc = "not-a-timestamp";
+        Assert.True(j.Append(badTs));
+
+        // Non-sample events: one 10 days ago, one recent
+        Assert.True(j.Append(JournalEvent.Create("torrent.added", "t-old", ts: now.AddDays(-10))));
+        Assert.True(j.Append(JournalEvent.Create("torrent.added", "t-recent", ts: now.AddHours(-2))));
+
+        var deleted = j.PruneRetention(now);
+        Assert.True(deleted > 0);
+        Assert.Equal(14, deleted); // 4+4+4 duplicates + 2 expired (>90d)
+
+        var flags = j.Query(kind: "speedgraph.flag_changed");
+        Assert.Equal(3, flags.Count);
+        Assert.Contains(flags, e => e.torrent_id == "r-fine-0");
+        Assert.Contains(flags, e => e.torrent_id == "r-med-0");
+        Assert.Contains(flags, e => e.torrent_id == "r-roll-0");
+
+        Assert.Single(j.Query(kind: "env.disk.free"));
+        Assert.Equal(2, j.Query(kind: "torrent.added").Count);
+
+        // Append-only guard unchanged
+        Assert.Throws<InvalidOperationException>(() => j.ExecuteRaw("DELETE FROM events"));
+    }
+
+    [Fact]
+    public void Journal_PruneRetention_EnforcesSizeCapOutsideReplayWindowWhenExplicit()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using (var j = new TorrentJournal(_db))
+        {
+            for (var i = 0; i < 20; i++)
+                Assert.True(j.Append(JournalEvent.Create("torrent.added", "old-" + i, ts: now.AddDays(-10).AddMinutes(i))));
+            Assert.True(j.Append(JournalEvent.Create("torrent.added", "recent-1", ts: now.AddDays(-1))));
+            Assert.Equal(21, j.Count());
+        }
+
+        // Reopen with tiny MaxDatabaseBytes: Open() does not prune synchronously;
+        // explicit PruneRetention() prunes old events outside ReplayWindow,
+        // never deleting non-sample events inside ReplayWindow.
+        using (var j2 = new TorrentJournal(_db, new JournalRetention { MaxDatabaseBytes = 1024 }))
+        {
+            j2.Open();
+            Assert.Equal(21, j2.Count());
+
+            j2.PruneRetention(now);
+            var remaining = j2.Query(kind: "torrent.added");
+            Assert.Single(remaining);
+            Assert.Equal("recent-1", remaining[0].torrent_id);
+        }
+    }
+
+    [Fact]
+    public async Task Journal_PruneRetention_DoesNotBlockConcurrentAppends()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var j = new TorrentJournal(_db, new JournalRetention { MaxDatabaseBytes = 1024 });
+        j.Open();
+
+        for (var i = 0; i < 3000; i++)
+            Assert.True(j.Append(JournalEvent.Create("torrent.added", "old-" + i, ts: now.AddDays(-10).AddSeconds(i))));
+
+        var pruneTask = Task.Run(() => j.PruneRetention(now));
+        await Task.Delay(5);
+
+        var sw = Stopwatch.StartNew();
+        var appended = j.Append(JournalEvent.Create("torrent.added", "fresh-1", ts: now));
+        sw.Stop();
+
+        Assert.True(appended);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Concurrent Append took {sw.Elapsed.TotalSeconds:F2}s");
+        var deleted = await pruneTask.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(3000, deleted);
+
+        var remaining = j.Query(kind: "torrent.added");
+        Assert.Single(remaining);
+        Assert.Equal("fresh-1", remaining[0].torrent_id);
     }
 }
