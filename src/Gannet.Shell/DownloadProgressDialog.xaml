@@ -103,6 +103,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Custom Liquid Glass Caption -->
@@ -219,7 +220,6 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <Grid Grid.Row="0">
@@ -288,10 +288,6 @@
                                         </ItemsControl>
                                     </ScrollViewer>
                                 </Border>
-
-                                <CheckBox x:Name="DeletePartialCheck" Grid.Row="2"
-                                          Content="{DynamicResource loc.delete-partial-file-when-cancelling}" IsChecked="True"
-                                          Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,10,0,0" />
                             </Grid>
                         </ScrollViewer>
 
@@ -422,19 +418,49 @@
             </Border>
         </StackPanel>
 
-            <!-- Row 4: Action Buttons Footer -->
-            <Border Grid.Row="4" Background="{DynamicResource ModalFooterBrush}"
+            <!-- Row 4: Inline Cancel Confirmation Panel -->
+            <Border x:Name="CancelConfirmPanel" Grid.Row="4" Visibility="Collapsed"
+                    Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12">
+                <StackPanel>
+                    <TextBlock x:Name="CancelConfirmMessage" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <CheckBox x:Name="ConfirmDeletePartialCheck"
+                              Content="{DynamicResource loc.delete-partial-file}" IsChecked="False"
+                              Margin="0,8,0,0" Foreground="{DynamicResource TextPrimaryBrush}"
+                              Visibility="Collapsed" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <Button x:Name="KeepDownloadingButton" Content="{DynamicResource loc.keep-downloading}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}" IsCancel="True"
+                                Click="OnKeepDownloading" />
+                        <Button x:Name="PauseFromConfirmButton" Content="{DynamicResource loc.pause-download}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}" Margin="8,0,0,0"
+                                Click="OnPauseFromConfirm" />
+                        <Button x:Name="ConfirmCancelButton" Content="{DynamicResource loc.cancel-download}"
+                                Style="{StaticResource DialogGhostButtonStyle}" Margin="8,0,0,0"
+                                Click="OnConfirmCancel" />
+                        <Button x:Name="TorrentRemoveKeepButton" Content="{DynamicResource loc.remove-and-keep-files}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}" Margin="8,0,0,0"
+                                Click="OnTorrentRemoveKeep" Visibility="Collapsed" />
+                        <Button x:Name="TorrentRemoveDeleteButton" Content="{DynamicResource loc.remove-and-delete-files}"
+                                Style="{StaticResource DialogGhostButtonStyle}" Margin="8,0,0,0"
+                                Click="OnTorrentRemoveDelete" Visibility="Collapsed" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Row 5: Action Buttons Footer -->
+            <Border Grid.Row="5" Background="{DynamicResource ModalFooterBrush}"
                     BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
                     Padding="16,12" CornerRadius="0,0,18,18">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="PauseButton" Content="{DynamicResource loc.Pause}" Style="{StaticResource DialogSecondaryButtonStyle}"
                             Width="84" Click="OnPauseResume" />
-                    <Button x:Name="StopButton" Content="{DynamicResource loc.stop}" Style="{StaticResource DialogSecondaryButtonStyle}"
-                            Width="84" Margin="8,0,0,0" Click="OnStop" />
                     <Button x:Name="HideButton" Content="{DynamicResource loc.hide}" Style="{StaticResource DialogSecondaryButtonStyle}"
                             Width="84" Margin="8,0,0,0" Click="OnHide" />
-                    <Button x:Name="CancelButton" Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogGhostButtonStyle}"
-                            Width="84" Margin="8,0,0,0" Click="OnCancel" />
+                    <Button x:Name="CancelDownloadButton" Content="{DynamicResource loc.cancel-download}" Style="{StaticResource DialogGhostButtonStyle}"
+                            Width="120" Margin="8,0,0,0" Click="OnCancelDownload" />
                 </StackPanel>
             </Border>
         </Grid>

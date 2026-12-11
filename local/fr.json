@@ -1642,5 +1642,13 @@
   "upd-error-default-reason": "Une erreur s'est produite.",
   "upd-error-unknown-code": "inconnu",
   "upd-plain-error": "{0} (Code d'erreur : {1}) Réessayez ou ouvrez la page de version.",
-  "upd-about-hint": "Appuyez sur Vérifier les mises à jour pour ouvrir la page signée Mises à jour. Rien n'est téléchargé sans votre demande."
+  "upd-about-hint": "Appuyez sur Vérifier les mises à jour pour ouvrir la page signée Mises à jour. Rien n'est téléchargé sans votre demande.",
+  "confirm-before-cancelling": "Confirmer avant d'annuler",
+  "cancel-download": "Annuler le téléchargement",
+  "cancel-download-question": "Annuler ce téléchargement ? Les données téléchargées sont conservées pour reprendre plus tard.",
+  "cancel-torrent-question": "Supprimer ce torrent ? Les fichiers déjà téléchargés peuvent être conservés.",
+  "keep-downloading": "Continuer le téléchargement",
+  "delete-partial-file": "Supprimer le fichier partiel",
+  "remove-and-keep-files": "Supprimer et conserver les fichiers",
+  "remove-and-delete-files": "Supprimer et effacer les fichiers"
 }

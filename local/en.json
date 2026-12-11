@@ -1642,5 +1642,13 @@
   "upd-error-default-reason": "Something went wrong.",
   "upd-error-unknown-code": "unknown",
   "upd-plain-error": "{0} (Error code: {1}) Try again, or open the release page.",
-  "upd-about-hint": "Press Check updates to open the signed Updates page. Nothing is downloaded until you ask."
+  "upd-about-hint": "Press Check updates to open the signed Updates page. Nothing is downloaded until you ask.",
+  "confirm-before-cancelling": "Confirm before cancelling",
+  "cancel-download": "Cancel download",
+  "cancel-download-question": "Cancel this download? Downloaded data is kept so the download can be resumed.",
+  "cancel-torrent-question": "Remove this torrent? Files you already downloaded can be kept.",
+  "keep-downloading": "Keep downloading",
+  "delete-partial-file": "Delete partial file",
+  "remove-and-keep-files": "Remove and keep files",
+  "remove-and-delete-files": "Remove and delete files"
 }
