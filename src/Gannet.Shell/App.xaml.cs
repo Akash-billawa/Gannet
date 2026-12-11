@@ -178,6 +178,27 @@ public partial class App : Application
             return;
         }
         StartupRegistration.EnsureUpToDate();
+        if (!Gannet.Core.Engine.ProfileRoot.TestModeEnabled)
+        {
+            try
+            {
+                var settings = AppSettings.Load();
+                var reconciled = StartupRegistration.ReconcileStoredPreference(settings.AutoStartWithWindows);
+                if (reconciled is bool value && value != settings.AutoStartWithWindows)
+                {
+                    var previous = settings.AutoStartWithWindows;
+                    settings.AutoStartWithWindows = value;
+                    settings.Save();
+                    ShellDiagnosticLog.Default.Append(startupLogPath,
+                        $"[{DateTime.Now}] Windows startup preference reconciled from the Run entry: AutoStartWithWindows {previous} -> {value}{Environment.NewLine}");
+                }
+            }
+            catch (Exception ex)
+            {
+                ShellDiagnosticLog.Default.Append(startupLogPath,
+                    $"[{DateTime.Now}] Windows startup preference reconciliation failed: {ex.Message}{Environment.NewLine}");
+            }
+        }
         // Begin the session before recording this launch's own breadcrumbs so
         // an unexpected-exit report only shows what the previous session did.
         _crashReporting.BeginSession(Environment.ProcessId, DateTimeOffset.UtcNow);

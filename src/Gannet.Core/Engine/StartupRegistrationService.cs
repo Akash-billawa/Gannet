@@ -180,6 +180,33 @@ public sealed class StartupRegistrationService
         return ApplyEnable(current, out diagnostic);
     }
 
+    // Reconciles the stored AutoStartWithWindows preference from the actual
+    // Windows Run entry without ever creating or removing the Run entry.
+    public bool ReconcileStoredPreference(bool storedPreference, out bool changed, out string diagnostic)
+    {
+        if (_testModeEnabled())
+        {
+            changed = false;
+            diagnostic = "test mode";
+            return storedPreference;
+        }
+
+        string? current = null;
+        try { current = _store.ReadValue(); }
+        catch { /* treat unreadable as absent */ }
+
+        var effective = !string.IsNullOrWhiteSpace(current);
+        changed = effective != storedPreference;
+        diagnostic = effective
+            ? (changed
+                ? "Windows startup entry is present; the stored preference now reflects it."
+                : "Windows startup entry is present; the stored preference already reflects it.")
+            : (changed
+                ? "Windows startup entry is absent; the stored preference now reflects it."
+                : "Windows startup entry is absent; the stored preference already reflects it.");
+        return effective;
+    }
+
     private StartupApplyOutcome ApplyEnable(string? current, out string diagnostic)
     {
         diagnostic = string.Empty;

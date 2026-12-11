@@ -23,11 +23,13 @@ public sealed class StartupRegistrationTests : IDisposable
         public int SetCalls;
         public int RemoveCalls;
         public bool SetFails;
+        public bool ReadThrows;
         public string SetError = "boom";
 
         public string? ReadValue()
         {
             ReadCalls++;
+            if (ReadThrows) throw new InvalidOperationException("read failed in test");
             return Value;
         }
 
@@ -381,5 +383,106 @@ public sealed class StartupRegistrationTests : IDisposable
         Assert.Equal(legacy, store.Value);
         Assert.Equal(string.Empty, diagnostic);
         Assert.True(File.Exists(Path.Combine(ctx.LogsRoot, "startup-registration.log")));
+    }
+
+    [Fact]
+    public void ReconcileStoredPreference_EntryPresentAndStoredFalse_ReturnsTrueWithChangedAndZeroWrites()
+    {
+        var store = new FakeStartupRegistrationStore { Value = DesiredCommand };
+
+        var effective = Service(store).ReconcileStoredPreference(false, out var changed, out var diagnostic);
+
+        Assert.True(effective);
+        Assert.True(changed);
+        Assert.Contains("present", diagnostic, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Equal(DesiredCommand, store.Value);
+    }
+
+    [Fact]
+    public void ReconcileStoredPreference_EntryAbsentAndStoredTrue_ReturnsFalseWithChangedAndZeroWrites()
+    {
+        var store = new FakeStartupRegistrationStore { Value = null };
+
+        var effective = Service(store).ReconcileStoredPreference(true, out var changed, out var diagnostic);
+
+        Assert.False(effective);
+        Assert.True(changed);
+        Assert.Contains("absent", diagnostic, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Null(store.Value);
+    }
+
+    [Fact]
+    public void ReconcileStoredPreference_EntryPresentAndStoredTrue_ReturnsTrueWithUnchangedAndZeroWrites()
+    {
+        var store = new FakeStartupRegistrationStore { Value = DesiredCommand };
+
+        var effective = Service(store).ReconcileStoredPreference(true, out var changed, out var diagnostic);
+
+        Assert.True(effective);
+        Assert.False(changed);
+        Assert.Contains("present", diagnostic, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Equal(DesiredCommand, store.Value);
+    }
+
+    [Fact]
+    public void ReconcileStoredPreference_EntryAbsentAndStoredFalse_ReturnsFalseWithUnchangedAndZeroWrites()
+    {
+        var store = new FakeStartupRegistrationStore { Value = null };
+
+        var effective = Service(store).ReconcileStoredPreference(false, out var changed, out var diagnostic);
+
+        Assert.False(effective);
+        Assert.False(changed);
+        Assert.Contains("absent", diagnostic, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Null(store.Value);
+    }
+
+    [Fact]
+    public void ReconcileStoredPreference_TestMode_ReturnsStoredValueWithoutRegistryReadsOrWrites()
+    {
+        var store = new FakeStartupRegistrationStore { Value = DesiredCommand };
+        var service = Service(store, testMode: () => true);
+
+        var effectiveFalse = service.ReconcileStoredPreference(false, out var changedFalse, out var diagFalse);
+        var effectiveTrue = service.ReconcileStoredPreference(true, out var changedTrue, out var diagTrue);
+
+        Assert.False(effectiveFalse);
+        Assert.False(changedFalse);
+        Assert.Equal("test mode", diagFalse);
+        Assert.True(effectiveTrue);
+        Assert.False(changedTrue);
+        Assert.Equal("test mode", diagTrue);
+        Assert.Equal(0, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Equal(DesiredCommand, store.Value);
+    }
+
+    [Fact]
+    public void ReconcileStoredPreference_ThrowingReadStore_TreatedAsAbsentWithoutThrowingOrWriting()
+    {
+        var store = new FakeStartupRegistrationStore { Value = DesiredCommand, ReadThrows = true };
+
+        var effective = Service(store).ReconcileStoredPreference(true, out var changed, out var diagnostic);
+
+        Assert.False(effective);
+        Assert.True(changed);
+        Assert.Contains("absent", diagnostic, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Equal(DesiredCommand, store.Value);
     }
 }

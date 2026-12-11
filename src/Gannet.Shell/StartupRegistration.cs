@@ -111,6 +111,20 @@ internal static class StartupRegistration
         }
     }
 
+    // Reconciles the stored preference from the actual Run entry without ever
+    // creating or removing the Run entry. Returns null if an unexpected error occurs.
+    public static bool? ReconcileStoredPreference(bool stored)
+    {
+        try
+        {
+            return Service.ReconcileStoredPreference(stored, out _, out _);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     // Used by smoke/diagnostics to report the desired/registered state.
     internal static Gannet.Core.Engine.StartupRegistrationService RegistrationService => Service;
 }
