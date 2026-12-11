@@ -39,8 +39,10 @@ public partial class DownloadProgressDialog : Window
     private readonly Func<IReadOnlyList<ConnectionSnapshot>> _snapshots;
     private readonly Action<DownloadRow> _pause;
     private readonly Action<DownloadRow> _resume;
-    private readonly Action<DownloadRow> _cancel;
-    private readonly Action<DownloadRow> _cancelDelete;
+    private readonly Action<DownloadRow> _cancelWithUndo;
+    private readonly Action<DownloadRow> _cancelDeletePartial;
+    private readonly Action<DownloadRow> _torrentRemoveKeep;
+    private readonly Action<DownloadRow> _torrentRemoveDelete;
     private readonly Gannet.Shell.AppSettings? _settings;
     private readonly Action? _persist;
     private readonly DispatcherTimer _timer;
@@ -58,7 +60,8 @@ public partial class DownloadProgressDialog : Window
     public DownloadProgressDialog(DownloadRow row,
         Func<IReadOnlyList<ConnectionSnapshot>> snapshots,
         Action<DownloadRow> pause, Action<DownloadRow> resume,
-        Action<DownloadRow> cancel, Action<DownloadRow> cancelDelete,
+        Action<DownloadRow> cancelWithUndo, Action<DownloadRow> cancelDeletePartial,
+        Action<DownloadRow> torrentRemoveKeep, Action<DownloadRow> torrentRemoveDelete,
         Gannet.Shell.AppSettings? settings = null, Action? persist = null)
     {
         InitializeComponent();
@@ -66,8 +69,10 @@ public partial class DownloadProgressDialog : Window
         _snapshots = snapshots;
         _pause = pause;
         _resume = resume;
-        _cancel = cancel;
-        _cancelDelete = cancelDelete;
+        _cancelWithUndo = cancelWithUndo;
+        _cancelDeletePartial = cancelDeletePartial;
+        _torrentRemoveKeep = torrentRemoveKeep;
+        _torrentRemoveDelete = torrentRemoveDelete;
         _settings = settings;
         _persist = persist;
         ThreadCountBox.ItemsSource = new[] { 1, 2, 4, 8, 16, 24, 32 };
@@ -142,10 +147,17 @@ public partial class DownloadProgressDialog : Window
             var running = _row.State == DownloadState.Running;
             var paused = _row.State == DownloadState.Paused;
             var queued = _row.State == DownloadState.Queued;
+            var seeding = _row.State == DownloadState.Seeding;
+            var stalled = _row.State == DownloadState.Stalled;
             PauseButton.Content = paused ? "Resume" : "Pause";
             PauseButton.IsEnabled = running || paused;
-            StopButton.IsEnabled = running || queued;
-            CancelButton.IsEnabled = running || paused || queued;
+            CancelDownloadButton.IsEnabled = running || paused || queued || seeding || stalled;
+
+            if (CancelConfirmPanel.Visibility == Visibility.Visible
+                && _row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error or DownloadState.Seeding)
+            {
+                HideCancelConfirm();
+            }
 
             var snapshots = _snapshots();
             DrawSegments(snapshots);
@@ -398,18 +410,120 @@ public partial class DownloadProgressDialog : Window
         Refresh();
     }
 
-    private void OnStop(object sender, RoutedEventArgs e)
+    private void OnHide(object sender, RoutedEventArgs e) => Hide();
+
+    private void OnCancelDownload(object sender, RoutedEventArgs e)
     {
-        _cancel(_row);
+        if (_terminal) return;
+        if (_row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error or DownloadState.Seeding) return;
+
+        if (!CancelConfirmationPolicy.RequiresInlineConfirmation(_settings, _row))
+        {
+            _cancelWithUndo(_row);
+            Refresh();
+            return;
+        }
+
+        ShowCancelConfirm(CancelConfirmationPolicy.IsTorrent(_row));
+    }
+
+    private void ShowCancelConfirm(bool torrent)
+    {
+        CancelConfirmPanel.Visibility = Visibility.Visible;
+        if (torrent)
+        {
+            CancelConfirmMessage.Text = Strings.GetOr("cancel-torrent-question",
+                "Remove this torrent? Files you already downloaded can be kept.");
+            KeepDownloadingButton.Visibility = Visibility.Visible;
+            KeepDownloadingButton.IsDefault = false;
+            KeepDownloadingButton.IsCancel = true;
+            PauseFromConfirmButton.Visibility = Visibility.Visible;
+            ConfirmCancelButton.Visibility = Visibility.Collapsed;
+            ConfirmDeletePartialCheck.Visibility = Visibility.Collapsed;
+            TorrentRemoveKeepButton.Visibility = Visibility.Visible;
+            TorrentRemoveKeepButton.IsDefault = true;
+            TorrentRemoveDeleteButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CancelConfirmMessage.Text = Strings.GetOr("cancel-download-question",
+                "Cancel this download? Downloaded data is kept so the download can be resumed.");
+            KeepDownloadingButton.Visibility = Visibility.Visible;
+            KeepDownloadingButton.IsDefault = true;
+            KeepDownloadingButton.IsCancel = true;
+            PauseFromConfirmButton.Visibility = Visibility.Visible;
+            ConfirmCancelButton.Visibility = Visibility.Visible;
+            ConfirmDeletePartialCheck.Visibility = Visibility.Visible;
+            ConfirmDeletePartialCheck.IsChecked = false;
+            TorrentRemoveKeepButton.Visibility = Visibility.Collapsed;
+            TorrentRemoveDeleteButton.Visibility = Visibility.Collapsed;
+        }
+        KeepDownloadingButton.Focus();
+    }
+
+    private void HideCancelConfirm()
+    {
+        CancelConfirmPanel.Visibility = Visibility.Collapsed;
+        KeepDownloadingButton.IsDefault = false;
+        TorrentRemoveKeepButton.IsDefault = false;
+    }
+
+    private void OnKeepDownloading(object sender, RoutedEventArgs e)
+    {
+        HideCancelConfirm();
+    }
+
+    private void OnPauseFromConfirm(object sender, RoutedEventArgs e)
+    {
+        if (_row.State is DownloadState.Running or DownloadState.Seeding or DownloadState.Queued)
+        {
+            _pause(_row);
+        }
+        HideCancelConfirm();
         Refresh();
     }
 
-    private void OnHide(object sender, RoutedEventArgs e) => Hide();
+    private bool IsRowActiveForConfirmCancel() => _row.State is DownloadState.Probing
+        or DownloadState.Running or DownloadState.Paused or DownloadState.Queued
+        or DownloadState.Seeding or DownloadState.Stalled;
 
-    private void OnCancel(object sender, RoutedEventArgs e)
+    private void OnConfirmCancel(object sender, RoutedEventArgs e)
     {
-        if (DeletePartialCheck.IsChecked == true) _cancelDelete(_row);
-        else _cancel(_row);
+        if (!IsRowActiveForConfirmCancel())
+        {
+            HideCancelConfirm();
+            Refresh();
+            return;
+        }
+        if (ConfirmDeletePartialCheck.IsChecked == true) _cancelDeletePartial(_row);
+        else _cancelWithUndo(_row);
+        HideCancelConfirm();
+        Refresh();
+    }
+
+    private void OnTorrentRemoveKeep(object sender, RoutedEventArgs e)
+    {
+        if (!IsRowActiveForConfirmCancel())
+        {
+            HideCancelConfirm();
+            Refresh();
+            return;
+        }
+        _torrentRemoveKeep(_row);
+        HideCancelConfirm();
+        Refresh();
+    }
+
+    private void OnTorrentRemoveDelete(object sender, RoutedEventArgs e)
+    {
+        if (!IsRowActiveForConfirmCancel())
+        {
+            HideCancelConfirm();
+            Refresh();
+            return;
+        }
+        _torrentRemoveDelete(_row);
+        HideCancelConfirm();
         Refresh();
     }
 

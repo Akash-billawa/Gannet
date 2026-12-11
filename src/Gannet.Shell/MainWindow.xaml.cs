@@ -276,15 +276,7 @@ public partial class MainWindow : Window
     // completion and the dispatcher executes them on the UI thread.
     private CompletionActionDispatcher? _completionActions;
 
-    private static bool IsTorrentLifecycleRow(DownloadRow row)
-    {
-        if (row.StreamType == "torrent") return true;
-        if (!string.IsNullOrWhiteSpace(row.TorrentInfoHash)) return true;
-        if (string.Equals(row.Category, "Torrents", StringComparison.OrdinalIgnoreCase)) return true;
-        if (row.FileNameText.EndsWith(".torrent", StringComparison.OrdinalIgnoreCase)) return true;
-        return row.Url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)
-            || Gannet.Core.Engine.MagnetLink.IsMagnet(row.Url);
-    }
+    private static bool IsTorrentLifecycleRow(DownloadRow row) => CancelConfirmationPolicy.IsTorrent(row);
 
     private void OnUiLanguageChanged()
     {
@@ -4623,7 +4615,11 @@ public partial class MainWindow : Window
             DialogUiEnabled,
             row => new DownloadProgressDialog(row,
                 () => _manager.SnapshotConnections(row),
-                _manager.Pause, _manager.Resume, _manager.Cancel, CancelAndDeleteRow,
+                _manager.Pause, _manager.Resume,
+                _manager.Cancel,          // immediate / confirmed keep-partial (P2 replaces with undo)
+                CancelAndDeleteRow,       // confirmed delete-partial (P2 replaces with keep-row semantics)
+                CancelAndRemoveRow,       // torrent remove and keep files
+                CancelAndDeleteRow,       // torrent remove and delete files
                 _settings, () => { _settings.Save(); Persist(); })
             {
                 Owner = this
@@ -8230,6 +8226,7 @@ public partial class MainWindow : Window
         _settings.TorrentPayloadAsDefault = _settings.Torrents.TorrentLinksAsPayload;
         _settings.CompletedFileAction = dialog.CompletedFileAction;
         _settings.ConfirmDeleteFiles = dialog.ConfirmDeleteFiles;
+        _settings.ConfirmBeforeCancelling = dialog.ConfirmBeforeCancelling;
         _settings.ProgressStartView = dialog.ProgressStartView;
         _settings.ShowDownloadCompleteDialog = dialog.ShowDownloadCompleteDialog;
         _settings.PlayCompletionSound = dialog.PlayCompletionSound;
@@ -10474,7 +10471,7 @@ public partial class MainWindow : Window
             lines.Add($"PROGRESS_LEFT={progress?.TimeLeftValue.Text ?? "-"}");
             lines.Add($"PROGRESS_RESUME={progress?.ResumeValue.Text ?? "-"}");
             lines.Add($"PROGRESS_WINDOW={progress?.WindowState.ToString() ?? "-"}");
-            lines.Add($"PROGRESS_DELETE_DEFAULT={progress?.DeletePartialCheck.IsChecked}");
+            lines.Add($"PROGRESS_DELETE_DEFAULT={progress?.ConfirmDeletePartialCheck.IsChecked}");
             if (progress is not null)
             {
                 CaptureDialog(progress, Path.Combine(directory, "progress.png"));
@@ -10488,13 +10485,13 @@ public partial class MainWindow : Window
                     progress.Width = width;
                     progress.UpdateLayout();
                     var pauseAt = progress.PauseButton.TranslatePoint(new Point(0, 0), progress);
-                    var cancelAt = progress.CancelButton.TranslatePoint(new Point(0, 0), progress);
+                    var cancelAt = progress.CancelDownloadButton.TranslatePoint(new Point(0, 0), progress);
                     var pauseInside = pauseAt.X >= 0 &&
                         pauseAt.X + progress.PauseButton.ActualWidth <= progress.ActualWidth &&
                         pauseAt.Y >= 0 &&
                         pauseAt.Y + progress.PauseButton.ActualHeight <= progress.ActualHeight;
                     lines.Add($"PROGRESS_LAYOUT_W={width:F0} PAUSE_X={pauseAt.X:F1} " +
-                        $"PAUSE_Y={pauseAt.Y:F1} CANCEL_RIGHT={cancelAt.X + progress.CancelButton.ActualWidth:F1} " +
+                        $"PAUSE_Y={pauseAt.Y:F1} CANCEL_RIGHT={cancelAt.X + progress.CancelDownloadButton.ActualWidth:F1} " +
                         $"CLIENT={progress.ActualWidth:F0}x{progress.ActualHeight:F0} PAUSE_INSIDE={pauseInside}");
                     if (width is 480d or 420d)
                         CaptureDialog(progress, Path.Combine(directory, $"progress-{width:F0}.png"));

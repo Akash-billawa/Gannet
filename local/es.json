@@ -1642,5 +1642,13 @@
   "upd-error-default-reason": "Algo salió mal.",
   "upd-error-unknown-code": "desconocido",
   "upd-plain-error": "{0} (Código de error: {1}) Inténtalo de nuevo o abre la página de la versión.",
-  "upd-about-hint": "Pulsa Comprobar actualizaciones para abrir la página firmada de Actualizaciones. No se descarga nada hasta que lo solicites."
+  "upd-about-hint": "Pulsa Comprobar actualizaciones para abrir la página firmada de Actualizaciones. No se descarga nada hasta que lo solicites.",
+  "confirm-before-cancelling": "Confirmar antes de cancelar",
+  "cancel-download": "Cancelar descarga",
+  "cancel-download-question": "¿Cancelar esta descarga? Los datos descargados se conservan para poder reanudarla.",
+  "cancel-torrent-question": "¿Quitar este torrent? Los archivos ya descargados se pueden conservar.",
+  "keep-downloading": "Seguir descargando",
+  "delete-partial-file": "Eliminar archivo parcial",
+  "remove-and-keep-files": "Quitar y conservar archivos",
+  "remove-and-delete-files": "Quitar y eliminar archivos"
 }

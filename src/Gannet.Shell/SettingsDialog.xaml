@@ -513,6 +513,9 @@
                                           Content="{DynamicResource loc.ignore-file-modification-time-changes-when-resuming}"
                                           Margin="0,8,0,0"
                                           AutomationProperties.Name="Ignore file modification time changes when resuming" />
+                                <CheckBox x:Name="ConfirmBeforeCancellingCheck"
+                                          Content="{DynamicResource loc.confirm-before-cancelling}"
+                                          Margin="0,8,0,0" />
                                 <TextBlock Style="{StaticResource DialogHelperTextStyle}"
                                            Text="{DynamicResource loc.when-the-start-dialog-is-off-browser-clipboard-and-dropped-links}"
                                            Margin="0,8,0,0" />

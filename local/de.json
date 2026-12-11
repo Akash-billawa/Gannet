@@ -1642,5 +1642,13 @@
   "upd-error-default-reason": "Etwas ist schiefgelaufen.",
   "upd-error-unknown-code": "unbekannt",
   "upd-plain-error": "{0} (Fehlercode: {1}) Versuchen Sie es erneut oder öffnen Sie die Release-Seite.",
-  "upd-about-hint": "Drücken Sie Updates prüfen, um die signierte Updates-Seite zu öffnen. Es wird erst etwas heruntergeladen, wenn Sie es anfordern."
+  "upd-about-hint": "Drücken Sie Updates prüfen, um die signierte Updates-Seite zu öffnen. Es wird erst etwas heruntergeladen, wenn Sie es anfordern.",
+  "confirm-before-cancelling": "Vor dem Abbrechen bestätigen",
+  "cancel-download": "Download abbrechen",
+  "cancel-download-question": "Diesen Download abbrechen? Die heruntergeladenen Daten bleiben für die Fortsetzung erhalten.",
+  "cancel-torrent-question": "Diesen Torrent entfernen? Bereits heruntergeladene Dateien können behalten werden.",
+  "keep-downloading": "Weiter herunterladen",
+  "delete-partial-file": "Teildatei löschen",
+  "remove-and-keep-files": "Entfernen und Dateien behalten",
+  "remove-and-delete-files": "Entfernen und Dateien löschen"
 }

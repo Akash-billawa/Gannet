@@ -233,6 +233,10 @@ public sealed class AppSettings
     // removal is never prompted.
     public bool ConfirmDeleteFiles { get; set; } = true;
 
+    // Cancel prompt for large downloads and torrents. On by default; when off,
+    // cancelling is immediate and offers Undo instead.
+    public bool ConfirmBeforeCancelling { get; set; } = true;
+
     // Eager pre-transfer: while the File Info dialog is open the download
     // already starts, so bytes accumulate before Start is pressed. Default OFF:
     // bytes must not accumulate before an explicit Start/Download action
