@@ -80,6 +80,9 @@ public partial class MainWindow : Window
     internal bool _bypassCloseToTray;
     internal bool _bypassExitPrompt;
     private bool _windowHiddenToTray;
+    private bool _backgroundStartupHidden;
+    private bool _deferredWelcomeSheet;
+    private bool _deferredDropTarget;
     private bool _startupDownloadIntake;
     private readonly WindowCoordinator _windows = new();
     // Rows whose cancel was requested with file disposal attached: remember
@@ -114,7 +117,7 @@ public partial class MainWindow : Window
     private HwndSource? _powerHwndSource;
     private Views.PowerActionCountdownWindow? _powerCountdownWindow;
     private QrFileShareServer? _qrFileShareServer;
-    private bool DialogUiEnabled => !App.SmokeMode || App.DialogSmoke;
+    private bool DialogUiEnabled => !_backgroundStartupHidden && (!App.SmokeMode || App.DialogSmoke);
 
     public MainWindow()
     {
@@ -253,9 +256,18 @@ public partial class MainWindow : Window
             ShowToast($"Excluded {host} from clipboard capture", "🚫");
         };
         InitTray();
+        if (App.BackgroundLaunch)
+        {
+            _backgroundStartupHidden = true;
+            _windowHiddenToTray = true;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            WindowState = System.Windows.WindowState.Minimized;
+        }
         if (_settings.DropTargetVisible)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowDropTarget);
+            if (_backgroundStartupHidden) _deferredDropTarget = true;
+            else Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowDropTarget);
         }
     }
 
@@ -310,13 +322,26 @@ public partial class MainWindow : Window
 
     internal void ShowFromTray()
     {
+        _backgroundStartupHidden = false;
         _windowHiddenToTray = false;
+        if (!ShowInTaskbar) ShowInTaskbar = true;
         Show();
         if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Normal;
         Activate();
         Topmost = true;
         Topmost = false;
         Focus();
+        if (_deferredWelcomeSheet)
+        {
+            _deferredWelcomeSheet = false;
+            ShowWelcomeSheet();
+        }
+        if (_deferredDropTarget)
+        {
+            _deferredDropTarget = false;
+            ShowDropTarget();
+        }
+        (System.Windows.Application.Current as App)?.PresentPendingCrashReport();
     }
 
     internal void QuitApp(bool force)
@@ -4003,6 +4028,7 @@ public partial class MainWindow : Window
             && _settings.ShowTipsOnStartup
             && !App.StartupHasDownloadRequest
             && !_startupDownloadIntake
+            && !_backgroundStartupHidden
             && _smokeUrl is null
             && _smokeQueueUrls is null
             && _smokeScheduleReport is null)
@@ -4011,6 +4037,7 @@ public partial class MainWindow : Window
             {
                 if (!App.StartupHasDownloadRequest
                     && !_startupDownloadIntake
+                    && !_backgroundStartupHidden
                     && _smokeUrl is null
                     && _smokeQueueUrls is null
                     && _smokeScheduleReport is null
@@ -4052,6 +4079,11 @@ public partial class MainWindow : Window
         // timer) now that the store has been restored into live rows -
         // duplicate-infohash protection needs the full row set.
         _watchFolderController.Reconfigure();
+        if (_backgroundStartupHidden)
+        {
+            _windowHiddenToTray = true;
+            Hide();
+        }
     }
 
     private static TorrentRecoveryIntent ParseRecoveryIntent(string? value) =>
@@ -4108,16 +4140,22 @@ public partial class MainWindow : Window
 
         if (_smokeUrl is null && _smokeQueueUrls is null && _smokeScheduleReport is null && !Gannet.Core.Engine.ProfileRoot.TestModeEnabled)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                try
-                {
-                    var sheet = new WelcomeSheetDialog(_settings) { Owner = this };
-                    sheet.ShowDialog();
-                }
-                catch { }
-            }), System.Windows.Threading.DispatcherPriority.Loaded);
+            if (_backgroundStartupHidden) _deferredWelcomeSheet = true;
+            else ShowWelcomeSheet();
         }
+    }
+
+    private void ShowWelcomeSheet()
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                var sheet = new WelcomeSheetDialog(_settings) { Owner = this };
+                sheet.ShowDialog();
+            }
+            catch { }
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private async Task<EngineRecoveryReport> RunTorrentRecoveryAsync()

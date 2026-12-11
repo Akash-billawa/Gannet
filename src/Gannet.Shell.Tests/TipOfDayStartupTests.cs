@@ -39,6 +39,12 @@ public sealed class TipOfDayStartupTests
         Assert.Contains("ShowTipOfDay(modal: false);", startupBlock, StringComparison.Ordinal);
         Assert.DoesNotContain("ShowTipOfDay();", startupBlock, StringComparison.Ordinal);
 
+        const string hiddenGuard = "!_backgroundStartupHidden";
+        var firstHidden = startupBlock.IndexOf(hiddenGuard, StringComparison.Ordinal);
+        Assert.True(firstHidden >= 0, "Expected outer !_backgroundStartupHidden guard in startup tip block.");
+        var secondHidden = startupBlock.IndexOf(hiddenGuard, firstHidden + hiddenGuard.Length, StringComparison.Ordinal);
+        Assert.True(secondHidden > firstHidden, "Expected inner !_backgroundStartupHidden guard in startup tip block.");
+
         var idleStart = startupBlock.IndexOf("Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle", StringComparison.Ordinal);
         var callbackSection = startupBlock[idleStart..];
         Assert.Contains("!App.StartupHasDownloadRequest", callbackSection, StringComparison.Ordinal);
@@ -129,5 +135,14 @@ public sealed class TipOfDayStartupTests
         var onCloseSection = ExtractSection(codeBehind, "private void OnClose(", "protected override void OnClosed(");
         Assert.Contains("Commit();", onCloseSection, StringComparison.Ordinal);
         Assert.Contains("Close();", onCloseSection, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void App_OnStartup_ChangelogPrompt_IsGatedAgainstBackgroundLaunch()
+    {
+        var src = ShellSource("App.xaml.cs");
+        var changelogSection = ExtractSection(src, "if (!SmokeMode && !Gannet.Core.Engine.ProfileRoot.TestModeEnabled", "ChangelogPrompt.TryShow(");
+
+        Assert.Contains("!BackgroundLaunch", changelogSection, StringComparison.Ordinal);
     }
 }

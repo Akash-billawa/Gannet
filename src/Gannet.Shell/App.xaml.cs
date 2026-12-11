@@ -39,6 +39,7 @@ public partial class App : Application
     internal static bool SmokeMode { get; private set; }
     internal static bool DialogSmoke { get; private set; }
     internal static bool StartupHasDownloadRequest { get; private set; }
+    internal static bool BackgroundLaunch { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -70,6 +71,8 @@ public partial class App : Application
             Environment.Exit(2);
             return;
         }
+        BackgroundLaunch = e.Args.Any(a =>
+            string.Equals(a, Gannet.Core.Engine.StartupRegistrationService.BackgroundSwitch, StringComparison.OrdinalIgnoreCase));
         StartupHasDownloadRequest = cliArgs.HasCli && cliArgs.DownloadUrl is not null;
 
         // TASK 0.6 (D-017): fail-closed test isolation gate. If the operator
@@ -174,6 +177,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        StartupRegistration.EnsureUpToDate();
         // Begin the session before recording this launch's own breadcrumbs so
         // an unexpected-exit report only shows what the previous session did.
         _crashReporting.BeginSession(Environment.ProcessId, DateTimeOffset.UtcNow);
@@ -1414,13 +1418,20 @@ public partial class App : Application
                 _crashReporting?.AttachMainWindow(mainWindow);
             }
             _crashReporting?.Breadcrumb("lifecycle", "main window loaded");
-            _crashReporting?.PresentPendingReportOnStartup();
+            if (BackgroundLaunch)
+            {
+                _crashReporting?.DeferPendingReportForBackgroundStartup();
+            }
+            else
+            {
+                _crashReporting?.PresentPendingReportOnStartup();
+            }
 
             // First launch of a new version: show that version's bundled
             // changelog once. Smoke, isolated test runs and CLI downloads
             // stay uninterrupted.
             if (!SmokeMode && !Gannet.Core.Engine.ProfileRoot.TestModeEnabled && !StartupHasDownloadRequest
-                && MainWindow is Window changelogOwner)
+                && !BackgroundLaunch && MainWindow is Window changelogOwner)
             {
                 ChangelogPrompt.TryShow(
                     changelogOwner,
@@ -1472,6 +1483,11 @@ public partial class App : Application
         {
             if (MainWindow is MainWindow window) await window.MaybeAutoUpdateCheckAsync();
         }));
+    }
+
+    internal void PresentPendingCrashReport()
+    {
+        _crashReporting?.PresentPendingReportOnStartup();
     }
 
     private static bool HasSmokeArgs(string[] args)
@@ -1569,10 +1585,16 @@ public partial class App : Application
 
     private static bool SignalRunningInstance(IdmCliArgs? cliArgs = null)
     {
+        var backgroundPing = BackgroundLaunch && cliArgs is not { HasCli: true };
         var signaled = false;
         try
         {
-            using var client = CaptureIpcProtocol.CreateClient(System.IO.Pipes.PipeDirection.InOut);
+            // Signal the instance that owns this profile. In --test-mode the shell
+            // listens on a profile-scoped pipe; a test-mode launch must never signal
+            // the production instance.
+            using var client = new System.IO.Pipes.NamedPipeClientStream(
+                ".", CaptureService.PipeName, System.IO.Pipes.PipeDirection.InOut,
+                System.IO.Pipes.PipeOptions.Asynchronous);
             client.Connect(500);
             CaptureIpcProtocol.ValidateConnectedOwner(client);
             object payload = cliArgs is { HasCli: true }
@@ -1587,7 +1609,7 @@ public partial class App : Application
                     startQueue = cliArgs.StartQueue,
                     exitOnComplete = cliArgs.ExitOnSuccess
                 }
-                : new { action = "show" };
+                : backgroundPing ? new { } : new { action = "show" };
             var envelope = CaptureIpcProtocol.CreateEnvelope(
                 cliArgs is { HasCli: true } ? "CaptureDownloadRequest" : "Ping", "shell", payload);
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
@@ -1603,7 +1625,7 @@ public partial class App : Application
         catch
         {
         }
-        if (cliArgs is null || !cliArgs.Silent)
+        if ((cliArgs is null || !cliArgs.Silent) && !backgroundPing)
         {
             BringExistingWindowToFront();
         }

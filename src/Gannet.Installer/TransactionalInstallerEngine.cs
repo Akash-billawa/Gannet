@@ -143,14 +143,15 @@ public sealed class TransactionalInstallerEngine
                 }), ct).ConfigureAwait(false);
 
             Report(progress, InstallerStage.FinalizingFiles, 85, "Swapping installation files");
-            var existed = Directory.Exists(installDir);
-            if (existed) Directory.Move(installDir, previous);
+            var installDirExisted = Directory.Exists(installDir);
+            var hadPriorInstall = InstallerOps.HasPriorInstall(installDir);
+            if (installDirExisted) Directory.Move(installDir, previous);
             Directory.Move(staging, installDir);
 
             // Step 6 — register per-user integrations (validated host manifests).
             Report(progress, InstallerStage.RegisteringBrowsers, 90, "Registering browser integration");
             await _integrator.RegisterAsync(new InstallerRegistrationSpec(installDir, stateRoot,
-                CanonicalChromiumId, CanonicalFirefoxId), ct).ConfigureAwait(false);
+                CanonicalChromiumId, CanonicalFirefoxId, hadPriorInstall), ct).ConfigureAwait(false);
 
             // Step 7 — post-swap health check, then commit.
             // On a fresh install before the app has ever launched, state/*.json

@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
 using Gannet.Core.BrowserBridge;
+using Gannet.Core.Engine;
 using Gannet.Core.Networking;
 
 namespace Gannet.Installer;
@@ -113,6 +114,10 @@ public sealed class WindowsInstallerSystemIntegrator : IInstallerSystemIntegrato
             throw new IOException("failed to write native host manifest: " + path);
     }
 
+    internal static bool ShouldWriteRunValueForIntegration(bool hadPriorInstall, string? existingRunValue)
+        => InstallerOps.DecideRunValueAction(hadPriorInstall, existingRunValue ?? string.Empty).Action
+           != InstallerOps.RunValueAction.LeaveAbsent;
+
     private static void TryWriteSystemIntegration(InstallerRegistrationSpec spec)
     {
         var shellDir = Path.Combine(spec.InstallDir, "app");
@@ -155,8 +160,17 @@ public sealed class WindowsInstallerSystemIntegrator : IInstallerSystemIntegrato
 
         try
         {
-            using var runKey = Registry.CurrentUser.CreateSubKey(InstallerOps.RunKeyName);
-            runKey?.SetValue(InstallerOps.RunValueName, "\"" + shellExe + "\"");
+            string? existingValue = null;
+            using (var existingKey = Registry.CurrentUser.OpenSubKey(InstallerOps.RunKeyName))
+            {
+                var raw = existingKey?.GetValue(InstallerOps.RunValueName);
+                existingValue = raw == null ? null : Convert.ToString(raw);
+            }
+            if (ShouldWriteRunValueForIntegration(spec.HadPriorInstall, existingValue))
+            {
+                using var runKey = Registry.CurrentUser.CreateSubKey(InstallerOps.RunKeyName);
+                runKey?.SetValue(InstallerOps.RunValueName, StartupRegistrationService.CommandFor(shellExe));
+            }
         }
         catch { }
 

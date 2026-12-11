@@ -27,6 +27,7 @@ public sealed class CrashReportingHost
     private const long UiStackSampleIntervalMs = 3000;
     private const int MaxSampledUiStackFrames = 40;
     private const uint NativeTestExceptionCode = 0xE0000001;
+    private const string DeferredReportMarkerFileName = "deferred-report.txt";
 
     private static readonly NativeUnhandledExceptionFilter s_nativeFilter = NativeUnhandledExceptionCallback;
     private static CrashReportingHost? s_activeHost;
@@ -108,6 +109,7 @@ public sealed class CrashReportingHost
     public string SessionPath { get; } = "";
     public int StartupCrashes { get; private set; }
     public bool Enabled { get; private set; }
+    internal Func<string, bool>? ReporterLauncherForTests { get; set; }
 
     public void InstallUnhandledHandlers(Dispatcher dispatcher)
     {
@@ -342,6 +344,42 @@ public sealed class CrashReportingHost
         }
     }
 
+    public void DeferPendingReportForBackgroundStartup()
+    {
+        if (!Enabled || _reportStore is null) return;
+        try
+        {
+            string? chosen = null;
+            var newest = DateTimeOffset.MinValue;
+            foreach (var directory in _reportStore.EnumerateReportDirectories())
+            {
+                if (!_reportStore.IsPending(directory)) continue;
+                var report = _reportStore.LoadFromDirectory(directory);
+                var created = report?.CreatedUtc
+                    ?? new DateTimeOffset(Directory.GetCreationTimeUtc(directory), TimeSpan.Zero);
+                if (chosen is null || created > newest)
+                {
+                    chosen = directory;
+                    newest = created;
+                }
+            }
+            if (chosen is null) return;
+
+            _pendingAbnormalReportDir = chosen;
+            foreach (var directory in _reportStore.EnumerateReportDirectories())
+            {
+                if (!_reportStore.IsPending(directory)) continue;
+                if (string.Equals(directory, chosen, StringComparison.OrdinalIgnoreCase)) continue;
+                _reportStore.MarkPresented(directory);
+            }
+            var markerPath = DeferredReportMarkerPath();
+            if (markerPath is not null) File.WriteAllText(markerPath, chosen);
+        }
+        catch
+        {
+        }
+    }
+
     public void PresentPendingReportOnStartup()
     {
         if (!Enabled || _reportStore is null) return;
@@ -349,7 +387,11 @@ public sealed class CrashReportingHost
 
         try
         {
-            var targetDir = ResolveReportToPresent();
+            var targetDir = ResolveDeferredReport();
+            if (targetDir is null)
+            {
+                targetDir = ResolveReportToPresent();
+            }
 
             // Anything else that is still pending is stale: it belongs to an
             // older session (or its helper never opened). Archive it so it can
@@ -367,8 +409,58 @@ public sealed class CrashReportingHost
             {
                 // The report is opened by the process that is running now, so
                 // its restart button can end this instance before relaunching.
-                LaunchReporter(targetDir, includeProcessId: true);
+                var launched = ReporterLauncherForTests?.Invoke(targetDir)
+                    ?? LaunchReporter(targetDir, includeProcessId: true);
+                if (launched) ClearDeferredReportMarker();
             }
+        }
+        catch
+        {
+        }
+    }
+
+    private string? DeferredReportMarkerPath()
+    {
+        if (string.IsNullOrWhiteSpace(CrashRoot)) return null;
+        Directory.CreateDirectory(CrashRoot);
+        return Path.Combine(CrashRoot, DeferredReportMarkerFileName);
+    }
+
+    private string? ResolveDeferredReport()
+    {
+        var markerPath = DeferredReportMarkerPath();
+        if (markerPath is null || !File.Exists(markerPath)) return null;
+        try
+        {
+            var stored = File.ReadAllText(markerPath).Trim();
+            if (string.IsNullOrWhiteSpace(stored))
+            {
+                ClearDeferredReportMarker();
+                return null;
+            }
+            foreach (var directory in _reportStore!.EnumerateReportDirectories())
+            {
+                if (string.Equals(directory, stored, StringComparison.OrdinalIgnoreCase)
+                    && _reportStore.IsPending(directory))
+                {
+                    return directory;
+                }
+            }
+            ClearDeferredReportMarker();
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void ClearDeferredReportMarker()
+    {
+        try
+        {
+            var markerPath = DeferredReportMarkerPath();
+            if (markerPath is not null && File.Exists(markerPath)) File.Delete(markerPath);
         }
         catch
         {

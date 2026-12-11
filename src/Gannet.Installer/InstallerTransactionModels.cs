@@ -9,7 +9,8 @@ public sealed record InstallerRegistrationSpec(
     string InstallDir,
     string StateRootDir,
     string ChromiumExtensionId,
-    string FirefoxAddOnId);
+    string FirefoxAddOnId,
+    bool HadPriorInstall = false);
 
 public sealed record InstallTransactionConfig(
     string InstallDir,

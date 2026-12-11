@@ -98,6 +98,19 @@ internal static class StartupRegistration
         }
     }
 
+    // Best-effort startup upgrade: adds --background to an existing Run entry
+    // without creating an absent one, and never shows UI.
+    public static void EnsureUpToDate()
+    {
+        try
+        {
+            Service.EnsureUpToDate(out _);
+        }
+        catch
+        {
+        }
+    }
+
     // Used by smoke/diagnostics to report the desired/registered state.
     internal static Gannet.Core.Engine.StartupRegistrationService RegistrationService => Service;
 }

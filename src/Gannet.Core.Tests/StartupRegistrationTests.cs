@@ -19,12 +19,17 @@ public sealed class StartupRegistrationTests : IDisposable
     private sealed class FakeStartupRegistrationStore : IStartupRegistrationStore
     {
         public string? Value;
+        public int ReadCalls;
         public int SetCalls;
         public int RemoveCalls;
         public bool SetFails;
         public string SetError = "boom";
 
-        public string? ReadValue() => Value;
+        public string? ReadValue()
+        {
+            ReadCalls++;
+            return Value;
+        }
 
         public bool TrySetValue(string command, out string error)
         {
@@ -69,7 +74,7 @@ public sealed class StartupRegistrationTests : IDisposable
             installedExe ?? (() => _installedExe),
             testMode ?? (() => false));
 
-    private string DesiredCommand => "\"" + Path.GetFullPath(_installedExe).TrimEnd('\\') + "\"";
+    private string DesiredCommand => "\"" + Path.GetFullPath(_installedExe).TrimEnd('\\') + "\" --background";
 
     private TestIsolationContext ValidContext()
     {
@@ -140,7 +145,7 @@ public sealed class StartupRegistrationTests : IDisposable
         var outcome = Service(store).Apply(true, out var diagnostic);
         Assert.Equal(StartupApplyOutcome.Enabled, outcome);
         Assert.Equal(DesiredCommand, store.Value);
-        Assert.Equal("\"" + Path.GetFullPath(_installedExe) + "\"", store.Value);
+        Assert.Equal("\"" + Path.GetFullPath(_installedExe) + "\" --background", store.Value);
         Assert.Equal(1, store.SetCalls);
         Assert.Equal(string.Empty, diagnostic);
     }
@@ -257,5 +262,124 @@ public sealed class StartupRegistrationTests : IDisposable
         ProfileRoot.EnableTestModeForTests(ValidContext());
         Assert.Equal(StartupApplyOutcome.TestModeSkipped, service.Apply(false, out _));
         Assert.Equal(DesiredCommand, store.Value);
+    }
+
+    [Fact]
+    public void CommandFor_QuotesNormalizedExeAndAppendsBackgroundSwitch()
+    {
+        Assert.Equal("--background", StartupRegistrationService.BackgroundSwitch);
+        Assert.Equal(DesiredCommand, StartupRegistrationService.CommandFor(_installedExe));
+    }
+
+    [Fact]
+    public void Apply_LegacyCommandWithoutBackground_RewritesToFlaggedCommand()
+    {
+        var legacyCommand = "\"" + Path.GetFullPath(_installedExe) + "\"";
+        var store = new FakeStartupRegistrationStore { Value = legacyCommand };
+
+        var outcome = Service(store).Apply(true, out var diagnostic);
+
+        Assert.Equal(StartupApplyOutcome.Enabled, outcome);
+        Assert.Equal(1, store.SetCalls);
+        Assert.Equal(DesiredCommand, store.Value);
+        Assert.Equal(string.Empty, diagnostic);
+    }
+
+    [Fact]
+    public void Apply_CorrectFlaggedCommand_WithCaseAndExtraWhitespace_IsUnchanged()
+    {
+        var spacedCommand = "  \"" + Path.GetFullPath(_installedExe) + "\"   --BACKGROUND  ";
+        var store = new FakeStartupRegistrationStore { Value = spacedCommand };
+
+        var outcome = Service(store).Apply(true, out var diagnostic);
+
+        Assert.Equal(StartupApplyOutcome.Unchanged, outcome);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(spacedCommand, store.Value);
+        Assert.Equal(string.Empty, diagnostic);
+    }
+
+    [Fact]
+    public void EnsureUpToDate_NoStoredValue_LeavesAbsentWithZeroWrites()
+    {
+        var store = new FakeStartupRegistrationStore { Value = null };
+
+        var outcome = Service(store).EnsureUpToDate(out var diagnostic);
+
+        Assert.Equal(StartupApplyOutcome.Unchanged, outcome);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Null(store.Value);
+        Assert.Equal(string.Empty, diagnostic);
+    }
+
+    [Fact]
+    public void EnsureUpToDate_LegacyValueAndInstalledMatchesRunning_RewritesToFlaggedCommand()
+    {
+        var store = new FakeStartupRegistrationStore
+        {
+            Value = "\"" + Path.GetFullPath(_installedExe) + "\""
+        };
+
+        var outcome = Service(store).EnsureUpToDate(out var diagnostic);
+
+        Assert.Equal(StartupApplyOutcome.Enabled, outcome);
+        Assert.Equal(1, store.SetCalls);
+        Assert.Equal(DesiredCommand, store.Value);
+        Assert.Equal(string.Empty, diagnostic);
+    }
+
+    [Fact]
+    public void EnsureUpToDate_LegacyValueFromDevelopmentBuild_RefusedWithoutWrite()
+    {
+        var legacy = "\"" + Path.GetFullPath(_installedExe) + "\"";
+        var store = new FakeStartupRegistrationStore { Value = legacy };
+
+        var outcome = Service(store, runningExe: () => @"C:\repo\src\Gannet.Shell\bin\Release\net10.0-windows\Gannet.Shell.exe")
+            .EnsureUpToDate(out var diagnostic);
+
+        Assert.Equal(StartupApplyOutcome.RefusedDevelopmentBuild, outcome);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(legacy, store.Value);
+        Assert.Contains("development build", diagnostic);
+    }
+
+    [Fact]
+    public void IsCorrectlyRegistered_RequiresBackgroundFlag()
+    {
+        var store = new FakeStartupRegistrationStore
+        {
+            Value = "\"" + Path.GetFullPath(_installedExe) + "\""
+        };
+        var service = Service(store);
+
+        Assert.False(service.IsCorrectlyRegistered());
+
+        store.Value = DesiredCommand;
+        Assert.True(service.IsCorrectlyRegistered());
+
+        store.Value = "  \"" + Path.GetFullPath(_installedExe) + "\"   --BACKGROUND ";
+        Assert.True(service.IsCorrectlyRegistered());
+
+        store.Value = DesiredCommand + " --extra";
+        Assert.False(service.IsCorrectlyRegistered());
+    }
+
+    [Fact]
+    public void EnsureUpToDate_TestMode_SkipsWithoutRegistryReadsOrWrites()
+    {
+        var legacy = "\"" + Path.GetFullPath(_installedExe) + "\"";
+        var store = new FakeStartupRegistrationStore { Value = legacy };
+        var ctx = ValidContext();
+
+        var outcome = Service(store, testMode: () => true).EnsureUpToDate(out var diagnostic);
+
+        Assert.Equal(StartupApplyOutcome.TestModeSkipped, outcome);
+        Assert.Equal(0, store.ReadCalls);
+        Assert.Equal(0, store.SetCalls);
+        Assert.Equal(0, store.RemoveCalls);
+        Assert.Equal(legacy, store.Value);
+        Assert.Equal(string.Empty, diagnostic);
+        Assert.True(File.Exists(Path.Combine(ctx.LogsRoot, "startup-registration.log")));
     }
 }

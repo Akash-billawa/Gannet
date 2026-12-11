@@ -10,6 +10,7 @@ using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
 using Gannet.Core.Diagnostics.CrashReporting;
+using Gannet.Core.Engine;
 using Gannet.Core.Networking;
 using Gannet.Core.Updates;
 
@@ -293,6 +294,7 @@ namespace Gannet.Installer
                 System.Threading.Thread.Sleep(400);
             }
 
+            bool hadPriorInstall = HasPriorInstall(installRoot);
             log.Add("1 deploy files");
             Directory.CreateDirectory(installRoot);
             // Manifest first (no writes), then sweep what the payload does not
@@ -396,7 +398,7 @@ namespace Gannet.Installer
                 Shortcut.Create(shellExe, shellDir, "Gannet — Dives fast. Brings it back.", desktopLnk, shellExe,
                                 Gannet.Core.NativeToast.NativeToastFacts.Aumid);
                 Shortcut.Create(Path.Combine(installRoot, "Gannet.Installer.exe"), installRoot, "Uninstall Gannet", uninstallLnk, Path.Combine(installRoot, "Gannet.Installer.exe"));
-                SetRunValue();
+                ApplyRunValue(hadPriorInstall, log);
                 log.Add("5 apps list entry + recovery guide");
                 SetUninstallEntry();
             }
@@ -519,7 +521,10 @@ namespace Gannet.Installer
                     }
                 }
                 Check(log, File.Exists(uninstallLnk), "start menu uninstall shortcut");
-                Check(log, RunValueEquals(shellExe), "autostart run value");
+                var runExpectation = ExpectationFromInstallLog(log);
+                var currentRunValue = ReadRunValue();
+                var (runPassed, runLine) = EvaluateVerifyRunValue(currentRunValue, shellExe, runExpectation);
+                log.Add(runLine);
                 var uns = Registry.CurrentUser.OpenSubKey(UninstallKeyName);
                 bool unOk = false;
                 string us = null;
@@ -848,11 +853,97 @@ namespace Gannet.Installer
             try { Registry.CurrentUser.DeleteSubKeyTree(key, false); } catch { }
         }
 
+        internal static string BuildRunCommand(string shellExe) => StartupRegistrationService.CommandFor(shellExe);
+
+        internal static bool HasPriorInstall(string installRoot)
+            => File.Exists(Path.Combine(installRoot, "install-version.json"))
+               || File.Exists(Path.Combine(installRoot, "app", "Gannet.Shell.exe"));
+
+        internal enum RunValueAction
+        {
+            Create,
+            Update,
+            LeaveAbsent
+        }
+
+        internal enum RunValueExpectation
+        {
+            Unknown,
+            Present,
+            Absent
+        }
+
+        internal static (RunValueAction Action, string LogMessage) DecideRunValueAction(
+            bool hadPriorInstall, string existingRunValue)
+        {
+            var hasExisting = !string.IsNullOrWhiteSpace(existingRunValue);
+            if (hadPriorInstall && !hasExisting)
+                return (RunValueAction.LeaveAbsent, "autostart: left off (existing install, Run value absent)");
+            return hasExisting
+                ? (RunValueAction.Update, "autostart: updated Run value")
+                : (RunValueAction.Create, "autostart: created Run value");
+        }
+
+        internal static (bool Passed, string LogLine) EvaluateVerifyRunValue(
+            string currentRunValue, string expectedShellExe,
+            RunValueExpectation expectation = RunValueExpectation.Unknown)
+        {
+            if (currentRunValue == null)
+            {
+                return expectation == RunValueExpectation.Present
+                    ? (false, "FAIL autostart run value (expected after install, absent)")
+                    : (true, "PASS-SKIP autostart run value (absent - user disabled)");
+            }
+            return string.Equals(currentRunValue, BuildRunCommand(expectedShellExe), StringComparison.Ordinal)
+                ? (true, "PASS autostart run value")
+                : (false, "FAIL autostart run value");
+        }
+
+        internal static RunValueExpectation ExpectationFromInstallLog(IEnumerable<string> log)
+        {
+            var result = RunValueExpectation.Unknown;
+            if (log == null) return result;
+            foreach (var entry in log)
+            {
+                if (string.IsNullOrEmpty(entry)) continue;
+                if (entry.Contains("autostart: left off", StringComparison.Ordinal))
+                    result = RunValueExpectation.Absent;
+                else if (entry.Contains("autostart: created Run value", StringComparison.Ordinal)
+                         || entry.Contains("autostart: updated Run value", StringComparison.Ordinal))
+                    result = RunValueExpectation.Present;
+            }
+            return result;
+        }
+
+        private static string ReadRunValue()
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(RunKeyName))
+            {
+                if (k == null) return null;
+                var raw = k.GetValue(RunValueName);
+                return raw == null ? null : Convert.ToString(raw);
+            }
+        }
+
+        static void ApplyRunValue(bool hadPriorInstall, List<string> log)
+        {
+            string existing = null;
+            using (var k = Registry.CurrentUser.OpenSubKey(RunKeyName))
+            {
+                var raw = k?.GetValue(RunValueName);
+                existing = raw == null ? null : Convert.ToString(raw);
+            }
+            var (action, message) = DecideRunValueAction(hadPriorInstall, existing);
+            if (action != RunValueAction.LeaveAbsent)
+                SetRunValue();
+            log.Add(message);
+        }
+
         static void SetRunValue()
         {
             using (var k = Registry.CurrentUser.CreateSubKey(RunKeyName))
             {
-                k.SetValue(RunValueName, "\"" + ShellExe + "\"");
+                k.SetValue(RunValueName, StartupRegistrationService.CommandFor(ShellExe));
             }
         }
 
@@ -869,7 +960,9 @@ namespace Gannet.Installer
             using (var k = Registry.CurrentUser.OpenSubKey(RunKeyName))
             {
                 if (k == null) return false;
-                return Convert.ToString(k.GetValue(RunValueName)) == "\"" + expected + "\"";
+                var raw = k.GetValue(RunValueName);
+                if (raw == null) return false;
+                return Convert.ToString(raw) == StartupRegistrationService.CommandFor(expected);
             }
         }
 

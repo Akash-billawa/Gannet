@@ -46,6 +46,8 @@ public enum StartupApplyOutcome
 
 public sealed class StartupRegistrationService
 {
+    public const string BackgroundSwitch = "--background";
+
     private readonly IStartupRegistrationStore _store;
     private readonly Func<string?> _runningExeResolver;
     private readonly Func<string?> _installedExeResolver;
@@ -65,25 +67,57 @@ public sealed class StartupRegistrationService
     private static string Normalize(string path) =>
         Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-    private static string CommandFor(string exePath) => "\"" + Normalize(exePath) + "\"";
+    public static string CommandFor(string exePath) => "\"" + Normalize(exePath) + "\" " + BackgroundSwitch;
 
-    // Extracts the exe path from a stored command ("\"C:\path\app.exe\" [args...]" or bare).
-    // Never executes it; returns null when the shape cannot be trusted.
-    private static string? ExtractExePath(string command)
+    // Parses a stored command ("\"C:\path\app.exe\" [args...]" or bare) into its
+    // exe path and whether its sole argument token is BackgroundSwitch.
+    // Never executes it; returns false when the shape cannot be trusted.
+    private static bool TryParseCommand(string? command, out string? exePath, out bool hasBackgroundSwitch)
     {
-        if (string.IsNullOrWhiteSpace(command)) return null;
+        exePath = null;
+        hasBackgroundSwitch = false;
+        if (string.IsNullOrWhiteSpace(command)) return false;
         var trimmed = command.Trim();
-        if (trimmed.Length == 0) return null;
+        if (trimmed.Length == 0) return false;
+
+        string remainder;
         if (trimmed[0] == '"')
         {
             var end = trimmed.IndexOf('"', 1);
-            if (end <= 1) return null;
-            return trimmed.Substring(1, end - 1);
+            if (end <= 1) return false;
+            exePath = trimmed.Substring(1, end - 1);
+            remainder = trimmed.Substring(end + 1);
         }
-        // No quotes: a bare exe path may not contain spaces. Take until first whitespace.
-        var space = trimmed.IndexOfAny(new[] { ' ', '\t' });
-        return space < 0 ? trimmed : trimmed.Substring(0, space);
+        else
+        {
+            // No quotes: a bare exe path may not contain spaces. Take until first whitespace.
+            var space = trimmed.IndexOfAny(new[] { ' ', '\t' });
+            if (space < 0)
+            {
+                exePath = trimmed;
+                remainder = string.Empty;
+            }
+            else
+            {
+                exePath = trimmed.Substring(0, space);
+                remainder = trimmed.Substring(space);
+            }
+        }
+
+        if (remainder.Length > 0 && char.IsWhiteSpace(remainder[0]))
+        {
+            var tokens = remainder.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            hasBackgroundSwitch = tokens.Length == 1 &&
+                string.Equals(tokens[0], BackgroundSwitch, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return true;
     }
+
+    private static bool MatchesDesiredCommand(string? command, string installedExe) =>
+        TryParseCommand(command, out var exePath, out var hasBackgroundSwitch) &&
+        hasBackgroundSwitch &&
+        SameExe(exePath, installedExe);
 
     private static bool SameExe(string? a, string? b)
     {
@@ -120,6 +154,36 @@ public sealed class StartupRegistrationService
             return StartupApplyOutcome.Disabled;
         }
 
+        return ApplyEnable(current, out diagnostic);
+    }
+
+    // Upgrades an existing registration (e.g. legacy unflagged command, stale path,
+    // or malformed value) to the canonical flagged command, without ever creating
+    // a Run entry when none exists.
+    public StartupApplyOutcome EnsureUpToDate(out string diagnostic)
+    {
+        diagnostic = string.Empty;
+
+        if (_testModeEnabled())
+        {
+            LogSkip();
+            return StartupApplyOutcome.TestModeSkipped;
+        }
+
+        string? current = null;
+        try { current = _store.ReadValue(); }
+        catch { /* treat unreadable as absent */ }
+
+        if (string.IsNullOrWhiteSpace(current))
+            return StartupApplyOutcome.Unchanged;
+
+        return ApplyEnable(current, out diagnostic);
+    }
+
+    private StartupApplyOutcome ApplyEnable(string? current, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+
         // Enable path: only the verified installed production exe may be registered.
         var installed = _installedExeResolver();
         if (string.IsNullOrWhiteSpace(installed) || !File.Exists(installed))
@@ -142,8 +206,8 @@ public sealed class StartupRegistrationService
             return StartupApplyOutcome.RefusedDevelopmentBuild;
         }
 
-        // Idempotent: already correctly registered? Nothing to do.
-        if (!string.IsNullOrWhiteSpace(current) && SameExe(ExtractExePath(current!), installed))
+        // Idempotent: already correctly registered with exe + --background? Nothing to do.
+        if (MatchesDesiredCommand(current, installed))
             return StartupApplyOutcome.Unchanged;
 
         var desired = CommandFor(installed!);
@@ -155,14 +219,14 @@ public sealed class StartupRegistrationService
         return StartupApplyOutcome.Enabled;
     }
 
-    // True when the stored registration matches the installed production exe.
+    // True when the stored registration matches the installed production exe with --background.
     public bool IsCorrectlyRegistered()
     {
         var installed = _installedExeResolver();
         if (string.IsNullOrWhiteSpace(installed)) return false;
         string? current = null;
         try { current = _store.ReadValue(); } catch { return false; }
-        return !string.IsNullOrWhiteSpace(current) && SameExe(ExtractExePath(current!), installed);
+        return MatchesDesiredCommand(current, installed);
     }
 
     // Default installed-production resolver: the installer's payload location.
