@@ -7,6 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Version>1.0.6</Version>
+    <BuildNumber>1</BuildNumber>
+    <AssemblyVersion>$(Version).$(BuildNumber)</AssemblyVersion>
+    <FileVersion>$(Version).$(BuildNumber)</FileVersion>
     <AssemblyTitle>Gannet crash report</AssemblyTitle>
     <Product>Gannet</Product>
     <Company>Gannet</Company>
