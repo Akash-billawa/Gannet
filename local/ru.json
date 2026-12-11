@@ -1646,9 +1646,11 @@
   "confirm-before-cancelling": "Подтверждать перед отменой",
   "cancel-download": "Отменить загрузку",
   "cancel-download-question": "Отменить эту загрузку? Загруженные данные сохраняются для возобновления.",
+  "cancel-downloads-question": "Отменить загрузок: {0}? Загруженные данные сохраняются для возобновления.",
   "cancel-torrent-question": "Удалить этот торрент? Уже загруженные файлы можно сохранить.",
   "keep-downloading": "Продолжить загрузку",
   "delete-partial-file": "Удалить частичный файл",
   "remove-and-keep-files": "Удалить и сохранить файлы",
-  "remove-and-delete-files": "Удалить и стереть файлы"
+  "remove-and-delete-files": "Удалить и стереть файлы",
+  "restart-download": "Начать заново"
 }

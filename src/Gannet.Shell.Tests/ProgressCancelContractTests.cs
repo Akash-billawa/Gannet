@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -146,5 +147,116 @@ public class ProgressCancelContractTests
         Assert.DoesNotContain("_cancelWithUndo", body, StringComparison.Ordinal);
         Assert.DoesNotContain("_cancelDeletePartial", body, StringComparison.Ordinal);
         Assert.DoesNotContain("_torrentRemove", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ListCancel_OneConfirmationAndOneUndo()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+        var start = source.IndexOf("private void OnCancel(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var next = source.IndexOf("private void", start + "private void OnCancel(".Length, StringComparison.Ordinal);
+        Assert.True(next > start);
+
+        var body = source[start..next];
+        Assert.Contains("ConfirmPromptDialog", body, StringComparison.Ordinal);
+        Assert.Contains("CancelRowsWithUndo", body, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(body, @"ShowDialog\(\)"));
+    }
+
+    [Fact]
+    public void CancelFlows_SourceHasFinishRaceGuards()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+        Assert.Contains("_pendingDeletePartial", source, StringComparison.Ordinal);
+        Assert.Contains("ProcessPendingCancelCleanup", source, StringComparison.Ordinal);
+
+        var cleanupStart = source.IndexOf("private void ProcessPendingCancelCleanup()", StringComparison.Ordinal);
+        Assert.True(cleanupStart >= 0);
+        var discardStart = source.IndexOf("private void DiscardCancelledPartial(", cleanupStart, StringComparison.Ordinal);
+        Assert.True(discardStart > cleanupStart);
+
+        var cleanupRegion = source[cleanupStart..discardStart];
+        Assert.True(Regex.Matches(cleanupRegion, @"row\.State == DownloadState\.Completed").Count >= 2);
+        Assert.Contains("DiscardCancelledPartial(row);", cleanupRegion, StringComparison.Ordinal);
+
+        var openBrace = source.IndexOf('{', discardStart);
+        var depth = 1;
+        var pos = openBrace + 1;
+        while (pos < source.Length && depth > 0)
+        {
+            if (source[pos] == '{') depth++;
+            else if (source[pos] == '}') depth--;
+            pos++;
+        }
+        Assert.Equal(0, depth);
+        var discardBody = source[(openBrace + 1)..(pos - 1)];
+        Assert.Contains("PayloadAndControl(row.TargetPath", discardBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("RemoveRow", discardBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SyncProgress_WiresUndoCallbacks()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+        var start = source.IndexOf("private void SyncProgressDialogs(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var next = source.IndexOf("private ", start + "private void SyncProgressDialogs(".Length, StringComparison.Ordinal);
+        Assert.True(next > start);
+
+        var region = source[start..next];
+        Assert.Contains("CancelRowWithUndo,", region, StringComparison.Ordinal);
+        Assert.Contains("CancelRowDeletePartial,", region, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DownloadManagerCancel_HandlesPaused()
+    {
+        var source = ReadShellFile("DownloadManager.cs");
+        var start = source.IndexOf("public void Cancel(DownloadRow row)", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var next = source.IndexOf("public ", start + "public void Cancel(DownloadRow row)".Length, StringComparison.Ordinal);
+        Assert.True(next > start);
+
+        var body = source[start..next];
+        Assert.Contains("DownloadState.Paused", body, StringComparison.Ordinal);
+        Assert.Contains("DownloadState.Cancelled", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CancelledRow_RestartTooltipAndLabel()
+    {
+        var row = new DownloadRow { Url = "https://example.com/a.bin" };
+        row.NoteProgress(5, 100);
+        row.SetTerminated(DownloadState.Cancelled);
+
+        Assert.Contains("restart", row.ResumeActionTooltip, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ancel", row.StateLabel, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MainWindowXaml_ResumeTooltipBindsRowProperty()
+    {
+        var xaml = ReadShellFile("MainWindow.xaml");
+        Assert.Contains("{Binding ResumeActionTooltip}", xaml, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("es")]
+    [InlineData("de")]
+    [InlineData("fr")]
+    [InlineData("ru")]
+    public void LocaleKeys_CancelRestartPresentInAll(string locale)
+    {
+        var path = Path.GetFullPath(Path.Combine(ShellRootDir, "..", "..", "local", locale + ".json"));
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var root = doc.RootElement;
+
+        Assert.True(root.TryGetProperty("cancel-downloads-question", out var question));
+        Assert.Contains("{0}", question.GetString(), StringComparison.Ordinal);
+
+        Assert.True(root.TryGetProperty("restart-download", out var restart));
+        Assert.False(string.IsNullOrWhiteSpace(restart.GetString()));
     }
 }

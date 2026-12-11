@@ -1101,6 +1101,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public bool ShowPauseAction => State is DownloadState.Running or DownloadState.Seeding;
     public bool ShowResumeAction => State is DownloadState.Paused or DownloadState.Cancelled
         or DownloadState.Queued || (State is DownloadState.Error or DownloadState.Stalled && CanResume);
+    public string ResumeActionTooltip => State == DownloadState.Cancelled
+        ? Strings.Get("restart-download")
+        : Strings.Get("resume-download");
     public bool ShowRetryAction => State is DownloadState.Error or DownloadState.Stalled && !CanResume;
     public bool ShowDeleteAction => State == DownloadState.Completed;
     public bool ShowTelemetryDetail => !IsError;
@@ -1501,6 +1504,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsError));
         OnPropertyChanged(nameof(ShowPauseAction));
         OnPropertyChanged(nameof(ShowResumeAction));
+        OnPropertyChanged(nameof(ResumeActionTooltip));
         OnPropertyChanged(nameof(ShowRetryAction));
         OnPropertyChanged(nameof(ShowDeleteAction));
         OnPropertyChanged(nameof(ShowTelemetryDetail));

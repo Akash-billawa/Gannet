@@ -1646,9 +1646,11 @@
   "confirm-before-cancelling": "Vor dem Abbrechen bestätigen",
   "cancel-download": "Download abbrechen",
   "cancel-download-question": "Diesen Download abbrechen? Die heruntergeladenen Daten bleiben für die Fortsetzung erhalten.",
+  "cancel-downloads-question": "{0} Download(s) abbrechen? Die heruntergeladenen Daten bleiben für die Fortsetzung erhalten.",
   "cancel-torrent-question": "Diesen Torrent entfernen? Bereits heruntergeladene Dateien können behalten werden.",
   "keep-downloading": "Weiter herunterladen",
   "delete-partial-file": "Teildatei löschen",
   "remove-and-keep-files": "Entfernen und Dateien behalten",
-  "remove-and-delete-files": "Entfernen und Dateien löschen"
+  "remove-and-delete-files": "Entfernen und Dateien löschen",
+  "restart-download": "Download neu starten"
 }

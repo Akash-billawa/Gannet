@@ -250,7 +250,7 @@
                             </Button>
                             <Button Style="{StaticResource RowActionButtonStyle}"
                                     Visibility="{Binding ShowResumeAction, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Click="OnRowResumeClick" ToolTip="{DynamicResource loc.resume-download}"
+                                    Click="OnRowResumeClick" ToolTip="{Binding ResumeActionTooltip}"
                                     AutomationProperties.Name="Resume download">
                                 <Path Data="M0,0 L10,7 L0,14 Z"
                                       Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
