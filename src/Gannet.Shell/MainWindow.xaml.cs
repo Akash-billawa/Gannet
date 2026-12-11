@@ -89,6 +89,8 @@ public partial class MainWindow : Window
     // the requested mode until the row reaches a terminal state, then delete
     // per the 3-choice mode (TASK 0.55 / Feature F14).
     private readonly Dictionary<DownloadRow, Gannet.Core.Engine.RowDeleteCleanupMode> _cancelDispose = new();
+    private readonly Dictionary<DownloadRow, DateTime> _pendingCancelCleanup = new();
+    private readonly HashSet<DownloadRow> _pendingDeletePartial = new();
     // The row whose ⋯ button (or right-click) opened the menu. Kept apart from
     // SelectedItem so a multi-selection survives a right-click on a member.
     private DownloadRow? _rowMenuRow;
@@ -4492,6 +4494,7 @@ public partial class MainWindow : Window
         }
         SyncProgressDialogs(running);
         ProcessCancelDelete();
+        ProcessPendingCancelCleanup();
         UpdateButtons();
         UpdateViewState();
     }
@@ -4616,8 +4619,8 @@ public partial class MainWindow : Window
             row => new DownloadProgressDialog(row,
                 () => _manager.SnapshotConnections(row),
                 _manager.Pause, _manager.Resume,
-                _manager.Cancel,          // immediate / confirmed keep-partial (P2 replaces with undo)
-                CancelAndDeleteRow,       // confirmed delete-partial (P2 replaces with keep-row semantics)
+                CancelRowWithUndo,        // immediate / confirmed keep-partial
+                CancelRowDeletePartial,   // confirmed delete-partial
                 CancelAndRemoveRow,       // torrent remove and keep files
                 CancelAndDeleteRow,       // torrent remove and delete files
                 _settings, () => { _settings.Save(); Persist(); })
@@ -4687,6 +4690,98 @@ public partial class MainWindow : Window
     internal void CancelAndDeleteRow(DownloadRow row) => CancelAndDisposeRow(row, Gannet.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile);
 
     internal void CancelAndRemoveRow(DownloadRow row) => CancelAndDisposeRow(row, Gannet.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles);
+
+    // Immediate cancel (small download, or the confirm setting is off): the
+    // partial is kept for the Undo window; Undo resumes. Small partials are
+    // discarded once the Undo window expires (see ProcessPendingCancelCleanup).
+    internal void CancelRowWithUndo(DownloadRow row)
+    {
+        if (row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error) return;
+        CancelRowWithUndoSingle(row);
+        ShowUndoToast(Strings.GetOr("upd-status-download-cancelled", "Download cancelled."), "↩",
+            () => CancelRowsWithUndoUndo(new[] { row }));
+    }
+
+    private void CancelRowWithUndoSingle(DownloadRow row)
+    {
+        if (row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error) return;
+        var small = row.Downloaded < CancelConfirmationPolicy.ThresholdBytes;
+        _manager.Cancel(row);
+        if (small && _manager.Rows.Contains(row))
+            _pendingCancelCleanup[row] = DateTime.UtcNow.AddSeconds(UndoToastTimeoutSeconds);
+    }
+
+    private void CancelRowsWithUndoUndo(IReadOnlyList<DownloadRow> rows)
+    {
+        foreach (var row in rows)
+        {
+            _pendingCancelCleanup.Remove(row);
+            _pendingDeletePartial.Remove(row);
+            if (!_manager.Rows.Contains(row)) continue;
+            if (row.State is DownloadState.Cancelled or DownloadState.Paused)
+            {
+                try { _manager.Resume(row); } catch { }
+            }
+        }
+    }
+
+    // Batch form: cancel each row immediately, ONE Undo toast resumes them all.
+    internal void CancelRowsWithUndo(IReadOnlyList<DownloadRow> rows)
+    {
+        var list = rows.ToList();
+        foreach (var row in list) CancelRowWithUndoSingle(row);
+        ShowUndoToast(Strings.GetOr("upd-status-download-cancelled", "Download cancelled."), "↩",
+            () => CancelRowsWithUndoUndo(list));
+    }
+
+    // Confirmed cancel WITH "Delete partial file": cancel now; once the row is
+    // terminally Cancelled the partial artifacts are deleted and the journal
+    // dropped, but the row stays so Restart starts a fresh download. A row
+    // that completed meanwhile keeps its file (race guard in the drain).
+    internal void CancelRowDeletePartial(DownloadRow row)
+    {
+        if (row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error) return;
+        _manager.Cancel(row);
+        _pendingDeletePartial.Add(row);
+    }
+
+    // Drain: expiry cleanup for immediate cancels + confirmed-delete partials.
+    private void ProcessPendingCancelCleanup()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var (row, deadline) in _pendingCancelCleanup.ToList())
+        {
+            if (!_manager.Rows.Contains(row)) { _pendingCancelCleanup.Remove(row); continue; }
+            if (row.State == DownloadState.Completed) { _pendingCancelCleanup.Remove(row); continue; }
+            if (row.State != DownloadState.Cancelled)
+            {
+                if (now >= deadline) _pendingCancelCleanup.Remove(row);
+                continue;
+            }
+            if (now < deadline) continue;
+            _pendingCancelCleanup.Remove(row);
+            DiscardCancelledPartial(row);
+        }
+        foreach (var row in _pendingDeletePartial.ToList())
+        {
+            if (!_manager.Rows.Contains(row)) { _pendingDeletePartial.Remove(row); continue; }
+            if (row.State == DownloadState.Completed) { _pendingDeletePartial.Remove(row); continue; }
+            if (row.State != DownloadState.Cancelled) continue;
+            _pendingDeletePartial.Remove(row);
+            DiscardCancelledPartial(row);
+        }
+    }
+
+    // Deletes ONLY the cancelled partial's artifacts. Never the final file of
+    // a completed row: callers guarantee State == Cancelled.
+    private void DiscardCancelledPartial(DownloadRow row)
+    {
+        try { Gannet.Core.Engine.Aria2RowCleanup.PayloadAndControl(row.TargetPath, row.TorrentRootFolder); } catch { }
+        try { if (File.Exists(row.JournalPath)) File.Delete(row.JournalPath); } catch { }
+        try { if (File.Exists(row.JournalPath + ".tmp")) File.Delete(row.JournalPath + ".tmp"); } catch { }
+        row.NeedsFreshProbe = true;
+        try { Persist(); } catch { }
+    }
 
     // A live writer owns the target file, so destructive actions
     // are deferred until the run reaches a terminal state. Queued rows cancel
@@ -7675,7 +7770,26 @@ public partial class MainWindow : Window
 
     private void OnCancel(object sender, RoutedEventArgs e)
     {
-        foreach (var row in SelectedRows()) _manager.Cancel(row);
+        var rows = SelectedRows().Where(r => r.State is DownloadState.Running or DownloadState.Probing
+            or DownloadState.Queued or DownloadState.Paused or DownloadState.Seeding or DownloadState.Stalled).ToList();
+        if (rows.Count == 0) return;
+
+        // One confirmation for the whole selection (never one per row). The
+        // "no separate dialog" rule applies to the single-download Progress
+        // window; the list has no inline surface.
+        if (_settings.ConfirmBeforeCancelling && !App.SmokeMode)
+        {
+            var prompt = new ConfirmPromptDialog(
+                Strings.GetOr("cancel-download", "Cancel download"),
+                Strings.Format("cancel-downloads-question", rows.Count),
+                null,
+                confirmText: Strings.GetOr("cancel-download", "Cancel download"),
+                cancelText: Strings.GetOr("keep-downloading", "Keep downloading"))
+            { Owner = this };
+            if (prompt.ShowDialog() != true) return;
+        }
+
+        CancelRowsWithUndo(rows);
     }
 
     private void OnRedownload(object sender, RoutedEventArgs e)

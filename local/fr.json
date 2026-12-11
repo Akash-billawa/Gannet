@@ -1646,9 +1646,11 @@
   "confirm-before-cancelling": "Confirmer avant d'annuler",
   "cancel-download": "Annuler le téléchargement",
   "cancel-download-question": "Annuler ce téléchargement ? Les données téléchargées sont conservées pour reprendre plus tard.",
+  "cancel-downloads-question": "Annuler {0} téléchargement(s) ? Les données téléchargées sont conservées pour reprendre.",
   "cancel-torrent-question": "Supprimer ce torrent ? Les fichiers déjà téléchargés peuvent être conservés.",
   "keep-downloading": "Continuer le téléchargement",
   "delete-partial-file": "Supprimer le fichier partiel",
   "remove-and-keep-files": "Supprimer et conserver les fichiers",
-  "remove-and-delete-files": "Supprimer et effacer les fichiers"
+  "remove-and-delete-files": "Supprimer et effacer les fichiers",
+  "restart-download": "Redémarrer le téléchargement"
 }

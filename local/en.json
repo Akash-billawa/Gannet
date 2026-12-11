@@ -1646,9 +1646,11 @@
   "confirm-before-cancelling": "Confirm before cancelling",
   "cancel-download": "Cancel download",
   "cancel-download-question": "Cancel this download? Downloaded data is kept so the download can be resumed.",
+  "cancel-downloads-question": "Cancel {0} download(s)? Downloaded data is kept so they can be resumed.",
   "cancel-torrent-question": "Remove this torrent? Files you already downloaded can be kept.",
   "keep-downloading": "Keep downloading",
   "delete-partial-file": "Delete partial file",
   "remove-and-keep-files": "Remove and keep files",
-  "remove-and-delete-files": "Remove and delete files"
+  "remove-and-delete-files": "Remove and delete files",
+  "restart-download": "Restart download"
 }
