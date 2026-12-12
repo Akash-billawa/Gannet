@@ -10,6 +10,18 @@ opens by itself the first time a new version starts.
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-12
+
+### Added
+
+- **Start in tray.** Gannet can now start hidden in the system tray (Windows startup entry launches with --background); the stored startup preference is reconciled from the actual Windows Run entry on every launch.
+- **Safer cancelling.** Cancelling a small download is immediate with Undo; larger downloads and torrents ask inline in the progress window (Keep downloading by default, Pause, Cancel download, optional Delete partial file; torrents offer Remove and keep files / Remove and delete files). New setting: Confirm before cancelling (on by default).
+- **Do Not Disturb.** While a fullscreen app/game, presentation mode, screen sharing, or Windows Do Not Disturb is active, background notifications are queued instead of shown and released as one summary, with a tray badge while waiting. New setting: Don't show popups during fullscreen apps and Do Not Disturb (on by default).
+
+### Changed
+
+- **Grouped notifications.** Completions and errors within 5 seconds of each other are shown as one grouped notice; a torrent notifies once when downloading finishes and not when seeding stops.
+
 ## [1.0.6] - 2026-12-08
 
 ### Changed
