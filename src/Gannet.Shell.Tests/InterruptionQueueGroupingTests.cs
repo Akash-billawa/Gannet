@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -15,6 +16,9 @@ public class InterruptionQueueGroupingTests
 
     private static string ShellRootDir =>
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Gannet.Shell"));
+
+    private static string ReadShellFile(string relativePath) =>
+        File.ReadAllText(Path.Combine(ShellRootDir, relativePath));
 
     private static DownloadRow MakeRow(string name) => new()
     {
@@ -314,5 +318,89 @@ public class InterruptionQueueGroupingTests
             provider.State = busyState;
             Assert.False(ShouldQueue(settings, provider));
         }
+    }
+
+    [Fact]
+    public void MainWindowSource_BusyGateQueueFlushAndBadgeWiring()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+
+        foreach (var token in new[]
+        {
+            "PollInterruptionState",
+            "FlushPendingNotificationSummary",
+            "EnqueueCompletion",
+            "EnqueueError",
+            "EnqueueClipboard",
+            "EnqueueTip",
+            "EnqueueUpdate",
+            "SetPendingNotifications",
+            "FlushGroupedNotices"
+        })
+        {
+            Assert.Contains(token, source, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void MainWindowSource_CompleteVisibleSuppressesGroupedToast()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+        Assert.Contains("_windows.HasComplete", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MainWindowSource_TorrentPayloadNotifyDeduped()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+        Assert.Contains("_payloadNotifiedCycles", source, StringComparison.Ordinal);
+        var count = Regex.Matches(source, Regex.Escape("NotifyDownloadFinished(row)")).Count;
+        Assert.True(count >= 2, $"Expected at least 2 occurrences of NotifyDownloadFinished(row), found {count}.");
+    }
+
+    [Fact]
+    public void ToastSecondaryAction_XamlAndSource()
+    {
+        var xaml = ReadShellFile("MainWindow.xaml");
+        var source = ReadShellFile("MainWindow.xaml.cs");
+
+        Assert.Contains("ToastSecondaryActionButton", xaml, StringComparison.Ordinal);
+        Assert.Contains("OnToastSecondaryActionClick", source, StringComparison.Ordinal);
+        Assert.Contains("secondaryActionText", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TrayService_BadgeContract()
+    {
+        var source = ReadShellFile("TrayIconService.cs");
+
+        Assert.Contains("SetPendingNotifications", source, StringComparison.Ordinal);
+        Assert.Contains("PendingNotificationCount", source, StringComparison.Ordinal);
+        Assert.Contains("notifications-waiting-count", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BusyGuards_SourceContracts()
+    {
+        var source = ReadShellFile("MainWindow.xaml.cs");
+
+        static string SliceMethod(string text, string signature)
+        {
+            var start = text.IndexOf(signature, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"Signature not found: {signature}");
+            var next = text.IndexOf("private void", start + signature.Length, StringComparison.Ordinal);
+            return next >= 0 ? text[start..next] : text[start..];
+        }
+
+        var showComplete = SliceMethod(source, "private void ShowCompleteDialog(DownloadRow row)");
+        Assert.Contains("IsUserBusyNow()", showComplete, StringComparison.Ordinal);
+
+        var onCompletions = SliceMethod(source, "private void OnGroupedCompletions(IReadOnlyList<DownloadRow> rows)");
+        Assert.Contains("IsUserBusyNow()", onCompletions, StringComparison.Ordinal);
+        Assert.Contains("EnqueueCompletion", onCompletions, StringComparison.Ordinal);
+
+        var onErrors = SliceMethod(source, "private void OnGroupedErrors(IReadOnlyList<DownloadRow> rows, IReadOnlyList<string> reasons)");
+        Assert.Contains("IsUserBusyNow()", onErrors, StringComparison.Ordinal);
+        Assert.Contains("EnqueueError", onErrors, StringComparison.Ordinal);
     }
 }

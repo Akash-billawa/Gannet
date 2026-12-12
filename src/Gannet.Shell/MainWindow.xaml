@@ -1776,6 +1776,8 @@
                     <TextBlock x:Name="ToastMessage" Text="{DynamicResource loc.message}" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" MaxWidth="450" TextTrimming="CharacterEllipsis"/>
                     <Button x:Name="ToastActionButton" Style="{StaticResource GhostButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,0"
                             Foreground="{DynamicResource PrimaryCtaBrush}" FontWeight="SemiBold" Content="{DynamicResource loc.undo}" Visibility="Collapsed" Click="OnToastActionClick"/>
+                    <Button x:Name="ToastSecondaryActionButton" Style="{StaticResource GhostButtonStyle}" Height="26" Padding="10,0" Margin="0,0,6,0"
+                            Foreground="{DynamicResource PrimaryCtaBrush}" FontWeight="SemiBold" Visibility="Collapsed" Click="OnToastSecondaryActionClick"/>
                     <Button x:Name="ToastCloseButton" Style="{StaticResource GhostButtonStyle}" Height="22" Width="22" Padding="0"
                             Foreground="{DynamicResource TextMutedBrush}" Content="{DynamicResource loc.str-7}" Click="OnToastCloseClick" ToolTip="{DynamicResource loc.Dismiss}"/>
                 </StackPanel>
