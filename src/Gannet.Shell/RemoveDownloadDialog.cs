@@ -107,7 +107,7 @@ internal sealed class RemoveDownloadDialog : Window
         }
         root.Children.Add(buttonRow);
 
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
     }
 
     public bool DeleteFromDisk => _deleteBox.IsChecked == true;

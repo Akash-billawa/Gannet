@@ -203,7 +203,7 @@ internal sealed class QrTransferImportDialog : Window
         root.Children.Add(previewScroller);
         root.Children.Add(_status);
         root.Children.Add(bottomRow);
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
 
         addPastedButton.Click += (_, _) => AddPasted();
         openImageButton.Click += (_, _) => OpenImage();

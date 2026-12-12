@@ -193,7 +193,7 @@ internal sealed class QrTransferExportDialog : Window
         root.Children.Add(omissionsBlock);
         root.Children.Add(unsupportedBlock);
         root.Children.Add(buttonRow);
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
 
         _includeBox.Checked += (_, _) => RefreshItemsAndButtons();
         _includeBox.Unchecked += (_, _) => RefreshItemsAndButtons();

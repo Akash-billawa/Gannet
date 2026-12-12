@@ -124,9 +124,8 @@ internal sealed class ConfirmPromptDialog : Window
 
         if (!string.IsNullOrWhiteSpace(cancelText))
         {
-            var no = MakeButton(cancelText, "GhostButtonStyle");
+            var no = MakeButton(cancelText, "DialogSecondaryButtonStyle");
             no.IsCancel = true;
-            no.Foreground = ThemeBrush("TextPrimaryBrush");
             no.Margin = new Thickness(0, 0, 10, 0);
             buttons.Children.Add(no);
         }
@@ -142,7 +141,7 @@ internal sealed class ConfirmPromptDialog : Window
 
         Grid.SetRow(buttons, 3);
         root.Children.Add(buttons);
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
     }
 
     private static Button MakeButton(string text, string styleKey)
@@ -152,12 +151,12 @@ internal sealed class ConfirmPromptDialog : Window
         {
             Content = text,
             MinWidth = 90,
-            Height = 34,
-            Padding = new Thickness(16, 0, 16, 0),
             Style = style
         };
         if (style is null)
         {
+            button.Height = 34;
+            button.Padding = new Thickness(16, 0, 16, 0);
             button.Background = ThemeBrush("Surface2Brush");
             button.Foreground = ThemeBrush("TextPrimaryBrush");
             button.BorderBrush = ThemeBrush("ModalSecondaryBorderBrush");
