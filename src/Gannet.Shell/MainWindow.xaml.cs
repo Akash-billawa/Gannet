@@ -8341,6 +8341,7 @@ public partial class MainWindow : Window
         _settings.CompletedFileAction = dialog.CompletedFileAction;
         _settings.ConfirmDeleteFiles = dialog.ConfirmDeleteFiles;
         _settings.ConfirmBeforeCancelling = dialog.ConfirmBeforeCancelling;
+        _settings.SilencePopupsWhenBusy = dialog.SilencePopupsWhenBusy;
         _settings.ProgressStartView = dialog.ProgressStartView;
         _settings.ShowDownloadCompleteDialog = dialog.ShowDownloadCompleteDialog;
         _settings.PlayCompletionSound = dialog.PlayCompletionSound;

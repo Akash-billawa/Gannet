@@ -237,6 +237,12 @@ public sealed class AppSettings
     // cancelling is immediate and offers Undo instead.
     public bool ConfirmBeforeCancelling { get; set; } = true;
 
+    // While the user should not be interrupted (fullscreen app/game,
+    // presentation mode, screen sharing, or Windows Do Not Disturb),
+    // background notifications are queued instead of shown and released as
+    // one summary. On by default.
+    public bool SilencePopupsWhenBusy { get; set; } = true;
+
     // Eager pre-transfer: while the File Info dialog is open the download
     // already starts, so bytes accumulate before Start is pressed. Default OFF:
     // bytes must not accumulate before an explicit Start/Download action

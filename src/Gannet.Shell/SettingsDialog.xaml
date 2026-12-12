@@ -545,6 +545,9 @@
                                 <Border Style="{StaticResource DialogDividerStyle}" Margin="0,8,0,12" />
                                 <CheckBox x:Name="ConfirmDeleteCheck"
                                           Content="{DynamicResource loc.ask-before-deleting-files-from-disk}" />
+                                <CheckBox x:Name="SilencePopupsWhenBusyCheck"
+                                          Content="{DynamicResource loc.silence-popups-when-busy}"
+                                          Margin="0,8,0,0" />
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
