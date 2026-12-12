@@ -32,12 +32,18 @@ public class InterruptionQueueGroupingTests
     [Fact]
     public void QunsMapping_AllValues()
     {
+        // Real QUERY_USER_NOTIFICATION_STATE values (1-based).
+        Assert.Equal(UserInterruptionKind.None, UserInterruptionMapping.FromQuns(1)); // NOT_PRESENT
+        Assert.Equal(UserInterruptionKind.Busy, UserInterruptionMapping.FromQuns(2)); // BUSY
+        Assert.Equal(UserInterruptionKind.FullScreen, UserInterruptionMapping.FromQuns(3)); // RUNNING_D3D_FULL_SCREEN
+        Assert.Equal(UserInterruptionKind.Presentation, UserInterruptionMapping.FromQuns(4)); // PRESENTATION_MODE
+        Assert.Equal(UserInterruptionKind.None, UserInterruptionMapping.FromQuns(5)); // ACCEPTS_NOTIFICATIONS
+        Assert.Equal(UserInterruptionKind.DoNotDisturb, UserInterruptionMapping.FromQuns(6)); // QUIET_TIME
+        Assert.Equal(UserInterruptionKind.Busy, UserInterruptionMapping.FromQuns(7)); // APP
+
+        // An unknown or failed value must not silence notifications.
         Assert.Equal(UserInterruptionKind.None, UserInterruptionMapping.FromQuns(0));
-        Assert.Equal(UserInterruptionKind.Busy, UserInterruptionMapping.FromQuns(1));
-        Assert.Equal(UserInterruptionKind.FullScreen, UserInterruptionMapping.FromQuns(2));
-        Assert.Equal(UserInterruptionKind.Presentation, UserInterruptionMapping.FromQuns(3));
-        Assert.Equal(UserInterruptionKind.DoNotDisturb, UserInterruptionMapping.FromQuns(4));
-        Assert.Equal(UserInterruptionKind.Busy, UserInterruptionMapping.FromQuns(99));
+        Assert.Equal(UserInterruptionKind.None, UserInterruptionMapping.FromQuns(99));
 
         Assert.Equal(UserInterruptionKind.FullScreen, UserInterruptionMapping.Combine(UserInterruptionKind.None, true));
         Assert.Equal(UserInterruptionKind.Busy, UserInterruptionMapping.Combine(UserInterruptionKind.Busy, false));

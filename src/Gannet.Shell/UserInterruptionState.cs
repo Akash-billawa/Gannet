@@ -19,14 +19,20 @@ internal interface IUserInterruptionStateProvider
 
 internal static class UserInterruptionMapping
 {
+    // QUERY_USER_NOTIFICATION_STATE is 1-based:
+    // 1 NOT_PRESENT, 2 BUSY, 3 RUNNING_D3D_FULL_SCREEN, 4 PRESENTATION_MODE,
+    // 5 ACCEPTS_NOTIFICATIONS, 6 QUIET_TIME, 7 APP.
     public static UserInterruptionKind FromQuns(int quns) => quns switch
     {
-        0 => UserInterruptionKind.None,
-        1 => UserInterruptionKind.Busy,
-        2 => UserInterruptionKind.FullScreen,
-        3 => UserInterruptionKind.Presentation,
-        4 => UserInterruptionKind.DoNotDisturb,
-        _ => UserInterruptionKind.Busy
+        2 => UserInterruptionKind.Busy,
+        3 => UserInterruptionKind.FullScreen,
+        4 => UserInterruptionKind.Presentation,
+        6 => UserInterruptionKind.DoNotDisturb,
+        // 7 (APP) means a Store-style app owns the screen: treat it as busy.
+        7 => UserInterruptionKind.Busy,
+        // 1 (NOT_PRESENT) and 5 (ACCEPTS_NOTIFICATIONS) are the normal desktop.
+        // An unknown value must not silence notifications.
+        _ => UserInterruptionKind.None
     };
 
     public static UserInterruptionKind Combine(UserInterruptionKind qunsState, bool foregroundCoversMonitor)
