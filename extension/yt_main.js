@@ -4,6 +4,12 @@
 (() => {
   "use strict";
 
+  function hostMatches(host, domain) {
+    const h = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+    const d = String(domain || "").trim().toLowerCase();
+    return !!h && !!d && (h === d || h.endsWith("." + d));
+  }
+
   function getCurrentVideoId() {
     try {
       const path = location.pathname;
@@ -83,7 +89,7 @@
 
   function broadcastData() {
     try {
-      if (!location.hostname.endsWith("youtube.com") && location.hostname !== "youtu.be") return;
+      if (!hostMatches(location.hostname, "youtube.com") && location.hostname !== "youtu.be") return;
       if (!location.pathname.startsWith("/watch") && !location.pathname.startsWith("/shorts") && !location.pathname.startsWith("/live")) {
         return;
       }
