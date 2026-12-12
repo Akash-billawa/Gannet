@@ -216,12 +216,31 @@ const COOKIE_CACHE_MS = 30000;
 const attachmentUrlCache = new Map();
 const ATTACHMENT_CACHE_CAP = 256;
 const ATTACHMENT_CACHE_TTL_MS = 2 * 60 * 1000;
+// Host extraction for full URLs, blob:/filesystem: URLs (whose origin is
+// embedded in the path) and bare origins. Boundary matching is delegated to
+// siteMatches() ("example.com" or any subdomain, never "badexample.com" or
+// "example.com.evil.com"); substring checks on the raw URL string accept
+// both attack shapes (CodeQL js/incomplete-url-substring-sanitization).
+function hostnameOfUrl(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  try {
+    const u = new URL(value);
+    if (u.protocol === "blob:" || u.protocol === "filesystem:") {
+      try { return new URL(u.pathname).hostname.toLowerCase(); } catch (_) { return ""; }
+    }
+    return (u.hostname || "").toLowerCase();
+  } catch (_) { return ""; }
+}
+
+function urlHostMatches(raw, domain) {
+  return siteMatches(domain, hostnameOfUrl(raw));
+}
+
 function isWhatsAppTraffic(url, initiator) {
-  const u = String(url || "").toLowerCase();
-  const init = String(initiator || "").toLowerCase();
-  if (u.includes("whatsapp.net") || u.includes("whatsapp.com")) return true;
-  if (init.includes("whatsapp.net") || init.includes("whatsapp.com")) return true;
-  if (/\.enc(?:$|[?#/&=])/i.test(u)) return true;
+  if (urlHostMatches(url, "whatsapp.net") || urlHostMatches(url, "whatsapp.com")) return true;
+  if (urlHostMatches(initiator, "whatsapp.net") || urlHostMatches(initiator, "whatsapp.com")) return true;
+  if (/\.enc(?:$|[?#/&=])/i.test(String(url || ""))) return true;
   return false;
 }
 
@@ -359,14 +378,14 @@ const handledDownloadSeed = seedHandledDownloadIds().catch(() => {});
 
 function sanitizeFileName(name, defaultExt) {
   if (!name) return defaultExt ? `download.${defaultExt}` : "download";
+  const entityMap = { "&amp;": "&", "&quot;": "'", "&#39;": "'", "&apos;": "'", "&lt;": "(", "&gt;": ")", "&nbsp;": " " };
+  // Single pass so "&amp;lt;" becomes "&lt;" (then filename-sanitized) instead
+  // of being unescaped twice to "(" (CodeQL js/double-escaping).
   let clean = String(name)
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "(")
-    .replace(/&gt;/g, ")")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;|&quot;|&#39;|&apos;|&lt;|&gt;|&nbsp;/gi, (m) => {
+      const key = m.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(entityMap, key) ? entityMap[key] : m;
+    })
     .replace(/[\\/:*?"<>|]+/g, "-")
     .replace(/[\x00-\x1f\x7f]/g, "")
     .replace(/\s+/g, " ")
@@ -1186,7 +1205,7 @@ function observeManifestResponse(details) {
   } else if (contentType.includes("dash+xml") || contentType.includes("dash.mpd") || contentType.includes("application/dash") || /\.mpd(?:$|[?#/&=])/i.test(url)) {
     stream = "dash";
     kind = "stream";
-  } else if (contentType.startsWith("video/") || VIDEO_EXT.test(url) || url.includes("videoplayback") || (url.includes("cdninstagram.com") && url.includes("/v/")) || (url.includes("fbcdn.net") && url.includes("/v/"))) {
+  } else if (contentType.startsWith("video/") || VIDEO_EXT.test(url) || url.includes("videoplayback") || (urlHostMatches(url, "cdninstagram.com") && url.includes("/v/")) || (urlHostMatches(url, "fbcdn.net") && url.includes("/v/"))) {
     // Progressive video (e.g. Instagram Reels, Facebook, MP4s, direct video)
     if (size > 0 && size < 50_000) return; // filter tiny icons / trackers
     stream = "";
@@ -1561,18 +1580,15 @@ chrome.contextMenus.onClicked.addListener((info) => {
 function isWhatsAppBlob(item) {
   if (!item || typeof item.url !== "string") return false;
   if (!item.url.startsWith("blob:")) return false;
-  const urlLower = item.url.toLowerCase();
-  if (urlLower.includes("web.whatsapp.com") || urlLower.includes("whatsapp.com") || urlLower.includes("whatsapp.net")) return true;
-  const referrerLower = String(item.referrer || "").toLowerCase();
-  if (referrerLower.includes("web.whatsapp.com") || referrerLower.includes("whatsapp.com")) return true;
+  if (urlHostMatches(item.url, "web.whatsapp.com") || urlHostMatches(item.url, "whatsapp.com") || urlHostMatches(item.url, "whatsapp.net")) return true;
+  if (urlHostMatches(item.referrer, "web.whatsapp.com") || urlHostMatches(item.referrer, "whatsapp.com")) return true;
   return false;
 }
 
 function isTelegramDownload(item) {
   if (!item) return false;
   const url = String(item.finalUrl || item.url || "").toLowerCase();
-  const ref = String(item.referrer || "").toLowerCase();
-  const isTg = url.includes("telegram.org") || url.includes("telesco.pe") || ref.includes("telegram.org") || ref.includes("telesco.pe");
+  const isTg = urlHostMatches(url, "telegram.org") || urlHostMatches(url, "telesco.pe") || urlHostMatches(item.referrer, "telegram.org") || urlHostMatches(item.referrer, "telesco.pe");
   if (!isTg) return false;
   if (url.startsWith("blob:")) return true;
   if (/\/(?:[a-z]+\/)?(?:d|download|stream|progressive)\//i.test(url)) return true;
@@ -1582,10 +1598,8 @@ function isTelegramDownload(item) {
 function isTelegramBlob(item) {
   if (!item || typeof item.url !== "string") return false;
   if (!item.url.startsWith("blob:")) return false;
-  const urlLower = item.url.toLowerCase();
-  if (urlLower.includes("telegram.org") || urlLower.includes("telesco.pe")) return true;
-  const referrerLower = String(item.referrer || "").toLowerCase();
-  if (referrerLower.includes("telegram.org") || referrerLower.includes("telesco.pe")) return true;
+  if (urlHostMatches(item.url, "telegram.org") || urlHostMatches(item.url, "telesco.pe")) return true;
+  if (urlHostMatches(item.referrer, "telegram.org") || urlHostMatches(item.referrer, "telesco.pe")) return true;
   return false;
 }
 
@@ -2408,10 +2422,10 @@ function handleStreamPort(port) {
       try {
         const url = typeof msg.url === "string" ? msg.url : "";
         const ref = typeof msg.referrer === "string" ? msg.referrer : "";
-        const isTg = url.toLowerCase().includes("telegram.org")
-          || url.toLowerCase().includes("telesco.pe")
-          || ref.toLowerCase().includes("telegram.org")
-          || ref.toLowerCase().includes("telesco.pe");
+        const isTg = urlHostMatches(url, "telegram.org")
+          || urlHostMatches(url, "telesco.pe")
+          || urlHostMatches(ref, "telegram.org")
+          || urlHostMatches(ref, "telesco.pe");
         const cleanName = sanitizeFileName(msg.name || downloadName(url));
         const openReq = {
           type: "gannet-stream-open",

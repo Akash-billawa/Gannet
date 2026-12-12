@@ -7,12 +7,18 @@
 //    or pops up Brave's "Save As" dialog, piping chunks cleanly to Gannet.
 (function () {
   "use strict";
+  function hostMatches(host, domain) {
+    const h = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+    const d = String(domain || "").trim().toLowerCase();
+    return !!h && !!d && (h === d || h.endsWith("." + d));
+  }
+
   const VERSION = 3;
   const prevVersion = window.__gannetWebappMainVersion;
   if (prevVersion === VERSION) return;
   try {
     const h = (location && location.hostname || "").toLowerCase();
-    if (h.includes("whatsapp.com") || h.includes("whatsapp.net")) return;
+    if (hostMatches(h, "whatsapp.com") || hostMatches(h, "whatsapp.net")) return;
   } catch (_) {
     return;
   }
