@@ -1384,7 +1384,12 @@
     document.querySelectorAll("a[href]").forEach((a) => {
       if (isSearchEngine()) return; // Never harvest external web search result links as download candidates
       const href = a.getAttribute("href");
-      if (!href || href.startsWith("javascript:") || href.startsWith("#")) return;
+      // Block script-capable schemes, case/whitespace-insensitively: checking
+      // javascript: alone misses data:/vbscript: (CodeQL
+      // js/incomplete-url-scheme-check). The http(s) allowlist below remains
+      // the authoritative gate for harvesting.
+      const hrefProbe = href ? href.trim().toLowerCase() : "";
+      if (!href || hrefProbe.startsWith("javascript:") || hrefProbe.startsWith("data:") || hrefProbe.startsWith("vbscript:") || href.startsWith("#")) return;
       const ext = extOf(href);
       const isDownload = a.hasAttribute("download");
       const isMedia = VIDEO_EXT.has(ext) || AUDIO_EXT.has(ext);
@@ -3426,7 +3431,7 @@
       }
       const raw = String(document.title || "").trim();
       if (raw && !/^(home|twitter|x)$/i.test(raw)) {
-        return raw.replace(/\s*[--|]\s*(YouTube|Vimeo|Dailymotion|Twitch|Netflix|Hotstar).*$/i, "").trim() || raw;
+        return raw.replace(/\s*[-|]\s*(YouTube|Vimeo|Dailymotion|Twitch|Netflix|Hotstar).*$/i, "").trim() || raw;
       }
     } catch (_) {}
     return getMediaTitle(activeVideo || document.querySelector("video")) || "video";
