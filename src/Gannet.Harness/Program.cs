@@ -646,8 +646,34 @@ static async Task ServeHlsAsync(string directory, int port, string? requireRefer
             {
                 var path = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath);
                 var relative = path.StartsWith("/hls/") ? path["/hls/".Length..] : path.TrimStart('/');
-                var file = Path.GetFullPath(Path.Combine(root, relative));
-                if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+                // Reject parent-directory segments outright, then combine
+                // segment-by-segment so a rooted segment can never discard
+                // the serving root. The containment checks below stay
+                // authoritative: a plain StartsWith(root) also matches
+                // siblings such as "<root>-evil", and the resolved path
+                // must be separator-aware contained under root
+                // (CodeQL cs/path-injection, alerts #1/#2).
+                var segments = relative.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
+                var hasDotSegment = false;
+                foreach (var segment in segments)
+                {
+                    if (segment is "." or "..") { hasDotSegment = true; break; }
+                }
+                var combined = new string[segments.Length + 1];
+                combined[0] = root;
+                Array.Copy(segments, 0, combined, 1, segments.Length);
+                var file = hasDotSegment ? root : Path.GetFullPath(Path.Combine(combined));
+                var rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar)
+                    || root.EndsWith(Path.AltDirectorySeparatorChar)
+                    ? root
+                    : root + Path.DirectorySeparatorChar;
+                var relativeToRoot = Path.GetRelativePath(root, file);
+                if (hasDotSegment
+                    || Path.IsPathRooted(relativeToRoot)
+                    || relativeToRoot == ".."
+                    || relativeToRoot.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || !file.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase)
+                    || !File.Exists(file))
                 {
                     Console.WriteLine($"HLS_REQ {relative} 404");
                     ctx.Response.StatusCode = 404;
