@@ -10,12 +10,18 @@
   if (window.__gannetTakeoverInstalled) return;
   window.__gannetTakeoverInstalled = true;
 
+  function hostMatches(host, domain) {
+    const h = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+    const d = String(domain || "").trim().toLowerCase();
+    return !!h && !!d && (h === d || h.endsWith("." + d));
+  }
+
   const isWhatsAppPage = (() => {
     try {
       const loc = typeof location !== "undefined" ? location : (typeof window !== "undefined" ? window.location : null);
       if (!loc) return false;
       const h = loc.hostname || (loc.href ? new URL(loc.href).hostname : "") || "";
-      return h.includes("whatsapp.com") || h.includes("whatsapp.net");
+      return hostMatches(h, "whatsapp.com") || hostMatches(h, "whatsapp.net");
     } catch (_) {
       return false;
     }
@@ -540,7 +546,7 @@
   function isWhatsApp() {
     try {
       const h = location.hostname || (location.href ? new URL(location.href).hostname : "") || "";
-      return h.includes("whatsapp.com") || h.includes("whatsapp.net");
+      return hostMatches(h, "whatsapp.com") || hostMatches(h, "whatsapp.net");
     } catch (_) {
       return false;
     }

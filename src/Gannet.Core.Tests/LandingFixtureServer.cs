@@ -138,6 +138,18 @@ public sealed class LandingFixtureServer : IDisposable
         }
     }
 
+    // Redirect targets are fixed loopback fixture URIs built in the
+    // constructor; the request path only selects between them (exact route
+    // matches below) and is never reflected into Location. Writing the
+    // header directly keeps that data flow explicit instead of calling
+    // HttpListenerResponse.Redirect from a user-selected branch
+    // (CodeQL cs/user-controlled-bypass, alerts #3-#5).
+    private static void WriteRedirect(HttpListenerContext ctx, Uri target)
+    {
+        ctx.Response.StatusCode = 302;
+        ctx.Response.Headers["Location"] = target.ToString();
+    }
+
     private void WriteResponseAsync(HttpListenerContext ctx)
     {
         try
@@ -155,12 +167,22 @@ public sealed class LandingFixtureServer : IDisposable
 
             if (path == "/redirect-to-landing")
             {
-                ctx.Response.Redirect(LandingUrl.ToString());
+                WriteRedirect(ctx, LandingUrl);
                 ctx.Response.Close();
                 return;
             }
-            if (path == "/loop/a") { ctx.Response.Redirect(LoopBUrl.ToString()); ctx.Response.Close(); return; }
-            if (path == "/loop/b") { ctx.Response.Redirect(LoopAUrl.ToString()); ctx.Response.Close(); return; }
+            if (path == "/loop/a")
+            {
+                WriteRedirect(ctx, LoopBUrl);
+                ctx.Response.Close();
+                return;
+            }
+            if (path == "/loop/b")
+            {
+                WriteRedirect(ctx, LoopAUrl);
+                ctx.Response.Close();
+                return;
+            }
 
             if (path is "/fixture.torrent" or "/multi-file.torrent")
             {
@@ -203,7 +225,7 @@ public sealed class LandingFixtureServer : IDisposable
                 "/multi-landing" => MultiCandidatePage(),
                 "/broken-landing" => LandingPage(isoHref: "/releases/missing.iso"),
                 "/js-only" => JsOnlyPage(),
-                "/login" => LoginPage(),
+                "/login" => LoginPageHtml,
                 _ => null
             };
             if (html is not null)
@@ -315,7 +337,10 @@ public sealed class LandingFixtureServer : IDisposable
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Loading…</title></head><body><div id=\"app\"></div>" +
         "<script>window.__download = '/releases/ubuntu-26.04.1-desktop-amd64.iso';</script></body></html>";
 
-    private string LoginPage() =>
+    // Static /login fixture markup as data. There is no login operation
+    // here (no credential check of any kind), and a const keeps it that way
+    // structurally rather than as a conditionally executed method.
+    private const string LoginPageHtml =
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Sign in</title></head><body><form>" +
         "<input type=\"text\" name=\"user\"><input type=\"password\" name=\"pass\"><button>Sign in</button></form></body></html>";
 
