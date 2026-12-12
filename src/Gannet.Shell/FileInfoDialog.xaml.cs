@@ -3824,6 +3824,7 @@ public partial class FileInfoDialog : Window
         if (MetadataText is null || MetadataSpinner is null) return;
         if (_isProbing)
         {
+            if (HeaderCard is not null) HeaderCard.Visibility = Visibility.Visible;
             if (FileTypeBadge is not null) FileTypeBadge.Visibility = Visibility.Visible;
             MetadataText.Text = Strings.GetOr("checking-link", "Checking link...");
             MetadataText.Foreground = (Brush)FindResource("TextSecondaryBrush");
@@ -3835,6 +3836,8 @@ public partial class FileInfoDialog : Window
 
         if (!_metadataChecked)
         {
+            // No file yet: drop the whole header card so the dialog starts at URL.
+            if (HeaderCard is not null) HeaderCard.Visibility = Visibility.Collapsed;
             if (FileTypeBadge is not null) FileTypeBadge.Visibility = Visibility.Collapsed;
             MetadataText.Text = "";
             SetMetadataSpinnerVisible(false);
@@ -3843,6 +3846,7 @@ public partial class FileInfoDialog : Window
             return;
         }
 
+        if (HeaderCard is not null) HeaderCard.Visibility = Visibility.Visible;
         if (FileTypeBadge is not null) FileTypeBadge.Visibility = Visibility.Visible;
         SetMetadataSpinnerVisible(false);
         var parts = new List<string>();

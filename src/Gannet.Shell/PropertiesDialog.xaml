@@ -242,8 +242,9 @@
                 </Button>
             </Grid>
 
-            <!-- Pinned Header -->
-            <StackPanel Grid.Row="1" Margin="16,2,16,0">
+            <!-- Pinned Header (carded to match the main page surfaces) -->
+            <StackPanel Grid.Row="1" Margin="16,6,16,0">
+                <Border Style="{StaticResource GlassSectionCardStyle}" Padding="12,10">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -324,6 +325,7 @@
                                    AutomationProperties.Name="Rename error" />
                     </Grid>
                 </Grid>
+                </Border>
                 <Border Height="1" Background="{DynamicResource ModalDividerBrush}" Margin="0,10,0,0" />
             </StackPanel>
 
@@ -474,6 +476,10 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+
+                    <!-- Detail rows card: same surface as the main page cards. -->
+                    <Border Style="{StaticResource GlassSectionCardStyle}" Padding="12">
+                    <StackPanel>
 
                     <!-- Location Row -->
                     <Grid Margin="0,0,0,10">
@@ -772,6 +778,8 @@
                             </Border>
                         </Grid>
                     </StackPanel>
+                    </StackPanel>
+                    </Border>
 
                     <!-- Technical Details Expander -->
                     <Expander x:Name="TechnicalExpander"
@@ -781,7 +789,9 @@
                         <Expander.Header>
                             <TextBlock Text="{DynamicResource loc.technical-details}" />
                         </Expander.Header>
-                        <StackPanel Margin="0,8,0,0">
+                        <!-- Technical rows use the same card surface as the detail rows. -->
+                        <Border Style="{StaticResource GlassSectionCardStyle}" Padding="12,10" Margin="0,6,0,0">
+                        <StackPanel>
                             <Grid x:Name="TechUrlRow" Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="104" />
@@ -993,6 +1003,7 @@
                                 </Grid>
                             </Grid>
                         </StackPanel>
+                        </Border>
                     </Expander>
 
                 </StackPanel>

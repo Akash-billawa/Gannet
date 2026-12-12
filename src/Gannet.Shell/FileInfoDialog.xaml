@@ -367,7 +367,10 @@
                         AutomationProperties.Name="Cancel all queued downloads" />
             </StackPanel>
 
-            <!-- 1. Compact Header Row: badge + editable borderless filename + metadata line -->
+            <!-- 1. Compact Header Row: badge + editable borderless filename + metadata line.
+                 Carded so the header uses the same surface as the main page cards. -->
+            <Border x:Name="HeaderCard" Style="{StaticResource GlassSectionCardStyle}" Padding="12,10"
+                    Visibility="Collapsed">
             <Grid MinHeight="52">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -487,6 +490,7 @@
                     </Border>
                 </Popup>
             </Grid>
+            </Border>
 
             <TextBlock x:Name="FileNameHintText" Style="{StaticResource DialogHelperTextStyle}"
                        Foreground="{DynamicResource ErrorTextBrush}"
