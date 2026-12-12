@@ -10,12 +10,51 @@
   if (window.__gannetMediaInstalled) return;
   window.__gannetMediaInstalled = true;
 
+  // Boundary-aware host matching: "www.youtube.com" and "youtube.com" match,
+  // but "evilyoutube.com" and "youtube.com.evil.com" do not. Substring checks
+  // on a hostname/URL (CodeQL js/incomplete-url-substring-sanitization) accept
+  // both attack shapes, so every site check below goes through hostMatches().
+  function hostMatches(host, domain) {
+    const h = String(host || "").trim().toLowerCase().replace(/\.$/, "");
+    const d = String(domain || "").trim().toLowerCase();
+    return !!h && !!d && (h === d || h.endsWith("." + d));
+  }
+
+  function hostnameOfUrl(raw) {
+    const value = String(raw || "").trim();
+    if (!value) return "";
+    try {
+      const u = new URL(value);
+      if (u.protocol === "blob:" || u.protocol === "filesystem:") {
+        try { return new URL(u.pathname).hostname.toLowerCase(); } catch (_) { return ""; }
+      }
+      return (u.hostname || "").toLowerCase();
+    } catch (_) { return ""; }
+  }
+
+  function urlHostMatches(raw, domain) {
+    return hostMatches(hostnameOfUrl(raw), domain);
+  }
+
+  // "<name>.<tld>" / "<name>.<sld>.<tld>" hosts such as google.com,
+  // google.co.uk, www.google.de, yandex.ru - with an optional single
+  // subdomain label in front (www., m., mail., ...).
+  function hostMatchesAnyTld(host, name) {
+    const h = String(host || "").trim().toLowerCase().replace(/\.+$/g, "");
+    if (!h) return false;
+    const labels = h.split(".");
+    const at = labels.indexOf(String(name || "").toLowerCase());
+    if (at < 0 || at > 1) return false;
+    const rest = labels.slice(at + 1);
+    return rest.length >= 1 && rest.length <= 2 && rest.every((l) => /^[a-z]{2,3}$/.test(l));
+  }
+
   const isWhatsAppPage = (() => {
     try {
       const loc = typeof location !== "undefined" ? location : (typeof window !== "undefined" ? window.location : null);
       if (!loc) return false;
       const h = loc.hostname || (loc.href ? new URL(loc.href).hostname : "") || "";
-      return h.includes("whatsapp.com") || h.includes("whatsapp.net");
+      return hostMatches(h, "whatsapp.com") || hostMatches(h, "whatsapp.net");
     } catch (_) {
       return false;
     }
@@ -226,8 +265,8 @@
       const host = location.hostname.toLowerCase();
 
       // YouTube / YouTube Shorts / YouTube Music
-      if (host.endsWith("youtube.com") || host === "youtu.be") {
-        if (host.includes("music.youtube.com")) {
+      if (hostMatches(host, "youtube.com") || host === "youtu.be") {
+        if (hostMatches(host, "music.youtube.com")) {
           const song = document.querySelector("ytmusic-player-bar .title")?.innerText?.trim();
           const artist = document.querySelector("ytmusic-player-bar .byline")?.innerText?.trim();
           if (song && artist) return cleanTitle(`${artist} - ${song}`);
@@ -237,7 +276,7 @@
       }
 
       // Netflix: extract both show and episode info or title page metadata
-      if (host.includes("netflix.com")) {
+      if (hostMatches(host, "netflix.com")) {
         const titleContainer = document.querySelector(".video-title, [data-uia='video-title']");
         if (titleContainer) {
           const show = titleContainer.querySelector("h4")?.innerText?.trim();
@@ -253,7 +292,7 @@
       }
 
       // Twitter / X: extract tweet text and author
-      if (host.endsWith("twitter.com") || host.endsWith("x.com")) {
+      if (hostMatches(host, "twitter.com") || hostMatches(host, "x.com")) {
         let article = videoEl ? videoEl.closest("article") : null;
         if (!article) {
           const videos = Array.from(document.querySelectorAll("article video"));
@@ -278,7 +317,7 @@
       }
 
       // Twitch: channel name + stream title
-      if (host.includes("twitch.tv")) {
+      if (hostMatches(host, "twitch.tv")) {
         const streamTitle = document.querySelector("[data-a-target='stream-title'], h2[data-a-target='stream-title']")?.innerText?.trim();
         const channelName = document.querySelector("h1[data-a-target='channel-header-title'], a[data-a-target='user-channel-link']")?.innerText?.trim();
         if (channelName && streamTitle) return cleanTitle(`${channelName} - ${streamTitle}`);
@@ -287,7 +326,7 @@
       }
 
       // Reddit: extract post title
-      if (host.endsWith("reddit.com")) {
+      if (hostMatches(host, "reddit.com")) {
         const post = videoEl ? (videoEl.closest("shreddit-post") || videoEl.closest('[data-testid="post-container"]')) : null;
         if (post) {
           const postTitle = post.getAttribute("post-title") || post.querySelector("h1, h2, [slot='title']")?.innerText;
@@ -296,25 +335,25 @@
       }
 
       // TikTok: extract caption
-      if (host.endsWith("tiktok.com")) {
+      if (hostMatches(host, "tiktok.com")) {
         const desc = document.querySelector('[data-e2e="browse-video-desc"], [data-e2e="video-desc"]');
         if (desc && desc.innerText.trim()) return cleanTitle(desc.innerText.trim());
       }
 
       // Instagram / Threads: extract caption
-      if (host.includes("instagram.com") || host.includes("threads.net")) {
+      if (hostMatches(host, "instagram.com") || hostMatches(host, "threads.net")) {
         const caption = document.querySelector("article h1, h1")?.innerText?.trim();
         if (caption && caption.length > 3) return cleanTitle(caption);
       }
 
       // Bilibili
-      if (host.includes("bilibili.com")) {
+      if (hostMatches(host, "bilibili.com")) {
         const bTitle = document.querySelector("h1.video-title, h1.bpx-player-video-info-title, [data-title]")?.innerText?.trim();
         if (bTitle) return cleanTitle(bTitle);
       }
 
       // Vimeo
-      if (host.includes("vimeo.com")) {
+      if (hostMatches(host, "vimeo.com")) {
         const vTitle = document.querySelector(".vp-title-header h1, h1.vp-video-header-title, h1")?.innerText?.trim();
         if (vTitle) return cleanTitle(vTitle);
       }
@@ -367,25 +406,25 @@
     try {
       const host = location.hostname.toLowerCase();
       const path = location.pathname.toLowerCase();
-      if (host.endsWith("youtube.com") || host === "youtu.be") {
+      if (hostMatches(host, "youtube.com") || host === "youtu.be") {
         return path.startsWith("/watch") || path.startsWith("/shorts") || path.startsWith("/live");
       }
-      if (host.includes("hotstar.com") || host.includes("netflix.com") || host.includes("twitch.tv")) {
+      if (hostMatches(host, "hotstar.com") || hostMatches(host, "netflix.com") || hostMatches(host, "twitch.tv")) {
         return true;
       }
-      if (host.endsWith("twitter.com") || host.endsWith("x.com")) {
+      if (hostMatches(host, "twitter.com") || hostMatches(host, "x.com")) {
         return path.includes("/status/");
       }
-      if (host.endsWith("reddit.com") || host === "v.redd.it") {
+      if (hostMatches(host, "reddit.com") || host === "v.redd.it") {
         return path.includes("/comments/");
       }
-      if (host.endsWith("tiktok.com")) {
+      if (hostMatches(host, "tiktok.com")) {
         return path.includes("/video/");
       }
-      if (host.endsWith("vimeo.com")) {
+      if (hostMatches(host, "vimeo.com")) {
         return /\/[0-9]+/.test(path);
       }
-      if (host.endsWith("dailymotion.com")) {
+      if (hostMatches(host, "dailymotion.com")) {
         return path.includes("/video/");
       }
     } catch (_) {}
@@ -396,12 +435,12 @@
     try {
       const host = location.hostname.toLowerCase();
       const path = location.pathname.toLowerCase();
-      if (host.includes("bing.com")) return true;
-      if (host.includes("google.") && (path.startsWith("/search") || path === "/" || path.startsWith("/webhp"))) return true;
-      if (host.includes("yahoo.com") && path.includes("search")) return true;
-      if (host.includes("duckduckgo.com")) return true;
-      if (host.includes("baidu.com") && path.includes("s")) return true;
-      if (host.includes("yandex.") && path.includes("search")) return true;
+      if (hostMatches(host, "bing.com")) return true;
+      if (hostMatchesAnyTld(host, "google") && (path.startsWith("/search") || path === "/" || path.startsWith("/webhp"))) return true;
+      if (hostMatchesAnyTld(host, "yahoo") && path.includes("search")) return true;
+      if (hostMatches(host, "duckduckgo.com")) return true;
+      if (hostMatches(host, "baidu.com") && path.includes("s")) return true;
+      if (hostMatchesAnyTld(host, "yandex") && path.includes("search")) return true;
     } catch (_) {}
     return false;
   }
@@ -572,7 +611,7 @@
 
   function getYoutubeInfo(url) {
     try {
-      if (!url.includes("videoplayback") && !url.includes("googlevideo.com")) return null;
+      if (!url.includes("videoplayback") && !urlHostMatches(url, "googlevideo.com")) return null;
       const itagMatch = url.match(/[?&/]itag[=/](\d+)/);
       const itag = itagMatch ? itagMatch[1] : "";
       if (itag && YOUTUBE_ITAGS[itag]) {
@@ -622,7 +661,7 @@
 
   function getYouTubeFormats() {
     try {
-      const isYt = location.hostname.endsWith("youtube.com") || location.hostname === "youtu.be";
+      const isYt = hostMatches(location.hostname, "youtube.com") || location.hostname === "youtu.be";
       if (!isYt) return null;
       const isWatch = location.pathname.startsWith("/watch") || location.pathname.startsWith("/shorts") || location.pathname.startsWith("/live") || document.querySelector("video");
       if (!isWatch) return null;
@@ -963,8 +1002,8 @@
     if (/\/(embed|watch|v|shorts)\//i.test(url) || url.includes("/watch?")) return null;
     try {
       const parsed = new URL(url);
-      if (parsed.hostname.endsWith("youtube.com") || parsed.hostname === "youtu.be") {
-        if (!parsed.hostname.includes("googlevideo.com") && !parsed.pathname.includes("videoplayback")) {
+      if (hostMatches(parsed.hostname, "youtube.com") || parsed.hostname === "youtu.be") {
+        if (!hostMatches(parsed.hostname, "googlevideo.com") && !parsed.pathname.includes("videoplayback")) {
           return null;
         }
       }
@@ -973,7 +1012,7 @@
     if (SKIP_EXT.has(ext)) return null;
     const kind = kindOf(url, hint);
     if (!kind) return null;
-    if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !SUB_EXT.has(ext) && !DOC_EXT.has(ext) && !ARCHIVE_EXT.has(ext) && !PROGRAM_EXT.has(ext) && !url.includes("videoplayback") && !url.includes("cdninstagram.com") && !url.includes("fbcdn.net") && !isTelegramSwUrl(url)) {
+    if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !SUB_EXT.has(ext) && !DOC_EXT.has(ext) && !ARCHIVE_EXT.has(ext) && !PROGRAM_EXT.has(ext) && !url.includes("videoplayback") && !urlHostMatches(url, "cdninstagram.com") && !urlHostMatches(url, "fbcdn.net") && !isTelegramSwUrl(url)) {
       return null;
     }
     return { url, kind, name: cleanTitle(document.title) + (ext ? "." + ext : (kind === "music" ? ".mp3" : ".mp4")) };
@@ -1200,7 +1239,7 @@
     const longestDash = longestDashManifestUrl();
 
     // YouTube rich formats handler: directly parse available video/audio streams with resolutions and sizes
-    if (location.hostname.endsWith("youtube.com") || location.hostname === "youtu.be") {
+    if (hostMatches(location.hostname, "youtube.com") || location.hostname === "youtu.be") {
       const ytFormats = getYouTubeFormats();
       if (ytFormats && ytFormats.length) {
         ytFormats.forEach((item, index) => {
@@ -1241,7 +1280,7 @@
       }
       const hint = el.tagName === "AUDIO" ? "audio" : "video";
       const src = el.currentSrc || el.getAttribute("src");
-      const isWhatsApp = location.hostname.includes("whatsapp.com") || location.hostname.includes("whatsapp.net");
+      const isWhatsApp = hostMatches(location.hostname, "whatsapp.com") || hostMatches(location.hostname, "whatsapp.net");
       if (src && isWhatsApp && src.startsWith("blob:")) {
         const directKey = "whatsapp-blob:" + src;
         if (!found.has(directKey)) {
@@ -1407,13 +1446,13 @@
       if (!found.has(pKey)) {
         const title = getMediaTitle(document.querySelector("video"));
         let targetUrl = location.href;
-        if (location.hostname.toLowerCase().includes("netflix.com")) {
+        if (hostMatches(location.hostname, "netflix.com")) {
           const match = location.pathname.match(/\/(?:watch|title)\/(\d+)/);
           if (match) {
             targetUrl = `https://www.netflix.com/title/${match[1]}`;
           }
         }
-        const isDrm = location.hostname.toLowerCase().includes("netflix.com");
+        const isDrm = hostMatches(location.hostname, "netflix.com");
         found.set(pKey, {
           url: targetUrl,
           stream: isDrm ? "drm" : "ytdl",
@@ -2637,7 +2676,7 @@
       return;
     }
 
-    const isWhatsApp = location.hostname.includes("whatsapp.com") || location.hostname.includes("whatsapp.net");
+    const isWhatsApp = hostMatches(location.hostname, "whatsapp.com") || hostMatches(location.hostname, "whatsapp.net");
     const blobItems = [];
     const tgSwItems = [];
     const directItems = [];
@@ -3377,7 +3416,7 @@
   function overlayTitle(activeVideo) {
     try {
       const hostName = location.hostname.toLowerCase();
-      if ((hostName.endsWith("youtube.com") || hostName === "youtu.be") && cachedYtData && cachedYtData.title) {
+      if ((hostMatches(hostName, "youtube.com") || hostName === "youtu.be") && cachedYtData && cachedYtData.title) {
         const title = String(cachedYtData.title).trim();
         if (title && title !== "video") return title;
       }
