@@ -1652,5 +1652,13 @@
   "delete-partial-file": "Удалить частичный файл",
   "remove-and-keep-files": "Удалить и сохранить файлы",
   "remove-and-delete-files": "Удалить и стереть файлы",
-  "restart-download": "Начать заново"
+  "restart-download": "Начать заново",
+  "silence-popups-when-busy": "Не показывать всплывающие окна во время полноэкранных приложений и режима Не беспокоить",
+  "downloads-finished-count": "Завершено загрузок: {0}",
+  "downloads-failed-count": "Ошибок загрузок: {0}",
+  "clipboard-link-waiting": "Ссылка из буфера обмена ждёт проверки.",
+  "clipboard-links-waiting-count": "Ссылок из буфера обмена ждут проверки: {0}.",
+  "tip-of-the-day-waiting": "Совет дня ждёт.",
+  "show-in-gannet": "Показать в Gannet",
+  "notifications-waiting-count": "Ожидающих уведомлений: {0}"
 }

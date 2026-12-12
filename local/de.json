@@ -1652,5 +1652,13 @@
   "delete-partial-file": "Teildatei löschen",
   "remove-and-keep-files": "Entfernen und Dateien behalten",
   "remove-and-delete-files": "Entfernen und Dateien löschen",
-  "restart-download": "Download neu starten"
+  "restart-download": "Download neu starten",
+  "silence-popups-when-busy": "Keine Popups während Vollbild-Apps und Nicht-stören anzeigen",
+  "downloads-finished-count": "{0} Downloads fertig",
+  "downloads-failed-count": "{0} Downloads fehlgeschlagen",
+  "clipboard-link-waiting": "Ein Link aus der Zwischenablage wartet auf Prüfung.",
+  "clipboard-links-waiting-count": "{0} Links aus der Zwischenablage warten auf Prüfung.",
+  "tip-of-the-day-waiting": "Der Tipp des Tages wartet.",
+  "show-in-gannet": "In Gannet anzeigen",
+  "notifications-waiting-count": "{0} wartende Benachrichtigung(en)"
 }

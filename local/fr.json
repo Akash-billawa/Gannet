@@ -1652,5 +1652,13 @@
   "delete-partial-file": "Supprimer le fichier partiel",
   "remove-and-keep-files": "Supprimer et conserver les fichiers",
   "remove-and-delete-files": "Supprimer et effacer les fichiers",
-  "restart-download": "Redémarrer le téléchargement"
+  "restart-download": "Redémarrer le téléchargement",
+  "silence-popups-when-busy": "Ne pas afficher de fenêtres contextuelles pendant les applications plein écran et le mode Ne pas déranger",
+  "downloads-finished-count": "{0} téléchargements terminés",
+  "downloads-failed-count": "{0} téléchargements échoués",
+  "clipboard-link-waiting": "Un lien du presse-papiers attend votre validation.",
+  "clipboard-links-waiting-count": "{0} liens du presse-papiers attendent votre validation.",
+  "tip-of-the-day-waiting": "L'astuce du jour vous attend.",
+  "show-in-gannet": "Afficher dans Gannet",
+  "notifications-waiting-count": "{0} notification(s) en attente"
 }

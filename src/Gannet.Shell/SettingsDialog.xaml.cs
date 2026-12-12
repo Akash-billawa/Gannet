@@ -159,6 +159,8 @@ public partial class SettingsDialog : Window
 
     public bool ConfirmDeleteFiles => ConfirmDeleteCheck.IsChecked == true;
 
+    public bool SilencePopupsWhenBusy => SilencePopupsWhenBusyCheck.IsChecked == true;
+
     public bool ConfirmBeforeCancelling => ConfirmBeforeCancellingCheck.IsChecked == true;
 
     public bool StartImmediatelyWhileInfo => EagerCheck.IsChecked == true;
@@ -512,6 +514,7 @@ public partial class SettingsDialog : Window
         SelectTag(CompletedActionCombo, settings.CompletedFileAction);
 
         ConfirmDeleteCheck.IsChecked = settings.ConfirmDeleteFiles;
+        SilencePopupsWhenBusyCheck.IsChecked = settings.SilencePopupsWhenBusy;
         ConfirmBeforeCancellingCheck.IsChecked = settings.ConfirmBeforeCancelling;
         EagerCheck.IsChecked = settings.StartImmediatelyWhileInfo;
         ShowStartCheck.IsChecked = settings.ShowStartDialog;
@@ -2468,6 +2471,7 @@ public partial class SettingsDialog : Window
             TempDirBox.Text = defaults.TempDirectory ?? "";
             if (ShowCompleteCheck is not null) ShowCompleteCheck.IsChecked = defaults.ShowDownloadCompleteDialog;
             if (ConfirmDeleteCheck is not null) ConfirmDeleteCheck.IsChecked = defaults.ConfirmDeleteFiles;
+            if (SilencePopupsWhenBusyCheck is not null) SilencePopupsWhenBusyCheck.IsChecked = defaults.SilencePopupsWhenBusy;
             if (ConfirmBeforeCancellingCheck is not null) ConfirmBeforeCancellingCheck.IsChecked = defaults.ConfirmBeforeCancelling;
             SelectTag(ProgressViewCombo, "minimized");
         }

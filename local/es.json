@@ -1652,5 +1652,13 @@
   "delete-partial-file": "Eliminar archivo parcial",
   "remove-and-keep-files": "Quitar y conservar archivos",
   "remove-and-delete-files": "Quitar y eliminar archivos",
-  "restart-download": "Reiniciar descarga"
+  "restart-download": "Reiniciar descarga",
+  "silence-popups-when-busy": "No mostrar ventanas emergentes durante aplicaciones a pantalla completa y No molestar",
+  "downloads-finished-count": "{0} descargas terminadas",
+  "downloads-failed-count": "{0} descargas con error",
+  "clipboard-link-waiting": "Un enlace del portapapeles está esperando revisión.",
+  "clipboard-links-waiting-count": "{0} enlaces del portapapeles están esperando revisión.",
+  "tip-of-the-day-waiting": "El consejo del día está esperando.",
+  "show-in-gannet": "Mostrar en Gannet",
+  "notifications-waiting-count": "{0} notificación(es) en espera"
 }
