@@ -70,6 +70,7 @@ public class UxScreensAndA11yTests
         public UpdateDownloadResult? DownloadResult = null;
         public UpdateVerificationResult VerifyResult = new(true, true, true, PublisherSignatureStatus.None);
         public Func<CancellationToken, UpdateDownloadResult>? OnDownloadDetailed = null;
+        public Func<CancellationToken, Task<UpdateDownloadResult>>? OnDownloadAsync = null;
         public bool ThrowCanceledOnDownload;
         public int CheckCount { get; private set; }
         public int DownloadCount { get; private set; }
@@ -132,6 +133,8 @@ public class UxScreensAndA11yTests
         {
             DownloadCount++;
             ResumeUsed = resume;
+            if (OnDownloadAsync is not null)
+                return OnDownloadAsync(ct);
             if (ThrowCanceledOnDownload)
                 throw new OperationCanceledException(ct);
             if (OnDownloadDetailed is not null)
@@ -938,5 +941,125 @@ public class UxScreensAndA11yTests
             Assert.Null(result);
             return Task.CompletedTask;
         });
+    }
+
+    [Fact]
+    public async Task CheckNowWhileDownloading_DoesNotResetPage()
+    {
+        var root = NewRoot();
+        var clock = new TestClock();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var manifest = Manifest(clock);
+            var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey }, clock);
+            var verified = await verifier.VerifyAsync(Sign(manifest), "1.0.0");
+            var updates = new FakeUpdates(store) { CheckResult = verified };
+
+            RunStaPumped(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+                await dialog.CheckNowAsync();
+                Assert.False(dialog.InstallVisible);
+
+                var gate = new TaskCompletionSource<UpdateDownloadResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                updates.OnDownloadAsync = _ => gate.Task;
+                var downloading = dialog.DownloadAsync();
+                Assert.True(dialog.IsDownloading);
+                Assert.False(dialog.CheckNowButton.IsEnabled);
+
+                await dialog.CheckNowAsync();
+                Assert.True(dialog.IsDownloading);
+                Assert.Equal(Visibility.Visible, dialog.DownloadPanel.Visibility);
+
+                gate.SetResult(new UpdateDownloadResult(
+                    true,
+                    Path.Combine(root, "update-staged.exe"),
+                    null,
+                    null,
+                    new UpdateVerificationResult(true, true, true, PublisherSignatureStatus.None),
+                    "https://updates.gannet.app/setup.exe",
+                    false,
+                    false));
+                await downloading;
+                Assert.True(dialog.InstallVisible);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task CheckNowAfterStagedReady_KeepsReadyState()
+    {
+        var root = NewRoot();
+        var clock = new TestClock();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var manifest = Manifest(clock);
+            var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey }, clock);
+            var verified = await verifier.VerifyAsync(Sign(manifest), "1.0.0");
+            var updates = new FakeUpdates(store) { CheckResult = verified };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+                await dialog.CheckNowAsync();
+                await dialog.DownloadAsync();
+                Assert.True(dialog.InstallVisible);
+                Assert.Equal(1, updates.DownloadCount);
+
+                await dialog.CheckNowAsync();
+                Assert.True(dialog.InstallVisible);
+                Assert.Equal(Visibility.Visible, dialog.ReadyPanel.Visibility);
+                Assert.Equal(Visibility.Collapsed, dialog.AvailablePanel.Visibility);
+                Assert.Equal(Visibility.Collapsed, dialog.ReleaseNotesPanel.Visibility);
+                Assert.Equal(1, updates.DownloadCount);
+
+                updates.CheckResult = new UpdateCheckResult(UpdateCheckOutcome.UpToDate, null, null, null);
+                await dialog.CheckNowAsync();
+                Assert.True(dialog.InstallVisible);
+                Assert.Equal(Visibility.Visible, dialog.ReadyPanel.Visibility);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task CheckNowWithNewerVersion_SupersedesStaged()
+    {
+        var root = NewRoot();
+        var clock = new TestClock();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var manifest = Manifest(clock);
+            var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey }, clock);
+            var verified = await verifier.VerifyAsync(Sign(manifest), "1.0.0");
+            var updates = new FakeUpdates(store) { CheckResult = verified };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+                await dialog.CheckNowAsync();
+                await dialog.DownloadAsync();
+                Assert.True(dialog.InstallVisible);
+
+                var newer = manifest with { Version = "9.9.9" };
+                updates.CheckResult = new UpdateCheckResult(UpdateCheckOutcome.UpdateAvailable, newer, null, null);
+                await dialog.CheckNowAsync();
+
+                Assert.False(dialog.InstallVisible);
+                Assert.Equal(Visibility.Visible, dialog.AvailablePanel.Visibility);
+                Assert.True(dialog.CanDownload);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
     }
 }
