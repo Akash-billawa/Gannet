@@ -187,16 +187,16 @@
 
   function decodeHtmlEntities(str) {
     if (!str || typeof str !== "string" || !str.includes("&")) return str || "";
-    return str
-      .replace(/&amp;/g, "&")
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/&apos;/g, "'")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
-      .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    const named = { "&amp;": "&", "&quot;": '"', "&apos;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " " };
+    // Single pass: replacement text is never rescanned, so "&amp;lt;" decodes
+    // to "&lt;" (not "<") and "&#38;#60;" to "&#60;". Decoding &amp; first in a
+    // replace chain unescaped twice (CodeQL js/double-escaping).
+    return str.replace(/&amp;|&quot;|&apos;|&lt;|&gt;|&nbsp;|&#(\d+);|&#x([0-9a-f]+);/gi, (match, dec, hex) => {
+      if (dec !== undefined) return String.fromCharCode(parseInt(dec, 10));
+      if (hex !== undefined) return String.fromCharCode(parseInt(hex, 16));
+      const key = match.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : match;
+    });
   }
 
   function cleanTitle(raw) {
