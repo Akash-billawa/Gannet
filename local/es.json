@@ -1631,6 +1631,8 @@
   "upd-log-check-skipped-downloading": "Comprobación omitida: hay una descarga de actualización en curso.",
   "upd-log-check-kept-ready": "Comprobación completa: la actualización descargada sigue lista para instalar.",
   "upd-log-check-superseded": "Una actualización más reciente reemplazó a la descargada.",
+  "upd-log-staged-found-on-disk": "Se encontró la actualización ya descargada en el disco; está lista para instalar.",
+  "upd-log-staged-invalid": "Hay un archivo de actualización descargado, pero no se verificó; descárgalo de nuevo.",
   "upd-log-resuming-download": "Reanudando descarga de la versión {0} desde archivo parcial...",
   "upd-log-starting-download": "Iniciando descarga de la versión {0}...",
   "upd-log-download-paused": "Descarga cancelada; datos parciales conservados para reanudar.",

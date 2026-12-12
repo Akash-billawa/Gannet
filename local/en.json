@@ -1631,6 +1631,8 @@
   "upd-log-check-skipped-downloading": "Check skipped: an update download is in progress.",
   "upd-log-check-kept-ready": "Check complete: the downloaded update is still ready to install.",
   "upd-log-check-superseded": "A newer update superseded the downloaded one.",
+  "upd-log-staged-found-on-disk": "Found the already-downloaded update on disk; it is ready to install.",
+  "upd-log-staged-invalid": "A downloaded update file is present but did not verify; download it again.",
   "upd-log-resuming-download": "Resuming download for version {0} from partial file...",
   "upd-log-starting-download": "Starting download for version {0}...",
   "upd-log-download-paused": "Download cancelled; partial data kept for resume.",

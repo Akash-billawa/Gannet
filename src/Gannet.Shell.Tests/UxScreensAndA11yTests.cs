@@ -1062,4 +1062,75 @@ public class UxScreensAndA11yTests
         }
         finally { try { Directory.Delete(root, true); } catch { } }
     }
+
+    [Fact]
+    public async Task CheckNowWithStagedFileOnDisk_ShowsReadyWithoutRedownload()
+    {
+        var root = NewRoot();
+        var clock = new TestClock();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var manifest = Manifest(clock);
+            var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey }, clock);
+            var verified = await verifier.VerifyAsync(Sign(manifest), "1.0.0");
+            var updates = new FakeUpdates(store) { CheckResult = verified };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+                await dialog.CheckNowAsync();
+                Assert.False(dialog.InstallVisible);
+
+                var staging = Path.Combine(root, "update-staging");
+                Directory.CreateDirectory(staging);
+                File.WriteAllBytes(Path.Combine(staging, "update-" + manifest.Version + ".exe"), new byte[] { 1, 2, 3 });
+
+                await dialog.CheckNowAsync();
+                Assert.True(dialog.InstallVisible);
+                Assert.Equal(Visibility.Visible, dialog.ReadyPanel.Visibility);
+                Assert.Equal(Visibility.Collapsed, dialog.AvailablePanel.Visibility);
+                Assert.Equal(0, updates.DownloadCount);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task CheckNowWithCorruptStagedFileOnDisk_StaysAvailable()
+    {
+        var root = NewRoot();
+        var clock = new TestClock();
+        try
+        {
+            var store = new AtomicJsonStore(new PersistenceOptions { DataRootPath = root });
+            var manifest = Manifest(clock);
+            var verifier = new UpdateVerifier(new Dictionary<string, byte[]> { [KeyId] = PublicKey }, clock);
+            var verified = await verifier.VerifyAsync(Sign(manifest), "1.0.0");
+            var updates = new FakeUpdates(store)
+            {
+                CheckResult = verified,
+                VerifyResult = new UpdateVerificationResult(false, false, false, PublisherSignatureStatus.None)
+            };
+
+            RunSta(async () =>
+            {
+                var dialog = new UpdateDialog(updates, store, new LocalizationService(),
+                    new SemanticVersion(1, 0, 0), new Uri("https://updates.gannet.app/manifest.json"), root);
+
+                var staging = Path.Combine(root, "update-staging");
+                Directory.CreateDirectory(staging);
+                File.WriteAllBytes(Path.Combine(staging, "update-" + manifest.Version + ".exe"), new byte[] { 1, 2, 3 });
+
+                await dialog.CheckNowAsync();
+                Assert.False(dialog.InstallVisible);
+                Assert.Equal(Visibility.Visible, dialog.AvailablePanel.Visibility);
+                Assert.True(dialog.CanDownload);
+                dialog.Close();
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
 }

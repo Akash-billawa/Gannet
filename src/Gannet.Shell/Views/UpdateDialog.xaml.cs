@@ -210,6 +210,33 @@ public sealed partial class UpdateDialog : Window
                     break;
             }
 
+            if (!wasReady && result.Outcome == UpdateCheckOutcome.UpdateAvailable && _manifest is not null)
+            {
+                var candidate = Path.Combine(_stagingRoot, "update-" + _manifest.Version + ".exe");
+                if (File.Exists(candidate))
+                {
+                    try
+                    {
+                        var diskVerify = await _updates.VerifyStagedInstallerAsync(
+                            _manifest, candidate, _stagingRoot, requirePublisherSignature: false, ct).ConfigureAwait(true);
+                        if (diskVerify.SizeOk && diskVerify.Sha256Ok)
+                        {
+                            stagedPath = candidate;
+                            stagedManifest = _manifest;
+                            stagedResult = new UpdateDownloadResult(true, candidate, null, null,
+                                diskVerify, _manifest.InstallerUrl, false, false);
+                            wasReady = true;
+                            Log(Strings.GetOr("upd-log-staged-found-on-disk", "Found the already-downloaded update on disk; it is ready to install."));
+                        }
+                        else
+                        {
+                            Log(Strings.GetOr("upd-log-staged-invalid", "A downloaded update file is present but did not verify; download it again."));
+                        }
+                    }
+                    catch { /* fall through to the normal Available UI */ }
+                }
+            }
+
             var superseded = wasReady
                 && result.Outcome == UpdateCheckOutcome.UpdateAvailable
                 && _manifest is not null
@@ -245,6 +272,7 @@ public sealed partial class UpdateDialog : Window
         }
         catch (Exception ex)
         {
+            if (wasReady && stagedResult?.Verification is not null) ShowVerification(stagedResult.Verification);
             var presentation = Services.ShellErrorPresenter.Present(exception: ex, localization: _localization);
             SetStatus(presentation.Message);
             TryAgainButton.Visibility = Visibility.Visible;
