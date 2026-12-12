@@ -1631,6 +1631,8 @@
   "upd-log-check-skipped-downloading": "Vérification ignorée : un téléchargement de mise à jour est en cours.",
   "upd-log-check-kept-ready": "Vérification terminée : la mise à jour téléchargée est toujours prête à être installée.",
   "upd-log-check-superseded": "Une mise à jour plus récente a remplacé celle téléchargée.",
+  "upd-log-staged-found-on-disk": "La mise à jour déjà téléchargée a été retrouvée sur le disque ; elle est prête à être installée.",
+  "upd-log-staged-invalid": "Un fichier de mise à jour téléchargé est présent mais n'a pas été vérifié ; téléchargez-le à nouveau.",
   "upd-log-resuming-download": "Reprise du téléchargement de la version {0} depuis le fichier partiel...",
   "upd-log-starting-download": "Démarrage du téléchargement de la version {0}...",
   "upd-log-download-paused": "Téléchargement annulé ; données partielles conservées pour reprise.",

@@ -1631,6 +1631,8 @@
   "upd-log-check-skipped-downloading": "Prüfung übersprungen: Ein Update-Download ist in Bearbeitung.",
   "upd-log-check-kept-ready": "Prüfung abgeschlossen: Das heruntergeladene Update ist weiterhin bereit zur Installation.",
   "upd-log-check-superseded": "Ein neueres Update hat das heruntergeladene ersetzt.",
+  "upd-log-staged-found-on-disk": "Das bereits heruntergeladene Update wurde auf der Platte gefunden; es ist bereit zur Installation.",
+  "upd-log-staged-invalid": "Eine heruntergeladene Update-Datei ist vorhanden, wurde aber nicht verifiziert; laden Sie sie erneut herunter.",
   "upd-log-resuming-download": "Download für Version {0} wird aus Teildatei fortgesetzt...",
   "upd-log-starting-download": "Download für Version {0} wird gestartet...",
   "upd-log-download-paused": "Download abgebrochen; Teildaten zum Fortsetzen behalten.",
