@@ -225,7 +225,7 @@ public sealed class LandingFixtureServer : IDisposable
                 "/multi-landing" => MultiCandidatePage(),
                 "/broken-landing" => LandingPage(isoHref: "/releases/missing.iso"),
                 "/js-only" => JsOnlyPage(),
-                "/login" => LoginPage(),
+                "/login" => LoginPageHtml,
                 _ => null
             };
             if (html is not null)
@@ -337,7 +337,10 @@ public sealed class LandingFixtureServer : IDisposable
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Loading…</title></head><body><div id=\"app\"></div>" +
         "<script>window.__download = '/releases/ubuntu-26.04.1-desktop-amd64.iso';</script></body></html>";
 
-    private string LoginPage() =>
+    // Static /login fixture markup as data. There is no login operation
+    // here (no credential check of any kind), and a const keeps it that way
+    // structurally rather than as a conditionally executed method.
+    private const string LoginPageHtml =
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Sign in</title></head><body><form>" +
         "<input type=\"text\" name=\"user\"><input type=\"password\" name=\"pass\"><button>Sign in</button></form></body></html>";
 
