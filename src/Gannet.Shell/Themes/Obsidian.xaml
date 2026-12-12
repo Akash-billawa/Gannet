@@ -2594,6 +2594,7 @@
         <Setter Property="SelectionOpacity" Value="0.3" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
         <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="shell:ScrollWheelBehavior.IsEnabled" Value="True" />
     </Style>
 
     <Style TargetType="{x:Type ScrollViewer}">

@@ -32,11 +32,14 @@ public static class TorrentToolCatalog
     public const string FindAndFix = "Find & fix";
     public const string Configuration = "Configuration";
     public const string Utilities = "Utilities";
+    // Verification-only surfaces live at the end so they never sit between a
+    // user and the panels they open every day.
+    public const string Diagnostics = "Diagnostics";
 
     /// <summary>Section order on the page. Cards keep this order inside a group.</summary>
     public static readonly IReadOnlyList<string> GroupOrder = new[]
     {
-        Diagnose, SeedingAndPeers, Automation, FindAndFix, Configuration, Utilities
+        Diagnose, SeedingAndPeers, Automation, FindAndFix, Configuration, Utilities, Diagnostics
     };
 
     public static readonly IReadOnlyList<TorrentTool> Tools = new[]
@@ -69,14 +72,15 @@ public static class TorrentToolCatalog
         // Everything else the Advanced Panels submenu used to hold. These are
         // shared tools, so the page can list them and the submenu can be retired
         // in Torrent mode without stranding anything.
-        new TorrentTool("variant-picker", Utilities, "Stream Variant Picker", "Choose the video or audio variant before a stream download starts.", null, "menu.tools.variant-picker"),
+        new TorrentTool("variant-picker", Utilities, "Stream Variant Picker", "Choose the video or audio variant before a stream download starts.", null, "menu.stream-variant-picker"),
         new TorrentTool("audio-extraction", Utilities, "Audio Extraction", "Pull the audio track from a media URL instead of the whole file.", null, "menu.tools.audio-extraction"),
-        new TorrentTool("dvr", Utilities, "DVR Snapshot Recorder", "Record a one-shot HLS snapshot of a live stream.", null, "menu.tools.dvr"),
-        new TorrentTool("site-grabber", Utilities, "Site Grabber", "Mirror a site or FTP directory with include and exclude rules.", null, "menu.tools.site-grabber"),
-        new TorrentTool("toolbar-responsive", Utilities, "Responsive Toolbar", "Preview how the toolbar behaves at narrow widths.", null, "menu.tools.toolbar-responsive"),
+        new TorrentTool("dvr", Utilities, "DVR Snapshot Recorder", "Record a one-shot HLS snapshot of a live stream.", null, "menu.dvr"),
+        new TorrentTool("site-grabber", Utilities, "Site Grabber", "Mirror a site or FTP directory with include and exclude rules.", null, "menu.site-grabber"),
         new TorrentTool("speed-graph", Utilities, "Speed Graph", "Plot live download and upload throughput.", null, "menu.tools.speed-graph"),
         new TorrentTool("toast-preferences", Utilities, "Toast Preferences", "Choose which completion events raise an in-app toast.", null, "menu.tools.toast-preferences"),
-        new TorrentTool("soak", Utilities, "Final Soak", "Run the bounded end-to-end soak check.", null, "menu.tools.soak")
+
+        new TorrentTool("toolbar-responsive", Diagnostics, "Responsive Toolbar", "Preview how the toolbar behaves at narrow widths.", null, "menu.tools.toolbar-responsive"),
+        new TorrentTool("soak", Diagnostics, "Final Soak", "Run the bounded end-to-end soak check.", null, "menu.tools.soak")
     };
 
     /// <summary>Cards for one section, in catalog order.</summary>

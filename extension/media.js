@@ -1894,10 +1894,24 @@
     return result;
   }
 
+  function setHostStyle(el, cssText) {
+    try {
+      if (el.style) {
+        el.style.cssText = cssText;
+      } else {
+        el.setAttribute("style", cssText);
+      }
+    } catch (_) {}
+  }
+
   const host = document.createElement("div");
   host.setAttribute("data-gannet-panel", "1");
-  host.style.cssText = "all: initial; display: block; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none; transform: translate3d(0px, 0px, 0); will-change: transform;";
-  const shadow = host.attachShadow({ mode: "open" });
+  setHostStyle(host, "all: initial; display: block; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none; transform: translate3d(0px, 0px, 0); will-change: transform;");
+  let shadow = null;
+  try {
+    shadow = host.attachShadow({ mode: "open" });
+  } catch (_) {}
+  if (!shadow) return;
 
   let expanded = false;
   let dismissed = false;
@@ -3657,10 +3671,16 @@
 
   function ensureHelpHost() {
     if (helpHost) return;
-    helpHost = document.createElement("div");
-    helpHost.setAttribute("data-gannet-help", "");
-    helpHost.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none; pointer-events: none;";
-    helpShadow = helpHost.attachShadow({ mode: "open" });
+    const candidate = document.createElement("div");
+    candidate.setAttribute("data-gannet-help", "");
+    setHostStyle(candidate, "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: none; pointer-events: none;");
+    let candidateShadow = null;
+    try {
+      candidateShadow = candidate.attachShadow({ mode: "open" });
+    } catch (_) {}
+    if (!candidateShadow) return;
+    helpHost = candidate;
+    helpShadow = candidateShadow;
     helpShadow.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -3763,9 +3783,10 @@
       render();
     }
     ensureHelpHost();
+    if (!helpHost || !helpShadow) return;
     const { style, layer } = buildHelpDialog();
     helpShadow.replaceChildren(style, layer);
-    helpHost.style.display = "block";
+    if (helpHost.style) helpHost.style.display = "block";
     helpOpen = true;
     const ok = helpShadow.querySelector(".rea-help-ok");
     if (ok) {
@@ -3776,7 +3797,7 @@
   function closeHelp() {
     if (!helpOpen) return;
     helpOpen = false;
-    if (helpHost) helpHost.style.display = "none";
+    if (helpHost && helpHost.style) helpHost.style.display = "none";
     if (helpShadow) helpShadow.replaceChildren();
     const button = shadow.querySelector(".rea-helpbtn");
     if (button) {

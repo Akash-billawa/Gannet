@@ -23,6 +23,25 @@ public static class CrashMarkdown
         sb.AppendLine(Value(report.Summary));
         sb.AppendLine();
 
+        sb.AppendLine("## Error detail");
+        sb.AppendLine();
+        AppendErrorDetail(sb, report);
+        sb.AppendLine();
+
+        sb.AppendLine("## Diagnosis");
+        sb.AppendLine();
+        var diagnosisFacts = CollectDiagnosisFacts(report);
+        if (diagnosisFacts.Count == 0)
+        {
+            sb.AppendLine("unavailable");
+        }
+        else
+        {
+            foreach (var (label, value) in diagnosisFacts)
+                sb.AppendLine($"- {label}: {value}");
+        }
+        sb.AppendLine();
+
         sb.AppendLine("## Metadata");
         sb.AppendLine();
         sb.AppendLine($"- Report ID: {Value(report.ReportId)}");
@@ -158,6 +177,162 @@ public static class CrashMarkdown
 
         return sb.ToString();
     }
+
+    private static void AppendErrorDetail(StringBuilder sb, CrashReport report)
+    {
+        if (report.Error is null)
+        {
+            sb.AppendLine("No error was captured for this report.");
+            return;
+        }
+
+        sb.AppendLine($"{Value(report.Error.Type)}: {Value(report.Error.Message)}");
+
+        var frame = PickErrorDetailFrame(report.StackTrace);
+        if (frame is not null)
+        {
+            var hasFile = IsUsable(frame.File);
+            var hasLine = frame.Line is > 0;
+            if (hasFile || hasLine)
+            {
+                var lineBuilder = new StringBuilder("  ");
+                if (hasFile)
+                {
+                    lineBuilder.Append($"File \"{frame.File!.Trim()}\"");
+                    if (hasLine)
+                        lineBuilder.Append($", line {frame.Line!.Value.ToString(CultureInfo.InvariantCulture)}");
+                }
+                else
+                {
+                    lineBuilder.Append($"line {frame.Line!.Value.ToString(CultureInfo.InvariantCulture)}");
+                }
+
+                if (IsUsable(frame.Method))
+                    lineBuilder.Append($", in {frame.Method.Trim()}");
+
+                sb.AppendLine(lineBuilder.ToString());
+            }
+        }
+
+        if (IsUsable(report.Error.CauseChain))
+        {
+            sb.AppendLine($"Caused by: {report.Error.CauseChain.Trim()}");
+        }
+    }
+
+    private static CrashFrame? PickErrorDetailFrame(List<CrashFrame> stackTrace)
+    {
+        if (stackTrace.Count == 0) return null;
+        var ordered = stackTrace.OrderBy(f => f.Index).ToList();
+        return ordered.FirstOrDefault(f => f.IsApp)
+               ?? ordered.FirstOrDefault(f => IsUsable(f.File) || f.Line is > 0);
+    }
+
+    public static IReadOnlyList<(string Label, string Value)> CollectDiagnosisFacts(CrashReport report)
+    {
+        var facts = new List<(string Label, string Value)>();
+
+        if (IsUsable(report.Error?.Code))
+            facts.Add(("Code", report.Error!.Code!.Trim()));
+
+        if (IsUsable(report.Error?.Source))
+            facts.Add(("Source", report.Error!.Source!.Trim()));
+
+        var exitCode = TryGetUsableState(report.State, CrashStateKeys.ExitCode, CrashStateKeys.PreviousExitCode);
+        if (exitCode is not null)
+            facts.Add(("Exit code", exitCode));
+
+        var lastHeartbeat = TryGetUsableState(report.State, CrashStateKeys.LastHeartbeatUtc, CrashStateKeys.PreviousLastHeartbeatUtc);
+        if (lastHeartbeat is not null)
+            facts.Add(("Last heartbeat", lastHeartbeat));
+
+        if (report.Breadcrumbs.Count > 0)
+        {
+            var last = report.Breadcrumbs[^1];
+            if (IsUsable(last.Message))
+            {
+                facts.Add(("Last action", $"{last.At:O} [{Value(last.Category)}] {last.Message.Trim()}"));
+            }
+        }
+
+        var phase = TryGetUsableState(report.State, CrashStateKeys.StartupPhase, CrashStateKeys.PreviousStartupPhase);
+        if (phase is not null)
+            facts.Add(("Phase", phase));
+
+        var arguments = TryGetUsableState(report.State, CrashStateKeys.ArgumentSummary)
+            ?? BuildPreviousArgumentSummary(report.State);
+        if (arguments is not null)
+            facts.Add(("Arguments", arguments));
+
+        var environment = TryGetUsableState(report.State, CrashStateKeys.Environment, CrashStateKeys.PreviousEnvironment);
+        if (environment is not null)
+            facts.Add(("Environment", environment));
+
+        var memoryThreads = BuildMemoryThreadsSummary(report);
+        if (memoryThreads is not null)
+            facts.Add(("Memory/threads", memoryThreads));
+
+        foreach (var eventKey in new[] { CrashStateKeys.WindowsEvent1, CrashStateKeys.WindowsEvent2, CrashStateKeys.WindowsEvent3 })
+        {
+            var winEvent = TryGetUsableState(report.State, eventKey);
+            if (winEvent is not null)
+                facts.Add(("Windows event", winEvent));
+        }
+
+        return facts;
+    }
+
+    private static string? TryGetUsableState(CrashState? state, params string[] keys)
+    {
+        if (state?.Values is null || state.Values.Count == 0) return null;
+        foreach (var key in keys)
+        {
+            if (state.Values.TryGetValue(key, out var raw) && IsUsable(raw))
+                return raw.Trim();
+        }
+        return null;
+    }
+
+    private static string? BuildPreviousArgumentSummary(CrashState? state)
+    {
+        var count = TryGetUsableState(state, CrashStateKeys.PreviousArgumentCount);
+        var switches = TryGetUsableState(state, CrashStateKeys.PreviousArgumentSwitches);
+        var testMode = TryGetUsableState(state, CrashStateKeys.PreviousTestMode);
+        var smokeMode = TryGetUsableState(state, CrashStateKeys.PreviousSmokeMode);
+
+        var parts = new List<string>(4);
+        if (count is not null) parts.Add("count=" + count);
+        if (switches is not null) parts.Add("switches=" + switches);
+        if (testMode is not null) parts.Add("test=" + testMode);
+        if (smokeMode is not null) parts.Add("smoke=" + smokeMode);
+
+        return parts.Count > 0 ? string.Join(" ", parts) : null;
+    }
+
+    private static string? BuildMemoryThreadsSummary(CrashReport report)
+    {
+        var parts = new List<string>(4);
+
+        if (report.Metadata.WorkingSetBytes > 0)
+            parts.Add("working set " + FormatBytes(report.Metadata.WorkingSetBytes));
+        else if (TryGetUsableState(report.State, CrashStateKeys.ProcessMemoryMb) is { } memMb)
+            parts.Add("working set " + memMb + " MiB");
+
+        if (TryGetUsableState(report.State, CrashStateKeys.GcHeapMb) is { } gcMb)
+            parts.Add("GC heap " + gcMb + " MiB");
+
+        if (TryGetUsableState(report.State, CrashStateKeys.ProcessThreads) is { } threads)
+            parts.Add(threads + " threads");
+
+        if (TryGetUsableState(report.State, CrashStateKeys.HandleCount) is { } handles)
+            parts.Add(handles + " handles");
+
+        return parts.Count > 0 ? string.Join("; ", parts) : null;
+    }
+
+    private static bool IsUsable(string? value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        !string.Equals(value.Trim(), "unavailable", StringComparison.OrdinalIgnoreCase);
 
     private static string Value(string? value) =>
         string.IsNullOrWhiteSpace(value) ? "unavailable" : value;

@@ -14,7 +14,7 @@ internal sealed class RemoveDownloadDialog : Window
     private readonly CheckBox _deleteBox;
     private readonly CheckBox? _torrentStateBox;
 
-    public RemoveDownloadDialog(string fileName, int count, bool includeTorrentOptions = false)
+    public RemoveDownloadDialog(string fileName, int count, bool includeTorrentOptions = false, bool deleteFromDiskDefault = false)
     {
         Title = count > 1 ? "Remove downloads" : "Remove download";
         AutomationProperties.SetAutomationId(this, "RemoveDownloadDialog");
@@ -44,12 +44,12 @@ internal sealed class RemoveDownloadDialog : Window
 
         _deleteBox = new CheckBox
         {
-            Content = "Delete file from disk",
-            IsChecked = false,
+            Content = deleteFromDiskDefault ? "Also delete the file from disk" : "Delete file from disk",
+            IsChecked = deleteFromDiskDefault,
             Margin = new Thickness(0, 12, 0, 0)
         };
         AutomationProperties.SetAutomationId(_deleteBox, "RemoveDownload_DeleteFromDisk");
-        AutomationProperties.SetName(_deleteBox, "Delete file from disk");
+        AutomationProperties.SetName(_deleteBox, deleteFromDiskDefault ? "Also delete the file from disk" : "Delete file from disk");
 
         if (includeTorrentOptions)
         {

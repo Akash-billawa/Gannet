@@ -1076,6 +1076,15 @@
                                         </Grid>
                                     </StackPanel>
                                 </Grid>
+                                <CheckBox x:Name="AutoAddPublicTrackersCheck"
+                                          Content="{DynamicResource loc.add-public-trackers-to-trackerless-magnets}"
+                                          Margin="0,14,0,0"
+                                          AutomationProperties.AutomationId="AutoAddPublicTrackersCheck"
+                                          AutomationProperties.Name="Add public trackers to trackerless magnets" />
+                                <TextBlock Text="{DynamicResource loc.bare-magnets-receive-a-small-curated-list-of-public-trackers-for-discovery}"
+                                           Style="{StaticResource DialogHelperTextStyle}" Margin="21,2,0,0"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.Name="Public tracker disclosure" />
                                 <TextBlock Text="{DynamicResource loc.fallback-trackers-one-per-line-only-public-torrents}" Style="{StaticResource DialogFieldLabelStyle}" Margin="0,12,0,0" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>

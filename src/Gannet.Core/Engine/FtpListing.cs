@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using Gannet.Core.Networking;
 
 namespace Gannet.Core.Engine;
 
@@ -534,7 +535,7 @@ public static class FtpListingClient
         var chunk = new byte[16 * 1024];
         while (true)
         {
-            var read = await stream.ReadAsync(chunk, ct);
+            var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(stream, chunk, ct);
             if (read == 0) break;
             if (buffer.Length + read > MaxListingBytes)
                 throw new FtpProtocolException("FTP listing is too large.");

@@ -10,6 +10,11 @@ opens by itself the first time a new version starts.
 
 ## [Unreleased]
 
+- Fixed: downloads that stall (server or browser bridge stops sending data) no longer hang forever — after 30 seconds with no data the attempt fails with a clear stall error and retries per policy. A single browser click also no longer creates two rows: repeat captures of the same file within 2 minutes are ignored.
+- Fixed: the same 30-second stall timeout now also covers DASH, HLS, subtitle, MEGA, FTP, hybrid, and preview downloads, and two resolver reads that ignored their timeout token were corrected.
+- Changed: the New download dialog footer is now just Cancel and Download, with Add to queue, Schedule…, and (for failed links) Add to queue anyway in the menu; unreachable links show a plain "Can't reach …" message with Details and Retry as the primary button, and link checking shows a spinner.
+- Fixed: sign-in for protected links happens in the notice itself (username/password fields, Sign in primary button, Enter submits) without expanding More options; duplicate downloads and existing files now show a single notice (Resume existing / Download as new copy, Open file / Download again, or Rename / Replace existing); the save path no longer clips at the end, the empty dialog focuses the URL box with a Paste button and no placeholder tile, and the window caps to the screen work area with a scrolling middle.
+
 ## [1.0.6] - 2026-12-08
 
 ### Changed

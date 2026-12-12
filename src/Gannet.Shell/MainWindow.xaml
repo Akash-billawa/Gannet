@@ -120,31 +120,45 @@
                                    Foreground="{DynamicResource TextPrimaryBrush}"
                                    TextTrimming="CharacterEllipsis"
                                    ToolTip="{Binding FileTooltipText}" />
-                        <TextBlock Margin="0,2,0,0"
+                        <TextBlock Text="{Binding IdentityMetaText}"
+                                   Margin="0,2,0,0"
                                    FontSize="11"
-                                   TextTrimming="CharacterEllipsis">
-                            <Run Text="{Binding HostText, Mode=OneWay}"
-                                 Foreground="{DynamicResource MetaDomainBrush}" />
-                            <Run Text="  •  " Foreground="{DynamicResource TextMutedBrush}" />
-                            <Run Text="{Binding CategoryLabel, Mode=OneWay}"
-                                 Foreground="{DynamicResource MetaCategoryBrush}" />
-                        </TextBlock>
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   TextTrimming="CharacterEllipsis" />
                         <controls:SegmentProgressBar x:Name="RowTrack" Height="3" Margin="{DynamicResource RowProgressMargin}"
                                                      Progress="{Binding ProgressValue}"
                                                      Segments="{Binding ConnectionSegments}"
                                                      IsActive="{Binding IsRunning}"
                                                      BarBrush="{Binding ProgressBrush}"
                                                      TrackBrush="{DynamicResource Surface3Brush}" />
+                        <!-- Live swarm/seeding telemetry from the existing tellStatus poll. -->
+                        <TextBlock Text="{Binding TorrentTelemetryText}"
+                                   FontSize="10" Margin="0,3,0,0"
+                                   Foreground="{DynamicResource MetaDomainBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding TorrentTelemetryText}"
+                                   Visibility="{Binding ShowTorrentTelemetry, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   AutomationProperties.AutomationId="TorrentTelemetry" />
+                        <!-- Private marker: the inspector always had it; the row now does too. -->
+                        <TextBlock Text="{DynamicResource loc.private}"
+                                   FontSize="10" FontWeight="SemiBold" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource AmberBrush}"
+                                   Visibility="{Binding ShowPrivateBadge, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   AutomationProperties.AutomationId="TorrentPrivateBadge" />
                         <!-- TASK 0.86 (F12): read-only Health badge. "—" when Unknown/None. -->
                         <TextBlock x:Name="HealthBadge" Text="{Binding HealthBadgeText}"
-                                   FontSize="10" Margin="0,3,0,0"
+                                   FontSize="10" Margin="0,3,0,0" Cursor="Hand"
                                    Foreground="{DynamicResource TextMutedBrush}"
+                                   ToolTip="{DynamicResource loc.health-badge-tooltip}"
+                                   MouseLeftButtonDown="OnHealthBadgeClick"
                                    Visibility="{DynamicResource OptionalRowBadgeVisibility}"
                                    AutomationProperties.AutomationId="HealthBadge" />
                         <!-- TASK 0.87 (F6): Gate-budgeted piece-priority mode badge. -->
                         <TextBlock x:Name="PieceModeBadge" Text="{Binding PieceModeBadgeText}"
-                                   FontSize="10" Margin="0,1,0,0"
+                                   FontSize="10" Margin="0,1,0,0" Cursor="Hand"
                                    Foreground="{DynamicResource TextMutedBrush}"
+                                   ToolTip="{DynamicResource loc.piece-badge-tooltip}"
+                                   MouseLeftButtonDown="OnPieceBadgeClick"
                                    Visibility="{DynamicResource OptionalRowBadgeVisibility}"
                                    AutomationProperties.AutomationId="PieceModeBadge" />
                     </StackPanel>
@@ -1108,6 +1122,29 @@
                                                    Foreground="{DynamicResource InvertedTextPrimaryBrush}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
+                                    <!-- Torrent-only swarm glance, fed by the existing row poll. -->
+                                    <StackPanel x:Name="SwarmCardRows" Visibility="Collapsed" Margin="0,5,0,0">
+                                        <Border Height="1" Background="{DynamicResource InvertedSectionBorderBrush}" Margin="0,0,0,5" />
+                                        <Grid>
+                                            <TextBlock Text="{DynamicResource loc.swarm}" FontSize="9"
+                                                       Foreground="{DynamicResource InvertedTextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SwarmSpeedText" Text="--" FontSize="9" FontWeight="SemiBold"
+                                                       FontFamily="{DynamicResource MonoFontFamily}"
+                                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       AutomationProperties.AutomationId="SwarmSpeedText" />
+                                        </Grid>
+                                        <Grid Margin="0,4,0,0">
+                                            <TextBlock Text="{DynamicResource loc.port}" FontSize="9"
+                                                       Foreground="{DynamicResource InvertedTextMutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="SwarmPortText" Text="--" FontSize="9"
+                                                       FontFamily="{DynamicResource MonoFontFamily}"
+                                                       Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       AutomationProperties.AutomationId="SwarmPortText" />
+                                        </Grid>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
@@ -1192,6 +1229,10 @@
                                                          GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
                                                          IsChecked="True" Checked="OnStatusFilterChanged"
                                                          AutomationProperties.Name="Show all downloads" />
+                                            <RadioButton x:Name="SeedingStatusFilter" Content="{DynamicResource loc.seeding}" Tag="Seeding"
+                                                        GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
+                                                        Checked="OnStatusFilterChanged"
+                                                        AutomationProperties.Name="Show seeding torrents" />
                                             <RadioButton x:Name="DownloadingStatusFilter" Content="{DynamicResource loc.downloading}" Tag="Downloading"
                                                          GroupName="StatusFilter" Style="{StaticResource SegmentRadioStyle}"
                                                          Checked="OnStatusFilterChanged"
@@ -1239,6 +1280,7 @@
                                         <Button.ContextMenu>
                                             <ContextMenu x:Name="StatusCompactMenu" Placement="Bottom">
                                                 <MenuItem Header="{DynamicResource loc.all}" Tag="All" IsCheckable="True" Click="OnStatusMenuClick" />
+                                                <MenuItem Header="{DynamicResource loc.seeding}" Tag="Seeding" IsCheckable="True" Click="OnStatusMenuClick" />
                                                 <MenuItem Header="{DynamicResource loc.downloading}" Tag="Downloading" IsCheckable="True" Click="OnStatusMenuClick" />
                                                 <MenuItem Header="{DynamicResource loc.paused}" Tag="Paused" IsCheckable="True" Click="OnStatusMenuClick" />
                                                 <MenuItem Header="{DynamicResource loc.Queued}" Tag="Queued" IsCheckable="True" Click="OnStatusMenuClick" />

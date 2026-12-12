@@ -1,7 +1,11 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Gannet.Core.Engine;
 using Gannet.Core.Models;
+using Gannet.Core.Networking;
 using Xunit;
 
 namespace Gannet.Core.Tests;
@@ -209,6 +213,391 @@ public class SegmentedDownloaderTests
         {
             TryDelete(target);
             TryDelete(journal);
+        }
+    }
+
+    [Fact]
+    public async Task Download_StallTimeout_FaultsWithStalledMessageWithinBoundedTime()
+    {
+        var originalTimeout = SegmentedDownloader.SegmentReadInactivityTimeout;
+        SegmentedDownloader.SegmentReadInactivityTimeout = TimeSpan.FromSeconds(2);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var serverStopCts = new CancellationTokenSource();
+        var serverTask = Task.Run(async () =>
+        {
+            while (!serverStopCts.IsCancellationRequested)
+            {
+                TcpClient? conn = null;
+                try
+                {
+                    conn = await listener.AcceptTcpClientAsync(serverStopCts.Token);
+                    _ = Task.Run(async () =>
+                    {
+                        using (conn)
+                        await using (var net = conn.GetStream())
+                        {
+                            var reqBuf = new byte[4096];
+                            _ = await net.ReadAsync(reqBuf, serverStopCts.Token);
+                            var headers = Encoding.ASCII.GetBytes(
+                                "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nAccept-Ranges: none\r\nConnection: close\r\n\r\n");
+                            await net.WriteAsync(headers, serverStopCts.Token);
+                            var partial = new byte[1024];
+                            Array.Fill(partial, (byte)0x5A);
+                            await net.WriteAsync(partial, serverStopCts.Token);
+                            await net.FlushAsync(serverStopCts.Token);
+                            try { await Task.Delay(Timeout.Infinite, serverStopCts.Token); } catch (OperationCanceledException) { }
+                        }
+                    }, serverStopCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    conn?.Dispose();
+                    break;
+                }
+                catch
+                {
+                    conn?.Dispose();
+                }
+            }
+        });
+
+        var target = Path.Combine(Path.GetTempPath(), $"gannet-stall-{Guid.NewGuid():N}.bin");
+        var journal = Path.ChangeExtension(target, ".json");
+        try
+        {
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            var plan = SegmentedDownloader.BuildPlan(
+                new Uri($"http://127.0.0.1:{port}/stalled.bin"),
+                1048576,
+                acceptRanges: false,
+                etag: null,
+                lastModified: null);
+            var downloader = new SegmentedDownloader(
+                client,
+                plan,
+                journal,
+                new SegmentedDownloaderOptions { ConnectionCount = 1 });
+
+            var ex = await Assert.ThrowsAsync<DownloadStallTimeoutException>(
+                () => downloader.RunAsync(target).WaitAsync(TimeSpan.FromSeconds(15)));
+
+            Assert.IsAssignableFrom<IOException>(ex);
+            Assert.Contains("Download stalled: no data received for 2s", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            SegmentedDownloader.SegmentReadInactivityTimeout = originalTimeout;
+            serverStopCts.Cancel();
+            try { listener.Stop(); } catch { }
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            TryDelete(target);
+            TryDelete(journal);
+        }
+    }
+
+    [Fact]
+    public async Task HeadersStall_FaultsWithStallTimeoutWithinBoundedTime()
+    {
+        var originalTimeout = SegmentedDownloader.SegmentReadInactivityTimeout;
+        SegmentedDownloader.SegmentReadInactivityTimeout = TimeSpan.FromSeconds(2);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var serverStopCts = new CancellationTokenSource();
+        var serverTask = Task.Run(async () =>
+        {
+            while (!serverStopCts.IsCancellationRequested)
+            {
+                TcpClient? conn = null;
+                try
+                {
+                    conn = await listener.AcceptTcpClientAsync(serverStopCts.Token);
+                    _ = Task.Run(async () =>
+                    {
+                        using (conn)
+                        await using (var net = conn.GetStream())
+                        {
+                            var reqBuf = new byte[4096];
+                            _ = await net.ReadAsync(reqBuf, serverStopCts.Token);
+                            try { await Task.Delay(Timeout.Infinite, serverStopCts.Token); } catch (OperationCanceledException) { }
+                        }
+                    }, serverStopCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    conn?.Dispose();
+                    break;
+                }
+                catch
+                {
+                    conn?.Dispose();
+                }
+            }
+        });
+
+        var target = Path.Combine(Path.GetTempPath(), $"gannet-headers-stall-{Guid.NewGuid():N}.bin");
+        var journal = Path.ChangeExtension(target, ".json");
+        try
+        {
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            var plan = SegmentedDownloader.BuildPlan(
+                new Uri($"http://127.0.0.1:{port}/headers-stall.bin"),
+                1048576,
+                acceptRanges: false,
+                null,
+                null);
+            var downloader = new SegmentedDownloader(
+                client,
+                plan,
+                journal,
+                new SegmentedDownloaderOptions { ConnectionCount = 1 });
+
+            var ex = await Assert.ThrowsAsync<DownloadStallTimeoutException>(
+                () => downloader.RunAsync(target).WaitAsync(TimeSpan.FromSeconds(15)));
+
+            Assert.Contains("no data received for 2s", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            SegmentedDownloader.SegmentReadInactivityTimeout = originalTimeout;
+            serverStopCts.Cancel();
+            try { listener.Stop(); } catch { }
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            TryDelete(target);
+            TryDelete(journal);
+        }
+    }
+
+    [Fact]
+    public async Task ReadInactivityOverride_LongGapCompletesDespiteShortDefault()
+    {
+        var originalTimeout = SegmentedDownloader.SegmentReadInactivityTimeout;
+        SegmentedDownloader.SegmentReadInactivityTimeout = TimeSpan.FromSeconds(1);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var serverStopCts = new CancellationTokenSource();
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                using var conn = await listener.AcceptTcpClientAsync(serverStopCts.Token);
+                await using var net = conn.GetStream();
+                var reqBuf = new byte[4096];
+                _ = await net.ReadAsync(reqBuf, serverStopCts.Token);
+                var headers = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 200 OK\r\nContent-Length: 8192\r\nConnection: close\r\n\r\n");
+                await net.WriteAsync(headers, serverStopCts.Token);
+                var firstChunk = new byte[1024];
+                Array.Fill(firstChunk, (byte)0x41);
+                await net.WriteAsync(firstChunk, serverStopCts.Token);
+                await net.FlushAsync(serverStopCts.Token);
+
+                await Task.Delay(TimeSpan.FromSeconds(3), serverStopCts.Token);
+
+                var remainingChunk = new byte[7168];
+                Array.Fill(remainingChunk, (byte)0x42);
+                await net.WriteAsync(remainingChunk, serverStopCts.Token);
+                await net.FlushAsync(serverStopCts.Token);
+            }
+            catch (OperationCanceledException) { }
+        });
+
+        var target = Path.Combine(Path.GetTempPath(), $"gannet-override-gap-{Guid.NewGuid():N}.bin");
+        var journal = Path.ChangeExtension(target, ".json");
+        try
+        {
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            var plan = SegmentedDownloader.BuildPlan(
+                new Uri($"http://127.0.0.1:{port}/long-gap.bin"),
+                8192,
+                acceptRanges: false,
+                null,
+                null);
+            var downloader = new SegmentedDownloader(
+                client,
+                plan,
+                journal,
+                new SegmentedDownloaderOptions
+                {
+                    ConnectionCount = 1,
+                    ReadInactivityTimeoutOverride = TimeSpan.FromSeconds(10)
+                });
+
+            var result = await downloader.RunAsync(target).WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(result.Completed);
+            Assert.Equal(8192, new FileInfo(target).Length);
+        }
+        finally
+        {
+            SegmentedDownloader.SegmentReadInactivityTimeout = originalTimeout;
+            serverStopCts.Cancel();
+            try { listener.Stop(); } catch { }
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            TryDelete(target);
+            TryDelete(journal);
+        }
+    }
+
+    [Fact]
+    public async Task Download_OuterCancellation_StillReturnsCancelledBeforeStallTimeout()
+    {
+        var originalTimeout = SegmentedDownloader.SegmentReadInactivityTimeout;
+        SegmentedDownloader.SegmentReadInactivityTimeout = TimeSpan.FromSeconds(10);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var serverStopCts = new CancellationTokenSource();
+        var partialSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                using var conn = await listener.AcceptTcpClientAsync(serverStopCts.Token);
+                await using var net = conn.GetStream();
+                var reqBuf = new byte[4096];
+                _ = await net.ReadAsync(reqBuf, serverStopCts.Token);
+                var headers = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nAccept-Ranges: none\r\nConnection: close\r\n\r\n");
+                await net.WriteAsync(headers, serverStopCts.Token);
+                await net.WriteAsync(new byte[512], serverStopCts.Token);
+                await net.FlushAsync(serverStopCts.Token);
+                partialSent.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, serverStopCts.Token); } catch (OperationCanceledException) { }
+            }
+            catch { }
+        });
+
+        var target = Path.Combine(Path.GetTempPath(), $"gannet-cancel-{Guid.NewGuid():N}.bin");
+        var journal = Path.ChangeExtension(target, ".json");
+        try
+        {
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            var plan = SegmentedDownloader.BuildPlan(
+                new Uri($"http://127.0.0.1:{port}/cancel.bin"),
+                1048576,
+                acceptRanges: false,
+                etag: null,
+                lastModified: null);
+            var downloader = new SegmentedDownloader(
+                client,
+                plan,
+                journal,
+                new SegmentedDownloaderOptions { ConnectionCount = 1 });
+
+            using var outerCts = new CancellationTokenSource();
+            var runTask = downloader.RunAsync(target, outerCts.Token);
+            await partialSent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            outerCts.Cancel();
+
+            var result = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(result.Cancelled);
+            Assert.False(result.Completed);
+        }
+        finally
+        {
+            SegmentedDownloader.SegmentReadInactivityTimeout = originalTimeout;
+            serverStopCts.Cancel();
+            try { listener.Stop(); } catch { }
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            TryDelete(target);
+            TryDelete(journal);
+        }
+    }
+
+    [Fact]
+    public async Task Download_OuterCancellationWithIOException_ReturnsCancelledWithoutThrowing()
+    {
+        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new AbortOnCancelRangeSource(readStarted);
+        var target = Path.Combine(Path.GetTempPath(), $"gannet-abort-cancel-{Guid.NewGuid():N}.bin");
+        var journal = Path.ChangeExtension(target, ".json");
+        try
+        {
+            var plan = SegmentedDownloader.BuildPlan(
+                new Uri("http://127.0.0.1/aborted.bin"),
+                1048576,
+                acceptRanges: false,
+                etag: null,
+                lastModified: null);
+            var downloader = new SegmentedDownloader(
+                source,
+                plan,
+                journal,
+                new SegmentedDownloaderOptions { ConnectionCount = 1 });
+
+            using var outerCts = new CancellationTokenSource();
+            var runTask = downloader.RunAsync(target, outerCts.Token);
+            await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            outerCts.Cancel();
+
+            var result = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(result.Cancelled);
+            Assert.False(result.Completed);
+        }
+        finally
+        {
+            TryDelete(target);
+            TryDelete(journal);
+        }
+    }
+
+    private sealed class AbortOnCancelRangeSource(TaskCompletionSource readStarted) : IFileRangeSource
+    {
+        public Task<Stream> OpenAsync(long from, long to, CancellationToken ct)
+            => Task.FromResult<Stream>(new AbortOnCancelStream(readStarted));
+    }
+
+    private sealed class AbortOnCancelStream(TaskCompletionSource readStarted) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            readStarted.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new IOException("connection aborted");
+            }
+            return 0;
         }
     }
 

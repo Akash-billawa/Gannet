@@ -59,6 +59,10 @@ public sealed class DownloadManager
     // row. The queue scheduler uses it to implement the reference retry policy
     // (failed row -> end of its queue -> retry after 30 s).
     public event Action<DownloadRow>? RowFinished;
+    // Raised from the existing tellStatus poll after a torrent row's swarm
+    // counters change. The UI aggregates visible rows on the dispatcher; no
+    // second timer or engine query is created.
+    public event Action<DownloadRow>? TorrentSwarmTelemetryChanged;
 
     // TASK 0.84 (F25 / E-84-07): watchdog re-driven from the REAL background
     // engine poll loop (after TellStatusAsync), NOT from a UI DispatcherTimer.
@@ -217,6 +221,8 @@ public sealed class DownloadManager
     // the runtime's native socks scheme support in SocketsHttpHandler.
     private HttpClient ClientFor(DownloadRow row)
     {
+        if (string.Equals(row.StreamType, "browser-stream", StringComparison.OrdinalIgnoreCase))
+            return BrowserBridgeHttp;
         var settings = _settings();
         var bind = HttpBindAddress;
         var bindPrefix = bind is null ? "" : $"bind={bind}|";
@@ -770,6 +776,11 @@ public sealed class DownloadManager
         IReadOnlyList<string>? metalinkMirrors = null,
         string? expectedSha256 = null)
     {
+        if (TryReuseBrowserCaptureDuplicate(urlText, fileNameOverride, referrer, streamType,
+                forceUniqueName, sourceUrl, expectedFileSize) is { } existing)
+        {
+            return Task.FromResult(existing);
+        }
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
@@ -892,6 +903,11 @@ public sealed class DownloadManager
         IReadOnlyList<string>? metalinkMirrors = null,
         string? expectedSha256 = null)
     {
+        if (TryReuseBrowserCaptureDuplicate(urlText, fileNameOverride, referrer, streamType,
+                forceUniqueName, sourceUrl, expectedFileSize) is { } existing)
+        {
+            return Task.FromResult(existing);
+        }
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
@@ -927,6 +943,11 @@ public sealed class DownloadManager
         IReadOnlyList<string>? metalinkMirrors = null,
         string? expectedSha256 = null)
     {
+        if (TryReuseBrowserCaptureDuplicate(urlText, fileNameOverride, referrer, streamType,
+                forceUniqueName, sourceUrl, expectedFileSize) is { } existing)
+        {
+            return Task.FromResult(existing);
+        }
         var row = AddPendingRow(urlText, directory, connections, description, categoryOverride, fileNameOverride,
             authUser, authPass, queue, referrer, streamType, dashVideoId, dashAudioId, dashTextId,
             browserCookies, userAgent, forceUniqueName, allowExistingTarget, payloadIndex,
@@ -938,6 +959,85 @@ public sealed class DownloadManager
         row.SetTerminated(DownloadState.Paused);
         _persist();
         return Task.FromResult(row);
+    }
+
+    internal static readonly TimeSpan BrowserCaptureDedupeWindow = TimeSpan.FromSeconds(120);
+
+    internal static bool IsDuplicateBrowserCaptureRow(
+        DownloadRow existing,
+        string? rawFileName,
+        long expectedTotalSize,
+        string? parentUrl,
+        string? sourceUrl,
+        DateTime utcNow)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        if (existing.State is not (DownloadState.Running or DownloadState.Paused or DownloadState.Queued or DownloadState.Probing))
+            return false;
+        if (string.IsNullOrWhiteSpace(rawFileName) ||
+            !string.Equals(existing.FileNameText, rawFileName.Trim(), StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (expectedTotalSize <= 0 || existing.TotalSize <= 0 || existing.TotalSize != expectedTotalSize)
+            return false;
+
+        var hasBothParents = !string.IsNullOrWhiteSpace(existing.ParentUrl) && !string.IsNullOrWhiteSpace(parentUrl);
+        if (hasBothParents)
+        {
+            if (!string.Equals(existing.ParentUrl.Trim(), parentUrl!.Trim(), StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(existing.SourceUrl) || string.IsNullOrWhiteSpace(sourceUrl) ||
+                !string.Equals(existing.SourceUrl.Trim(), sourceUrl.Trim(), StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        var timestampUtc = existing.LastAttemptUtc ?? existing.StartedUtc;
+        if (timestampUtc is null)
+            return false;
+
+        return utcNow - timestampUtc.Value <= BrowserCaptureDedupeWindow;
+    }
+
+    internal DownloadRow? FindDuplicateBrowserCapture(
+        string? rawFileName,
+        long expectedTotalSize,
+        string? parentUrl,
+        string? sourceUrl,
+        DateTime? utcNow = null)
+    {
+        var now = utcNow ?? DateTime.UtcNow;
+        foreach (var existing in Rows)
+        {
+            if (IsDuplicateBrowserCaptureRow(existing, rawFileName, expectedTotalSize, parentUrl, sourceUrl, now))
+                return existing;
+        }
+        return null;
+    }
+
+    private DownloadRow? TryReuseBrowserCaptureDuplicate(
+        string urlText,
+        string? fileNameOverride,
+        string? referrer,
+        string? streamType,
+        bool forceUniqueName,
+        string? sourceUrl,
+        long expectedFileSize)
+    {
+        if (forceUniqueName) return null;
+        if (!string.Equals(streamType?.Trim(), "browser-stream", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var rawFileName = string.IsNullOrWhiteSpace(fileNameOverride)
+            ? ExtractFileName(urlText)
+            : fileNameOverride.Trim();
+        var existing = FindDuplicateBrowserCapture(rawFileName, expectedFileSize, referrer, sourceUrl);
+        if (existing is not null)
+        {
+            BrowserStreamServer.Current?.CancelByDownloadUrl(urlText);
+        }
+        return existing;
     }
 
     public IReadOnlyList<DownloadRow> FindDuplicateLinks(string? urlText,
@@ -1521,12 +1621,6 @@ public sealed class DownloadManager
             await RunMegaDownloadAsync(row);
             return;
         }
-        if (row.StreamType == "browser-stream")
-        {
-            UniquifyTargetForFreshRun(row);
-            await RunStreamingDownloadAsync(row);
-            return;
-        }
         if (row.StreamType is "hls" or "dash" or "torrent")
         {
             await RunStreamRowAsync(row);
@@ -1808,6 +1902,7 @@ public sealed class DownloadManager
         row.PayloadCompleteAtUtc = null;
         row.SeedingActive = false;
         row.SeedingStopped = false;
+        row.ResetTorrentSwarmTelemetry();
     }
 
     // TASK 0.45 (Feature F4 / A4): a pure v2 .torrent descriptor reaching the
@@ -2433,6 +2528,18 @@ public sealed class DownloadManager
                 // existing TellStatus poll (no new RPC) for the watchdog's pressure signal.
                 row.NoteObservedConnections(
                     long.TryParse(statusNode?["connections"]?.ToString(), out var obsConns) ? obsConns : null);
+                // Live swarm/seeding readouts from this same poll. Unknown keys
+                // stay at their previous value, never invented as zero.
+                if (row.IsTorrentRow)
+                {
+                    row.NoteTorrentSwarm(
+                        long.TryParse(statusNode?["uploadSpeed"]?.ToString(), out var ulSpeed) ? ulSpeed : row.TorrentUploadSpeedBytes,
+                        long.TryParse(statusNode?["downloadSpeed"]?.ToString(), out var dlSpeed) ? dlSpeed : row.TorrentDownloadSpeedBytes,
+                        long.TryParse(statusNode?["uploadLength"]?.ToString(), out var uploaded) ? uploaded : row.TorrentUploadedBytes,
+                        int.TryParse(statusNode?["numSeeders"]?.ToString(), out var seeders) ? seeders : row.TorrentSeeders,
+                        int.TryParse(statusNode?["connections"]?.ToString(), out var conns) ? conns : row.TorrentConnections);
+                    TorrentSwarmTelemetryChanged?.Invoke(row);
+                }
                 // TASK 0.84 (E-84-07): publish the observed aggregate to the watchdog
                 // from this REAL engine poll completion (background thread), never
                 // from a UI timer. No new timer/RPC; idempotent hook failures ignored.
@@ -3507,7 +3614,8 @@ public sealed class DownloadManager
     private static readonly HttpClient BrowserBridgeHttp = new(new SocketsHttpHandler
     {
         UseProxy = false,
-        ConnectTimeout = TimeSpan.FromSeconds(5)
+        ConnectTimeout = TimeSpan.FromSeconds(5),
+        MaxConnectionsPerServer = int.MaxValue
     })
     {
         Timeout = Timeout.InfiniteTimeSpan
@@ -3546,7 +3654,8 @@ public sealed class DownloadManager
             {
                 var buffer = new byte[64 << 10];
                 int read;
-                while ((read = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length), token)) > 0)
+                while ((read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(
+                    contentStream, buffer.AsMemory(0, buffer.Length), token)) > 0)
                 {
                     await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
                     totalRead += read;
@@ -3611,6 +3720,16 @@ public sealed class DownloadManager
         catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
         {
             if (row.RunGeneration != generation) return;
+            if (token.IsCancellationRequested)
+            {
+                row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                if (isBrowserStream && !row.IsPauseRequested)
+                {
+                    try { File.Delete(stagedPath); } catch { }
+                    BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+                }
+                return;
+            }
             row.SetTerminated(DownloadState.Error, ex.Message);
             if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
         }
@@ -3864,12 +3983,6 @@ public sealed class DownloadManager
             await RunMegaDownloadAsync(row);
             return;
         }
-        if (row.StreamType == "browser-stream")
-        {
-            UniquifyTargetForFreshRun(row);
-            await RunStreamingDownloadAsync(row);
-            return;
-        }
         if (row.StreamType is "hls" or "dash" or "torrent")
         {
             await RunStreamRowAsync(row);
@@ -3914,11 +4027,13 @@ public sealed class DownloadManager
         row.SetTerminated(DownloadState.Running);
         row.TouchLastAttempt();
         _persist();
+        var isBrowserStream = string.Equals(row.StreamType, "browser-stream", StringComparison.OrdinalIgnoreCase);
         var options = new SegmentedDownloaderOptions
         {
             ConnectionCount = EffectiveConnections(row),
             RateLimiter = ResolveLimiter(_settings()),
-            RateLimiters = RowLimiters(row)
+            RateLimiters = RowLimiters(row),
+            ReadInactivityTimeoutOverride = isBrowserStream ? TimeSpan.FromMinutes(5) : null
         };
         var downloader = isFtpData
             ? new SegmentedDownloader(
@@ -3952,6 +4067,7 @@ public sealed class DownloadManager
                 {
                     try { File.Delete(stagedPath); } catch { }
                     row.SetTerminated(DownloadState.Error, validationError ?? "Downloaded file failed response validation.");
+                    if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
                     return;
                 }
 
@@ -3974,6 +4090,7 @@ public sealed class DownloadManager
                 {
                     row.SetTerminated(DownloadState.Error,
                         finalization.Reason ?? finalization.ErrorCode ?? "Download finalization failed.");
+                    if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
                     return;
                 }
 
@@ -3981,25 +4098,45 @@ public sealed class DownloadManager
                 row.NoteProgress(data.TotalSize, data.TotalSize);
                 row.SetTerminated(DownloadState.Completed);
                 RegisterQuotaBytes(row);
+                if (isBrowserStream) BrowserStreamServer.Current?.CompleteAndCleanupByDownloadUrl(row.Url);
             }
             else if (token.IsCancellationRequested)
             {
                 row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                if (isBrowserStream && !row.IsPauseRequested)
+                {
+                    BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+                }
             }
             else
             {
                 row.SetTerminated(DownloadState.Error, result.Error ?? "incomplete");
+                if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
             }
         }
         catch (OperationCanceledException)
         {
             if (row.RunGeneration != generation) return;
             row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+            if (isBrowserStream && !row.IsPauseRequested)
+            {
+                BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+            }
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or HlsDrmException or DashDrmException))
         {
             if (row.RunGeneration != generation) return;
+            if (token.IsCancellationRequested)
+            {
+                row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
+                if (isBrowserStream && !row.IsPauseRequested)
+                {
+                    BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
+                }
+                return;
+            }
             row.SetTerminated(DownloadState.Error, ex.Message);
+            if (isBrowserStream) BrowserStreamServer.Current?.CancelByDownloadUrl(row.Url);
         }
         finally
         {
@@ -5201,6 +5338,51 @@ public sealed class DownloadManager
     {
         row.Description = description;
         _persist();
+    }
+
+    public void SetCategory(DownloadRow row, string category)
+    {
+        var normalized = string.IsNullOrWhiteSpace(category) ? "General" : category.Trim();
+        row.Category = normalized;
+        _persist();
+    }
+
+    public string RenameCompletedFile(DownloadRow row, string newFileName)
+    {
+        if (row.State != DownloadState.Completed
+            || string.IsNullOrWhiteSpace(row.TargetPath)
+            || !File.Exists(row.TargetPath))
+        {
+            throw new InvalidOperationException("Only completed downloads with an existing file on disk can be renamed.");
+        }
+
+        var oldPath = row.TargetPath;
+        var dir = Path.GetDirectoryName(oldPath);
+        if (string.IsNullOrEmpty(dir))
+        {
+            throw new InvalidOperationException("The file directory could not be determined.");
+        }
+
+        var validation = PropertiesDialog.ValidateRename(
+            newFileName,
+            row.FileNameText,
+            name => File.Exists(Path.Combine(dir, name)));
+        if (validation != PropertiesDialog.RenameError.None)
+        {
+            throw new InvalidOperationException(validation.ToString());
+        }
+
+        var trimmed = newFileName.Trim();
+        if (string.Equals(trimmed, row.FileNameText, StringComparison.OrdinalIgnoreCase))
+        {
+            return row.TargetPath;
+        }
+
+        var newPath = Path.Combine(dir, trimmed);
+        File.Move(oldPath, newPath);
+        row.TargetPath = newPath;
+        _persist();
+        return newPath;
     }
 
     // Properties parity: description/login changes are persisted in place; an

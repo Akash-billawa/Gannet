@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using Gannet.Core.Models;
+using Gannet.Core.Networking;
 
 namespace Gannet.Core.Engine;
 
@@ -267,7 +268,8 @@ internal sealed class FtpControlConnection : IAsyncDisposable
         while (remaining > 0)
         {
             var want = (int)Math.Min(buffer.Length, remaining);
-            var read = await stream.ReadAsync(buffer.AsMemory(0, want), ct);
+            var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(
+                stream, buffer.AsMemory(0, want), ct);
             if (read <= 0)
                 throw new FtpProtocolException("FTP server closed the data connection before the resume offset.");
             remaining -= read;

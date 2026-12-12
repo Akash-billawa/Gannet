@@ -255,6 +255,13 @@ public partial class DownloadProgressDialog : Window
         _aggregateFillWidth = target;
     }
 
+    internal static string SegmentChipLabel(ConnectionSnapshot s) => s.Status switch
+    {
+        SegmentStatus.Running => s.Downloaded == 0 ? "connecting" : "downloading",
+        SegmentStatus.Pending => "pending",
+        _ => "done"
+    };
+
     private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots)
     {
         if (snapshots.Count == 0)
@@ -268,12 +275,13 @@ public partial class DownloadProgressDialog : Window
 
         ConnectionStates.ItemsSource = snapshots.Select(s =>
         {
-            var (bg, fg, label) = s.Status switch
+            var (bg, fg) = s.Status switch
             {
-                SegmentStatus.Running => (RunningBg, RunningFg, "downloading"),
-                SegmentStatus.Pending => (PendingBg, PendingFg, "pending"),
-                _ => (DoneBg, DoneFg, "done")
+                SegmentStatus.Running => (RunningBg, RunningFg),
+                SegmentStatus.Pending => (PendingBg, PendingFg),
+                _ => (DoneBg, DoneFg)
             };
+            var label = SegmentChipLabel(s);
             return new StateChip($"C{s.Connection} seg{s.Segment} {label}", bg, fg);
         }).ToList();
     }

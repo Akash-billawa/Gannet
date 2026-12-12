@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Gannet.Core.Networking;
 
 namespace Gannet.Core.Engine;
 
@@ -89,7 +90,7 @@ public static class TorrentPreview
             var chunk = new byte[16 * 1024];
             while (true)
             {
-                var read = await stream.ReadAsync(chunk, ct);
+                var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(stream, chunk, ct);
                 if (read == 0) break;
                 if (buffer.Length + read > MaxTorrentBytes)
                     return Fail($"torrent file is larger than the {MaxTorrentBytes:N0}-byte preview limit");

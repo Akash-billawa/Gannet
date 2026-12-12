@@ -1,10 +1,13 @@
+using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Gannet.Core.Engine;
 using Gannet.Core.Models;
@@ -56,7 +59,9 @@ public partial class FileInfoDialog : Window
         bool SeedExistingFiles = false, string? SeedExistingTargetPath = null,
         bool AudioOnly = false,
         IReadOnlyList<string>? MetalinkMirrors = null, string? ExpectedSha256 = null,
-        IReadOnlyList<MegaBatchFile>? MegaBatchFiles = null);
+        IReadOnlyList<MegaBatchFile>? MegaBatchFiles = null,
+        string DestinationAction = "rename",
+        bool DuplicateAcknowledged = false);
 
     private readonly AppSettings _settings;
     private readonly HttpClient _http;
@@ -147,9 +152,11 @@ public partial class FileInfoDialog : Window
         _magnetProbeStartedAt = DateTime.UtcNow;
         if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Visible;
         if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Collapsed;
+        if (MagnetPieceNote is not null) MagnetPieceNote.Visibility = Visibility.Collapsed;
         if (MagnetElapsedText is not null) MagnetElapsedText.Text = "00:00";
         if (MagnetPeersCount is not null) MagnetPeersCount.Text = "0";
         if (MagnetSeedersCount is not null) MagnetSeedersCount.Text = "0";
+        if (MagnetNetworkStatus is not null) MagnetNetworkStatus.Text = _settings.Torrents.EnableDht ? Strings.Get("dht-trackers") : Strings.Get("trackers-only");
         if (MagnetStageTitle is not null) MagnetStageTitle.Text = "Connecting to BitTorrent Swarm...";
         if (MagnetStageDetail is not null) MagnetStageDetail.Text = "Querying DHT distributed routing table and public trackers for peers...";
         _magnetProbeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -192,11 +199,12 @@ public partial class FileInfoDialog : Window
             MagnetRemoveUnselectedStatus.Visibility = Visibility.Collapsed;
             MagnetPieceNote.Visibility = Visibility.Collapsed;
             MagnetSelectionSummary.Text = "No file was downloaded. Retry when the swarm has more peers, or cancel.";
+            ResolutionBorder.Visibility = Visibility.Visible;
+            _resolutionFailed = true;
             SetResolutionInfo("Magnet metadata timed out", "No response after 300 seconds from the swarm.", ResolutionOutcome.Blocked);
-            ResolutionActions.Visibility = Visibility.Visible;
-            RetryButton.Visibility = Visibility.Visible;
+            ResolutionActions.Visibility = Visibility.Collapsed;
+            RetryButton.Visibility = Visibility.Collapsed;
             KeepWaitingButton.Visibility = Visibility.Collapsed;
-            FallbackButton.Visibility = Visibility.Collapsed;
             ProbeText.Text = "magnet · timed out";
             ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
             UpdateResolutionButtons();
@@ -206,11 +214,11 @@ public partial class FileInfoDialog : Window
         {
             MagnetFilesHint.Text = $"Fetching file list ({elapsed.TotalSeconds:0}s elapsed) — more swarm peers may be needed.";
             MagnetSelectionSummary.Text = "Waiting for swarm metadata. You can cancel the probe or queue unverified.";
+            ResolutionBorder.Visibility = Visibility.Visible;
+            SetResolutionInfo("Magnet link", "Fetching file list from peers…", ResolutionOutcome.Direct);
             ResolutionActions.Visibility = Visibility.Visible;
-            RetryButton.Visibility = Visibility.Visible;
+            RetryButton.Visibility = Visibility.Collapsed;
             KeepWaitingButton.Visibility = Visibility.Visible;
-            CancelProbeButton.Visibility = Visibility.Visible;
-            FallbackButton.Visibility = Visibility.Visible;
         }
     }
 
@@ -254,19 +262,51 @@ public partial class FileInfoDialog : Window
     // True only when the transfer would target a verified downloadable
     // URL (or an explicit operator override). The confirmed download
     // never transfers an unverified landing page silently.
+    private enum PrimaryState { NoUrl, Checking, Ready, Failed, LoginNeeded, NoDiskSpace }
+
     private bool _resolutionOk;
+    private bool _authRequired;
+    private bool _resolutionFailed;
+    private string? _errorDetailFull;
+    private bool _errorDetailExpanded;
+    private Exception? _lastProbeError;
+    private Storyboard? _metadataSpinnerStoryboard;
+    private bool _metadataSpinnerRunning;
+    private bool _startMenuOffsetPending;
+    private bool _fileNameValid;
+    private bool _nameHintArmed;
+    private bool _targetExists;
+    private bool _freeSpaceBlocked;
+    private bool _allowUnresolvedStart;
+    private string? _folderValidForDir;
+    private bool _folderValid;
+    private enum NoticeMode { None, DuplicateUnfinished, DuplicateFinished, FileExistsOnly }
+    private NoticeMode _noticeMode = NoticeMode.None;
+    private DownloadRow? _duplicateRow;
+    internal Func<string, DownloadRow?>? DuplicateHook;
+    internal Action<DownloadRow>? DuplicateResumeHook;
+    internal Action<DownloadRow>? DuplicateOpenHook;
+    internal Action<DownloadRow>? DuplicateOpenFileHook { get; set; }
     private bool _categoryChanged;
     private bool _programmaticCategory;
-    // Save folder is auto-derived from category/Options and is never user-edited in the dialog.
     private string _saveDir = "";
-    // The save folder is always auto-derived now (no picker in the dialog),
-    // so the old "user edited the folder" state is permanently false.
-    private const bool DirEdited = false;
+    private bool _dirEdited;
+    private bool DirEdited => _dirEdited;
+    private bool _settingSaveDirProgrammatically;
+    private bool _updatingAlwaysUseCheck;
+    private bool _suppressMoreOptionsSave;
+    private bool _isProbing;
+    private bool _metadataChecked;
+    private bool _urlEditing;
+    private bool _clampingIntoView;
+    private bool _initialFocusDone;
+    private TextBox? _editableSaveDirTextBox;
     private bool _programmaticName;
     private bool _userTouchedName;
     private bool _startNow;
     private bool _dialogAccepted;
     private bool IsDialogAccepted => DialogResult == true || _dialogAccepted;
+    internal Action? ScheduleRequested { get; set; }
 
     internal string CaptureQueueStatusText => CaptureQueueText.Text;
     internal bool CancelAllButtonVisible => CancelAllCapturesButton.Visibility == Visibility.Visible;
@@ -317,10 +357,60 @@ public partial class FileInfoDialog : Window
 
     private void OnDialogKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && FocusManager.GetFocusedElement(this) == ExistsReplaceOption)
+        {
+            e.Handled = true;
+            StartButton.Focus();
+            return;
+        }
         if (IsStandaloneModeless && e.Key == System.Windows.Input.Key.Escape)
         {
             e.Handled = true;
             RequestCancel();
+            return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.Alt)
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            switch (key)
+            {
+                case Key.D:
+                    if (StartButton.IsEnabled)
+                    {
+                        e.Handled = true;
+                        OnStart(StartButton, new RoutedEventArgs());
+                    }
+                    break;
+                case Key.L:
+                    if (AddToQueueMenuItem is { IsEnabled: true })
+                    {
+                        e.Handled = true;
+                        OnLater(AddToQueueMenuItem, new RoutedEventArgs());
+                    }
+                    break;
+                case Key.M:
+                    e.Handled = true;
+                    MoreOptionsExpander.IsExpanded = !MoreOptionsExpander.IsExpanded;
+                    break;
+            }
+        }
+    }
+
+    private void OnExistsReplacePreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            StartButton.Focus();
+        }
+    }
+
+    private void OnSignInFieldPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnSignInPrimary();
         }
     }
 
@@ -407,6 +497,12 @@ public partial class FileInfoDialog : Window
         string? browserReferrer = null, CaptureItem? capture = null)
     {
         InitializeComponent();
+        StartButton.Content = Strings.GetOr("download", "Download");
+        FallbackMenuItem.Header = Strings.GetOr("add-to-queue-anyway", "Add to queue anyway");
+        SignInUserBox.PreviewKeyDown += OnSignInFieldPreviewKeyDown;
+        SignInPassBox.PreviewKeyDown += OnSignInFieldPreviewKeyDown;
+        ExistsReplaceOption.PreviewKeyDown += OnExistsReplacePreviewKeyDown;
+        ExeWarningText.Text = Strings.GetOr("exe-warning", "This file is an executable or script. Only download it if you trust the source.");
         _settings = settings;
         _http = http;
         _presetUrl = presetUrl;
@@ -487,16 +583,28 @@ public partial class FileInfoDialog : Window
         CategoryBox.ItemsSource = _settings.DownloadOrganizationEnabled
             ? (new[] { CategoryTaxonomy.General.Name }).Concat(Gannet.Core.Organization.DownloadOrganizer.Categories.Where(c => c != "General")).ToArray()
             : CategoryTaxonomy.All.Select(c => c.Name).Append(CategoryTaxonomy.General.Name).Distinct().ToArray();
-        ConnectionsBox.ItemsSource = new[] { 1, 2, 4, 8, 16, 24, 32 };
-        ConnectionsBox.SelectedItem = settings.ResolveConnectionsForUrl(presetUrl);
+        ConnectionsBox.ItemsSource = new object[] { "Auto", 1, 2, 4, 8, 16, 24, 32 };
+        ConnectionsBox.SelectedItem = "Auto";
         var initialCategory = CategoryTaxonomy.General.Name;
         SetSaveDirSilently(CategorySaveDir(initialCategory));
+        _suppressMoreOptionsSave = true;
+        MoreOptionsExpander.IsExpanded = string.IsNullOrWhiteSpace(presetUrl) || settings.FileInfoMoreOptionsExpanded;
+        _suppressMoreOptionsSave = false;
+        ChecksumLabel?.SetResourceReference(TextBlock.TextProperty, "loc.checksum-sha256");
         FileNameBox.TextChanged += (_, _) =>
         {
             _derivedName = FileNameBox.Text;
             FileNameBox.ToolTip = string.IsNullOrWhiteSpace(FileNameBox.Text) ? null : FileNameBox.Text;
             _userTouchedName = !_programmaticName;
+            if (!_programmaticName)
+            {
+                _nameHintArmed = true;
+            }
             UpdatePreviewState();
+            UpdateMetadataLine();
+            RefreshNameValidation();
+            RefreshExeWarning();
+            RefreshExistsChoice();
             UpdateResolutionButtons();
             UpdateAudioOnlyVisibility();
         };
@@ -512,11 +620,25 @@ public partial class FileInfoDialog : Window
             {
                 SetSaveDirSilently(DefaultDirFor(FileNameBox.Text, (CategoryBox.SelectedItem as string) ?? "General"));
             }
+            UpdateAlwaysUseCategoryFolderState(syncCheck: true);
             UpdateAudioOnlyVisibility();
         };
         _programmaticCategory = true;
         CategoryBox.SelectedItem = CategoryTaxonomy.General.Name;
         _programmaticCategory = false;
+        UpdateAlwaysUseCategoryFolderState();
+        SaveDirBox.Loaded += (_, _) =>
+        {
+            _editableSaveDirTextBox = SaveDirBox.Template.FindName("PART_EditableTextBox", SaveDirBox) as TextBox;
+            if (_editableSaveDirTextBox is not null)
+            {
+                _editableSaveDirTextBox.TextChanged += OnSaveDirBoxTextChanged;
+            }
+            RefreshSaveDirElidedText();
+        };
+        SaveDirBox.SizeChanged += (_, _) => RefreshSaveDirElidedText();
+        SaveDirBox.AddHandler(TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler(OnSaveDirBoxTextChanged), handledEventsToo: true);
         if (_isStaged && capture is not null)
         {
             ApplyStagedCapture(capture, presetUrl);
@@ -542,6 +664,13 @@ public partial class FileInfoDialog : Window
         _urlChangeDebounce.Tick += OnUrlChangeDebounce;
         _urlPoll.Tick += OnUrlPoll;
         _lastUrlText = GetUrlBoxText() ?? "";
+        SizeChanged += OnWindowSizeChanged;
+        RefreshUrlEntryVisibility();
+        RefreshAlwaysUseVisibility();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
     }
 
     // Resolve a long-enough URL automatically after the user pauses typing or
@@ -553,6 +682,13 @@ public partial class FileInfoDialog : Window
 
     private string CategorySaveDir(string categoryName)
     {
+        if (_settings.CategoryFolderOverrides is { } overrides
+            && overrides.TryGetValue(categoryName, out var customDir)
+            && !string.IsNullOrWhiteSpace(customDir)
+            && Path.IsPathRooted(customDir.Trim()))
+        {
+            return customDir.Trim();
+        }
         if (_settings.DownloadOrganizationEnabled)
         {
             var root = string.IsNullOrWhiteSpace(_settings.OrganizationRoot)
@@ -587,15 +723,270 @@ public partial class FileInfoDialog : Window
         return CategorySaveDir(category ?? (CategoryBox.SelectedItem as string) ?? "General");
     }
 
+    private string GetSaveDirBoxText()
+        => (_editableSaveDirTextBox?.Text ?? SaveDirBox?.Text ?? "").Trim();
+
+    private void RefreshSaveDirItems(string? currentDir)
+    {
+        if (SaveDirBox is null) return;
+        var items = new List<string>();
+        if (!string.IsNullOrWhiteSpace(currentDir))
+            items.Add(currentDir.Trim());
+        if (_settings.RecentSaveFolders is { Count: > 0 })
+        {
+            foreach (var recent in _settings.RecentSaveFolders)
+            {
+                if (string.IsNullOrWhiteSpace(recent)) continue;
+                var trimmed = recent.Trim();
+                if (!items.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                    items.Add(trimmed);
+            }
+        }
+        var existing = SaveDirBox.ItemsSource as IReadOnlyList<string>;
+        if (existing is null || !existing.SequenceEqual(items, StringComparer.Ordinal))
+        {
+            SaveDirBox.ItemsSource = items;
+        }
+    }
+
+    internal static string MiddleElide(string? path, int maxChars = 46)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        if (maxChars <= 1) return path[..Math.Min(path.Length, Math.Max(0, maxChars))];
+        return MiddleElideByWidth(path, maxChars, static s => s.Length);
+    }
+
+    internal static string MiddleElideByWidth(string? path, double availWidth, Func<string, double> measure)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        if (availWidth <= 0) return "…";
+        if (measure(path) <= availWidth) return path;
+
+        var lo = 0;
+        var hi = path.Length - 1;
+        var best = "…";
+        while (lo <= hi)
+        {
+            var k = lo + (hi - lo) / 2;
+            var head = (k + 1) / 2;
+            var tail = k - head;
+            var candidate = string.Concat(path.AsSpan(0, head), "…", path.AsSpan(path.Length - tail, tail));
+            if (measure(candidate) <= availWidth)
+            {
+                best = candidate;
+                lo = k + 1;
+            }
+            else
+            {
+                hi = k - 1;
+            }
+        }
+        return best;
+    }
+
+    private string ComputeElidedSaveDir(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        if (SaveDirBox is null || SaveDirElidedText is null || SaveDirBox.ActualWidth <= 0)
+            return MiddleElide(path);
+        var margin = SaveDirElidedText.Margin;
+        var availWidth = SaveDirBox.ActualWidth - margin.Left - margin.Right - 6.0;
+        try
+        {
+            var typeface = new Typeface(
+                SaveDirElidedText.FontFamily,
+                SaveDirElidedText.FontStyle,
+                SaveDirElidedText.FontWeight,
+                SaveDirElidedText.FontStretch);
+            var fontSize = SaveDirElidedText.FontSize > 0 ? SaveDirElidedText.FontSize : 12.5;
+            var pixelsPerDip = VisualTreeHelper.GetDpi(SaveDirElidedText).PixelsPerDip;
+            if (pixelsPerDip <= 0) pixelsPerDip = 1.0;
+            var formattingMode = TextOptions.GetTextFormattingMode(SaveDirElidedText);
+            return MiddleElideByWidth(path, availWidth, text =>
+            {
+                var ft = new FormattedText(
+                    text,
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight,
+                    typeface,
+                    fontSize,
+                    Brushes.Black,
+                    null,
+                    formattingMode,
+                    pixelsPerDip);
+                return ft.WidthIncludingTrailingWhitespace;
+            });
+        }
+        catch
+        {
+            return MiddleElide(path);
+        }
+    }
+
+    private void RefreshSaveDirElidedText()
+    {
+        if (SaveDirBox is null || SaveDirElidedText is null) return;
+        var focused = SaveDirBox.IsKeyboardFocusWithin;
+        var elided = ComputeElidedSaveDir(_saveDir);
+        var showElided = !focused && !string.IsNullOrWhiteSpace(_saveDir)
+            && !string.Equals(elided, _saveDir, StringComparison.Ordinal);
+        SaveDirElidedText.Text = showElided ? elided : "";
+        SaveDirElidedText.Visibility = showElided ? Visibility.Visible : Visibility.Collapsed;
+        if (_editableSaveDirTextBox is not null)
+        {
+            _editableSaveDirTextBox.Opacity = showElided ? 0.0 : 1.0;
+        }
+    }
+
+    private void OnSaveDirGotFocus(object sender, RoutedEventArgs e)
+    {
+        if (SaveDirElidedText is not null) SaveDirElidedText.Visibility = Visibility.Collapsed;
+        if (_editableSaveDirTextBox is not null) _editableSaveDirTextBox.Opacity = 1.0;
+    }
+
+    private void OnSaveDirLostFocus(object sender, RoutedEventArgs e)
+    {
+        RefreshSaveDirElidedText();
+    }
+
+    private void RefreshAlwaysUseVisibility()
+    {
+        if (AlwaysUseCategoryFolderCheck is null) return;
+        AlwaysUseCategoryFolderCheck.Visibility = _dirEdited ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void SetSaveDirSilently(string dir)
     {
         _saveDir = dir ?? "";
-        if (SaveDirText is not null)
+        if (SaveDirBox is not null)
         {
-            SaveDirText.Text = _saveDir;
-            SaveDirText.ToolTip = string.IsNullOrWhiteSpace(_saveDir) ? null : _saveDir;
+            _settingSaveDirProgrammatically = true;
+            try
+            {
+                RefreshSaveDirItems(_saveDir);
+                SaveDirBox.Text = _saveDir;
+                if (_editableSaveDirTextBox is not null)
+                    _editableSaveDirTextBox.Text = _saveDir;
+                SaveDirBox.ToolTip = string.IsNullOrWhiteSpace(_saveDir) ? null : _saveDir;
+            }
+            finally
+            {
+                _settingSaveDirProgrammatically = false;
+            }
         }
-        if (IsLoaded) UpdateTorrentSeedExistingStatus();
+        RefreshSaveDirElidedText();
+        UpdateFreeSpaceText();
+        RefreshExistsChoice();
+        UpdateAlwaysUseCategoryFolderState(syncCheck: !_dirEdited);
+        if (IsLoaded)
+        {
+            UpdateTorrentSeedExistingStatus();
+            UpdateResolutionButtons();
+        }
+    }
+
+    private void OnSaveDirBoxTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_settingSaveDirProgrammatically) return;
+        var text = GetSaveDirBoxText();
+        if (string.Equals(text, _saveDir, StringComparison.Ordinal)) return;
+        _saveDir = text;
+        _dirEdited = true;
+        RefreshAlwaysUseVisibility();
+        RefreshSaveDirElidedText();
+        SaveDirBox.ToolTip = string.IsNullOrWhiteSpace(_saveDir) ? null : _saveDir;
+        UpdateFreeSpaceText();
+        RefreshExistsChoice();
+        if (IsLoaded)
+        {
+            UpdateTorrentSeedExistingStatus();
+            UpdateResolutionButtons();
+        }
+    }
+
+    private void OnSaveDirSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingSaveDirProgrammatically) return;
+        if (SaveDirBox.SelectedItem is string picked && !string.IsNullOrWhiteSpace(picked))
+        {
+            _saveDir = picked.Trim();
+            _dirEdited = true;
+            RefreshAlwaysUseVisibility();
+            RefreshSaveDirElidedText();
+            SaveDirBox.ToolTip = _saveDir;
+            UpdateFreeSpaceText();
+            RefreshExistsChoice();
+            if (IsLoaded)
+            {
+                UpdateTorrentSeedExistingStatus();
+                UpdateResolutionButtons();
+            }
+        }
+    }
+
+    private void OnBrowseSaveDir(object sender, RoutedEventArgs e)
+    {
+        var initial = CurrentSaveDir();
+        var dialog = new Microsoft.Win32.OpenFolderDialog();
+        if (!string.IsNullOrWhiteSpace(initial) && Directory.Exists(initial))
+        {
+            dialog.InitialDirectory = initial;
+        }
+        if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FolderName))
+            return;
+
+        var chosen = dialog.FolderName.Trim();
+        _dirEdited = true;
+        RefreshAlwaysUseVisibility();
+        var recents = _settings.RecentSaveFolders ??= new List<string>();
+        recents.RemoveAll(r => string.Equals(r, chosen, StringComparison.OrdinalIgnoreCase));
+        recents.Insert(0, chosen);
+        if (recents.Count > 8) recents.RemoveRange(8, recents.Count - 8);
+        SetSaveDirSilently(chosen);
+    }
+
+    private void OnAlwaysUseCategoryFolderChanged(object sender, RoutedEventArgs e)
+    {
+        if (_updatingAlwaysUseCheck) return;
+        // Persisted on accepted close in CloseWithMode.
+    }
+
+    private void UpdateAlwaysUseCategoryFolderState(bool syncCheck = true)
+    {
+        if (AlwaysUseCategoryFolderCheck is null || CategoryBox is null) return;
+        var category = (CategoryBox.SelectedItem as string) ?? "General";
+        var format = Strings.GetOr("always-use-folder", "Always use this folder for {0}");
+        string label;
+        try
+        {
+            label = string.Format(System.Globalization.CultureInfo.CurrentCulture, format, category);
+        }
+        catch (FormatException)
+        {
+            label = $"Always use this folder for {category}";
+        }
+        AlwaysUseCategoryFolderCheck.Content = label;
+        if (!syncCheck) return;
+        var hasOverride = _settings.CategoryFolderOverrides is { } overrides
+            && overrides.TryGetValue(category, out var customDir)
+            && !string.IsNullOrWhiteSpace(customDir)
+            && Path.IsPathRooted(customDir.Trim());
+        _updatingAlwaysUseCheck = true;
+        try
+        {
+            AlwaysUseCategoryFolderCheck.IsChecked = hasOverride;
+        }
+        finally
+        {
+            _updatingAlwaysUseCheck = false;
+        }
+    }
+
+    private void OnMoreOptionsExpandedChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressMoreOptionsSave || !IsLoaded) return;
+        _settings.FileInfoMoreOptionsExpanded = MoreOptionsExpander.IsExpanded;
+        try { _settings.Save(); } catch { }
     }
 
     private string DetectOrganizerCategory(string fileName)
@@ -667,11 +1058,80 @@ public partial class FileInfoDialog : Window
         _userTouchedName = true;
         _programmaticName = false;
         FileNameBox.Text = name;
+        SelectFileNameStem();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
+    }
+
+    private void SelectFileNameStem()
+    {
+        if (FileNameBox is null) return;
+        var t = FileNameBox.Text ?? "";
+        var ext = Path.GetExtension(t);
+        FileNameBox.Select(0, Math.Max(0, t.Length - ext.Length));
+    }
+
+    private void RefreshUrlEntryVisibility()
+    {
+        if (UrlEntryPanel is null || UrlBox is null) return;
+        var empty = string.IsNullOrWhiteSpace(GetUrlBoxText());
+        UrlEntryPanel.Visibility = empty || _urlEditing ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FocusUrlBox(bool selectAll = false)
+    {
+        if (UrlBox is null) return;
+        UrlBox.ApplyTemplate();
+        _editableUrlTextBox ??= UrlBox.Template?.FindName("PART_EditableTextBox", UrlBox) as TextBox;
+        if (_editableUrlTextBox is not null)
+        {
+            _editableUrlTextBox.Focus();
+            Keyboard.Focus(_editableUrlTextBox);
+            if (selectAll) _editableUrlTextBox.SelectAll();
+        }
+        else
+        {
+            UrlBox.Focus();
+            Keyboard.Focus(UrlBox);
+        }
+    }
+
+    private void OnUrlEntryRequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, UrlEntryPanel) || UrlEntryPanel is null) return;
+        if (e.OriginalSource is DependencyObject dep
+            && (ReferenceEquals(dep, UrlBox) || (UrlBox is not null && IsDescendantOf(dep, UrlBox))))
+        {
+            e.Handled = true;
+            UrlEntryPanel.BringIntoView();
+        }
+    }
+
+    private static bool IsDescendantOf(DependencyObject? node, DependencyObject ancestor)
+    {
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, ancestor)) return true;
+            node = VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node);
+        }
+        return false;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        RefreshUrlEntryVisibility();
+        RefreshAlwaysUseVisibility();
+        RefreshSaveDirElidedText();
         UpdateAudioOnlyVisibility();
+        UpdateAlwaysUseCategoryFolderState(syncCheck: true);
+        UpdateFreeSpaceText();
+        UpdateMetadataLine();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
         _urlPoll.Start();
         if (_pendingProbe)
         {
@@ -693,20 +1153,46 @@ public partial class FileInfoDialog : Window
                 Activate();
             if (IsActive)
             {
-                Keyboard.Focus(UrlBox);
+                if (string.IsNullOrWhiteSpace(GetUrlBoxText()))
+                {
+                    FocusUrlBox();
+                }
+                else if (StartButton.IsEnabled && !_authRequired)
+                {
+                    _initialFocusDone = true;
+                    StartButton.Focus();
+                }
                 timer.Stop();
                 return;
             }
             if (attempts >= 15) timer.Stop();
         };
         timer.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (string.IsNullOrWhiteSpace(GetUrlBoxText()))
+            {
+                FocusUrlBox();
+            }
+            else if (StartButton.IsEnabled && !_authRequired)
+            {
+                _initialFocusDone = true;
+                StartButton.Focus();
+            }
+        });
     }
 
     private void OnUrlLostFocus(object sender, RoutedEventArgs e)
     {
-        if (TryDeriveFromUrl(GetUrlBoxText()))
+        var raw = GetUrlBoxText();
+        if (TryDeriveFromUrl(raw))
         {
             BeginProbe();
+        }
+        else if (_urlEditing && Uri.TryCreate(raw, UriKind.Absolute, out var u) && IsSupportedUrl(u))
+        {
+            _urlEditing = false;
+            RefreshUrlEntryVisibility();
         }
     }
 
@@ -729,6 +1215,9 @@ public partial class FileInfoDialog : Window
     private void OnUrlBoxTextChanged(object? sender, TextChangedEventArgs e)
     {
         var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (UrlBox.IsKeyboardFocusWithin && !string.IsNullOrWhiteSpace(raw))
+            _urlEditing = true;
+        RefreshUrlEntryVisibility();
         if (string.Equals(raw, _lastUrlText, StringComparison.Ordinal)) return;
         _lastUrlText = raw;
         InvalidateUrlState();
@@ -744,6 +1233,7 @@ public partial class FileInfoDialog : Window
         var raw = GetUrlBoxText()?.Trim() ?? "";
         if (string.Equals(raw, _lastUrlText, StringComparison.Ordinal)) return;
         _lastUrlText = raw;
+        RefreshUrlEntryVisibility();
         InvalidateUrlState();
     }
 
@@ -769,6 +1259,7 @@ public partial class FileInfoDialog : Window
 
         ++_probeTick; // invalidate any in-flight probe started for the old URL
         _resolutionOk = false;
+        _allowUnresolvedStart = false;
         UpdateResolutionButtons();
         SetResolutionPending();
         _urlChangeDebounce.Stop();
@@ -930,11 +1421,11 @@ public partial class FileInfoDialog : Window
                         if (p.Connections > 0)
                         {
                             if (MagnetStageTitle is not null)
-                                MagnetStageTitle.Text = $"Receiving metadata ({p.Connections} peer{(p.Connections == 1 ? "" : "s")})...";
+                                MagnetStageTitle.Text = "Receiving metadata...";
                             if (MagnetStageDetail is not null)
                                 MagnetStageDetail.Text = p.DownloadSpeed > 0
                                     ? $"Transferring metadata dictionary at {DescribeSize(p.DownloadSpeed)}/s..."
-                                    : $"Connected to {p.Connections} peer{(p.Connections == 1 ? "" : "s")}. Requesting metadata manifest...";
+                                    : "Requesting metadata dictionary from the swarm...";
                         }
                     });
 
@@ -961,8 +1452,10 @@ public partial class FileInfoDialog : Window
 
         if (result.Available && result.Preview is { Files.Count: > 0 } preview)
         {
+            ResolutionBorder.Visibility = Visibility.Collapsed;
             if (MagnetLoadingContainer is not null) MagnetLoadingContainer.Visibility = Visibility.Collapsed;
             if (MagnetFilesScrollViewer is not null) MagnetFilesScrollViewer.Visibility = Visibility.Visible;
+            MagnetPieceNote.Visibility = Visibility.Visible;
             var files = preview.Files.OrderBy(f => f.Index).ToList();
             _magnetFiles = files;
             _magnetRawName = preview.Name ?? "torrent";
@@ -1006,7 +1499,6 @@ public partial class FileInfoDialog : Window
             MagnetFilesHint.ToolTip = files.Count == 1
                 ? "Checked files are downloaded; unchecked files are never requested."
                 : "Checked files are downloaded; unchecked files are never requested. The largest file is checked by default.";
-            UpdateMagnetResolutionDetail();
             var selectedSummary = SelectedMagnetSummary();
             ProbeText.Text = $"magnet · {selectedSummary} · aria2c";
             ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
@@ -1047,15 +1539,16 @@ public partial class FileInfoDialog : Window
             MagnetLargestButton.IsEnabled = false;
             MagnetSelectAllButton.IsEnabled = false;
             MagnetSelectNoneButton.IsEnabled = false;
+            ResolutionBorder.Visibility = Visibility.Visible;
             SetResolutionInfo(isV2Refusal ? "Torrent not supported" : "Magnet metadata unavailable", reason, ResolutionOutcome.Blocked);
             ResolutionDetailText.ToolTip = isV2Refusal
                 ? reason + "\n\nOnly BitTorrent v1 (and BEP 52 hybrid v1+v2) torrents are supported."
                 : $"The metadata dictionary could not be fetched:\n{reason}\n\nRetry - or wait for more peers/seeders to appear. Without the list, Gannet cannot select the payload file or verify what aria2 writes to disk.";
-            ResolutionActions.Visibility = isV2Refusal ? Visibility.Collapsed : Visibility.Visible;
-            FallbackButton.Visibility = Visibility.Collapsed;
-            RetryButton.Visibility = isV2Refusal ? Visibility.Collapsed : Visibility.Visible;
+            ResolutionActions.Visibility = Visibility.Collapsed;
+            RetryButton.Visibility = Visibility.Collapsed;
             ProbeText.Text = isV2Refusal ? "magnet - not supported by the download engine" : "magnet - metadata unavailable - retry";
             _resolutionOk = false;
+            _resolutionFailed = !isV2Refusal;
         }
         UpdateResolutionButtons();
         UpdatePreviewState();
@@ -1299,10 +1792,17 @@ public partial class FileInfoDialog : Window
         SetResolutionInfo($"MEGA folder · {_megaRootName}",
             $"{selected.Count:N0} of {_magnetFiles.Count:N0} files · {DescribeSize(_magnetSelectedSize)}",
             ResolutionOutcome.Direct);
+        ResolutionBorder.Visibility = Visibility.Collapsed;
+        _isProbing = false;
         ProbeText.Text = $"MEGA · {selected.Count:N0} {(selected.Count == 1 ? "file" : "files")} · {DescribeSize(_magnetSelectedSize)}";
         ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
-        UpdateResolutionButtons();
         UpdatePreviewState();
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
     }
 
     private void UpdateMagnetSelectionFromCheckBoxes()
@@ -1338,7 +1838,6 @@ public partial class FileInfoDialog : Window
             ProbeText.Text = "magnet · no files selected";
             ProbeText.Foreground = (Brush)FindResource("AmberBrush");
             FileNameBox.IsReadOnly = true;
-            UpdateMagnetResolutionDetail();
             UpdateResolutionButtons();
             UpdatePreviewState();
             return;
@@ -1380,34 +1879,15 @@ public partial class FileInfoDialog : Window
             MagnetSelectionSummary.Text =
                 $"Selected: {selected.Count:N0} files · {DescribeSize(_magnetSelectedSize)}";
         }
-        UpdateMagnetResolutionDetail();
-        UpdateResolutionButtons();
+        _isProbing = false;
         UpdatePreviewState();
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
         RefreshDeleteUnselectedState();
-    }
-
-    private void UpdateMagnetResolutionDetail()
-    {
-        if (_magnetFiles.Count == 0) return;
-
-        var totalBytes = _magnetFiles.Sum(f => Math.Max(f.Length, 0));
-        var selected = _magnetFiles.Where(f => _magnetSelectedIndices.Contains(f.Index)).ToList();
-        var selectedBytes = selected.Sum(f => Math.Max(f.Length, 0));
-        var largest = _magnetFiles.OrderByDescending(f => f.Length).ThenBy(f => f.Index).First();
-        var isLargestSelected = selected.Count == 1 && selected[0].Index == largest.Index;
-
-        var detail = Gannet.Core.Engine.TorrentSelectionSummaryHelper.FormatResolutionDetail(
-            _magnetFiles.Count,
-            totalBytes,
-            selected.Count,
-            selectedBytes,
-            largest.Length,
-            isLargestSelected);
-
-        SetResolutionInfo("Magnet link", detail, selected.Count > 0 ? ResolutionOutcome.Direct : ResolutionOutcome.Ambiguous);
-        ResolutionDetailText.ToolTip = _magnetFiles.Count == 1
-            ? $"1 file ({DescribeSize(totalBytes)}) found in the torrent metadata."
-            : $"{_magnetFiles.Count:N0} files ({DescribeSize(totalBytes)}) found in the torrent metadata.\n\nChecked files are downloaded through aria2c with --select-file. Unchecked files are never requested.";
     }
 
     private string SelectedMagnetSummary(IReadOnlyList<TorrentFileInfo>? selected = null)
@@ -1500,6 +1980,11 @@ public partial class FileInfoDialog : Window
             ? "Saved as the payload file; aria2 downloads it from the torrent using the descriptor you pasted."
             : "Saved as the .torrent descriptor file only. No payload is downloaded.";
         UpdatePreviewState();
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
         UpdateResolutionButtons();
         UpdateTorrentSeedExistingStatus();
     }
@@ -1581,6 +2066,7 @@ public partial class FileInfoDialog : Window
         // A new URL invalidates any torrent marking: the next probe answers.
         _resolvedStreamType = null;
         _resolutionOk = false;
+        _allowUnresolvedStart = false;
         _probeContentType = null;
         UpdatePreviewState();
         // A new URL invalidates the provisional eager transfer: discard it (and
@@ -1595,13 +2081,23 @@ public partial class FileInfoDialog : Window
         {
             _derivedName = extractedFromUrl;
         }
+        if (SignInUserBox is not null) SignInUserBox.Text = "";
+        if (SignInPassBox is not null) SignInPassBox.Password = "";
         PrefillSavedLogin(uri);
-        ConnectionsBox.SelectedItem = _settings.ResolveConnectionsForUrl(canonicalTarget);
+        if (ConnectionsBox.SelectedItem is null or string)
+            ConnectionsBox.SelectedItem = "Auto";
+        if (!string.IsNullOrWhiteSpace(_metalinkSha256) && ChecksumBox is not null
+            && string.Equals(ChecksumBox.Text?.Trim(), _metalinkSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            ChecksumBox.Text = "";
+        }
+        _metalinkSha256 = null;
         if (string.IsNullOrWhiteSpace(FileNameBox.Text) || !_userTouchedName)
         {
             _programmaticName = true;
             FileNameBox.Text = _derivedName;
             _programmaticName = false;
+            SelectFileNameStem();
         }
         if (!_categoryChanged)
         {
@@ -1623,6 +2119,22 @@ public partial class FileInfoDialog : Window
         return true;
     }
 
+    private int EffectiveAutoConnections(string url)
+    {
+        if (_probe is null)
+            return _settings.ResolveConnectionsForUrl(url);
+        if (!_probe.AcceptRanges || _probe.TotalSize < (8L << 20))
+            return 1;
+        return _settings.ResolveConnectionsForUrl(url);
+    }
+
+    private int ResolveEffectiveConnections(string url) => ConnectionsBox.SelectedItem switch
+    {
+        int c => c,
+        string s when string.Equals(s, "Auto", StringComparison.OrdinalIgnoreCase) => EffectiveAutoConnections(url),
+        _ => _settings.DefaultConnections
+    };
+
     // Provisional composition for the eager start: the dialog's current values
     // with a General lane and no description (both finalized on adoption).
     private Result? ComposeProvisional()
@@ -1643,7 +2155,7 @@ public partial class FileInfoDialog : Window
         var dir = string.IsNullOrWhiteSpace(_saveDir)
             ? CategorySaveDir(category)
             : _saveDir.Trim();
-        var conns = ConnectionsBox.SelectedItem is int c ? c : _settings.DefaultConnections;
+        var conns = ResolveEffectiveConnections(effectiveUrl);
         return new Result(effectiveUrl, category, dir, conns, null, name,
             UseAuth ? AuthUserBox.Text.Trim() : "",
             UseAuth ? AuthPassBox.Password : "",
@@ -1690,6 +2202,14 @@ public partial class FileInfoDialog : Window
 
     private async void BeginProbe()
     {
+        _metadataChecked = true;
+        _urlEditing = false;
+        _authRequired = false;
+        _resolutionFailed = false;
+        _lastProbeError = null;
+        SyncSignInFieldsToAuth();
+        RefreshUrlEntryVisibility();
+        _nameHintArmed = true;
         var tick = ++_probeTick;
         CancelActiveProbe();
         var probeCts = CancellationTokenSource.CreateLinkedTokenSource(_probeCts.Token);
@@ -1746,6 +2266,8 @@ public partial class FileInfoDialog : Window
         {
             if (tick != _probeTick) return;
             _resolutionOk = false;
+            _resolutionFailed = true;
+            _lastProbeError = ex;
             UpdateResolutionButtons();
             SetResolutionError("Resolution failed", ex.Message);
         }
@@ -1765,6 +2287,7 @@ public partial class FileInfoDialog : Window
     // landing page or a candidate the user still has to pick.
     private void FinishProbeAfterResolution(int tick)
     {
+        RefreshUrlEntryVisibility();
         UpdatePreviewState();
         if (_smokePreview)
         {
@@ -1772,6 +2295,7 @@ public partial class FileInfoDialog : Window
             return;
         }
         TryStartEager();
+        RefreshDuplicateBar();
         if (_smokeEagerHoldMs > 0)
         {
             // Keep the dialog open so scripted runs can observe the eager
@@ -1802,28 +2326,42 @@ public partial class FileInfoDialog : Window
     private void SetResolutionPending()
     {
         CancelMagnetProbe();
+        _isProbing = true;
+        _authRequired = false;
+        _resolutionFailed = false;
+        _errorDetailFull = null;
+        _errorDetailExpanded = false;
+        if (SourcePopup is not null) SourcePopup.IsOpen = false;
         _isMegaFolder = false;
         _megaFolderZip = false;
         _megaFolderLink = null;
         _megaRootName = "";
         _megaCandidates = Array.Empty<DownloadCandidate>();
         FilesListTitle?.SetResourceReference(TextBlock.TextProperty, "loc.files-in-this-torrent");
+        ResolutionBorder.Visibility = _isMagnet ? Visibility.Visible : Visibility.Collapsed;
         ResolutionStateText.Text = "Identifying the actual downloadable file…";
         ResolutionStateText.Foreground = (Brush)FindResource("TextSecondaryBrush");
         ResolutionDetailText.Text = "";
         ResolutionDetailText.ToolTip = null;
+        ResolutionDetailText.Visibility = Visibility.Collapsed;
+        if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
         ResolutionTextPanel.Visibility = Visibility.Visible;
         CandidatesBox.Visibility = Visibility.Collapsed;
         TorrentPickerBorder.Visibility = Visibility.Collapsed;
         MagnetFilesBorder.Visibility = Visibility.Collapsed;
-        ResolutionActions.Visibility = Visibility.Visible;
-        CancelProbeButton.Visibility = Visibility.Visible;
-        FallbackButton.Visibility = Visibility.Visible;
+        ResolutionActions.Visibility = Visibility.Collapsed;
         RetryButton.Visibility = Visibility.Collapsed;
         KeepWaitingButton.Visibility = Visibility.Collapsed;
+        if (ErrorDetailsButton is not null) ErrorDetailsButton.Visibility = Visibility.Collapsed;
         ProbeText.Text = "resolving…";
         ProbeText.ToolTip = null;
         ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        _duplicateRow = null;
+        if (DuplicateBar is not null) DuplicateBar.Visibility = Visibility.Collapsed;
+        UpdateMetadataLine();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
         UpdateResolutionButtons();
     }
 
@@ -1847,7 +2385,8 @@ public partial class FileInfoDialog : Window
         _resolvedStreamType = "browser-stream";
         _probeContentType = string.IsNullOrWhiteSpace(capture.Mime) ? null : capture.Mime;
         _probe = capture.FileSize > 0 ? new DownloadJournalData { TotalSize = capture.FileSize } : null;
-        ConnectionsBox.SelectedItem = 1;
+        if (ConnectionsBox.SelectedItem is null or string)
+            ConnectionsBox.SelectedItem = "Auto";
         var sizeLabel = capture.FileSize > 0 ? DescribeSize(capture.FileSize) : "streaming";
         var detail = capture.FileSize > 0
             ? $"Browser stream ready ({DescribeSize(capture.FileSize)})"
@@ -1874,7 +2413,14 @@ public partial class FileInfoDialog : Window
         _probeTarget = rawUrl;
         _resolvedUrl = resolvedUrl;
         _resolutionOk = true;
+        _authRequired = false;
+        _resolutionFailed = false;
+        _metadataChecked = true;
+        _urlEditing = false;
         _pendingProbe = false;
+        _isProbing = false;
+        if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
+        RefreshUrlEntryVisibility();
         _derivedName = !string.IsNullOrWhiteSpace(capture.Name)
             ? capture.Name
             : fallbackName;
@@ -1882,6 +2428,7 @@ public partial class FileInfoDialog : Window
         _programmaticName = true;
         FileNameBox.Text = _derivedName;
         _programmaticName = false;
+        SelectFileNameStem();
 
         var detected = DetectOrganizerCategory(_derivedName);
         _programmaticCategory = true;
@@ -1892,6 +2439,7 @@ public partial class FileInfoDialog : Window
         ProbeText.Text = probeLabel;
         ProbeText.Foreground = (Brush)FindResource("AccentBrush");
 
+        ResolutionBorder.Visibility = Visibility.Collapsed;
         ResolutionActions.Visibility = Visibility.Collapsed;
         TorrentPickerBorder.Visibility = Visibility.Collapsed;
         MagnetFilesBorder.Visibility = Visibility.Collapsed;
@@ -1905,13 +2453,20 @@ public partial class FileInfoDialog : Window
                 ? streamLabel
                 : "Browser download");
         SetResolutionInfo(sourceTitle, detailText, ResolutionOutcome.Direct);
-        UpdateResolutionButtons();
         UpdatePreviewState();
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
         UpdateAudioOnlyVisibility();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
     }
 
     private void SetResolutionInfo(string state, string detail, ResolutionOutcome outcome)
     {
+        _errorDetailFull = null;
+        _errorDetailExpanded = false;
         ResolutionStateText.Text = state;
         ResolutionStateText.Foreground = outcome switch
         {
@@ -1921,18 +2476,139 @@ public partial class FileInfoDialog : Window
         };
         ResolutionDetailText.Text = detail;
         ResolutionDetailText.ToolTip = detail;
+        ResolutionDetailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
+        if (ErrorDetailsButton is not null) ErrorDetailsButton.Visibility = Visibility.Collapsed;
         ResolutionTextPanel.Visibility = Visibility.Visible;
         CandidatesBox.Visibility = Visibility.Collapsed;
     }
 
+    private static bool IsNetworkError(Exception? ex, string? diagnostic)
+    {
+        for (var cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is HttpRequestException or System.Net.Sockets.SocketException or TaskCanceledException or TimeoutException)
+                return true;
+        }
+        if (string.IsNullOrWhiteSpace(diagnostic)) return false;
+        return diagnostic.Contains("refused", StringComparison.OrdinalIgnoreCase)
+            || diagnostic.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || diagnostic.Contains("could not connect", StringComparison.OrdinalIgnoreCase)
+            || diagnostic.Contains("name resolution", StringComparison.OrdinalIgnoreCase)
+            || diagnostic.Contains("unreachable", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string FriendlyHostForError()
+    {
+        if (Uri.TryCreate(_probeTarget, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+            return uri.Host;
+        var raw = GetUrlBoxText()?.Trim() ?? "";
+        if (Uri.TryCreate(raw, UriKind.Absolute, out var rawUri) && !string.IsNullOrWhiteSpace(rawUri.Host))
+            return rawUri.Host;
+        return "server";
+    }
+
+    private void OnErrorDetailsClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_errorDetailFull)) return;
+        _errorDetailExpanded = !_errorDetailExpanded;
+        ResolutionDetailText.Text = _errorDetailFull;
+        ResolutionDetailText.Visibility = _errorDetailExpanded ? Visibility.Visible : Visibility.Collapsed;
+        if (_errorDetailExpanded)
+        {
+            ErrorDetailsButton.Content = Strings.GetOr("hide-details", "Hide details");
+        }
+        else
+        {
+            ErrorDetailsButton.SetResourceReference(ContentProperty, "loc.details");
+        }
+    }
+
     private void SetResolutionError(string state, string detail)
     {
-        SetResolutionInfo(state, detail, ResolutionOutcome.Blocked);
-        ResolutionActions.Visibility = Visibility.Visible;
-        FallbackButton.Visibility = Visibility.Visible;
-        RetryButton.Visibility = Visibility.Visible;
+        var probeError = _lastProbeError;
+        _lastProbeError = null;
+        _isProbing = false;
+        if (!string.Equals(state, "Sign-in required", StringComparison.Ordinal))
+        {
+            _resolutionFailed = true;
+        }
+        RefreshUrlEntryVisibility();
+        ResolutionBorder.Visibility = Visibility.Visible;
+        var isNetwork = (state is "Resolution failed" or "File could not be verified")
+            && !MentionsAuthStatusCode(detail)
+            && IsNetworkError(probeError, detail);
+        if (isNetwork)
+        {
+            var host = FriendlyHostForError();
+            var headline = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Strings.GetOr("cant-reach", "Can't reach {0}"),
+                host);
+            var trimmedDetail = detail?.Trim() ?? "";
+            var fullDetail = !string.IsNullOrEmpty(trimmedDetail)
+                && !string.Equals(trimmedDetail, headline, StringComparison.Ordinal)
+                ? trimmedDetail
+                : null;
+            SetResolutionInfo(headline, fullDetail ?? "", ResolutionOutcome.Blocked);
+            _errorDetailFull = fullDetail;
+            _errorDetailExpanded = false;
+            ResolutionDetailText.Visibility = Visibility.Collapsed;
+            if (ErrorDetailsButton is not null)
+            {
+                ErrorDetailsButton.Visibility = !string.IsNullOrEmpty(_errorDetailFull) ? Visibility.Visible : Visibility.Collapsed;
+                ErrorDetailsButton.SetResourceReference(ContentProperty, "loc.details");
+            }
+        }
+        else
+        {
+            SetResolutionInfo(state, detail, ResolutionOutcome.Blocked);
+        }
+        RetryButton.Visibility = Visibility.Collapsed;
+        ResolutionActions.Visibility = ErrorDetailsButton?.Visibility == Visibility.Visible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        UpdateMetadataLine();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
         UpdateResolutionButtons();
     }
+
+    private void SyncSignInFieldsToAuth()
+    {
+        if (SignInUserBox is null) return;
+        var user = SignInUserBox.Text?.Trim() ?? "";
+        var pass = SignInPassBox?.Password ?? "";
+        if (string.IsNullOrWhiteSpace(user) && string.IsNullOrEmpty(pass)) return;
+        if (AuthUserBox is not null) AuthUserBox.Text = user;
+        if (AuthPassBox is not null) AuthPassBox.Password = pass;
+        if (UseAuthCheck is not null) UseAuthCheck.IsChecked = true;
+    }
+
+    private void AutoExpandAuthForError()
+    {
+        _authRequired = true;
+        _resolutionFailed = false;
+        _errorDetailFull = null;
+        _errorDetailExpanded = false;
+        if (ErrorDetailsButton is not null) ErrorDetailsButton.Visibility = Visibility.Collapsed;
+        if (ResolutionActions is not null) ResolutionActions.Visibility = Visibility.Collapsed;
+        if (ResolutionBorder is not null) ResolutionBorder.Visibility = Visibility.Visible;
+        if (ResolutionTextPanel is not null) ResolutionTextPanel.Visibility = Visibility.Visible;
+        if (ResolutionStateText is not null) ResolutionStateText.Text = "Sign-in required";
+        if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (SignInFieldsPanel?.Visibility == Visibility.Visible)
+                SignInUserBox?.Focus();
+        });
+        UpdateResolutionButtons();
+    }
+
+    private static bool MentionsAuthStatusCode(string? diagnostic) =>
+        !string.IsNullOrWhiteSpace(diagnostic)
+        && (diagnostic.Contains("401", StringComparison.Ordinal)
+            || diagnostic.Contains("407", StringComparison.Ordinal));
 
     private void ApplyResolution(DownloadResolution resolution)
     {
@@ -1948,6 +2624,10 @@ public partial class FileInfoDialog : Window
         FilesListTitle?.SetResourceReference(TextBlock.TextProperty, "loc.files-in-this-torrent");
         _metalinkMirrors = resolution.MetalinkMirrors;
         _metalinkSha256 = resolution.MetalinkHashSha256;
+        if (!string.IsNullOrWhiteSpace(_metalinkSha256) && ChecksumBox is not null)
+        {
+            ChecksumBox.Text = _metalinkSha256.Trim().ToLowerInvariant();
+        }
             MagnetPrivateNote.Visibility = Visibility.Collapsed;
             TorrentPrivateNote.Visibility = Visibility.Collapsed;
         MagnetFilesBorder.Visibility = Visibility.Collapsed;
@@ -1957,11 +2637,17 @@ public partial class FileInfoDialog : Window
             case DownloadResolutionKind.Direct:
             case DownloadResolutionKind.LandingResolved:
             {
+                _isProbing = false;
+                _authRequired = false;
+                _resolutionFailed = false;
+                SyncSignInFieldsToAuth();
+                if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
                 _resolvedUrl = resolution.FinalUrl;
                 _resolutionOk = true;
                 _probeContentType = resolution.ContentType;
                 _probe = SynthesizeProbe(resolution);
                 PrefillNameFromResolution(resolution);
+                ResolutionBorder.Visibility = Visibility.Collapsed;
                 ResolutionActions.Visibility = Visibility.Collapsed;
                 if (resolution.IsTorrent)
                 {
@@ -2004,13 +2690,8 @@ public partial class FileInfoDialog : Window
                         MagnetSelectAllButton.IsEnabled = false;
                         MagnetSelectNoneButton.IsEnabled = false;
                         MagnetFilesBorder.Visibility = Visibility.Visible;
+                        ResolutionBorder.Visibility = Visibility.Collapsed;
                         _resolutionOk = false;
-                        var magnetDetail = string.IsNullOrWhiteSpace(_torrentPayloadFileName)
-                            ? "Magnet link"
-                            : _torrentPayloadFileName;
-                        SetResolutionInfo("Magnet link", magnetDetail + " · fetching file list…", ResolutionOutcome.Direct);
-                        ResolutionDetailText.ToolTip =
-                            magnetDetail + "\n\nMetadata (file list, sizes, checksums) is fetched from the swarm — direct HTTP probing does not work for magnet links.";
                         ProbeText.ToolTip = null;
                         ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
                         ProbeText.Text = "magnet · fetching file list · aria2c";
@@ -2018,6 +2699,10 @@ public partial class FileInfoDialog : Window
                         _magnetProbeCts = new CancellationTokenSource();
                         StartMagnetProbeTimers(_probeTick);
                         _ = ProbeMagnetMetadataAsync(_probeTick, _magnetProbeCts);
+                        UpdateMetadataLine();
+                        RefreshNameValidation();
+                        RefreshExeWarning();
+                        RefreshExistsChoice();
                         break;
                     }
                     // .torrent preview from the resolution path may reveal
@@ -2071,11 +2756,11 @@ public partial class FileInfoDialog : Window
                             : (resolution.Diagnostic?.StartsWith("Cloud storage", StringComparison.OrdinalIgnoreCase) == true
                                 ? resolution.Diagnostic
                                 : "Landing page resolved"));
-                    SetResolutionInfo(label, $"→ {resolution.FinalUrl}", ResolutionOutcome.Direct);
+                    SetResolutionInfo(label, $"→ {MaskSensitiveQuery(resolution.FinalUrl)}", ResolutionOutcome.Direct);
                 }
                 else if (!string.Equals(resolution.FinalUrl, _probeTarget, StringComparison.OrdinalIgnoreCase))
                 {
-                    SetResolutionInfo("Resolved address", $"→ {resolution.FinalUrl}", ResolutionOutcome.Direct);
+                    SetResolutionInfo("Resolved address", $"→ {MaskSensitiveQuery(resolution.FinalUrl)}", ResolutionOutcome.Direct);
                 }
                 else
                 {
@@ -2086,17 +2771,23 @@ public partial class FileInfoDialog : Window
             }
             case DownloadResolutionKind.Ambiguous:
             {
+                _isProbing = false;
+                _authRequired = false;
+                _resolutionFailed = false;
+                if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
                 if (Uri.TryCreate(_probeTarget, UriKind.Absolute, out var megaUri)
                     && MegaClient.TryParseMegaUrl(megaUri, out var megaLink)
                     && megaLink.IsFolder
                     && (resolution.Candidates.Count > 1 || (megaLink.AsZip && resolution.Candidates.Count == 1)))
                 {
+                    ResolutionBorder.Visibility = Visibility.Collapsed;
                     ApplyMegaFolderResolution(resolution, megaLink);
                     break;
                 }
                 _probe = null;
                 _resolvedUrl = null;
                 _resolutionOk = false;
+                ResolutionBorder.Visibility = Visibility.Visible;
                 ResolutionActions.Visibility = Visibility.Collapsed;
                 SetResolutionInfo("Multiple downloads found",
                     "Choose the intended file — Gannet will not pick one.",
@@ -2106,34 +2797,48 @@ public partial class FileInfoDialog : Window
                 PopulateCandidates(resolution.Candidates);
                 ProbeText.Text = "choose one";
                 ProbeText.Foreground = (Brush)FindResource("AmberBrush");
+                UpdateMetadataLine();
+                RefreshNameValidation();
+                RefreshExeWarning();
+                RefreshExistsChoice();
                 break;
             }
             case DownloadResolutionKind.AuthenticationRequired:
+                _isProbing = false;
                 _probe = null;
                 _resolvedUrl = null;
                 _resolutionOk = false;
                 SetResolutionError("Sign-in required", resolution.Diagnostic);
                 ProbeText.Text = "auth required";
                 ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+                AutoExpandAuthForError();
                 break;
             case DownloadResolutionKind.Unclassified:
+                _isProbing = false;
                 _probe = null;
                 _resolvedUrl = null;
                 _resolutionOk = false;
+                _resolutionFailed = true;
                 SetResolutionError("File could not be verified", resolution.Diagnostic);
                 ProbeText.Text = "not verified";
                 ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+                if (MentionsAuthStatusCode(resolution.Diagnostic)) AutoExpandAuthForError();
                 break;
             case DownloadResolutionKind.Cancelled:
                 return;
             case DownloadResolutionKind.Failed:
             default:
+                _isProbing = false;
                 if (_capture is { Name.Length: > 0 }
                     && !string.IsNullOrWhiteSpace(Path.GetExtension(_capture.Name))
                     && string.Equals(_probeTarget, _presetUrl, StringComparison.OrdinalIgnoreCase))
                 {
+                    _authRequired = false;
+                    _resolutionFailed = false;
+                    if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
                     _resolvedUrl = _probeTarget;
                     _resolutionOk = true;
+                    ResolutionBorder.Visibility = Visibility.Collapsed;
                     if (_capture.FileSize > 0)
                     {
                         _probe = new DownloadJournalData { TotalSize = _capture.FileSize };
@@ -2147,15 +2852,22 @@ public partial class FileInfoDialog : Window
                         ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
                         SetResolutionInfo("Browser download", "Link captured from browser", ResolutionOutcome.Direct);
                     }
+                    UpdateMetadataLine();
+                    UpdateFreeSpaceText();
+                    RefreshNameValidation();
+                    RefreshExeWarning();
+                    RefreshExistsChoice();
                 }
                 else
                 {
                     _probe = null;
                     _resolvedUrl = null;
                     _resolutionOk = false;
+                    _resolutionFailed = true;
                     SetResolutionError("Resolution failed", resolution.Diagnostic);
                     ProbeText.Text = "not resolved";
                     ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
+                    if (MentionsAuthStatusCode(resolution.Diagnostic)) AutoExpandAuthForError();
                 }
                 break;
         }
@@ -2209,6 +2921,7 @@ public partial class FileInfoDialog : Window
         _programmaticName = true;
         FileNameBox.Text = name;
         _programmaticName = false;
+        SelectFileNameStem();
         var detected = DetectOrganizerCategory(name);
         if (!_categoryChanged)
         {
@@ -2238,6 +2951,21 @@ public partial class FileInfoDialog : Window
     {
         MagnetPrivateNote.Visibility = _isMagnet && _magnetIsPrivate ? Visibility.Visible : Visibility.Collapsed;
         TorrentPrivateNote.Visibility = !_isMagnet && _magnetIsPrivate && _resolvedStreamType == "torrent" ? Visibility.Visible : Visibility.Collapsed;
+
+        // Say exactly what will be added before the magnet is submitted. The
+        // same setting also disables the metadata probe's bt-tracker list.
+        var trackerless = _isMagnet && !_magnetIsPrivate
+            && !TorrentPublicTrackers.HasTrackers(GetUrlBoxText());
+        if (trackerless && _settings.Torrents.AutoAddPublicTrackers)
+        {
+            MagnetPublicTrackerNote.Text = Strings.Format(
+                "magnet-public-tracker-disclosure", TorrentPublicTrackers.Trackers.Count);
+            MagnetPublicTrackerNote.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            MagnetPublicTrackerNote.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void RefreshDeleteUnselectedState()
@@ -2500,6 +3228,257 @@ public partial class FileInfoDialog : Window
 
     private bool _seedExistingUpdating;
 
+    private static readonly HashSet<string> WindowsReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    private static readonly HashSet<string> ExecutableOrScriptExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".msi", ".bat", ".cmd", ".ps1", ".psm1", ".sh", ".jar", ".com",
+        ".scr", ".vbs", ".js", ".jse", ".wsf", ".hta", ".msp", ".msix", ".appx"
+    };
+
+    private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+
+    internal static string? ValidateDialogFileName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "Enter a file name.";
+        foreach (var ch in name)
+        {
+            if (char.IsControl(ch) || Array.IndexOf(InvalidFileNameChars, ch) >= 0)
+                return "File name contains characters that cannot be used in Windows.";
+        }
+        if (name.EndsWith('.') || name.EndsWith(' '))
+            return "File name cannot end with a dot or space.";
+        var dot = name.IndexOf('.');
+        var baseName = dot >= 0 ? name[..dot] : name;
+        if (WindowsReservedNames.Contains(baseName))
+            return "That name is reserved by Windows.";
+        if (name.Length > 240)
+            return "File name is too long.";
+        return null;
+    }
+
+    internal static bool IsExecutableOrScript(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var ext = Path.GetExtension(name.Trim());
+        return !string.IsNullOrEmpty(ext) && ExecutableOrScriptExtensions.Contains(ext);
+    }
+
+    internal static bool ExceedsFreeSpace(long size, long free) => size > 0 && free >= 0 && free < size;
+
+    internal string DestinationAction =>
+        _duplicateRow is not null ? "rename"
+        : ExistsReplaceOption?.IsChecked == true ? "replace"
+        : "rename";
+
+    private void RefreshNameValidation()
+    {
+        var error = ValidateDialogFileName(CurrentName());
+        _fileNameValid = error is null;
+        if (FileNameHintText is null) return;
+        if (error is not null)
+        {
+            FileNameHintText.Text = error;
+            FileNameHintText.Visibility = _nameHintArmed
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        else
+        {
+            FileNameHintText.Text = "";
+            FileNameHintText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RefreshExeWarning()
+    {
+        if (ExeWarningText is null) return;
+        ExeWarningText.Visibility = IsExecutableOrScript(CurrentName())
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void RefreshExistsChoice()
+    {
+        var dir = CurrentSaveDir();
+        var name = CurrentName();
+        var exists = false;
+        if (!string.IsNullOrWhiteSpace(dir) && !string.IsNullOrWhiteSpace(name))
+        {
+            try
+            {
+                exists = File.Exists(Path.Combine(dir, name));
+            }
+            catch
+            {
+                exists = false;
+            }
+        }
+        var wasExists = _targetExists;
+        _targetExists = exists;
+        if ((!wasExists && exists || !exists) && ExistsRenameOption is not null)
+        {
+            ExistsRenameOption.IsChecked = true;
+        }
+        RefreshNotice();
+    }
+
+    private bool ValidateSaveFolderCached()
+    {
+        var dir = CurrentSaveDir();
+        if (!string.Equals(dir, _folderValidForDir, StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                _folderValid = false;
+            }
+            else
+            {
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    var probe = Path.Combine(dir, ".gannet-write-test-" + Guid.NewGuid().ToString("N") + ".tmp");
+                    File.WriteAllBytes(probe, new byte[] { 1 });
+                    File.Delete(probe);
+                    _folderValid = true;
+                }
+                catch
+                {
+                    _folderValid = false;
+                }
+            }
+            _folderValidForDir = dir;
+        }
+        if (!_folderValid && !string.IsNullOrWhiteSpace(dir) && FreeSpaceText is not null)
+        {
+            FreeSpaceText.Text = Strings.GetOr("folder-not-writable", "Save folder is not writable: ") + dir;
+            FreeSpaceText.Foreground = (Brush)FindResource("ErrorTextBrush");
+            FreeSpaceText.Visibility = Visibility.Visible;
+        }
+        return _folderValid;
+    }
+
+    private void OnDestinationActionChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) UpdateResolutionButtons();
+    }
+
+    private void RefreshDuplicateBar()
+    {
+        if (DuplicateHook is null)
+        {
+            _duplicateRow = null;
+            RefreshNotice();
+            return;
+        }
+        var original = GetUrlBoxText()?.Trim() ?? "";
+        var url1 = !string.IsNullOrWhiteSpace(_resolvedUrl) ? _resolvedUrl : original;
+        var row = !string.IsNullOrWhiteSpace(url1) ? DuplicateHook(url1) : null;
+        if (row is null && !string.IsNullOrWhiteSpace(original)
+            && !string.Equals(original, url1, StringComparison.OrdinalIgnoreCase))
+        {
+            row = DuplicateHook(original);
+        }
+        if (row is null || ReferenceEquals(row, EagerRow))
+        {
+            _duplicateRow = null;
+            RefreshNotice();
+            return;
+        }
+        _duplicateRow = row;
+        RefreshNotice();
+    }
+
+    private void RefreshNotice()
+    {
+        if (_duplicateRow is { } row)
+        {
+            var finished = row.State == DownloadState.Completed || row.State == DownloadState.Seeding;
+            _noticeMode = finished ? NoticeMode.DuplicateFinished : NoticeMode.DuplicateUnfinished;
+            if (DuplicateBar is not null) DuplicateBar.Visibility = Visibility.Visible;
+            if (ExistsPanel is not null) ExistsPanel.Visibility = Visibility.Collapsed;
+            if (DuplicateText is not null)
+            {
+                var fmt = finished
+                    ? Strings.GetOr("already-downloaded", "Already downloaded: {0}")
+                    : Strings.GetOr("already-downloading", "Already downloading: {0}");
+                DuplicateText.Text = string.Format(
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    fmt,
+                    row.FileNameText);
+            }
+            if (DuplicateResumeButton is not null)
+            {
+                var resumeLabel = finished
+                    ? Strings.GetOr("open-file", "Open file")
+                    : Strings.GetOr("resume-existing", "Resume existing");
+                DuplicateResumeButton.Content = resumeLabel;
+                AutomationProperties.SetName(DuplicateResumeButton, resumeLabel);
+            }
+            if (DuplicateOpenButton is not null)
+            {
+                var openLabel = finished
+                    ? Strings.GetOr("download-again", "Download again")
+                    : Strings.GetOr("download-as-new-copy", "Download as new copy");
+                DuplicateOpenButton.Content = openLabel;
+                AutomationProperties.SetName(DuplicateOpenButton, openLabel);
+            }
+            return;
+        }
+        if (_targetExists)
+        {
+            _noticeMode = NoticeMode.FileExistsOnly;
+            if (ExistsHeadingText is not null)
+            {
+                ExistsHeadingText.Text = Strings.GetOr("file-already-exists", "A file with this name already exists in the save folder.");
+            }
+            if (ExistsPanel is not null) ExistsPanel.Visibility = Visibility.Visible;
+            if (DuplicateBar is not null) DuplicateBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _noticeMode = NoticeMode.None;
+        if (DuplicateBar is not null) DuplicateBar.Visibility = Visibility.Collapsed;
+        if (ExistsPanel is not null) ExistsPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDuplicateResumeClick(object sender, RoutedEventArgs e)
+    {
+        if (_duplicateRow is { } r)
+        {
+            if (_noticeMode == NoticeMode.DuplicateFinished)
+                DuplicateOpenFileHook?.Invoke(r);
+            else
+                DuplicateResumeHook?.Invoke(r);
+        }
+        SetDialogResultSafe(false);
+    }
+
+    private void OnDuplicateOpenClick(object sender, RoutedEventArgs e)
+    {
+        CloseWithMode(true);
+    }
+
+    private bool BasicsValidForStart() =>
+        Uri.TryCreate(GetUrlBoxText()?.Trim(), UriKind.Absolute, out var u)
+        && IsSupportedUrl(u)
+        && TryGetFreshUrl(out _);
+
+    private PrimaryState CurrentPrimaryState()
+    {
+        if (!BasicsValidForStart()) return PrimaryState.NoUrl;
+        if (_isProbing) return PrimaryState.Checking;
+        if (_authRequired) return PrimaryState.LoginNeeded;
+        if (_resolutionFailed) return PrimaryState.Failed;
+        if (_freeSpaceBlocked) return PrimaryState.NoDiskSpace;
+        return PrimaryState.Ready;
+    }
+
     private void UpdateResolutionButtons()
     {
         var preflightError = _isMagnet ? MagnetPreflightError() : null;
@@ -2510,8 +3489,53 @@ public partial class FileInfoDialog : Window
         var seedExistingBlock = TorrentSeedExistingFilesCheck?.IsChecked == true
             && string.Equals(_resolvedStreamType, "torrent", StringComparison.OrdinalIgnoreCase)
             && _seedExistingValidation is not { IsValid: true };
-        StartButton.IsEnabled = _resolutionOk && magnetOk && !seedExistingBlock;
-        LaterButton.IsEnabled = _resolutionOk && magnetOk && !seedExistingBlock;
+        var folderOk = ValidateSaveFolderCached();
+        var wasStartEnabled = StartButton.IsEnabled;
+        var state = CurrentPrimaryState();
+        switch (state)
+        {
+            case PrimaryState.Failed:
+                StartButton.Content = Strings.GetOr("retry", "Retry");
+                break;
+            case PrimaryState.LoginNeeded:
+                StartButton.Content = Strings.GetOr("sign-in", "Sign in");
+                break;
+            default:
+                StartButton.Content = Strings.GetOr("download", "Download");
+                break;
+        }
+        var canCommit = _fileNameValid && folderOk && magnetOk && !seedExistingBlock;
+        StartButton.IsEnabled = state switch
+        {
+            PrimaryState.NoUrl or PrimaryState.NoDiskSpace => false,
+            PrimaryState.Failed or PrimaryState.LoginNeeded => magnetOk && !seedExistingBlock,
+            _ => canCommit
+        };
+        if (StartMenuButton is not null)
+        {
+            StartMenuButton.IsEnabled = state != PrimaryState.NoUrl && magnetOk && !seedExistingBlock;
+        }
+        var canQueueLater = _resolutionOk && magnetOk && !seedExistingBlock && !_freeSpaceBlocked;
+        if (AddToQueueMenuItem is not null) AddToQueueMenuItem.IsEnabled = canQueueLater;
+        if (ScheduleMenuItem is not null) ScheduleMenuItem.IsEnabled = canQueueLater;
+        if (FallbackMenuItem is not null)
+        {
+            var showFallback = state == PrimaryState.Failed;
+            FallbackMenuItem.Visibility = showFallback ? Visibility.Visible : Visibility.Collapsed;
+            FallbackMenuItem.IsEnabled = showFallback;
+        }
+        if (!_initialFocusDone && !wasStartEnabled && StartButton.IsEnabled && IsLoaded && !_authRequired)
+        {
+            var focused = FocusManager.GetFocusedElement(this);
+            if (focused is null || ReferenceEquals(focused, this) || ReferenceEquals(focused, RootLayout))
+            {
+                _initialFocusDone = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    if (StartButton.IsEnabled && !_authRequired) StartButton.Focus();
+                });
+            }
+        }
         if (!_isMagnet || !_resolutionOk)
         {
             _magnetPreflightBlockShown = false;
@@ -2538,7 +3562,6 @@ public partial class FileInfoDialog : Window
                 .OrderBy(f => f.Index).ToList();
             if (selected.Count == 0) return;
             var total = selected.Sum(f => Math.Max(f.Length, 0));
-            UpdateMagnetResolutionDetail();
             MagnetSelectionSummary.Text = selected.Count == 1
                 ? $"Selected: {selected[0].Path} · {DescribeSize(selected[0].Length)}"
                 : $"Selected: {selected.Count:N0} files · {DescribeSize(total)}";
@@ -2550,6 +3573,10 @@ public partial class FileInfoDialog : Window
     private void OnCandidateSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (CandidatesBox.SelectedItem is not DownloadCandidate candidate) return;
+        _isProbing = false;
+        _authRequired = false;
+        _resolutionFailed = false;
+        if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
         _resolvedUrl = candidate.Url;
         _resolutionOk = true;
         var length = candidate.ContentLength >= 0 ? candidate.ContentLength : 0;
@@ -2570,14 +3597,21 @@ public partial class FileInfoDialog : Window
             _programmaticName = true;
             FileNameBox.Text = _derivedName;
             _programmaticName = false;
+            SelectFileNameStem();
         }
+        ResolutionBorder.Visibility = Visibility.Collapsed;
         ResolutionTextPanel.Visibility = Visibility.Visible;
         CandidatesBox.Visibility = Visibility.Collapsed;
-        SetResolutionInfo("Candidate selected", $"→ {candidate.Url}", ResolutionOutcome.Direct);
+        SetResolutionInfo("Candidate selected", $"→ {MaskSensitiveQuery(candidate.Url)}", ResolutionOutcome.Direct);
         ProbeText.Text = length > 0 ? DescribeSize(length) : "candidate selected";
         ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
-        UpdateResolutionButtons();
         UpdatePreviewState();
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
         TryStartEager();
     }
 
@@ -2608,17 +3642,27 @@ public partial class FileInfoDialog : Window
             return;
         }
         // Explicit operator override: queue the page itself, unverified.
+        _isProbing = false;
+        _authRequired = false;
+        _resolutionFailed = false;
+        if (SignInFieldsPanel is not null) SignInFieldsPanel.Visibility = Visibility.Collapsed;
         _resolvedUrl = uri.AbsoluteUri;
         _resolutionOk = true;
         _probe = null;
+        ResolutionBorder.Visibility = Visibility.Collapsed;
         ResolutionActions.Visibility = Visibility.Collapsed;
         SetResolutionInfo("Page will be downloaded",
             "The landing page itself (not the identified file) will be queued — verified explicitly.",
             ResolutionOutcome.Fallback);
         ProbeText.Text = "page (unverified)";
         ProbeText.Foreground = (Brush)FindResource("AmberBrush");
-        UpdateResolutionButtons();
         UpdatePreviewState();
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+        UpdateResolutionButtons();
         TryStartEager();
     }
 
@@ -2627,11 +3671,9 @@ public partial class FileInfoDialog : Window
         ++_probeTick;
         try { _magnetProbeCts?.Cancel(); } catch { }
         try { _probeCts.Cancel(); } catch { }
-        SetResolutionError("Probe cancelled", "Probe was cancelled by user. Click 'Queue unverified' to download anyway, or Retry.");
-        ResolutionActions.Visibility = Visibility.Visible;
-        FallbackButton.Visibility = Visibility.Visible;
-        RetryButton.Visibility = Visibility.Visible;
-        CancelProbeButton.Visibility = Visibility.Collapsed;
+        _resolutionFailed = true;
+        SetResolutionError("Probe cancelled", "Probe was cancelled by user. Use 'Add to queue anyway' in the menu to download anyway, or Retry.");
+        RetryButton.Visibility = Visibility.Collapsed;
         UpdateResolutionButtons();
     }
 
@@ -2666,14 +3708,30 @@ public partial class FileInfoDialog : Window
         if (hwnd != IntPtr.Zero)
         {
             var work = WindowWorkArea.WorkAreaDips(hwnd);
-            var maxHeight = Math.Max(MinHeight, work.Height - 20);
+            var maxHeight = Math.Min(780, Math.Max(MinHeight, work.Height - 20));
+            MaxHeight = maxHeight;
             if (Height > maxHeight) Height = maxHeight;
         }
         RootLayout.UpdateLayout();
         // Clamp before first paint: the dialog must never appear partially
         // off-screen on a monitor edge or taskbar. Use the real window width;
-        // a narrower value mis-centres the 620px dialog near a monitor edge.
-        WindowWorkArea.ClampIntoView(this, RootLayout, double.IsNaN(Width) ? 620 : Width);
+        // a narrower value mis-centres the 540px dialog near a monitor edge.
+        WindowWorkArea.ClampIntoView(this, RootLayout, double.IsNaN(Width) ? 540 : Width);
+    }
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_clampingIntoView || !IsLoaded || RootLayout is null) return;
+        _clampingIntoView = true;
+        try
+        {
+            var width = ActualWidth > 0 ? ActualWidth : (double.IsNaN(Width) ? 540 : Width);
+            WindowWorkArea.ClampIntoView(this, RootLayout, width);
+        }
+        finally
+        {
+            _clampingIntoView = false;
+        }
     }
 
     private void DescribeProbe(DownloadJournalData probe)
@@ -2683,13 +3741,301 @@ public partial class FileInfoDialog : Window
             ProbeText.Text = "size unknown";
             ProbeText.ToolTip = null;
             ProbeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        }
+        else
+        {
+            var size = DescribeSize(probe.TotalSize);
+            ProbeText.Text = $"{size} ({(probe.AcceptRanges ? "resumable" : "no resume")})";
+            ProbeText.ToolTip = null;
+            ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+        }
+        UpdateMetadataLine();
+        UpdateFreeSpaceText();
+        RefreshNameValidation();
+        RefreshExeWarning();
+        RefreshExistsChoice();
+    }
+
+    private static readonly Regex SensitiveQueryKeyRegex = new(
+        "^(token|sig|signature|auth|key|secret|expires|session|password|jwt|access_token)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    internal static string MaskSensitiveQuery(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        var qIdx = url.IndexOf('?');
+        if (qIdx < 0) return url;
+        var prefix = url[..(qIdx + 1)];
+        var rest = url[(qIdx + 1)..];
+        var fragIdx = rest.IndexOf('#');
+        var query = fragIdx >= 0 ? rest[..fragIdx] : rest;
+        var fragment = fragIdx >= 0 ? rest[fragIdx..] : "";
+        if (query.Length == 0) return url;
+
+        var parts = query.Split('&');
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var eqIdx = parts[i].IndexOf('=');
+            if (eqIdx <= 0) continue;
+            var key = parts[i][..eqIdx];
+            if (!SensitiveQueryKeyRegex.IsMatch(key)) continue;
+            var val = parts[i][(eqIdx + 1)..];
+            if (val.Length == 0) continue;
+            var masked = val.Length <= 4 ? val + "..." : val[..4] + "...";
+            parts[i] = key + "=" + masked;
+        }
+        return prefix + string.Join("&", parts) + fragment;
+    }
+
+    private void SetMetadataSpinnerVisible(bool visible)
+    {
+        if (MetadataSpinner is null) return;
+        MetadataSpinner.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!visible)
+        {
+            if (_metadataSpinnerRunning && _metadataSpinnerStoryboard is not null)
+            {
+                _metadataSpinnerStoryboard.Stop(MetadataSpinner);
+                _metadataSpinnerRunning = false;
+            }
+            if (MetadataSpinnerRotate is not null) MetadataSpinnerRotate.Angle = 0;
             return;
         }
-        var size = DescribeSize(probe.TotalSize);
-        ProbeText.Text = $"{size} ({(probe.AcceptRanges ? "resumable" : "no resume")})";
-        ProbeText.ToolTip = null;
-        ProbeText.Foreground = (Brush)FindResource("EmeraldBrush");
+        if (_metadataSpinnerRunning || MetadataSpinnerRotate is null) return;
+        var duration = ThemeManager.FastMotionDuration;
+        if (!duration.HasTimeSpan || duration.TimeSpan <= TimeSpan.Zero) return;
+        if (_metadataSpinnerStoryboard is null)
+        {
+            var anim = new DoubleAnimation(0, 360, duration)
+            {
+                RepeatBehavior = RepeatBehavior.Forever
+            };
+            Storyboard.SetTarget(anim, MetadataSpinner);
+            Storyboard.SetTargetProperty(anim, new PropertyPath("(UIElement.RenderTransform).(RotateTransform.Angle)"));
+            _metadataSpinnerStoryboard = new Storyboard();
+            _metadataSpinnerStoryboard.Children.Add(anim);
+        }
+        _metadataSpinnerStoryboard.Begin(MetadataSpinner, isControllable: true);
+        _metadataSpinnerRunning = true;
     }
+
+    private void UpdateMetadataLine()
+    {
+        if (MetadataText is null || MetadataSpinner is null) return;
+        if (_isProbing)
+        {
+            if (FileTypeBadge is not null) FileTypeBadge.Visibility = Visibility.Visible;
+            MetadataText.Text = Strings.GetOr("checking-link", "Checking link...");
+            MetadataText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            SetMetadataSpinnerVisible(true);
+            if (SourceDomainButton is not null) SourceDomainButton.Visibility = Visibility.Collapsed;
+            if (DomainSeparatorText is not null) DomainSeparatorText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (!_metadataChecked)
+        {
+            if (FileTypeBadge is not null) FileTypeBadge.Visibility = Visibility.Collapsed;
+            MetadataText.Text = "";
+            SetMetadataSpinnerVisible(false);
+            if (SourceDomainButton is not null) SourceDomainButton.Visibility = Visibility.Collapsed;
+            if (DomainSeparatorText is not null) DomainSeparatorText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (FileTypeBadge is not null) FileTypeBadge.Visibility = Visibility.Visible;
+        SetMetadataSpinnerVisible(false);
+        var parts = new List<string>();
+        var sizeBytes = _probe is { TotalSize: > 0 }
+            ? _probe.TotalSize
+            : (_isMagnet && _magnetSelectedSize > 0
+                ? _magnetSelectedSize
+                : (_isStaged && _stagedSize > 0 ? _stagedSize : -1));
+        parts.Add(sizeBytes > 0
+            ? DescribeSize(sizeBytes)
+            : Strings.GetOr("size-unknown", "Size unknown"));
+
+        var badge = global::Gannet.Shell.FileTypeBadge.For(CurrentName());
+        if (!string.IsNullOrWhiteSpace(badge.Label))
+        {
+            parts.Add(badge.Label);
+        }
+
+        if (_probe is not null && !_isMagnet && !_isStaged)
+        {
+            parts.Add(_probe.AcceptRanges
+                ? Strings.GetOr("timeline-resumable", "Resumable")
+                : Strings.GetOr("non-resumable", "Non-resumable"));
+        }
+
+        MetadataText.Text = string.Join(" · ", parts);
+        MetadataText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+
+        if (SourceDomainButton is not null)
+        {
+            var origRaw = GetUrlBoxText();
+            var finalRaw = _resolvedUrl ?? _probeTarget ?? origRaw;
+            var origHost = Uri.TryCreate(origRaw, UriKind.Absolute, out var origUri) ? origUri.Host : "";
+            var finalHost = Uri.TryCreate(finalRaw, UriKind.Absolute, out var finalUri) ? finalUri.Host : "";
+            if (!string.IsNullOrWhiteSpace(finalHost))
+            {
+                SourceDomainButton.Content = !string.IsNullOrWhiteSpace(origHost)
+                    && !string.Equals(origHost, finalHost, StringComparison.OrdinalIgnoreCase)
+                    ? $"{origHost} -> {finalHost}"
+                    : finalHost;
+                SourceDomainButton.Visibility = Visibility.Visible;
+                if (DomainSeparatorText is not null) DomainSeparatorText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                SourceDomainButton.Visibility = Visibility.Collapsed;
+                if (DomainSeparatorText is not null) DomainSeparatorText.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void UpdateFreeSpaceText()
+    {
+        if (FreeSpaceText is null) return;
+        try
+        {
+            var dir = CurrentSaveDir();
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                _freeSpaceBlocked = false;
+                FreeSpaceText.Text = "";
+                FreeSpaceText.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var root = Path.GetPathRoot(dir);
+            if (string.IsNullOrWhiteSpace(root)) root = dir;
+            var freeBytes = new DriveInfo(root).AvailableFreeSpace;
+            var formatted = DescribeSize(freeBytes);
+            var text = string.Format(
+                System.Globalization.CultureInfo.CurrentCulture,
+                Strings.GetOr("free-space-format", "{0} free"),
+                formatted);
+            var needed = _probe is { TotalSize: > 0 }
+                ? _probe.TotalSize
+                : (_isMagnet && _magnetSelectedSize > 0 ? _magnetSelectedSize : (_isStaged ? _stagedSize : -1));
+            _freeSpaceBlocked = ExceedsFreeSpace(needed, freeBytes);
+            if (_freeSpaceBlocked)
+            {
+                var warn = Strings.GetOr("not-enough-space", "not enough space for this file");
+                FreeSpaceText.Text = $"{text} - {warn}";
+                FreeSpaceText.Foreground = (Brush)FindResource("ErrorTextBrush");
+            }
+            else
+            {
+                FreeSpaceText.Text = text;
+                FreeSpaceText.Foreground = (Brush)FindResource("ModalHelperTextBrush");
+            }
+            FreeSpaceText.Visibility = Visibility.Visible;
+        }
+        catch
+        {
+            _freeSpaceBlocked = false;
+            FreeSpaceText.Text = "";
+            FreeSpaceText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnSourceDomainClick(object sender, RoutedEventArgs e)
+    {
+        if (SourcePopup is null) return;
+        if (SourcePopup.IsOpen)
+        {
+            SourcePopup.IsOpen = false;
+            return;
+        }
+        var orig = GetUrlBoxText();
+        var final = _resolvedUrl ?? _probeTarget ?? orig;
+        if (OriginalUrlText is not null) OriginalUrlText.Text = MaskSensitiveQuery(orig);
+        if (FinalUrlLabelText is not null) FinalUrlLabelText.Text = Strings.GetOr("final-url", "Final URL");
+        if (FinalUrlText is not null) FinalUrlText.Text = MaskSensitiveQuery(final);
+        SourcePopup.IsOpen = true;
+    }
+
+    private void OnEditSourceClick(object sender, RoutedEventArgs e)
+    {
+        if (SourcePopup is not null) SourcePopup.IsOpen = false;
+        _urlEditing = true;
+        RefreshUrlEntryVisibility();
+        FocusUrlBox(selectAll: true);
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusUrlBox(selectAll: true));
+    }
+
+    private void OnCopyFinalUrl(object sender, RoutedEventArgs e)
+    {
+        var final = _resolvedUrl ?? _probeTarget ?? GetUrlBoxText();
+        if (!string.IsNullOrWhiteSpace(final))
+        {
+            try { Clipboard.SetText(final); } catch { }
+        }
+    }
+
+    private void OnStartMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (StartMenuButton?.ContextMenu is { } menu)
+        {
+            menu.PlacementTarget = StartSplitGroup ?? (UIElement)StartMenuButton;
+            menu.Placement = PlacementMode.Top;
+            menu.IsOpen = true;
+        }
+    }
+
+    private void OnStartContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+        ApplyStartContextMenuOffset(menu, allowDefer: true);
+    }
+
+    private void ApplyStartContextMenuOffset(ContextMenu menu, bool allowDefer)
+    {
+        if (StartButton is null || StartMenuButton is null) return;
+        if (menu.ActualWidth <= 0)
+        {
+            menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        }
+        var menuWidth = menu.ActualWidth;
+        if (menuWidth <= 0)
+        {
+            if (allowDefer && !_startMenuOffsetPending)
+            {
+                _startMenuOffsetPending = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    _startMenuOffsetPending = false;
+                    if (menu.IsOpen) ApplyStartContextMenuOffset(menu, allowDefer: false);
+                });
+            }
+            return;
+        }
+        var splitWidth = StartButton.ActualWidth + 2 + StartMenuButton.ActualWidth;
+        menu.HorizontalOffset = ReferenceEquals(menu.PlacementTarget, StartMenuButton)
+            ? StartMenuButton.ActualWidth - menuWidth
+            : splitWidth - menuWidth;
+    }
+
+    private void OnScheduleMenu(object sender, RoutedEventArgs e)
+    {
+        ScheduleRequested?.Invoke();
+        OnLater(sender, e);
+    }
+
+    private static string FileTypeIconPathData(string kind) => kind switch
+    {
+        "pdf" => "M 6,2 H 13 L 17,6 V 18 H 6 Z M 13,2 V 6 H 17 M 8.5,11 H 14.5 M 8.5,14 H 12.5",
+        "document" or "presentation" or "spreadsheet" => "M 6,2 H 13 L 17,6 V 18 H 6 Z M 13,2 V 6 H 17 M 8.5,10 H 14.5 M 8.5,13 H 14.5 M 8.5,16 H 12",
+        "text" => "M 6,2 H 13 L 17,6 V 18 H 6 Z M 13,2 V 6 H 17 M 8.5,10.5 H 14.5 M 8.5,14 H 14.5",
+        "image" or "sticker" => "M 3,4 H 17 V 16 H 3 Z M 5.5,13 L 8.5,9.5 L 11,12 L 13,10 L 15,13 M 7,7.5 A 1,1 0 1 1 7.01,7.5",
+        "video" => "M 3,4 H 17 V 16 H 3 Z M 8.5,7.5 L 13,10 L 8.5,12.5 Z",
+        "audio" => "M 8,14.5 A 2,2 0 1 1 8,10.5 A 2,2 0 1 1 8,14.5 M 15,13.5 A 2,2 0 1 1 15,9.5 A 2,2 0 1 1 15,13.5 M 10,12.5 V 5 L 17,3.5 V 11.5",
+        "archive" or "disc" => "M 3,5 H 17 V 16 H 3 Z M 3,8.5 H 17 M 10,5 V 16",
+        "installer-windows" or "installer-mac" or "installer-linux" or "installer-android" => "M 4,4 H 16 V 16 H 4 Z M 7.5,8.5 L 10,11 L 12.5,8.5 M 10,6 V 11 M 7,13.5 H 13",
+        "torrent" => "M 6,5 V 11 A 4,4 0 0 0 14,11 V 5 M 6,8 H 8.5 M 11.5,8 H 14",
+        _ => "M 6,2 H 13 L 17,6 V 18 H 6 Z M 13,2 V 6 H 17"
+    };
 
     // ZIP-like types the reference offers a preview for: plain archives plus
     // the OPC/ODF containers, which share the same central-directory layout.
@@ -2719,6 +4065,10 @@ public partial class FileInfoDialog : Window
         FileTypeBadgeText.Text = badge.Label;
         FileTypeBadge.ToolTip = badge.Tooltip;
         AutomationProperties.SetName(FileTypeBadge, $"File type: {badge.Label}");
+        if (FileTypeIcon is not null)
+        {
+            FileTypeIcon.Data = Geometry.Parse(FileTypeIconPathData(badge.Kind));
+        }
         var inlineExt = Path.GetExtension(CurrentName()).ToLowerInvariant();
         var inlineAllowed = InlinePreview.IsSupported(inlineExt)
             && _probeTarget is { } inlineTarget
@@ -2738,6 +4088,7 @@ public partial class FileInfoDialog : Window
             PreviewButton.IsEnabled = TorrentPreview.IsPreviewable(
                 previewableTarget, _probe?.TotalSize ?? -1);
             PreviewButton.Visibility = PreviewButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+            if (PreviewSeparatorText is not null) PreviewSeparatorText.Visibility = PreviewButton.Visibility;
             return;
         }
         if (TarLikeExtensions.Contains(ext))
@@ -2745,6 +4096,7 @@ public partial class FileInfoDialog : Window
             PreviewButton.IsEnabled = previewableTarget && _probe is not null
                                       && TarPreview.IsPreviewable(true, _probe.AcceptRanges, _probe.TotalSize);
             PreviewButton.Visibility = PreviewButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+            if (PreviewSeparatorText is not null) PreviewSeparatorText.Visibility = PreviewButton.Visibility;
             return;
         }
         PreviewButton.IsEnabled = previewableTarget
@@ -2754,9 +4106,11 @@ public partial class FileInfoDialog : Window
         {
             PreviewButton.IsEnabled = true;
             PreviewButton.Visibility = Visibility.Visible;
+            if (PreviewSeparatorText is not null) PreviewSeparatorText.Visibility = PreviewButton.Visibility;
             return;
         }
         PreviewButton.Visibility = PreviewButton.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (PreviewSeparatorText is not null) PreviewSeparatorText.Visibility = PreviewButton.Visibility;
     }
 
     private string CurrentName()
@@ -2875,7 +4229,44 @@ public partial class FileInfoDialog : Window
 
     private void OnStart(object sender, RoutedEventArgs e)
     {
-        CloseWithMode(true);
+        switch (CurrentPrimaryState())
+        {
+            case PrimaryState.Failed:
+                OnRetryResolution(sender, e);
+                break;
+            case PrimaryState.LoginNeeded:
+                OnSignInPrimary();
+                break;
+            default:
+                CloseWithMode(true);
+                break;
+        }
+    }
+
+    private void OnSignInPrimary()
+    {
+        var signInVisible = SignInFieldsPanel?.Visibility == Visibility.Visible;
+        var signInUser = SignInUserBox?.Text?.Trim() ?? "";
+        var authUser = AuthUserBox?.Text?.Trim() ?? "";
+        if (!string.IsNullOrWhiteSpace(signInUser))
+        {
+            SyncSignInFieldsToAuth();
+            CloseWithMode(true);
+            return;
+        }
+        if (UseAuthCheck?.IsChecked == true && !string.IsNullOrWhiteSpace(authUser))
+        {
+            CloseWithMode(true);
+            return;
+        }
+        if (signInVisible)
+        {
+            SignInUserBox?.Focus();
+            return;
+        }
+        if (MoreOptionsExpander is not null) MoreOptionsExpander.IsExpanded = true;
+        if (UseAuthCheck is not null) UseAuthCheck.IsChecked = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => AuthUserBox?.Focus());
     }
 
     // Add Later: the dialog closes like Start but the composed row joins its
@@ -2887,12 +4278,67 @@ public partial class FileInfoDialog : Window
 
     private void SetInlineHint(string detail)
     {
+        if (ResolutionBorder is not null) ResolutionBorder.Visibility = Visibility.Visible;
         ResolutionStateText.Text = "Cannot start yet";
         ResolutionStateText.Foreground = (Brush)FindResource("AmberBrush");
         ResolutionDetailText.Text = detail;
         ResolutionDetailText.ToolTip = detail;
         ResolutionTextPanel.Visibility = Visibility.Visible;
         CandidatesBox.Visibility = Visibility.Collapsed;
+    }
+
+    private static bool IsValidSha256Hex(string value)
+    {
+        if (value.Length != 64) return false;
+        foreach (var ch in value)
+        {
+            if (!((ch is >= '0' and <= '9') || (ch is >= 'a' and <= 'f') || (ch is >= 'A' and <= 'F')))
+                return false;
+        }
+        return true;
+    }
+
+    private void PersistSaveFolderPreferences()
+    {
+        var dirty = false;
+        var dir = CurrentSaveDir();
+        var category = (CategoryBox.SelectedItem as string) ?? "General";
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            var defaultCatDir = CategorySaveDir(category);
+            if (_dirEdited || !string.Equals(dir, defaultCatDir, StringComparison.OrdinalIgnoreCase))
+            {
+                var recents = _settings.RecentSaveFolders ??= new List<string>();
+                var existingIdx = recents.FindIndex(r => string.Equals(r, dir, StringComparison.OrdinalIgnoreCase));
+                if (existingIdx != 0)
+                {
+                    if (existingIdx > 0) recents.RemoveAt(existingIdx);
+                    recents.Insert(0, dir);
+                    if (recents.Count > 8) recents.RemoveRange(8, recents.Count - 8);
+                    dirty = true;
+                }
+            }
+            var overrides = _settings.CategoryFolderOverrides ??= new Dictionary<string, string>();
+            if (AlwaysUseCategoryFolderCheck?.IsChecked == true)
+            {
+                if (!overrides.TryGetValue(category, out var existing)
+                    || !string.Equals(existing, dir, StringComparison.OrdinalIgnoreCase))
+                {
+                    overrides[category] = dir;
+                    dirty = true;
+                }
+            }
+            else if (overrides.TryGetValue(category, out var existing)
+                && string.Equals(existing, dir, StringComparison.OrdinalIgnoreCase))
+            {
+                overrides.Remove(category);
+                dirty = true;
+            }
+        }
+        if (dirty)
+        {
+            try { _settings.Save(); } catch { }
+        }
     }
 
     private void CloseWithMode(bool startNow)
@@ -2944,8 +4390,12 @@ public partial class FileInfoDialog : Window
         }
         if (!_resolutionOk)
         {
-            SetInlineHint("Gannet has not verified this URL yet — resolve it (or pick a candidate / “Page anyway”) first.");
-            return;
+            if (!BasicsValidForStart() || !_fileNameValid || !ValidateSaveFolderCached())
+            {
+                SetInlineHint("Gannet has not verified this URL yet — resolve it (or pick a candidate / “Page anyway”) first.");
+                return;
+            }
+            _allowUnresolvedStart = true;
         }
         if (_isMagnet && MagnetPreflightError() is { } preflightError)
         {
@@ -2955,7 +4405,8 @@ public partial class FileInfoDialog : Window
             ProbeText.Text = "preflight blocked";
             ProbeText.Foreground = (Brush)FindResource("ErrorTextBrush");
             StartButton.IsEnabled = false;
-            LaterButton.IsEnabled = false;
+            if (AddToQueueMenuItem is not null) AddToQueueMenuItem.IsEnabled = false;
+            if (ScheduleMenuItem is not null) ScheduleMenuItem.IsEnabled = false;
             SetInlineHint(preflightError);
             return;
         }
@@ -2972,11 +4423,23 @@ public partial class FileInfoDialog : Window
         // who deliberately unchecked server login keeps it unchecked.
         if (!string.Equals(_probeTarget, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
         {
-            PrefillSavedLogin(uri);
+            if (SignInUserBox is not null) SignInUserBox.Text = "";
+        if (SignInPassBox is not null) SignInPassBox.Password = "";
+        PrefillSavedLogin(uri);
+        }
+
+        var rawChecksum = ChecksumBox?.Text?.Trim() ?? "";
+        if (rawChecksum.Length > 0 && !IsValidSha256Hex(rawChecksum))
+        {
+            if (MoreOptionsExpander is not null) MoreOptionsExpander.IsExpanded = true;
+            SetInlineHint("SHA-256 checksum must be 64 hexadecimal characters.");
+            ChecksumBox?.Focus();
+            return;
         }
 
         if (!string.IsNullOrWhiteSpace(FileNameBox.Text))
         {
+            PersistSaveFolderPreferences();
             _startNow = startNow;
             SetDialogResultSafe(true);
             return;
@@ -2988,7 +4451,7 @@ public partial class FileInfoDialog : Window
     {
         var original = GetUrlBoxText().Trim();
         if (!IsDialogAccepted
-            || !_resolutionOk
+            || (!_resolutionOk && !_allowUnresolvedStart)
             || _isMagnet && MagnetPreflightError() is not null
             || !TryGetFreshUrl(out var uri))
         {
@@ -3000,7 +4463,7 @@ public partial class FileInfoDialog : Window
         var name = FileNameBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(name)) name = _derivedName;
         var category = (CategoryBox.SelectedItem as string) ?? "General";
-        var connections = ConnectionsBox.SelectedItem is int c ? c : _settings.DefaultConnections;
+        var connections = ResolveEffectiveConnections(finalUrl);
         var dir = string.IsNullOrWhiteSpace(_saveDir)
             ? CategorySaveDir(category)
             : _saveDir.Trim();
@@ -3074,6 +4537,15 @@ public partial class FileInfoDialog : Window
                 }
             }
         }
+        var duplicateAcknowledged = false;
+        if (_duplicateRow is not null && DuplicateHook is not null)
+        {
+            var stillThere = DuplicateHook(finalUrl)
+                ?? (!string.Equals(original, finalUrl, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(original)
+                    ? DuplicateHook(original)
+                    : null);
+            duplicateAcknowledged = stillThere is not null && ReferenceEquals(stillThere, _duplicateRow);
+        }
         result = new Result(finalUrl, category, dir, connections, description, name,
             finalUser, finalPass, UseAuth && SaveLoginCheck.IsChecked == true, queue,
             _browserReferrer, _browserCookies, EffectiveUserAgent, sourceUrl,
@@ -3091,8 +4563,12 @@ public partial class FileInfoDialog : Window
             _seedExistingValidation is { IsValid: true } ? _seedExistingValidation.TargetPath : null,
             AudioOnlyCheck?.IsChecked == true,
             _metalinkMirrors,
-            _metalinkSha256,
-            megaBatchFiles);
+            (ChecksumBox?.Text?.Trim() is { Length: 64 } hex && IsValidSha256Hex(hex))
+                ? hex.ToLowerInvariant()
+                : _metalinkSha256,
+            megaBatchFiles,
+            DestinationAction,
+            duplicateAcknowledged);
         return true;
     }
 
