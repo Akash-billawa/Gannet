@@ -171,8 +171,18 @@ public sealed class LandingFixtureServer : IDisposable
                 ctx.Response.Close();
                 return;
             }
-            if (path == "/loop/a") { WriteRedirect(ctx, LoopBUrl); ctx.Response.Close(); return; }
-            if (path == "/loop/b") { WriteRedirect(ctx, LoopAUrl); ctx.Response.Close(); return; }
+            if (path == "/loop/a")
+            {
+                WriteRedirect(ctx, LoopBUrl);
+                ctx.Response.Close();
+                return;
+            }
+            if (path == "/loop/b")
+            {
+                WriteRedirect(ctx, LoopAUrl);
+                ctx.Response.Close();
+                return;
+            }
 
             if (path is "/fixture.torrent" or "/multi-file.torrent")
             {
