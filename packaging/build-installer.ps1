@@ -143,7 +143,21 @@ if (Test-Path $updateKeysSrc) {
 
 Write-Host '= 1c = stage ONE shared .NET 10 Desktop Runtime'
 $dotnetRoot = Split-Path (Get-Command dotnet).Source -Parent
-$runtimeVer = '10.0.15'
+$coreRoot = Join-Path $dotnetRoot 'shared\Microsoft.NETCore.App'
+$runtimeVer = $null
+if (Test-Path -LiteralPath $coreRoot -PathType Container) {
+  $runtimeVer = Get-ChildItem -LiteralPath $coreRoot -Directory |
+    Where-Object {
+      $_.Name -match '^10\.0\.\d+$' -and
+      (Test-Path -LiteralPath (Join-Path $dotnetRoot "shared\Microsoft.WindowsDesktop.App\$($_.Name)") -PathType Container) -and
+      (Test-Path -LiteralPath (Join-Path $dotnetRoot "host\fxr\$($_.Name)\hostfxr.dll") -PathType Leaf)
+    } |
+    Sort-Object { [version]$_.Name } -Descending |
+    Select-Object -First 1 -ExpandProperty Name
+}
+if (-not $runtimeVer) {
+  throw "No installed .NET 10.0.x runtime found under $dotnetRoot (need Microsoft.NETCore.App + Microsoft.WindowsDesktop.App + hostfxr)."
+}
 $coreSrc = Join-Path $dotnetRoot "shared\Microsoft.NETCore.App\$runtimeVer"
 $deskSrc = Join-Path $dotnetRoot "shared\Microsoft.WindowsDesktop.App\$runtimeVer"
 $fxrSrc  = Join-Path $dotnetRoot "host\fxr\$runtimeVer\hostfxr.dll"
