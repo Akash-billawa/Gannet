@@ -36,7 +36,7 @@ public partial class ReportWindow : Window
         Title = CrashKinds.Heading(report.Kind);
         CrashHeading.Text = Title;
         CrashSubtitle.Text = report.Kind == CrashKinds.AbnormalExit
-            ? "The last session did not save any crash details."
+            ? "No error details were saved for the previous session."
             : CrashKinds.Describe(report.Kind);
         KindBadgeText.Text = KindBadge(report.Kind);
         CapturedText.Text = FormatLocal(report.CreatedUtc);
@@ -132,10 +132,9 @@ public partial class ReportWindow : Window
                 break;
 
             case CrashKinds.AbnormalExit:
-                SummaryTitle.Text = "No error details were captured";
-                SummaryText.Text = "Gannet's previous session ended before it finished starting, " +
-                                   "without saving a crash report. It may have been ended by another program, " +
-                                   "or the PC lost power. The actions below are the newest ones Gannet recorded.";
+                SummaryTitle.Text = "No error was captured";
+                SummaryText.Text = "The previous session ended without a clean shutdown. " +
+                                   "No exception, stack trace, or dump was saved.";
                 SummaryLocation.Text = DescribePreviousSession();
                 SummaryLocation.Visibility = Visibility.Visible;
                 return;
@@ -149,12 +148,26 @@ public partial class ReportWindow : Window
                 break;
         }
 
+        var code = _report.Error?.Code;
+        var hasCode = !string.IsNullOrWhiteSpace(code) &&
+                      !string.Equals(code.Trim(), "unavailable", StringComparison.OrdinalIgnoreCase);
+
         var appFrame = _report.StackTrace.FirstOrDefault(f => f.IsApp)
                        ?? _report.StackTrace.FirstOrDefault();
-        if (appFrame is not null && !string.IsNullOrWhiteSpace(appFrame.Method) &&
-            !string.Equals(appFrame.Method, "unavailable", StringComparison.OrdinalIgnoreCase))
+        var hasFrame = appFrame is not null && !string.IsNullOrWhiteSpace(appFrame.Method) &&
+                       !string.Equals(appFrame.Method, "unavailable", StringComparison.OrdinalIgnoreCase);
+
+        if (hasFrame)
         {
-            SummaryLocation.Text = (_report.IsFreeze ? "Last UI frame: " : string.Empty) + DescribeFrame(appFrame);
+            var location = (_report.IsFreeze ? "Last UI frame: " : string.Empty) + DescribeFrame(appFrame!);
+            if (!_report.IsFreeze && hasCode)
+                location = $"Code {code!.Trim()} · {location}";
+            SummaryLocation.Text = location;
+            SummaryLocation.Visibility = Visibility.Visible;
+        }
+        else if (!_report.IsFreeze && hasCode)
+        {
+            SummaryLocation.Text = $"Code {code!.Trim()}";
             SummaryLocation.Visibility = Visibility.Visible;
         }
     }
@@ -202,6 +215,15 @@ public partial class ReportWindow : Window
         builder.AppendLine("Commit:      " + _report.Metadata.Commit);
         builder.AppendLine("Saved to:    " + _reportDirectory);
         builder.AppendLine();
+
+        var diagnosisFacts = CrashMarkdown.CollectDiagnosisFacts(_report);
+        if (diagnosisFacts.Count > 0)
+        {
+            builder.AppendLine("Diagnosis");
+            foreach (var (label, value) in diagnosisFacts)
+                builder.AppendLine($"  {label}: {value}");
+            builder.AppendLine();
+        }
 
         if (_report.State.Values.Count > 0)
         {
@@ -376,19 +398,36 @@ public partial class ReportWindow : Window
         }
     }
 
+    internal static bool ShouldKillTargetProcess(int optionsProcessId, int currentProcessId) =>
+        optionsProcessId > 0 && optionsProcessId != currentProcessId;
+
     private void OnRestart(object sender, RoutedEventArgs e)
     {
         if (_options.StartupCrashes >= 3)
             return;
 
         ApplyEdits();
-        if (IsGannetRunning())
+        if (_options.ProcessId == Environment.ProcessId)
+        {
+            StatusText.Text = "Could not end Gannet: the crash reporter cannot end its own process. " +
+                              "Close this window and end it from Task Manager if needed.";
+            return;
+        }
+
+        if (ShouldKillTargetProcess(_options.ProcessId, Environment.ProcessId) && IsGannetRunning())
         {
             try
             {
                 using var process = Process.GetProcessById(_options.ProcessId);
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit(5000);
+                process.Kill(entireProcessTree: false);
+                var exited = process.WaitForExit(5000);
+                process.Refresh();
+                if (!exited && !process.HasExited)
+                {
+                    StatusText.Text = "Could not end Gannet: the process is still running. " +
+                                      "Close this reporter window and end Gannet from Task Manager, then start it again.";
+                    return;
+                }
             }
             catch (Exception ex)
             {
@@ -399,8 +438,8 @@ public partial class ReportWindow : Window
         }
 
         // The user explicitly asked for a restart. Marking the session report as
-        // written prevents the next launch from offering this crash again while
-        // preserving the startup-crash counter.
+        // written after Gannet exits prevents the next launch from offering this
+        // crash again while preserving the startup-crash counter.
         MarkSessionReportWritten();
 
         if (string.IsNullOrWhiteSpace(_options.AppExe) || !File.Exists(_options.AppExe))

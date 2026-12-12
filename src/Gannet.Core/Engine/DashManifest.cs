@@ -61,7 +61,15 @@ public static class DashManifestParser
             throw new InvalidOperationException("URL points to a web page (HTML), not a DASH MPD manifest. Please play the video in your browser to capture the media stream.");
         }
 
-        var doc = XDocument.Parse(text);
+        XDocument doc;
+        try
+        {
+            doc = XDocument.Parse(text);
+        }
+        catch (Exception ex) when (ex is System.IO.FileLoadException or System.IO.FileNotFoundException)
+        {
+            throw new InvalidOperationException("Gannet could not load a .NET XML component (the shared framework may have been updated while Gannet was running). Restart Gannet, then retry this download.", ex);
+        }
         var mpd = doc.Root;
         if (mpd is null || !string.Equals(mpd.Name.LocalName, "MPD", StringComparison.Ordinal))
         {

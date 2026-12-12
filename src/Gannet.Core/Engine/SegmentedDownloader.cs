@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using Gannet.Core.Journal;
 using Gannet.Core.Models;
+using Gannet.Core.Networking;
 
 namespace Gannet.Core.Engine;
 
@@ -14,6 +16,9 @@ public sealed class SegmentedDownloaderOptions
     // Additional per-download caps; every entry applies to every chunk this
     // worker writes. null/empty = none.
     public IReadOnlyList<RateLimiter>? RateLimiters { get; init; }
+    public bool DisableReadInactivityTimeout { get; init; }
+    // Per-download inactivity budget override (headers + body reads). Null = the downloader-wide SegmentReadInactivityTimeout.
+    public TimeSpan? ReadInactivityTimeoutOverride { get; init; }
 }
 
 public sealed class DownloadProgress
@@ -45,6 +50,11 @@ public sealed class ConnectionSnapshot
 
 public sealed class SegmentedDownloader
 {
+    internal static TimeSpan SegmentReadInactivityTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    internal static TimeSpan? EffectiveReadInactivityTimeout(SegmentedDownloaderOptions options)
+        => options.DisableReadInactivityTimeout ? null : (options.ReadInactivityTimeoutOverride ?? SegmentReadInactivityTimeout);
+
     private readonly IFileRangeSource _source;
     private readonly SegmentedDownloaderOptions _options;
     private readonly DownloadJournal _journal;
@@ -238,9 +248,21 @@ public sealed class SegmentedDownloader
         PrepareFile(filePath, ct);
 
         _flushTimer = new Timer(_ => Flush(), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
-        var workers = Enumerable.Range(0, _options.ConnectionCount).Select(i => WorkerLoopAsync(i, ct)).ToArray();
-        await Task.WhenAll(workers);
-        _flushTimer.Dispose();
+        try
+        {
+            var workers = Enumerable.Range(0, _options.ConnectionCount).Select(i => WorkerLoopAsync(i, ct)).ToArray();
+            try
+            {
+                await Task.WhenAll(workers);
+            }
+            catch when (ct.IsCancellationRequested)
+            {
+            }
+        }
+        finally
+        {
+            _flushTimer.Dispose();
+        }
         Flush();
 
         lock (_gate)
@@ -275,6 +297,10 @@ public sealed class SegmentedDownloader
                 OnSegmentCompleted(segment);
             }
             catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception) when (ct.IsCancellationRequested)
             {
                 return;
             }
@@ -326,6 +352,7 @@ public sealed class SegmentedDownloader
 
     private async Task DownloadSegmentAsync(SegmentState segment, Memory<byte> buffer, CancellationToken ct)
     {
+        var effectiveTimeout = EffectiveReadInactivityTimeout(_options);
         var position = segment.Start + segment.Downloaded;
         FileStream? fs = null;
         try
@@ -343,25 +370,45 @@ public sealed class SegmentedDownloader
                     fs.Position = position;
                 }
 
-                await using var stream = await _source.OpenAsync(position, segment.End, ct);
-                int read;
-                while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+                await using var stream = await OpenWithTimeoutAsync(position, segment.End, ct, effectiveTimeout);
+                while (true)
                 {
-                    ct.ThrowIfCancellationRequested();
-                if (position + read > segment.End + 1)
-                {
-                    read = (int)(segment.End + 1 - position);
-                }
-                var limiter = _options.RateLimiter;
-                if (limiter is not null) await limiter.AcquireAsync(read, ct);
-                if (_options.RateLimiters is { Count: > 0 } extra)
-                {
-                    foreach (var chained in extra)
+                    int read;
+                    if (effectiveTimeout is null)
                     {
-                        await chained.AcquireAsync(read, ct);
+                        read = await stream.ReadAsync(buffer, ct);
                     }
-                }
-                await fs.WriteAsync(buffer[..read], ct);
+                    else
+                    {
+                        using var readTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        readTimeoutCts.CancelAfter(effectiveTimeout.Value);
+                        try
+                        {
+                            read = await stream.ReadAsync(buffer, readTimeoutCts.Token);
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested && readTimeoutCts.IsCancellationRequested)
+                        {
+                            throw new DownloadStallTimeoutException(
+                                $"Download stalled: no data received for {FormatTimeoutSeconds(effectiveTimeout.Value)}s");
+                        }
+                    }
+                    if (read <= 0) break;
+
+                    ct.ThrowIfCancellationRequested();
+                    if (position + read > segment.End + 1)
+                    {
+                        read = (int)(segment.End + 1 - position);
+                    }
+                    var limiter = _options.RateLimiter;
+                    if (limiter is not null) await limiter.AcquireAsync(read, ct);
+                    if (_options.RateLimiters is { Count: > 0 } extra)
+                    {
+                        foreach (var chained in extra)
+                        {
+                            await chained.AcquireAsync(read, ct);
+                        }
+                    }
+                    await fs.WriteAsync(buffer[..read], ct);
                     position += read;
                     segment.Downloaded += read;
                     var totalNow = Interlocked.Add(ref _totalDownloaded, read);
@@ -375,6 +422,31 @@ public sealed class SegmentedDownloader
         {
             fs?.Dispose();
         }
+    }
+
+    private async Task<Stream> OpenWithTimeoutAsync(long from, long to, CancellationToken ct, TimeSpan? timeout)
+    {
+        if (timeout is not { } limit) return await _source.OpenAsync(from, to, ct);
+        using var openTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        openTimeoutCts.CancelAfter(limit);
+        try
+        {
+            return await _source.OpenAsync(from, to, openTimeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && openTimeoutCts.IsCancellationRequested)
+        {
+            throw new DownloadStallTimeoutException($"Download stalled: no data received for {FormatTimeoutSeconds(limit)}s");
+        }
+    }
+
+    private static string FormatTimeoutSeconds(TimeSpan timeout)
+    {
+        var seconds = timeout.TotalSeconds;
+        if (Math.Abs(seconds - Math.Round(seconds)) < 0.001)
+        {
+            return ((int)Math.Round(seconds)).ToString(CultureInfo.InvariantCulture);
+        }
+        return seconds.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
     private void OnSegmentCompleted(SegmentState segment)

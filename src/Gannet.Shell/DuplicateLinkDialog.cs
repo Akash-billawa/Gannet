@@ -79,9 +79,6 @@ internal sealed class DuplicateLinkDialog : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 18, 0, 0)
         };
-        buttons.Children.Add(MakeButton("Overwrite", DuplicateLinkAction.Overwrite, primary: true));
-        buttons.Children.Add(MakeButton("Rename", DuplicateLinkAction.Rename, primary: false));
-        buttons.Children.Add(MakeButton("Skip", DuplicateLinkAction.Skip, primary: false));
         var cancel = MakeButton("Cancel", DuplicateLinkAction.Skip, primary: false);
         cancel.IsCancel = true;
         // An IsCancel button is closed by WPF itself with DialogResult=false;
@@ -89,10 +86,13 @@ internal sealed class DuplicateLinkDialog : Window
         // InvalidOperationException (crashed the shell on every Cancel click).
         cancel.Click += (_, _) => Action = DuplicateLinkAction.Skip;
         buttons.Children.Add(cancel);
+        buttons.Children.Add(MakeButton("Skip", DuplicateLinkAction.Skip, primary: false));
+        buttons.Children.Add(MakeButton("Rename", DuplicateLinkAction.Rename, primary: false));
+        buttons.Children.Add(MakeButton("Overwrite", DuplicateLinkAction.Overwrite, primary: true));
         Grid.SetRow(buttons, 3);
         root.Children.Add(buttons);
 
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
     }
 
     private Button MakeButton(string text, DuplicateLinkAction action, bool primary)

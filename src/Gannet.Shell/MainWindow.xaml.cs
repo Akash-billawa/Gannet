@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -77,7 +78,9 @@ public partial class MainWindow : Window
     private List<NavigationItem> _queueNav = new();
     private TrayIconService? _tray;
     private DropTargetWindow? _dropTarget;
+    private TipOfTheDayDialog? _tipDialog;
     internal bool _bypassCloseToTray;
+    private bool _closeFromMainCaption;
     internal bool _bypassExitPrompt;
     private bool _windowHiddenToTray;
     private bool _backgroundStartupHidden;
@@ -85,6 +88,7 @@ public partial class MainWindow : Window
     private bool _deferredDropTarget;
     private bool _startupDownloadIntake;
     private readonly WindowCoordinator _windows = new();
+    private readonly Dictionary<DownloadRow, PropertiesDialog> _propertiesDialogs = new();
     // Rows whose cancel was requested with file disposal attached: remember
     // the requested mode until the row reaches a terminal state, then delete
     // per the 3-choice mode (TASK 0.55 / Feature F14).
@@ -137,6 +141,7 @@ public partial class MainWindow : Window
         RestoreWindowPlacement();
         CategoryTaxonomy.SetUserCategories(_settings.CategoryTree);
         _manager = new DownloadManager(() => _settings, Persist, s => s.Save(), allowEmpty => Persist(allowEmpty));
+        _manager.TorrentSwarmTelemetryChanged += OnTorrentSwarmTelemetryChanged;
         // TASK 0.59 (Feature F18 / C3): watch folder for .torrent files.
         // Reads saved settings live; Reconfigured at the end of OnLoaded
         // (after store restore) and on every SettingsDialog save.
@@ -964,16 +969,7 @@ public partial class MainWindow : Window
     }
 
     private bool MatchesStatus(DownloadRow row)
-        => _statusFilter switch
-        {
-            "Unfinished" => row.State != DownloadState.Completed,
-            "Finished" => row.State == DownloadState.Completed,
-            "Downloading" => row.State is DownloadState.Running or DownloadState.Probing,
-            "Paused" => row.State == DownloadState.Paused,
-            "Queued" => row.State == DownloadState.Queued,
-            "Failed" => row.State == DownloadState.Error,
-            _ => true
-        };
+        => DownloadStatusFilter.Matches(_statusFilter, row.State);
 
     // Toolbar search: matches file name, URL, target path, status, description, category, and queue
     private string _searchText = "";
@@ -1070,9 +1066,16 @@ public partial class MainWindow : Window
 
     private string CurrentNavLabel()
     {
+        // "All" is mode-specific, not the rail's generic "All Categories".
+        if (string.Equals(_categoryFilter, "All", StringComparison.Ordinal))
+        {
+            return _uiMode == DownloadUiMode.Torrent
+                ? Strings.Get("all-torrents")
+                : Strings.Get("all-downloads");
+        }
         var item = _categoryNav.Concat(_queueNav)
             .FirstOrDefault(i => string.Equals(i.Tag, _categoryFilter, StringComparison.Ordinal));
-        return item?.Label ?? (_categoryFilter == "All" ? Strings.Get("all-downloads") : _categoryFilter);
+        return item?.Label ?? _categoryFilter;
     }
 
     // Segment filters are model values ("All", "Unfinished", "Finished"); the
@@ -1082,6 +1085,7 @@ public partial class MainWindow : Window
         "All" => Strings.Get("all"),
         "Unfinished" => Strings.Get("unfinished"),
         "Finished" => Strings.Get("finished"),
+        "Seeding" => Strings.Get("seeding"),
         _ => filter
     };
 
@@ -1091,9 +1095,7 @@ public partial class MainWindow : Window
 
         var total = _manager.Rows.Count;
         var visible = _view.Cast<DownloadRow>().Count();
-        var label = string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
-            ? Strings.Get("all-downloads")
-            : CurrentNavLabel();
+        var label = CurrentNavLabel();
         ViewTitle.Text = string.Equals(_statusFilter, "All", StringComparison.Ordinal)
             ? label
             : string.Equals(_categoryFilter, "All", StringComparison.Ordinal)
@@ -1103,8 +1105,8 @@ public partial class MainWindow : Window
         // that count for the existing visible-of-total badge.
         HeaderCount.Visibility = visible == total ? Visibility.Visible : Visibility.Collapsed;
         HeaderCount.Text = total == 1
-            ? Strings.Get("download-count-one")
-            : Strings.Format("download-count-many", total);
+            ? Strings.Get(_uiMode == DownloadUiMode.Torrent ? "torrent-count-one" : "download-count-one")
+            : Strings.Format(_uiMode == DownloadUiMode.Torrent ? "torrent-count-many" : "download-count-many", total);
         ViewCountBadge.Visibility = visible == total ? Visibility.Collapsed : Visibility.Visible;
         ViewCount.Text = Strings.Format("x-of-y", visible, total);
 
@@ -1118,8 +1120,16 @@ public partial class MainWindow : Window
         EmptyState.Visibility = Visibility.Visible;
         if (total == 0)
         {
-            EmptyStateTitle.Text = Strings.Get("nothing-here-yet");
-            EmptyStateBody.Text = Strings.Get("empty-no-downloads");
+            if (_uiMode == DownloadUiMode.Torrent)
+            {
+                EmptyStateTitle.Text = Strings.Get("nothing-here-yet-torrents");
+                EmptyStateBody.Text = Strings.Get("empty-no-torrents");
+            }
+            else
+            {
+                EmptyStateTitle.Text = Strings.Get("nothing-here-yet");
+                EmptyStateBody.Text = Strings.Get("empty-no-downloads");
+            }
             if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("add-url");
         }
         else if (_searchText.Length > 0)
@@ -1130,9 +1140,10 @@ public partial class MainWindow : Window
         }
         else if (_statusFilter != "All")
         {
-            EmptyStateTitle.Text = $"No {_statusFilter.ToLowerInvariant()} downloads";
-            EmptyStateBody.Text = $"No downloads match the '{_statusFilter}' filter in this view.";
-            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = "Show All Downloads";
+            var friendly = StatusFilterLabel(_statusFilter);
+            EmptyStateTitle.Text = Strings.Format("empty-nothing-status", friendly);
+            EmptyStateBody.Text = Strings.Format("empty-nothing-status-body", friendly);
+            if (EmptyStateActionButton is not null) EmptyStateActionButton.Content = Strings.Get("show-all-downloads");
         }
         else if (string.Equals(_statusFilter, "Finished", StringComparison.Ordinal))
         {
@@ -1216,25 +1227,36 @@ public partial class MainWindow : Window
         if (row.IsCompleted)
         {
             // Template A - re-execution, forensics, then destructive actions.
-            RowMenu.Items.Add(RowMenuItem("Redownload", OnRedownload));
+            RowMenu.Items.Add(RowMenuItem(Strings.Get("redownload"), OnRedownload));
             RowMenu.Items.Add(BuildMoveToQueueMenu(row));
-            RowMenu.Items.Add(RowMenuItem("Copy download URL", OnCopyDownloadUrl));
-            RowMenu.Items.Add(RowMenuItem("Copy referrer URL", OnCopyReferrerMenu,
-                enabled: row.HasReferrer));
+            if (row.IsTorrentRow)
+            {
+                // A torrent's "URL" is a magnet or a local .torrent path;
+                // "Copy download URL" would copy neither a download address
+                // nor anything the user expects. Offer the real torrent facts.
+                AddTorrentCopyMenu(RowMenu, row);
+            }
+            else
+            {
+                RowMenu.Items.Add(RowMenuItem(Strings.Get("copy-download-url"), OnCopyDownloadUrl));
+                RowMenu.Items.Add(RowMenuItem(Strings.Get("copy-referrer-url"), OnCopyReferrerMenu,
+                    enabled: row.HasReferrer));
+            }
             if (OffersTorrentContents(row.TargetPath))
             {
-                RowMenu.Items.Add(RowMenuItem("View torrent contents", OnViewTorrentContents));
+                RowMenu.Items.Add(RowMenuItem(Strings.Get("view-torrent-contents"), OnViewTorrentContents));
             }
             if (IsExtractableMedia(row.TargetPath, row.FileNameText))
             {
-                RowMenu.Items.Add(RowMenuItem("Extract Audio to MP3…", OnExtractAudioFromRow));
+                // Extract Audio to MP3… is localized through extract-audio-to-mp3.
+                RowMenu.Items.Add(RowMenuItem(Strings.Get("extract-audio-to-mp3"), OnExtractAudioFromRow));
             }
-            RowMenu.Items.Add(RowMenuItem("Properties…", OnProperties));
+            RowMenu.Items.Add(RowMenuItem(Strings.Get("properties") + "…", OnProperties));
             AddTrackersMenuItemIfApplicable(RowMenu, row);
             AddTorrentOverridesMenuItemIfApplicable(RowMenu, row);
             AddInspectorMenuItemIfApplicable(RowMenu, row);
             RowMenu.Items.Add(new Separator());
-            RowMenu.Items.Add(RowMenuItem("Remove from list", OnRemove, "Del"));
+            RowMenu.Items.Add(RowMenuItem(Strings.Get("remove-from-list"), OnRemove, "Del"));
             return;
         }
 
@@ -1244,25 +1266,138 @@ public partial class MainWindow : Window
         // entry first (spec: RowMenu_RetryStalled, enabled when the row is Stalled/Error).
         if (row.State is DownloadState.Stalled or DownloadState.Error)
         {
-            var retryItem = RowMenuItem("Retry", OnRowRetryMenuClick);
+            var retryItem = RowMenuItem(Strings.Get("retry"), OnRowRetryMenuClick);
             retryItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_RetryStalled");
             System.Windows.Automation.AutomationProperties.SetName(retryItem, "Retry");
             RowMenu.Items.Add(retryItem);
         }
-        RowMenu.Items.Add(RowMenuItem("Refresh download address…", OnRefreshAddress));
-        RowMenu.Items.Add(RowMenuItem("Connections…", OnShowConnections));
+        if (!row.IsTorrentRow)
+        {
+            // Both actions are backed by the segmented-HTTP downloader. A
+            // torrent row has no per-connection table and no address to
+            // refresh, so they are omitted rather than opening an empty sheet.
+            RowMenu.Items.Add(RowMenuItem(Strings.Get("refresh-download-address"), OnRefreshAddress));
+            RowMenu.Items.Add(RowMenuItem(Strings.Get("connections") + "…", OnShowConnections));
+        }
         RowMenu.Items.Add(BuildMoveToQueueMenu(row));
-        RowMenu.Items.Add(RowMenuItem("Copy referrer URL", OnCopyReferrerMenu,
-            enabled: row.HasReferrer));
-        RowMenu.Items.Add(RowMenuItem("Properties…", OnProperties));
+        if (!row.IsTorrentRow)
+        {
+            RowMenu.Items.Add(RowMenuItem(Strings.Get("copy-referrer-url"), OnCopyReferrerMenu,
+                enabled: row.HasReferrer));
+        }
+        else
+        {
+            AddTorrentCopyMenu(RowMenu, row);
+        }
+        RowMenu.Items.Add(RowMenuItem(Strings.Get("properties") + "…", OnProperties));
         AddTrackersMenuItemIfApplicable(RowMenu, row);
         AddTorrentOverridesMenuItemIfApplicable(RowMenu, row);
         AddInspectorMenuItemIfApplicable(RowMenu, row);
-        RowMenu.Items.Add(RowMenuItem("Select all in view", (_, _) => Downloads.SelectAll(), "Ctrl+A"));
+        RowMenu.Items.Add(RowMenuItem(Strings.Get("select-all-in-view"), (_, _) => Downloads.SelectAll(), "Ctrl+A"));
         RowMenu.Items.Add(new Separator());
-        RowMenu.Items.Add(RowMenuItem("Cancel & remove", OnRemove, "Del"));
-        RowMenu.Items.Add(RowMenuItem("Delete partial file", OnDeleteFileFromDisk,
+        RowMenu.Items.Add(RowMenuItem(Strings.Get("cancel-remove"), OnRemove, "Del"));
+        RowMenu.Items.Add(RowMenuItem(Strings.Get("delete-partial-file"), OnDeleteFileFromDisk,
             "Shift+Del", destructive: true));
+    }
+
+    // Torrent-specific clipboard facts. Only rows that actually carry a fact
+    // get an enabled entry; unavailable facts stay visible but disabled with
+    // the reason, so the menu never implies data it does not have.
+    private void AddTorrentCopyMenu(ContextMenu menu, DownloadRow row)
+    {
+        var submenu = new MenuItem { Header = Strings.Get("copy-torrent-info") };
+        submenu.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_CopyTorrentInfo");
+
+        var magnet = Gannet.Core.Engine.MagnetLink.IsMagnet(row.Url);
+        submenu.Items.Add(RowMenuItem(Strings.Get("copy-magnet-link"), OnCopyMagnetLink,
+            enabled: magnet,
+            tooltip: magnet ? null : "This is a .torrent job; no magnet link is stored for it."));
+
+        var hash = (row.TorrentInfoHash ?? "").Trim();
+        submenu.Items.Add(RowMenuItem(Strings.Get("copy-info-hash"), OnCopyInfoHash,
+            enabled: hash.Length > 0,
+            tooltip: hash.Length > 0 ? null : "The info hash has not been resolved for this row yet."));
+
+        var trackers = TorrentTrackersForCopy(row);
+        submenu.Items.Add(RowMenuItem(Strings.Get("copy-trackers"), OnCopyTrackers,
+            enabled: trackers.Count > 0,
+            tooltip: trackers.Count > 0
+                ? $"Copy the {trackers.Count} tracker URLs known for this row"
+                : "No tracker URLs are recorded for this row."));
+
+        menu.Items.Add(submenu);
+    }
+
+    // Magnet tr= values plus operator-added announce URLs, de-duplicated. The
+    // .torrent descriptor's own announce list is not persisted on the row, so
+    // it is deliberately not guessed here.
+    private static List<string> TorrentTrackersForCopy(DownloadRow row)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var url = row.Url ?? "";
+        var index = url.IndexOf("tr=", StringComparison.OrdinalIgnoreCase);
+        while (index >= 0)
+        {
+            var start = index + 3;
+            var end = url.IndexOf('&', start);
+            var raw = end < 0 ? url[start..] : url[start..end];
+            if (raw.Length > 0)
+            {
+                try
+                {
+                    var decoded = Uri.UnescapeDataString(raw);
+                    if (seen.Add(decoded)) result.Add(decoded);
+                }
+                catch { }
+            }
+            if (end < 0) break;
+            index = url.IndexOf("tr=", end + 1, StringComparison.OrdinalIgnoreCase);
+        }
+        if (row.TorrentTrackers is { Count: > 0 } extra)
+        {
+            foreach (var tracker in extra)
+            {
+                var trimmed = tracker?.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed)) result.Add(trimmed);
+            }
+        }
+        return result;
+    }
+
+    private void OnCopyMagnetLink(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row || !Gannet.Core.Engine.MagnetLink.IsMagnet(row.Url)) return;
+        CopyText(row.Url, "Magnet link copied to the clipboard.");
+    }
+
+    private void OnCopyInfoHash(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        var hash = (row.TorrentInfoHash ?? "").Trim();
+        if (hash.Length == 0) return;
+        CopyText(hash, "Info hash copied to the clipboard.");
+    }
+
+    private void OnCopyTrackers(object sender, RoutedEventArgs e)
+    {
+        if (MenuTargetRow() is not { } row) return;
+        var trackers = TorrentTrackersForCopy(row);
+        if (trackers.Count == 0) return;
+        CopyText(string.Join(Environment.NewLine, trackers), $"Copied {trackers.Count} tracker URLs.");
+    }
+
+    private void CopyText(string text, string status)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            StatusLine.Text = status;
+        }
+        catch (Exception ex)
+        {
+            StatusLine.Text = "Copy failed: " + ex.Message;
+        }
     }
 
     private static MenuItem RowMenuItem(string header, RoutedEventHandler click,
@@ -1291,12 +1426,12 @@ public partial class MainWindow : Window
         MenuItem item;
         if (row.TorrentIsPrivate)
         {
-            item = RowMenuItem("Add trackers…", OnAddTrackersMenu, enabled: false,
-                tooltip: "Private torrents do not receive tracker overrides.");
+            item = RowMenuItem(Strings.Get("add-trackers-2"), OnAddTrackersMenu, enabled: false,
+                tooltip: Strings.Get("inspector-private-no-tracker-overrides"));
         }
         else
         {
-            item = RowMenuItem("Add trackers…", OnAddTrackersMenu);
+            item = RowMenuItem(Strings.Get("add-trackers-2"), OnAddTrackersMenu);
         }
         item.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, "Add Trackers");
         menu.Items.Add(item);
@@ -1308,13 +1443,13 @@ public partial class MainWindow : Window
     private void AddTorrentOverridesMenuItemIfApplicable(ContextMenu menu, DownloadRow row)
     {
         if (!IsTorrentRowForTrackerMerge(row)) return;
-        var overridesItem = RowMenuItem("Torrent overrides...", OnTorrentOverridesMenu);
+        var overridesItem = RowMenuItem(Strings.Get("torrent-overrides") + "…", OnTorrentOverridesMenu);
         overridesItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "TorrentRowOverridesMenuItem");
         System.Windows.Automation.AutomationProperties.SetName(overridesItem, "Torrent overrides");
         menu.Items.Add(overridesItem);
 
         var selectedTorrents = SelectedRows().Count(r => IsTorrentRowForTrackerMerge(r));
-        var bulkItem = RowMenuItem("Bulk edit torrents...", OnTorrentBulkEditMenu,
+        var bulkItem = RowMenuItem(Strings.Get("bulk-edit-torrents") + "…", OnTorrentBulkEditMenu,
             enabled: selectedTorrents >= 2,
             tooltip: selectedTorrents >= 2
                 ? $"Apply the same overrides to the {selectedTorrents} selected torrents"
@@ -1324,39 +1459,29 @@ public partial class MainWindow : Window
         menu.Items.Add(bulkItem);
     }
 
-    // TASK 0.58 (Feature F17 / C2, spec - "Peer and Tracker Inspector UI"):
-    // row context-menu entry "Inspect peers & trackers..." opening the
-    // read-only inspector surface. Torrent/magnet rows only; same pattern as
-    // the overrides menu item (spec: AutomationId RowMenu_InspectPeersTrackers,
-    // Name "Inspect peers and trackers").
+    // Row entry into the modeless torrent details drawer. Replaces the old
+    // modal peers-only inspector; the drawer keeps the same live data and adds
+    // Overview and Files. One window per row; opening it again focuses it.
     private void AddInspectorMenuItemIfApplicable(ContextMenu menu, DownloadRow row)
     {
         if (!IsTorrentRowForTrackerMerge(row)) return;
-        var inspectorItem = RowMenuItem("Inspect peers & trackers...", OnInspectPeersTrackersMenu);
-        inspectorItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_InspectPeersTrackers");
-        System.Windows.Automation.AutomationProperties.SetName(inspectorItem, "Inspect peers and trackers");
-        menu.Items.Add(inspectorItem);
+        var item = RowMenuItem(Strings.Get("torrent-details") + "…", OnTorrentDetailsMenu);
+        item.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_TorrentDetails");
+        System.Windows.Automation.AutomationProperties.SetName(item, "Torrent details");
+        menu.Items.Add(item);
     }
 
-    // TASK 0.58 (Feature F17 / C2, spec - "Peer and Tracker Inspector UI"):
-    // opens TorrentInspectorDialog for the menu's torrent row. Read-only;
-    // the inspector's own "Add trackers..." re-enters the same row-scoped
-    // flow the row menu uses.
-    private async void OnInspectPeersTrackersMenu(object sender, RoutedEventArgs e)
+    private void OnTorrentDetailsMenu(object sender, RoutedEventArgs e)
     {
         if (MenuTargetRow() is not { } row) return;
         if (!IsTorrentRowForTrackerMerge(row)) return;
-
         var settings = _settings?.Torrents ?? new Gannet.Core.Engine.TorrentSettings();
         var target = row;
-        var inspector = new TorrentInspectorDialog(
-            row, settings,
-            () => AddTrackersForRowAsync(target))
-        {
-            Owner = this
-        };
-        inspector.ShowDialog();
-        await Task.CompletedTask.ConfigureAwait(true);
+        var key = "torrent-details:" + (string.IsNullOrWhiteSpace(row.Aria2Gid)
+            ? (string.IsNullOrWhiteSpace(row.TorrentInfoHash) ? row.Url : row.TorrentInfoHash)
+            : row.Aria2Gid);
+        ShowPanelOnce(key, () => new TorrentDetailsWindow(
+            row, settings, () => AddTrackersForRowAsync(target)));
     }
 
     private static bool IsTorrentRowForTrackerMerge(DownloadRow row)
@@ -1514,7 +1639,7 @@ public partial class MainWindow : Window
 
     private MenuItem BuildMoveToQueueMenu(DownloadRow row)
     {
-        var move = new MenuItem { Header = "Move to queue" };
+        var move = new MenuItem { Header = Strings.Get("move-to-queue") };
         foreach (var name in KnownQueues())
         {
             var item = new MenuItem
@@ -1528,7 +1653,7 @@ public partial class MainWindow : Window
             move.Items.Add(item);
         }
         move.Items.Add(new Separator());
-        var neu = new MenuItem { Header = "New queue…" };
+        var neu = new MenuItem { Header = Strings.Get("new-queue") + "…" };
         neu.Click += OnQueueNew;
         move.Items.Add(neu);
         return move;
@@ -1682,6 +1807,7 @@ public partial class MainWindow : Window
         {
             AllStatusFilter.IsChecked = tag == "All";
             DownloadingStatusFilter.IsChecked = tag == "Downloading";
+            SeedingStatusFilter.IsChecked = tag == "Seeding";
             PausedStatusFilter.IsChecked = tag == "Paused";
             QueuedStatusFilter.IsChecked = tag == "Queued";
             FinishedStatusFilter.IsChecked = tag == "Finished";
@@ -1917,11 +2043,18 @@ public partial class MainWindow : Window
         ApplyTableSort();
     }
 
+    private void CloseTrackedTipDialog()
+    {
+        if (_tipDialog is { IsLoaded: true } tip) tip.Close();
+        _tipDialog = null;
+    }
+
     private void OnMinimizeClick(object sender, RoutedEventArgs e)
     {
         if (_settings.MinimizeToTray && _settings.CloseToTray && _tray is { IsAdded: true })
         {
             _windowHiddenToTray = true;
+            CloseTrackedTipDialog();
             Hide();
             if (!_settings.HasSeenCloseToTrayNotification)
             {
@@ -1941,7 +2074,11 @@ public partial class MainWindow : Window
             ? WindowState.Normal
             : WindowState.Maximized;
 
-    private void OnCloseCaptionClick(object sender, RoutedEventArgs e) => Close();
+    private void OnCloseCaptionClick(object sender, RoutedEventArgs e)
+    {
+        _closeFromMainCaption = true;
+        Close();
+    }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -2450,6 +2587,7 @@ public partial class MainWindow : Window
             // the current search; headings with nothing to show disappear.
             SyncToolVisibility();
             SyncStatusModeChip();
+            UpdateSwarmCard();
             LayoutModeThumb(animate: _modeSwitchLaidOut);
         }
         finally
@@ -2620,6 +2758,7 @@ public partial class MainWindow : Window
         TorrentToolCatalog.FindAndFix => Strings.GetOr("tool.group.findfix", group),
         TorrentToolCatalog.Configuration => Strings.GetOr("tool.group.config", group),
         TorrentToolCatalog.Utilities => Strings.GetOr("tool.group.utilities", group),
+        TorrentToolCatalog.Diagnostics => Strings.GetOr("tool.group.diagnostics", group),
         _ => group
     };
 
@@ -2805,7 +2944,10 @@ public partial class MainWindow : Window
 
     private void OnToolsSearchKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        switch (e.Key)
+        var key = e.Key == System.Windows.Input.Key.System && e.SystemKey == System.Windows.Input.Key.Enter
+            ? System.Windows.Input.Key.Enter
+            : e.Key;
+        switch (key)
         {
             case System.Windows.Input.Key.Escape:
                 // First Esc clears the filter, a second one leaves the page.
@@ -3761,7 +3903,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        switch (e.Key)
+        var key = e.Key == System.Windows.Input.Key.System && e.SystemKey == System.Windows.Input.Key.Enter
+            ? System.Windows.Input.Key.Enter
+            : e.Key;
+        switch (key)
         {
             case System.Windows.Input.Key.Escape when _marqueeActive:
                 CancelMarqueeSelection();
@@ -3852,6 +3997,10 @@ public partial class MainWindow : Window
                     _manager.Pause(selRow);
                 else if (selRow.State is DownloadState.Paused or DownloadState.Error or DownloadState.Stalled)
                     _manager.Resume(selRow);
+                e.Handled = true;
+                break;
+            case System.Windows.Input.Key.Enter when !editing && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Alt && IsDownloadListView && Downloads.SelectedItem is DownloadRow selRowAlt:
+                OpenRowProperties(focusUrl: false);
                 e.Handled = true;
                 break;
             case System.Windows.Input.Key.Enter when !editing && IsDownloadListView && Downloads.SelectedItem is DownloadRow selRow2:
@@ -4543,6 +4692,48 @@ public partial class MainWindow : Window
         {
             BandwidthStateText.Text = running > 0 ? "ACTIVE" : "IDLE";
         }
+        UpdateSwarmCard();
+    }
+
+    private void OnTorrentSwarmTelemetryChanged(DownloadRow _)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(UpdateSwarmCard));
+            return;
+        }
+        UpdateSwarmCard();
+    }
+
+    // Torrent-only glance card. Aggregates the rows that are currently on
+    // screen; the values were already fetched by each row's tellStatus poll.
+    private void UpdateSwarmCard()
+    {
+        if (SwarmCardRows is null) return;
+        if (_uiMode != DownloadUiMode.Torrent)
+        {
+            SwarmCardRows.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SwarmCardRows.Visibility = Visibility.Visible;
+        var torrents = Downloads.Items.OfType<DownloadRow>()
+            .Where(r => r.IsTorrentRow && r.State is DownloadState.Running or DownloadState.Seeding)
+            .ToList();
+        var download = torrents.Sum(r => r.TorrentDownloadSpeedBytes);
+        var upload = torrents.Sum(r => r.TorrentUploadSpeedBytes);
+        var seeders = torrents.Sum(r => r.TorrentSeeders);
+        SwarmSpeedText.Text = $"{FormatRate(download)} ↓ · {FormatRate(upload)} ↑ · {seeders} seeds";
+        SwarmPortText.Text = _settings.Torrents.ListenPortSummary();
+    }
+
+    private static string FormatRate(long bytesPerSecond)
+    {
+        if (bytesPerSecond <= 0) return "0 B/s";
+        string[] units = { "B/s", "KB/s", "MB/s", "GB/s" };
+        double value = bytesPerSecond;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
+        return unit == 0 ? $"{value:0} B/s" : $"{value:0.0} {units[unit]}";
     }
 
     private void OnRefreshTick(object? sender, EventArgs e)
@@ -5245,6 +5436,12 @@ public partial class MainWindow : Window
         dialog.EagerDiscardHook = DiscardEagerRow;
         dialog.FtpDirectoryRequested = (directory, user, pass) =>
             OpenFtpDirectoryBrowser(directory, user, pass);
+        dialog.DuplicateHook = u => _manager.FindDuplicateLinks(u).FirstOrDefault();
+        dialog.DuplicateResumeHook = r => _manager.Resume(r);
+        dialog.DuplicateOpenHook = r => { Downloads.SelectedItem = r; Downloads.ScrollIntoView(r); Activate(); };
+        dialog.DuplicateOpenFileHook = OpenContainingFolder;
+        var scheduleRequested = false;
+        dialog.ScheduleRequested = () => scheduleRequested = true;
         if (primeDir is { Length: > 0 })
         {
             dialog.PrimeSaveDir(primeDir);
@@ -5266,6 +5463,23 @@ public partial class MainWindow : Window
                 if (dialog.TryGetResult(out var result))
                 {
                     RunFileInfoResult(result, dialog.StartNow, dialog);
+                    if (scheduleRequested)
+                    {
+                        if (PresentationSource.FromVisual(this) is not null)
+                        {
+                            OpenQueueScheduler(result.Queue);
+                        }
+                        else
+                        {
+                            EnsureQueueDefinitions();
+                            var schedDialog = new SchedulerDialog(_settings, _manager, result.Queue, StartQueueNow, StopQueueNow);
+                            if (schedDialog.ShowDialog() == true)
+                            {
+                                schedDialog.Commit(_settings);
+                                CommitQueueDefinitions();
+                            }
+                        }
+                    }
                 }
                 else
                 {
@@ -5301,6 +5515,10 @@ public partial class MainWindow : Window
             if (dialog.TryGetResult(out var result))
             {
                 RunFileInfoResult(result, dialog.StartNow, dialog);
+                if (scheduleRequested)
+                {
+                    OpenQueueScheduler(result.Queue);
+                }
             }
             return dialog;
         }
@@ -5345,7 +5563,8 @@ public partial class MainWindow : Window
         bool SeedExistingFiles = false,
         string? SeedExistingTargetPath = null,
         IReadOnlyList<string>? MetalinkMirrors = null,
-        string? ExpectedSha256 = null);
+        string? ExpectedSha256 = null,
+        bool AllowOverwrite = false);
 
     private static DuplicateLinkAction ParseDuplicatePolicy(string? policy) =>
         (policy ?? "").Trim().ToLowerInvariant() switch
@@ -5443,6 +5662,7 @@ public partial class MainWindow : Window
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
                 request.BrowserCookies, request.UserAgent, forceUnique,
+                allowExistingTarget: request.AllowOverwrite,
                 payloadIndex: request.PayloadIndex,
                 contentType: request.ContentType, sourceUrl: request.SourceUrl,
                 fileSelection: request.TorrentFileSelection, expectedFileSize: request.TorrentExpectedBytes, selectedFiles: request.TorrentSelectedFiles, privateTorrent: request.IsPrivateTorrent,
@@ -5456,6 +5676,7 @@ public partial class MainWindow : Window
                 request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
                 request.BrowserCookies, request.UserAgent,
                 request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId, forceUnique,
+                allowExistingTarget: request.AllowOverwrite,
                 payloadIndex: request.PayloadIndex,
                 contentType: request.ContentType, sourceUrl: request.SourceUrl,
                 fileSelection: request.TorrentFileSelection, expectedFileSize: request.TorrentExpectedBytes, selectedFiles: request.TorrentSelectedFiles, privateTorrent: request.IsPrivateTorrent,
@@ -5467,6 +5688,7 @@ public partial class MainWindow : Window
             request.AuthUser, request.AuthPass, request.Queue, request.Referrer,
             request.StreamType, request.DashVideoId, request.DashAudioId, request.DashTextId,
             request.BrowserCookies, request.UserAgent, forceUnique,
+            allowExistingTarget: request.AllowOverwrite,
             payloadIndex: request.PayloadIndex,
             contentType: request.ContentType, sourceUrl: request.SourceUrl,
             fileSelection: request.TorrentFileSelection, expectedFileSize: request.TorrentExpectedBytes, selectedFiles: request.TorrentSelectedFiles, privateTorrent: request.IsPrivateTorrent,
@@ -5475,6 +5697,17 @@ public partial class MainWindow : Window
     }
 
     // Applies the composed File Info result: optional saved-login persistence,
+    internal static DuplicateLinkAction? DuplicateActionForResult(FileInfoDialog.Result result)
+    {
+        if (!result.DuplicateAcknowledged) return null;
+        return result.DestinationAction switch
+        {
+            "skip" => DuplicateLinkAction.Skip,
+            "replace" => DuplicateLinkAction.Overwrite,
+            _ => DuplicateLinkAction.Rename
+        };
+    }
+
     // URL-history commit, lane persistence, then the queued add — started
     // immediately (Start) or deferred without a pump call (Add Later).
     private async void RunFileInfoResult(FileInfoDialog.Result result, bool startNow = true, FileInfoDialog? dialog = null)
@@ -5544,6 +5777,13 @@ public partial class MainWindow : Window
             var completedRow = _manager.AddCompletedLocalFile(targetPath, result.Url, result.Category, stagedQueue, result.Description);
             StatusLine.Text = $"Download complete: {completedRow.FileNameText}";
             NotifyDownloadFinished(completedRow);
+            return;
+        }
+
+        if (result.DestinationAction == "skip")
+        {
+            dialog?.DiscardEager(EagerDiscardReason.Cancel);
+            StatusLine.Text = "Skipped: a file with this name already exists.";
             return;
         }
 
@@ -5632,7 +5872,9 @@ public partial class MainWindow : Window
             SeedExistingFiles: result.SeedExistingFiles,
             SeedExistingTargetPath: result.SeedExistingTargetPath,
             MetalinkMirrors: result.MetalinkMirrors,
-            ExpectedSha256: result.ExpectedSha256));
+            ExpectedSha256: result.ExpectedSha256,
+            AllowOverwrite: result.DestinationAction == "replace",
+            ForcedAction: DuplicateActionForResult(result)));
 
         // Interactive picker: shown only AFTER the held row exists, so the
         // choice (or a dismissal) is applied to a real row and releases the
@@ -5807,6 +6049,7 @@ public partial class MainWindow : Window
     internal void CaptureUrl(CaptureItem item)
     {
         _startupDownloadIntake = true;
+        var began = false;
         try
         {
             if (_settings.ShowStartDialog)
@@ -5831,13 +6074,16 @@ public partial class MainWindow : Window
                     return;
                 }
 
+                began = true;
                 OpenStandaloneCapture(item);
                 return;
             }
             _ = AddCapturedUrlAsync(item);
         }
-        catch
+        catch (Exception ex)
         {
+            if (began) _windows.FailCurrentCapture(item);
+            StatusLine.Text = $"Could not open download dialog for {item.Url}: {ex.Message} The link is kept in the queue.";
         }
     }
 
@@ -5916,7 +6162,7 @@ public partial class MainWindow : Window
             {
                 var streamName = string.IsNullOrWhiteSpace(item.Name) ? null : CleanMediaName(item.Name);
                 var streamRow = await AddDownloadAsync(new AddDownloadRequest(
-                    bridgeUrl, null, 1, FileNameOverride: streamName,
+                    bridgeUrl, null, null, FileNameOverride: streamName,
                     Referrer: item.Referrer.Length > 0 ? item.Referrer : null,
                     StreamType: "browser-stream",
                     UserAgent: item.UserAgent,
@@ -6686,6 +6932,32 @@ public partial class MainWindow : Window
                 vm, () => OnOpenCaps(this, new RoutedEventArgs()), _liveSettings?.Balance));
         }
         catch (Exception ex) { ReportPanelError("Swarm Balance unavailable: " + ex.Message); }
+    }
+
+    // Badge click-through: the badge is row-scoped, so select that row first
+    // and open the same Health/Piece panel the Advanced Panels menu uses.
+    private void OnHealthBadgeClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DownloadRow row })
+        {
+            Downloads.SelectedItems.Clear();
+            Downloads.SelectedItem = row;
+            Downloads.ScrollIntoView(row);
+            OnOpenHealth(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private void OnPieceBadgeClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DownloadRow row })
+        {
+            Downloads.SelectedItems.Clear();
+            Downloads.SelectedItem = row;
+            Downloads.ScrollIntoView(row);
+            OnOpenPiece(this, new RoutedEventArgs());
+            e.Handled = true;
+        }
     }
 
     // TASK 0.86 (F12 / PANEL-HEALTH): read-only Health Score panel.
@@ -8099,89 +8371,400 @@ public partial class MainWindow : Window
     private void OnShowConnections(object sender, RoutedEventArgs e)
     {
         if (MenuTargetRow() is not { } row) return;
+        if (row.IsTorrentRow)
+        {
+            StatusLine.Text = "Per-connection details are not available for torrent jobs.";
+            return;
+        }
         var dialog = new ConnectionsDialog(row, () => _manager.SnapshotConnections(row)) { Owner = this };
         dialog.ShowDialog();
     }
 
     private void OnRefreshAddress(object sender, RoutedEventArgs e)
     {
+        // A torrent row has no editable source address; route to properties
+        // instead of an address refresh that cannot apply.
+        if (MenuTargetRow() is { IsTorrentRow: true })
+        {
+            OpenRowProperties(focusUrl: false);
+            return;
+        }
         OpenRowProperties(focusUrl: true);
     }
 
-    // Row properties: task details with editable URL, description, save path,
-    // and server login. Description/login changes apply in place; an address or
-    // save-location edit re-probes the row from scratch on OK.
+    private bool RetryRowFromProperties(DownloadRow row)
+    {
+        var retried = row.State == DownloadState.Stalled
+            ? _manager.RetryStalledRow(row)
+            : _manager.RetryRow(row);
+        if (retried)
+        {
+            Services.CrashReportingHost.LogBreadcrumb("download", "retry requested");
+            StatusLine.Text = $"Retrying {row.FileNameText}.";
+        }
+        return retried;
+    }
+
+    // Row properties: compact properties sheet with live state controls, inline
+    // completed-file rename, category/notes editing, and server sign-in/address
+    // edits. Only one Properties window is allowed per row at a time.
     private void OpenRowProperties(bool focusUrl)
     {
         var row = MenuTargetRow();
         if (row is null) return;
-        var dialog = new PropertiesDialog(row) { Owner = this };
+        if (_propertiesDialogs.TryGetValue(row, out var existing) && existing.IsLoaded)
+        {
+            existing.Activate();
+            existing.Focus();
+            return;
+        }
+
+        var dialog = new PropertiesDialog(row, _settings) { Owner = this };
+        _propertiesDialogs[row] = dialog;
+
         if (focusUrl)
         {
-            dialog.Loaded += (_, _) => { dialog.UrlBox.Focus(); dialog.UrlBox.SelectAll(); };
+            dialog.Loaded += (_, _) =>
+            {
+                if (dialog.UrlBox.IsVisible)
+                {
+                    dialog.UrlBox.Focus();
+                    dialog.UrlBox.SelectAll();
+                }
+            };
         }
-        if (dialog.ShowDialog() != true) return;
+
+        if (row.State == DownloadState.Queued)
+        {
+            var queuedRows = _manager.Rows.Where(r => r.State == DownloadState.Queued).ToList();
+            var idx = queuedRows.IndexOf(row);
+            var parts = new List<string>();
+            if (idx >= 0)
+            {
+                parts.Add(string.Format(
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    Strings.GetOr("properties-queue-position", "Position {0}"),
+                    idx + 1));
+            }
+            if (!string.IsNullOrWhiteSpace(row.QueueDisplayShort))
+            {
+                parts.Add(row.QueueDisplayShort);
+            }
+            dialog.StateDetailText = string.Join(" · ", parts);
+        }
+
+        dialog.PauseRequested = () => _manager.Pause(row);
+        dialog.ResumeRequested = () => _manager.Resume(row);
+        dialog.RetryRequested = () => RetryRowFromProperties(row);
+        dialog.StartNowRequested = () => _manager.Resume(row);
+        dialog.LocateRequested = () =>
+        {
+            var targetPath = row.TargetPath;
+            if (string.IsNullOrWhiteSpace(targetPath)) return;
+            var targetDir = Path.GetDirectoryName(targetPath);
+            var initialDir = !string.IsNullOrWhiteSpace(targetDir) && Directory.Exists(targetDir)
+                ? targetDir
+                : _settings.DefaultDirectory;
+            var open = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = Strings.GetOr("locate-file", "Locate file"),
+                Filter = "All files (*.*)|*.*",
+                CheckFileExists = true
+            };
+            if (!string.IsNullOrWhiteSpace(initialDir) && Directory.Exists(initialDir))
+            {
+                open.InitialDirectory = initialDir;
+            }
+            if (open.ShowDialog(this) != true || string.IsNullOrWhiteSpace(open.FileName)) return;
+
+            var chosen = open.FileName;
+            try
+            {
+                if (string.Equals(chosen, targetPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    row.RefreshUi();
+                    return;
+                }
+                if (!string.IsNullOrWhiteSpace(targetDir))
+                {
+                    Directory.CreateDirectory(targetDir);
+                }
+                if (File.Exists(targetPath))
+                {
+                    MessageBox.Show(
+                        this,
+                        Strings.GetOr("locate-file-already-exists", "A file already exists at the download location."),
+                        Strings.Get("properties"),
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+                File.Move(chosen, targetPath);
+                row.RefreshUi();
+                StatusLine.Text = Strings.GetOr("locate-file-updated", $"Located file for {row.FileNameText}.");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, Strings.Get("properties"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+        dialog.DownloadAgainRequested = () => _manager.RedownloadRow(row);
+        dialog.MoveToRequested = () =>
+        {
+            var currentDir = Path.GetDirectoryName(row.TargetPath);
+            var picker = new Microsoft.Win32.OpenFolderDialog();
+            if (!string.IsNullOrWhiteSpace(currentDir) && Directory.Exists(currentDir))
+            {
+                picker.InitialDirectory = currentDir;
+            }
+            if (picker.ShowDialog(this) != true || string.IsNullOrWhiteSpace(picker.FolderName)) return;
+
+            var dir = picker.FolderName.Trim();
+            if (row.State is DownloadState.Running or DownloadState.Probing)
+            {
+                MessageBox.Show(
+                    this,
+                    Strings.Get("download-running-properties-change"),
+                    Strings.Get("properties"),
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            try
+            {
+                var fileName = Path.GetFileName(row.TargetPath);
+                if (string.IsNullOrWhiteSpace(fileName)) return;
+
+                if (row.State == DownloadState.Completed && File.Exists(row.TargetPath))
+                {
+                    if (!string.IsNullOrWhiteSpace(currentDir)
+                        && string.Equals(
+                            Path.GetFullPath(currentDir).TrimEnd('\\', '/'),
+                            Path.GetFullPath(dir).TrimEnd('\\', '/'),
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                    var newTarget = DownloadManager.MakeTargetPathNamed(
+                        fileName,
+                        dir,
+                        _manager.Rows.Where(r => r != row).Select(r => r.TargetPath));
+                    File.Move(row.TargetPath, newTarget);
+                    _manager.UpdateProperties(row, row.Url, row.Description, newTarget, row.AuthUser, row.AuthPass, false);
+                }
+                else
+                {
+                    _manager.UpdateProperties(
+                        row,
+                        row.Url,
+                        row.Description,
+                        Path.Combine(dir, fileName),
+                        row.AuthUser,
+                        row.AuthPass,
+                        false);
+                }
+                StatusLine.Text = "Properties updated.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, Strings.Get("properties"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+        dialog.RemoveRequested = () => RemoveRowWithConfirmation(row, deleteDefault: false);
+        dialog.DeleteFileRequested = () => RemoveRowWithConfirmation(row, deleteDefault: true);
+
+        bool? result;
+        try
+        {
+            result = dialog.ShowDialog();
+        }
+        finally
+        {
+            _propertiesDialogs.Remove(row);
+            _settings.PropertiesTechnicalDetailsExpanded = dialog.TechnicalDetailsExpanded;
+            _settings.Save();
+        }
+        if (result != true) return;
 
         var newUrl = dialog.Url;
         var newDesc = dialog.Description;
-        var newPath = dialog.SavePath;
+        var newCat = dialog.Category;
         var newUser = dialog.AuthUser;
         var newPass = dialog.AuthPass;
-        var urlChanged = !string.Equals(newUrl, row.Url, StringComparison.OrdinalIgnoreCase);
-        var pathChanged = !string.Equals(newPath, row.TargetPath, StringComparison.OrdinalIgnoreCase);
+        var authEdited = dialog.AuthEdited;
+        var pendingName = dialog.PendingFileName;
+
+        var isLoginNeeded = PropertiesDialog.IsLoginNeeded(row.State, row.ErrorLogText);
+        var urlVisible = (row.State is DownloadState.Error or DownloadState.Paused) && !row.IsTorrentRow;
+        var urlChanged = urlVisible && !string.Equals(newUrl.Trim(), row.Url, StringComparison.OrdinalIgnoreCase);
         var authChanged = !string.Equals(newUser, row.AuthUser, StringComparison.Ordinal)
             || !string.Equals(newPass, row.AuthPass, StringComparison.Ordinal);
         var descChanged = !string.Equals(newDesc, row.Description ?? "", StringComparison.Ordinal);
-        if (!urlChanged && !pathChanged && !authChanged && !descChanged) return;
+        var catChanged = !string.Equals(newCat, row.Category, StringComparison.OrdinalIgnoreCase);
+        var nameChanged = row.State == DownloadState.Completed
+            && !string.IsNullOrWhiteSpace(pendingName)
+            && !string.Equals(pendingName.Trim(), row.FileNameText, StringComparison.OrdinalIgnoreCase);
 
-        if (row.State is DownloadState.Running or DownloadState.Probing
-            && (urlChanged || pathChanged || authChanged))
+        var addressDeclined = false;
+        if (urlChanged && MessageBox.Show(
+                this,
+                Strings.GetOr("change-address-and-restart", "Change address and restart?"),
+                Strings.Get("properties"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            urlChanged = false;
+            addressDeclined = true;
+        }
+
+        if (row.State is DownloadState.Running or DownloadState.Probing && (urlChanged || authChanged))
         {
             if (descChanged)
-                _manager.UpdateDescription(row, newDesc.Length > 0 ? newDesc : null);
+                _manager.UpdateDescription(row, string.IsNullOrWhiteSpace(newDesc) ? null : newDesc.Trim());
+            if (catChanged)
+                _manager.SetCategory(row, newCat);
             MessageBox.Show(this,
                 Strings.Get("download-running-properties-change"),
                 Strings.Get("properties"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        var hostChanged = false;
-        if (urlChanged
-            && Uri.TryCreate(newUrl, UriKind.Absolute, out var newUri)
-            && Uri.TryCreate(row.Url, UriKind.Absolute, out var oldUri))
+        if (isLoginNeeded && authEdited && (authChanged || newUser.Length > 0))
         {
-            hostChanged = !string.Equals(oldUri.Scheme, newUri.Scheme, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(oldUri.Host, newUri.Host, StringComparison.OrdinalIgnoreCase)
-                || oldUri.Port != newUri.Port;
+            if (descChanged)
+                _manager.UpdateDescription(row, string.IsNullOrWhiteSpace(newDesc) ? null : newDesc.Trim());
+            if (catChanged)
+                _manager.SetCategory(row, newCat);
+            _manager.UpdateProperties(row, row.Url, row.Description, row.TargetPath, newUser, newPass, false);
+            RetryRowFromProperties(row);
+            StatusLine.Text = Strings.GetOr("properties-signed-in-retrying", "Signed in - retrying download.");
+            return;
         }
 
-        var clearedLogin = false;
-        if (hostChanged && !dialog.AuthEdited
-            && string.Equals(newUser, row.AuthUser, StringComparison.Ordinal)
-            && string.Equals(newPass, row.AuthPass, StringComparison.Ordinal))
+        if (descChanged)
+            _manager.UpdateDescription(row, string.IsNullOrWhiteSpace(newDesc) ? null : newDesc.Trim());
+        if (catChanged)
+            _manager.SetCategory(row, newCat);
+
+        var renamed = false;
+        if (nameChanged)
         {
-            clearedLogin = newUser.Length > 0 || newPass.Length > 0;
-            newUser = "";
-            newPass = "";
+            try
+            {
+                _manager.RenameCompletedFile(row, pendingName);
+                renamed = true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, Strings.Get("properties"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
-        var appliedPath = _manager.UpdateProperties(row, newUrl, newDesc, newPath, newUser, newPass, hostChanged);
-        if (urlChanged || pathChanged)
+        if (urlChanged || authChanged)
         {
-            _manager.RedownloadRow(row);
-            var message = pathChanged && !string.Equals(appliedPath, newPath, StringComparison.OrdinalIgnoreCase)
-                ? "Properties updated - target renamed to avoid overwrite; fresh probe scheduled."
-                : "Properties updated - fresh probe scheduled.";
-            if (clearedLogin) message += " Server login cleared for the new host.";
-            StatusLine.Text = message;
+            var hostChanged = false;
+            if (urlChanged
+                && Uri.TryCreate(newUrl, UriKind.Absolute, out var newUri)
+                && Uri.TryCreate(row.Url, UriKind.Absolute, out var oldUri))
+            {
+                hostChanged = !string.Equals(oldUri.Scheme, newUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(oldUri.Host, newUri.Host, StringComparison.OrdinalIgnoreCase)
+                    || oldUri.Port != newUri.Port;
+            }
+
+            var clearedLogin = false;
+            if (hostChanged && !authEdited
+                && string.Equals(newUser, row.AuthUser, StringComparison.Ordinal)
+                && string.Equals(newPass, row.AuthPass, StringComparison.Ordinal))
+            {
+                clearedLogin = newUser.Length > 0 || newPass.Length > 0;
+                newUser = "";
+                newPass = "";
+            }
+
+            _ = _manager.UpdateProperties(
+                row,
+                urlChanged ? newUrl : row.Url,
+                row.Description,
+                row.TargetPath,
+                newUser,
+                newPass,
+                hostChanged);
+
+            if (urlChanged)
+            {
+                _manager.RedownloadRow(row);
+                var message = "Properties updated - fresh probe scheduled.";
+                if (clearedLogin) message += " Server login cleared for the new host.";
+                StatusLine.Text = message;
+            }
+            else
+            {
+                StatusLine.Text = addressDeclined
+                    ? "Properties updated - login applies on the next connection. Address unchanged."
+                    : "Properties updated - login applies on the next connection.";
+            }
         }
-        else if (authChanged || clearedLogin)
+        else if (descChanged || catChanged || renamed)
         {
-            StatusLine.Text = "Properties updated - login applies on the next connection.";
+            StatusLine.Text = addressDeclined ? "Properties updated. Address unchanged." : "Properties updated.";
+        }
+        else if (addressDeclined)
+        {
+            StatusLine.Text = "Address unchanged.";
+        }
+    }
+
+    private void RemoveRowWithConfirmation(DownloadRow row, bool deleteDefault)
+    {
+        var active = row.State != DownloadState.Completed ? 1 : 0;
+        var cleanupMode = deleteDefault
+            ? Gannet.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile
+            : Gannet.Core.Engine.RowDeleteCleanupMode.NeitherKeepAllFiles;
+
+        if (!App.SmokeMode)
+        {
+            var ask = new RemoveDownloadDialog(
+                row.FileNameText,
+                1,
+                includeTorrentOptions: IsTorrentLifecycleRow(row),
+                deleteFromDiskDefault: deleteDefault) { Owner = this };
+
+            if (ask.ShowDialog() != true) return;
+            cleanupMode = ask.CleanupMode;
+        }
+
+        var snapshot = new List<DownloadRow> { row };
+        var deletePartial = cleanupMode == Gannet.Core.Engine.RowDeleteCleanupMode.PayloadAndControlFile;
+
+        if (active > 0)
+        {
+            StatusLine.Text = $"Cancelling {active} task(s)...";
+        }
+
+        if (row.State == DownloadState.Completed) RemoveRow(row, cleanupMode);
+        else CancelAndDisposeRow(row, cleanupMode);
+
+        StatusLine.Text = active == 0
+            ? (deletePartial
+                ? "Deleted 1 file(s) from disk and removed from list."
+                : (cleanupMode == Gannet.Core.Engine.RowDeleteCleanupMode.ControlFileOnly
+                    ? "Deleted .torrent and resume control file for 1 task(s). Downloaded files kept on disk."
+                    : "Removed 1 task(s) from the list. Files on disk were kept."))
+            : (deletePartial
+                ? $"Cancelled {active} task(s) and deleted partial files from disk."
+                : (cleanupMode == Gannet.Core.Engine.RowDeleteCleanupMode.ControlFileOnly
+                    ? $"Cancelling {active} task(s) and deleting .torrent and resume control file. Partial files were kept."
+                    : $"Cancelling {active} task(s) and removing them from the list. Partial files were kept."));
+
+        if (active == 0 && !deletePartial)
+        {
+            ShowUndoToast("Removed 1 download(s)", "🗑️", () => RestoreRows(snapshot));
         }
         else
         {
-            StatusLine.Text = "Properties updated.";
+            ShowToast("Removing 1 download(s)", "🗑️");
         }
     }
 
@@ -10093,6 +10676,11 @@ public partial class MainWindow : Window
 
     private void ShowTipOfDay(bool modal = true)
     {
+        if (!modal && _tipDialog is { IsLoaded: true })
+        {
+            _tipDialog.Activate();
+            return;
+        }
         var dialog = new TipOfTheDayDialog(_settings) { Owner = this };
         if (modal)
         {
@@ -10100,6 +10688,8 @@ public partial class MainWindow : Window
         }
         else
         {
+            _tipDialog = dialog;
+            dialog.Closed += (_, _) => { if (ReferenceEquals(_tipDialog, dialog)) _tipDialog = null; };
             dialog.Show();
         }
     }
@@ -12034,7 +12624,9 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!_bypassCloseToTray && Application.Current is { } app && !IsActive &&
+        var fromMainCaption = _closeFromMainCaption;
+        _closeFromMainCaption = false;
+        if (!_bypassCloseToTray && !fromMainCaption && Application.Current is { } app && !IsActive &&
             app.Windows.Cast<Window>().Any(w => !ReferenceEquals(w, this) && w.IsLoaded))
         {
             e.Cancel = true;
@@ -12053,6 +12645,7 @@ public partial class MainWindow : Window
             {
                 e.Cancel = true;
                 _windowHiddenToTray = true;
+                CloseTrackedTipDialog();
                 Hide();
                 if (!_settings.HasSeenCloseToTrayNotification)
                 {
@@ -13016,20 +13609,21 @@ public partial class MainWindow : Window
             if (!Downloads.SelectedItems.Contains(row)) Downloads.SelectedItems.Add(row);
     }
 
-    // IDM behavior: double-clicking a list row opens its properties dialog.
+    // Entry-point mapping (Download Properties redesign spec):
+    // - Completed + existing file on disk -> OpenFileOrFolder(row)
+    // - Completed + missing file, or any other state (incl. Downloading/Paused) -> OpenRowProperties(focusUrl: false)
+    // Progress dialog keeps its other entry points; double-click no longer activates it.
     private void OnRowDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (IsRowActionSource(e.OriginalSource as DependencyObject)) return;
         if (HitListItem(e.OriginalSource as DependencyObject) is null) return;
-        if (Downloads.SelectedItem is DownloadRow row &&
-            _windows.ProgressDialogs.TryGetValue(row, out var progress))
+        if (Downloads.SelectedItem is not DownloadRow row) return;
+        if (row.State == DownloadState.Completed && File.Exists(row.TargetPath))
         {
-            progress.Show();
-            progress.WindowState = WindowState.Normal;
-            progress.Activate();
+            OpenFileOrFolder(row);
             return;
         }
-        if (Downloads.SelectedItem is DownloadRow) OpenRowProperties(focusUrl: false);
+        OpenRowProperties(focusUrl: false);
     }
 
     private void OnListMouseMove(object sender, System.Windows.Input.MouseEventArgs e)

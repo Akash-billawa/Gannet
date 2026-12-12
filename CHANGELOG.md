@@ -10,6 +10,20 @@ opens by itself the first time a new version starts.
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-12
+
+### Added
+
+- **New download dialog.** The footer is now just Cancel and Download, with Add to queue, Schedule..., and (for failed links) Add to queue anyway in the menu; unreachable links show a plain "Can’t reach ..." message with Details and Retry as the primary button, and link checking shows a spinner. The empty dialog focuses the URL box with a Paste button and no placeholder tile, and the window caps to the screen work area with a scrolling middle.
+- **Download Properties dialog.** Rebuilt on the shared dialog frame with carded surfaces matching the main page cards (pinned header, detail rows, and technical details).
+- **Torrent details window.** Torrents now open in a dedicated details window.
+
+### Fixed
+
+- **Stalled downloads no longer hang forever.** After 30 seconds with no data the attempt fails with a clear stall error and retries per policy. The same timeout now also covers DASH, HLS, subtitle, MEGA, FTP, hybrid, and preview downloads, and two resolver reads that ignored their timeout token were corrected.
+- **No duplicate rows from a single click.** Repeat captures of the same file within 2 minutes are ignored.
+- **Sign-in and duplicate notices.** Sign-in for protected links happens in the notice itself (username/password fields, Sign in primary button, Enter submits) without expanding More options; duplicate downloads and existing files now show a single notice (Resume existing / Download as new copy, Open file / Download again, or Rename / Replace existing); the save path no longer clips at the end.
+
 ## [1.0.7] - 2026-12-12
 
 ### Added

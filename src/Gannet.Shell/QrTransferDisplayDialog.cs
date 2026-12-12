@@ -219,7 +219,7 @@ internal sealed class QrTransferDisplayDialog : Window
         root.Children.Add(exportRow);
         root.Children.Add(_status);
         root.Children.Add(closeRow);
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(12000) };
         _timer.Tick += (_, _) => ShowPart(QrPlaybackController.Next(_currentIndex, _parts.Count));

@@ -47,4 +47,18 @@ public class DownloadsWheelTests
     {
         Assert.Equal(ScrollWheelBehavior.WheelPixels(delta), MainWindow.DownloadsWheelPixels(delta), 6);
     }
+
+    [Theory]
+    [InlineData(100.0, -120, 1000.0, 154.0)]
+    [InlineData(10.0, 120, 1000.0, 0.0)]
+    [InlineData(0.0, 120, 1000.0, 0.0)]
+    [InlineData(50.0, -30, 0.0, 0.0)]
+    public void ScrollWheelBehavior_ClampWheelTarget_ClampsWithinScrollableBounds(
+        double offset,
+        int delta,
+        double scrollable,
+        double expected)
+    {
+        Assert.Equal(expected, ScrollWheelBehavior.ClampWheelTarget(offset, delta, scrollable), 6);
+    }
 }

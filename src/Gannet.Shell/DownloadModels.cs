@@ -32,6 +32,24 @@ public enum DownloadState
     Stalled
 }
 
+// Single source of truth for the list's status segments. Seeding is its own
+// segment: a seeding torrent is payload-complete but still active, so it is
+// neither "finished" nor "downloading".
+internal static class DownloadStatusFilter
+{
+    public static bool Matches(string? filter, DownloadState state) => filter switch
+    {
+        "Unfinished" => state != DownloadState.Completed,
+        "Finished" => state == DownloadState.Completed,
+        "Downloading" => state is DownloadState.Running or DownloadState.Probing,
+        "Seeding" => state == DownloadState.Seeding,
+        "Paused" => state == DownloadState.Paused,
+        "Queued" => state == DownloadState.Queued,
+        "Failed" => state == DownloadState.Error,
+        _ => true
+    };
+}
+
 public enum ProxyType
 {
     HTTP,
@@ -322,6 +340,7 @@ public sealed class AppSettings
     // "never"; the complete dialog can be suppressed independently.
     public string ProgressStartView { get; set; } = "minimized";
     public bool ShowDownloadCompleteDialog { get; set; } = false;
+    public bool PropertiesTechnicalDetailsExpanded { get; set; } = false;
     // “Download payload (ISO)” = start aria2c for the descriptor's payload
     // file; “Download .torrent” = fetch the descriptor as a plain HTTP file.
     // Persisted so the user's choice survives across links.
@@ -383,6 +402,12 @@ public sealed class AppSettings
     // dialog can clear them back to the category default.
     public bool CategoryDirMemory { get; set; } = true;
     public Dictionary<string, string> CategoryDirOverrides { get; set; } = new();
+
+    // Download File Info dialog preferences: whether "More options" is expanded,
+    // MRU save folders (capped at 8), and explicit per-category folder overrides.
+    public bool FileInfoMoreOptionsExpanded { get; set; }
+    public List<string> RecentSaveFolders { get; set; } = new();
+    public Dictionary<string, string> CategoryFolderOverrides { get; set; } = new();
 
     // Options > Browser Integration: browsers added by the user (Chromium forks,
     // portable builds) with the executable path and HKCU vendor key derived from
@@ -683,6 +708,15 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // engine with uploadedLength back at 0; the displayed share ratio must
     // divide (prior + current) by completed size (ShareRatioSeedCriteria.cc).
     public long PriorSessionUploadedBytes { get; internal set; }
+    // Live swarm telemetry from the existing TellStatus poll (no new RPC or
+    // timer). Covers both the download phase (downloadSpeed/uploadSpeed) and
+    // the seeding phase (uploadLength/seeders/connected peers).
+    private long _torrentUploadSpeedBytes;
+    private long _torrentDownloadSpeedBytes;
+    private long _torrentUploadedBytes;
+    private int _torrentSeeders;
+    private int _torrentConnections;
+    private DateTimeOffset? _seedingSinceUtc;
     // Duplicate-notification guard. Not a logical identity check alone.
     public DateTimeOffset? PayloadCompletionNotifiedAtUtc { get; internal set; }
     public int[]? TorrentFileSelection { get; init; }
@@ -1085,7 +1119,18 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
     }
 
-    public string IdentityMetaText => $"{HostText}  ·  {CategoryLabel}";
+    public string IdentityMetaText
+    {
+        get
+        {
+            if (!IsTorrentRow) return $"{HostText}  ·  {CategoryLabel}";
+            var kind = Url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)
+                ? Strings.GetOr("torrent-meta-magnet", "Magnet")
+                : Strings.GetOr("torrent-meta-torrent", "Torrent");
+            var privacy = TorrentIsPrivate ? "  ·  " + Strings.GetOr("private", "Private") : "";
+            return $"{kind}{privacy}  ·  {CategoryLabel}";
+        }
+    }
 
     public Brush CategoryTileBrush
     {
@@ -1102,6 +1147,113 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public bool IsPaused => State == DownloadState.Paused;
     public bool IsCompleted => State == DownloadState.Completed;
     public bool IsSeeding => State == DownloadState.Seeding;
+    public bool IsTorrentRow => string.Equals(StreamType, "torrent", StringComparison.OrdinalIgnoreCase)
+        || Url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase);
+    public bool ShowPrivateBadge => IsTorrentRow && TorrentIsPrivate;
+
+    // ---- Swarm / seeding readouts -------------------------------------------
+    // All values arrive from the existing aria2 tellStatus poll. Nothing here
+    // is inferred from a UI timer or a second engine query.
+    public long TorrentUploadSpeedBytes { get { lock (_lock) return _torrentUploadSpeedBytes; } }
+    public long TorrentDownloadSpeedBytes { get { lock (_lock) return _torrentDownloadSpeedBytes; } }
+    public long TorrentUploadedBytes { get { lock (_lock) return _torrentUploadedBytes; } }
+    public int TorrentSeeders { get { lock (_lock) return _torrentSeeders; } }
+    public int TorrentConnections { get { lock (_lock) return _torrentConnections; } }
+    public DateTimeOffset? SeedingSinceUtc { get { lock (_lock) return _seedingSinceUtc; } }
+
+    public string TorrentUploadText => TorrentUploadSpeedBytes <= 0
+        ? "--" : HumanRate(TorrentUploadSpeedBytes);
+
+    public string TorrentRatioText
+    {
+        get
+        {
+            var total = TotalSize;
+            if (total <= 0) return "--";
+            var uploaded = Math.Max(0, PriorSessionUploadedBytes) + Math.Max(0, TorrentUploadedBytes);
+            return (uploaded / (double)total).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    // Seed goal captured with the job. Older rows have no snapshot, so the
+    // line is simply omitted rather than guessed from current global settings.
+    public string TorrentSeedGoalText
+    {
+        get
+        {
+            if (!IsTorrentRow || string.IsNullOrWhiteSpace(TorrentJobOptionsSnapshotJson)) return "";
+            try
+            {
+                var snapshot = JsonSerializer.Deserialize<TorrentJobOptionsSnapshot>(TorrentJobOptionsSnapshotJson);
+                if (snapshot is null) return "";
+                return snapshot.SeedGoal switch
+                {
+                    TorrentSeedGoalMode.NoSeed => Strings.GetOr("torrent-goal-no-seed", "no seeding"),
+                    TorrentSeedGoalMode.UntilRatio => $"ratio {snapshot.SeedRatio:0.00}",
+                    TorrentSeedGoalMode.ForMinutes => $"{snapshot.SeedTimeMinutes:0} min",
+                    TorrentSeedGoalMode.RatioOrMinutes => $"ratio {snapshot.SeedRatio:0.00} / {snapshot.SeedTimeMinutes:0} min",
+                    TorrentSeedGoalMode.UntilStopped => Strings.GetOr("torrent-goal-until-stopped", "until stopped"),
+                    _ => ""
+                };
+            }
+            catch { return ""; }
+        }
+    }
+
+    public string TorrentSwarmText
+    {
+        get
+        {
+            if (!IsTorrentRow) return "";
+            var seeders = TorrentSeeders;
+            var peers = TorrentConnections;
+            if (seeders <= 0 && peers <= 0) return "";
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                Strings.GetOr("torrent-swarm-counts", "{0} seeds · {1} peers"), seeders, peers);
+        }
+    }
+
+    public string TorrentSeedingForText
+    {
+        get
+        {
+            if (!IsSeeding) return "";
+            var since = SeedingSinceUtc;
+            if (since is null) return "";
+            var span = DateTimeOffset.UtcNow - since.Value;
+            if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+            return FormatSpan(span.TotalSeconds);
+        }
+    }
+
+    // One compact line for the row. Only real observations are shown; unknown
+    // values are omitted rather than rendered as zero.
+    public string TorrentTelemetryText
+    {
+        get
+        {
+            if (!IsTorrentRow) return "";
+            var parts = new List<string>(4);
+            if (TorrentUploadSpeedBytes > 0)
+                parts.Add("UL " + TorrentUploadText);
+            var ratio = TorrentRatioText;
+            if (ratio != "--")
+            {
+                var goal = TorrentSeedGoalText;
+                parts.Add(goal.Length > 0 ? $"ratio {ratio} / {goal}" : "ratio " + ratio);
+            }
+            var swarm = TorrentSwarmText;
+            if (swarm.Length > 0) parts.Add(swarm);
+            if (SeedingSinceUtc is not null && IsSeeding)
+                parts.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    Strings.GetOr("torrent-seeding-for", "seeding {0}"), TorrentSeedingForText));
+            return string.Join("  ·  ", parts);
+        }
+    }
+
+    public bool ShowTorrentTelemetry => IsTorrentRow
+        && State is DownloadState.Running or DownloadState.Seeding
+        && TorrentTelemetryText.Length > 0;
     public bool IsError => State == DownloadState.Error;
     public bool IsStalled => State == DownloadState.Stalled;
     public bool ShowPauseAction => State is DownloadState.Running or DownloadState.Seeding;
@@ -1217,7 +1369,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
         DownloadState.Running => SpeedText is "--" or "" ? "Starting" : SpeedText,
         DownloadState.Paused => $"{PercentText} of {SizeText}",
         DownloadState.Completed => SizeText,
-        DownloadState.Seeding => SizeText,
+        DownloadState.Seeding => TorrentUploadSpeedBytes > 0 ? "UL " + TorrentUploadText : SizeText,
         DownloadState.Queued => "Queued",
         DownloadState.Error => "Failed",
         DownloadState.Stalled => "Stalled",
@@ -1236,7 +1388,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
         DownloadState.Completed => string.IsNullOrEmpty(CompletedAgoText)
             ? "Completed"
             : $"Completed {CompletedAgoText}",
-        DownloadState.Seeding => "Seeding",
+        DownloadState.Seeding => TorrentSwarmText.Length > 0
+            ? TorrentSwarmText
+            : (TorrentSeedGoalText.Length > 0 ? TorrentSeedGoalText : "Seeding"),
         DownloadState.Queued => $"In {QueueDisplayShort}",
         DownloadState.Error => string.IsNullOrWhiteSpace(_errorMessage) ? "Download failed" : _errorMessage!,
         DownloadState.Cancelled => "Cancelled",
@@ -1601,6 +1755,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
             if (_state == DownloadState.Seeding) return; // idempotent across duplicate notifications
             var wasRunning = _state == DownloadState.Running;
             _state = DownloadState.Seeding;
+            _seedingSinceUtc ??= PayloadCompleteAtUtc ?? DateTimeOffset.UtcNow;
             _errorMessage = null;
             _ticks.Clear();
             _phaseText = null;
@@ -1618,7 +1773,54 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(AverageSpeedText));
         OnPropertyChanged(nameof(ElapsedText));
         OnPropertyChanged(nameof(PhaseText));
+        NotifyTorrentTelemetry();
         RefreshUi();
+    }
+
+    // Called from the single existing tellStatus poll. The row never starts a
+    // second engine query just to render these numbers.
+    internal void NoteTorrentSwarm(long uploadSpeedBytes, long downloadSpeedBytes,
+        long uploadedBytes, int seeders, int connections)
+    {
+        lock (_lock)
+        {
+            _torrentUploadSpeedBytes = Math.Max(0, uploadSpeedBytes);
+            _torrentDownloadSpeedBytes = Math.Max(0, downloadSpeedBytes);
+            _torrentUploadedBytes = Math.Max(0, uploadedBytes);
+            _torrentSeeders = Math.Max(0, seeders);
+            _torrentConnections = Math.Max(0, connections);
+        }
+        NotifyTorrentTelemetry();
+    }
+
+    internal void ResetTorrentSwarmTelemetry()
+    {
+        lock (_lock)
+        {
+            _torrentUploadSpeedBytes = 0;
+            _torrentDownloadSpeedBytes = 0;
+            _torrentUploadedBytes = 0;
+            _torrentSeeders = 0;
+            _torrentConnections = 0;
+            _seedingSinceUtc = null;
+        }
+        NotifyTorrentTelemetry();
+    }
+
+    private void NotifyTorrentTelemetry()
+    {
+        OnPropertyChanged(nameof(TorrentUploadSpeedBytes));
+        OnPropertyChanged(nameof(TorrentDownloadSpeedBytes));
+        OnPropertyChanged(nameof(TorrentUploadedBytes));
+        OnPropertyChanged(nameof(TorrentSeeders));
+        OnPropertyChanged(nameof(TorrentConnections));
+        OnPropertyChanged(nameof(TorrentUploadText));
+        OnPropertyChanged(nameof(TorrentRatioText));
+        OnPropertyChanged(nameof(TorrentSeedGoalText));
+        OnPropertyChanged(nameof(TorrentSwarmText));
+        OnPropertyChanged(nameof(TorrentSeedingForText));
+        OnPropertyChanged(nameof(TorrentTelemetryText));
+        OnPropertyChanged(nameof(ShowTorrentTelemetry));
     }
 
     internal void RestoreTiming(DateTime? startedUtc, DateTime? completedUtc, double activeMilliseconds)

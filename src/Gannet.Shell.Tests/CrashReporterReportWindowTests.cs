@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Gannet.Core.Diagnostics.CrashReporting;
@@ -114,9 +115,13 @@ public sealed class CrashReporterReportWindowTests
 
             Assert.Equal("Gannet closed unexpectedly", window.Title);
             Assert.Equal("Gannet closed unexpectedly", window.CrashHeading.Text);
+            Assert.Equal("No error details were saved for the previous session.", window.CrashSubtitle.Text);
             Assert.Equal("UNEXPECTED EXIT", window.KindBadgeText.Text);
-            Assert.Equal("No error details were captured", window.SummaryTitle.Text);
-            Assert.Contains("ended before it finished starting", window.SummaryText.Text);
+            Assert.Equal("No error was captured", window.SummaryTitle.Text);
+            Assert.Equal(
+                "The previous session ended without a clean shutdown. No exception, stack trace, or dump was saved.",
+                window.SummaryText.Text);
+            Assert.Equal(Visibility.Visible, window.SummaryLocation.Visibility);
             Assert.Contains("Previous session: Gannet 1.0.2", window.SummaryLocation.Text);
             Assert.Contains("process 4242", window.SummaryLocation.Text);
             Assert.Equal("Unknown", window.MetaUptimeText.Text);
@@ -230,6 +235,95 @@ public sealed class CrashReporterReportWindowTests
             {
                 try { File.Delete(dumpPath); } catch { }
             }
+        });
+    }
+
+    [Fact]
+    public void NativeCrashSyntheticReport_RendersErrorTypeMessageAndAppLocation()
+    {
+        RunSta(() =>
+        {
+            var report = CrashReportFactory.Create(CrashKinds.NativeCrash, null, new CrashCaptureContext
+            {
+                SyntheticErrorType = "Native exception 0xE0000001",
+                SyntheticErrorMessage = "An unhandled native exception (0xE0000001) terminated the process.",
+                SampledUiStack = new List<string>
+                {
+                    @"   at Gannet.Shell.MainWindow.Work() in C:\src\MainWindow.xaml.cs:line 42"
+                }
+            });
+            using var fixture = new WindowFixture(report, out var window);
+
+            Render(window);
+
+            Assert.Equal("Native exception 0xE0000001", window.SummaryTitle.Text);
+            Assert.Equal("An unhandled native exception (0xE0000001) terminated the process.", window.SummaryText.Text);
+            Assert.Equal(Visibility.Visible, window.SummaryLocation.Visibility);
+            Assert.Contains("Code 0xE0000001", window.SummaryLocation.Text);
+            Assert.Contains("MainWindow.xaml.cs:42", window.SummaryLocation.Text);
+        });
+    }
+
+    [Fact]
+    public void AbnormalReportWithEnrichedPreviousState_RendersDiagnosisBlockBeforeState()
+    {
+        RunSta(() =>
+        {
+            var report = SampleReport(CrashKinds.AbnormalExit);
+            report.Error = null;
+            report.Summary = "The previous session ended without a clean shutdown.";
+            report.Metadata.UptimeSeconds = 0;
+            report.Metadata.WorkingSetBytes = 0;
+            report.State.Values[CrashStateKeys.PreviousAppVersion] = "1.0.6";
+            report.State.Values[CrashStateKeys.PreviousProcessId] = "4242";
+            report.State.Values[CrashStateKeys.PreviousStartedUtc] = "2026-12-06T11:58:00.0000000+00:00";
+            report.State.Values[CrashStateKeys.PreviousLastHeartbeatUtc] = "2026-12-06T11:59:15.0000000+00:00";
+            report.State.Values[CrashStateKeys.PreviousExitCode] = "-1073741819";
+            report.State.Values[CrashStateKeys.PreviousStartupPhase] = "session-begin";
+            using var fixture = new WindowFixture(report, out var window);
+
+            Render(window);
+
+            Assert.Equal("No error was captured", window.SummaryTitle.Text);
+            Assert.Equal(
+                "The previous session ended without a clean shutdown. No exception, stack trace, or dump was saved.",
+                window.SummaryText.Text);
+
+            var diagIdx = window.MoreText.Text.IndexOf("Diagnosis", StringComparison.Ordinal);
+            var stateIdx = window.MoreText.Text.IndexOf("State", StringComparison.Ordinal);
+            Assert.True(diagIdx >= 0);
+            Assert.True(stateIdx > diagIdx);
+
+            var diagBlock = window.MoreText.Text[diagIdx..stateIdx];
+            Assert.Contains("Exit code: -1073741819", diagBlock);
+            Assert.Contains("Last heartbeat: 2026-12-06T11:59:15.0000000+00:00", diagBlock);
+            Assert.Contains("Last action:", diagBlock);
+            Assert.Contains("opened settings", diagBlock);
+            Assert.Contains("Phase: session-begin", diagBlock);
+        });
+    }
+
+    [Fact]
+    public void ShouldKillTargetProcess_ProtectsSelfAndInvalidPids()
+    {
+        Assert.True(ReportWindow.ShouldKillTargetProcess(4242, 1000));
+        Assert.False(ReportWindow.ShouldKillTargetProcess(1000, 1000));
+        Assert.False(ReportWindow.ShouldKillTargetProcess(0, 1000));
+        Assert.False(ReportWindow.ShouldKillTargetProcess(-5, 1000));
+    }
+
+    [Fact]
+    public void OnRestart_WhenTargetPidIsCurrentProcess_DoesNotKillAndSetsStatus()
+    {
+        RunSta(() =>
+        {
+            var report = SampleReport(CrashKinds.Crash);
+            using var fixture = new WindowFixture(report, out var window, Environment.ProcessId);
+
+            Render(window);
+            window.RestartButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+            Assert.Contains("cannot end its own process", window.StatusText.Text);
         });
     }
 
