@@ -22,6 +22,7 @@ internal sealed class TrayIconService : IDisposable
     private const uint CmdDropTarget = 2;
     private const uint CmdCloseToTray = 3;
     private const uint CmdQuit = 4;
+    private const uint CmdPendingNotifications = 5;
 
     public event Action? ShowRequested;
     public event Action<bool>? DropTargetToggled;
@@ -35,6 +36,7 @@ internal sealed class TrayIconService : IDisposable
     private bool _added;
     private bool _visible;
     private bool _menuOpen;
+    private int _pendingNotifications;
     private readonly uint _taskbarCreatedMsg;
 
     public TrayIconService(bool dropVisible, bool closeToTray, bool lightTheme = false)
@@ -66,6 +68,20 @@ internal sealed class TrayIconService : IDisposable
 
     public bool Visible => _visible;
     public bool IsAdded => _added;
+    public int PendingNotificationCount => _pendingNotifications;
+
+    public void SetPendingNotifications(int count)
+    {
+        var newCount = Math.Max(0, count);
+        if (newCount == _pendingNotifications) return;
+        _pendingNotifications = newCount;
+        string baseTip;
+        try { baseTip = Strings.Get("tray-tip"); } catch { baseTip = "Gannet"; }
+        var text = newCount > 0
+            ? $"{baseTip} — {BackgroundNotificationQueue.FormatLocalizedOr("notifications-waiting-count", "{0} notification(s) waiting", newCount)}"
+            : baseTip;
+        try { SetTip(text); } catch { }
+    }
 
     public void SetVisible(bool visible)
     {
@@ -205,6 +221,14 @@ internal sealed class TrayIconService : IDisposable
         const uint mfChecked = 0x0008;
         const uint mfSeparator = 0x0800;
 
+        if (_pendingNotifications > 0)
+        {
+            AppendMenuW(
+                hMenu,
+                mfString,
+                (UIntPtr)CmdPendingNotifications,
+                BackgroundNotificationQueue.FormatLocalizedOr("notifications-waiting-count", "{0} notification(s) waiting", _pendingNotifications));
+        }
         AppendMenuW(hMenu, mfString, (UIntPtr)CmdOpen, Strings.Get("tray-open"));
         AppendMenuW(hMenu, mfString | (_dropChecked ? mfChecked : 0u), (UIntPtr)CmdDropTarget, Strings.Get("tray-drop-target"));
         AppendMenuW(hMenu, mfString | (_cttChecked ? mfChecked : 0u), (UIntPtr)CmdCloseToTray, Strings.Get("tray-close-to-tray"));
@@ -244,6 +268,7 @@ internal sealed class TrayIconService : IDisposable
 
         switch (cmd)
         {
+            case CmdPendingNotifications:
             case CmdOpen:
                 ShowRequested?.Invoke();
                 break;

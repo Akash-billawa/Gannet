@@ -3517,6 +3517,177 @@ public partial class MainWindow : Window
         catch { /* additive feature must never fault the shell */ }
     }
 
+    private bool IsUserBusyNow()
+    {
+        if (!_settings.SilencePopupsWhenBusy) return false;
+        try { return _interruptionProvider.GetState() != UserInterruptionKind.None; } catch { return false; }
+    }
+
+    private void PollInterruptionState()
+    {
+        UserInterruptionKind now;
+        try { now = _interruptionProvider.GetState(); } catch { return; }
+        var wasBusy = _interruptionPolled && _lastInterruptionKind != UserInterruptionKind.None;
+        _lastInterruptionKind = now;
+        _interruptionPolled = true;
+        if (wasBusy && now == UserInterruptionKind.None) FlushPendingNotificationSummary();
+    }
+
+    private void SyncNotificationBadge()
+    {
+        try { _tray?.SetPendingNotifications(_pendingNotifications.PendingCount); } catch { }
+    }
+
+    internal void NotifyDownloadFinished(DownloadRow row)
+    {
+        if (row is null) return;
+        if (!string.IsNullOrEmpty(row.CycleId) && !_payloadNotifiedCycles.Add(row.CycleId)) return;
+        if (IsUserBusyNow()) { _pendingNotifications.EnqueueCompletion(row); SyncNotificationBadge(); return; }
+        _groupedNotices.AddCompletion(row);
+    }
+
+    internal void NotifyDownloadFailed(DownloadRow row, string reason)
+    {
+        if (row is null) return;
+        if (IsUserBusyNow()) { _pendingNotifications.EnqueueError(row, reason ?? string.Empty); SyncNotificationBadge(); return; }
+        _groupedNotices.AddError(row, reason ?? string.Empty);
+    }
+
+    private void FlushGroupedNotices()
+    {
+        _groupedNotices.FlushDue(OnGroupedCompletions, OnGroupedErrors);
+    }
+
+    private void OnGroupedCompletions(IReadOnlyList<DownloadRow> rows)
+    {
+        if (IsUserBusyNow())
+        {
+            foreach (var row in rows) _pendingNotifications.EnqueueCompletion(row);
+            SyncNotificationBadge();
+            return;
+        }
+        var valid = rows.Where(r => _manager.Rows.Contains(r) && !_windows.HasComplete(r)).ToList();
+        if (valid.Count == 0) return;
+        var hidden = _windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible;
+        if (valid.Count == 1)
+        {
+            var row = valid[0];
+            if (hidden) { _tray?.ShowBalloon("Download Complete", $"{row.FileNameText} has finished downloading."); return; }
+            if (ToastShouldDeliver(ToastEventType.Completion))
+            {
+                ShowToast($"Finished: {row.FileNameText}", "✓");
+                MaybeEmitNativeToast($"Finished: {row.FileNameText}", "✓", row);
+            }
+            return;
+        }
+        var message = GroupedNoticeBuffer.FormatCompletionNotice(valid);
+        if (hidden) { _tray?.ShowBalloon("Download Complete", message); return; }
+        if (ToastShouldDeliver(ToastEventType.Completion))
+        {
+            var first = valid[0];
+            ShowToast(message, "✓", Strings.Get("open-folder"), () => OpenContainingFolder(first), 10,
+                Strings.GetOr("show-in-gannet", "Show in Gannet"), () => ShowRowInMainWindow(first));
+            MaybeEmitNativeToast(message, "✓", first);
+        }
+    }
+
+    private void OnGroupedErrors(IReadOnlyList<DownloadRow> rows, IReadOnlyList<string> reasons)
+    {
+        if (IsUserBusyNow())
+        {
+            for (var i = 0; i < rows.Count; i++) _pendingNotifications.EnqueueError(rows[i], i < reasons.Count ? reasons[i] : string.Empty);
+            SyncNotificationBadge();
+            return;
+        }
+        var valid = new List<(DownloadRow Row, string Reason)>();
+        for (var i = 0; i < rows.Count; i++)
+            if (_manager.Rows.Contains(rows[i])) valid.Add((rows[i], i < reasons.Count ? reasons[i] : string.Empty));
+        if (valid.Count == 0) return;
+        var hidden = _windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible;
+        if (valid.Count == 1)
+        {
+            var (row, reason) = valid[0];
+            if (hidden) { _tray?.ShowBalloon("Download Failed", $"{row.FileNameText}: {(string.IsNullOrWhiteSpace(reason) ? "Download failed." : reason)}"); return; }
+            if (ToastShouldDeliver(ToastEventType.Error))
+            {
+                ShowToast($"Failed: {row.FileNameText}", "❌");
+                MaybeEmitNativeToast($"Failed: {row.FileNameText}", "❌", row);
+            }
+            return;
+        }
+        var message = GroupedNoticeBuffer.FormatErrorNotice(valid.Select(v => v.Row).ToList(), valid.Select(v => v.Reason).ToList());
+        if (hidden) { _tray?.ShowBalloon("Download Failed", message); return; }
+        if (ToastShouldDeliver(ToastEventType.Error))
+        {
+            var first = valid[0].Row;
+            ShowToast(message, "❌", Strings.GetOr("show-in-gannet", "Show in Gannet"), () => ShowRowInMainWindow(first), 10);
+            MaybeEmitNativeToast(message, "❌", first);
+        }
+    }
+
+    private void ShowRowInMainWindow(DownloadRow row)
+    {
+        try { if (_windowHiddenToTray) ShowFromTray(); else if (!IsVisible || WindowState == WindowState.Minimized) { Show(); WindowState = WindowState.Normal; } } catch { }
+        if (_manager.Rows.Contains(row)) { Downloads.SelectedItem = row; Downloads.ScrollIntoView(row); }
+        try { Activate(); } catch { }
+    }
+
+    private bool IsQueuedEntryStillValid(QueuedNotification entry)
+    {
+        switch (entry.Kind)
+        {
+            case QueuedNotificationKind.Completion:
+                return entry.Row is not null && _manager.Rows.Contains(entry.Row) && !_windows.HasComplete(entry.Row)
+                    && entry.Row.State is DownloadState.Completed or DownloadState.Seeding;
+            case QueuedNotificationKind.Error:
+                return entry.Row is not null && _manager.Rows.Contains(entry.Row) && entry.Row.State == DownloadState.Error;
+            case QueuedNotificationKind.ClipboardOffer:
+                return !string.IsNullOrWhiteSpace(entry.ClipboardUrl);
+            default:
+                return true;
+        }
+    }
+
+    private void FlushPendingNotificationSummary()
+    {
+        if (_pendingNotifications.IsEmpty) { SyncNotificationBadge(); return; }
+        var entries = _pendingNotifications.Drain(IsQueuedEntryStillValid);
+        SyncNotificationBadge();
+        if (entries.Count == 0) return;
+        var message = BackgroundNotificationQueue.FormatSummary(entries);
+        if (string.IsNullOrWhiteSpace(message)) return;
+        var updateLine = entries.LastOrDefault(e => e.Kind == QueuedNotificationKind.UpdateAvailable)?.Message;
+        if (!string.IsNullOrWhiteSpace(updateLine)) StatusLine.Text = updateLine;
+        var hidden = _windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible;
+        if (hidden) { _tray?.ShowBalloon("Gannet", message); return; }
+        if (!ToastShouldDeliver(ToastEventType.Completion) && !ToastShouldDeliver(ToastEventType.Error)) { /* summary still shows via ShowToast below */ }
+        var clipboardUrl = entries.FirstOrDefault(e => e.Kind == QueuedNotificationKind.ClipboardOffer)?.ClipboardUrl;
+        var firstCompletion = entries.FirstOrDefault(e => e.Kind == QueuedNotificationKind.Completion)?.Row;
+        string? primaryText = null; Action? primaryAction = null; string? secondaryText = null; Action? secondaryAction = null;
+        if (!string.IsNullOrWhiteSpace(clipboardUrl))
+        {
+            primaryText = Strings.GetOr("review-clipboard-link", "Review");
+            primaryAction = () => { _ = OfferQueuedClipboardAsync(clipboardUrl); };
+        }
+        else if (firstCompletion is not null)
+        {
+            primaryText = Strings.Get("open-folder");
+            primaryAction = () => OpenContainingFolder(firstCompletion);
+            secondaryText = Strings.GetOr("show-in-gannet", "Show in Gannet");
+            secondaryAction = () => ShowRowInMainWindow(firstCompletion);
+        }
+        var icon = entries.Any(e => e.Kind == QueuedNotificationKind.Error) ? "❌" : "ℹ";
+        ShowToast(message, icon, primaryText, primaryAction, 12, secondaryText, secondaryAction);
+    }
+
+    private async System.Threading.Tasks.Task OfferQueuedClipboardAsync(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        bool accepted;
+        try { accepted = await ClipboardCapturePopup.OfferAsync(url); } catch { return; }
+        if (accepted) CaptureUrl(url);
+    }
+
     private void OnSpeedGraphRowsCollectionChanged(object? sender,
         System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
     {
@@ -4038,7 +4209,8 @@ public partial class MainWindow : Window
                     && Application.Current is not null
                     && !IsFileInfoOpen())
                 {
-                    ShowTipOfDay(modal: false);
+                    if (IsUserBusyNow()) { _pendingNotifications.EnqueueTip(); SyncNotificationBadge(); }
+                    else ShowTipOfDay(modal: false);
                 }
             }));
         }
@@ -4375,6 +4547,7 @@ public partial class MainWindow : Window
 
     private void OnRefreshTick(object? sender, EventArgs e)
     {
+        PollInterruptionState();
         // TASK 0.52 (Feature F11 / B3): one-shot startup evaluation as soon as
         // the engine exists (the engine spawns JIT after the first pump).
         if (!_speedScheduleStartupEvalDone && SharedAria2Engine.TryGet() is not null)
@@ -4404,6 +4577,7 @@ public partial class MainWindow : Window
                     if (IsTorrentLifecycleRow(row))
                     {
                         DownloadManager.EnqueuePayloadCompleteIntentsForRow(row);
+                        NotifyDownloadFinished(row);
                         Services.CrashReportingHost.LogBreadcrumb("download", "completed");
                     }
                     else
@@ -4425,18 +4599,9 @@ public partial class MainWindow : Window
                 {
                     completionShift = true;
                     InvokeCompletedAction(row);
-                    ShowCompleteDialog(row);
+                    if (!IsUserBusyNow()) ShowCompleteDialog(row);
                     CheckShutdownOnCompletion(row);
-                    if (_windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible)
-                    {
-                        _tray?.ShowBalloon("Download Complete", $"{row.FileNameText} has finished downloading.");
-                    }
-                    // TASK 0.97: gate the EXISTING in-app toast — no new rendering.
-                    else if (ToastShouldDeliver(ToastEventType.Completion))
-                    {
-                        ShowToast($"Finished: {row.FileNameText}", "✓");
-                        MaybeEmitNativeToast($"Finished: {row.FileNameText}", "✓", row);
-                    }
+                    NotifyDownloadFinished(row);
                     // Only completions observed in this session trigger the
                     // offline pass; restored history is already rewritten.
                     if (row.CompletedUtc is { } completedAt
@@ -4457,16 +4622,7 @@ public partial class MainWindow : Window
                 {
                     Services.CrashReportingHost.LogBreadcrumb("download", "failed");
                     SoundService.Play(_settings.Sounds.DownloadFailed, System.Media.SystemSounds.Hand, "DownloadFailed");
-                    if (_windowHiddenToTray || WindowState == WindowState.Minimized || !IsVisible)
-                    {
-                        _tray?.ShowBalloon("Download Failed", $"{row.FileNameText}: {row.ErrorMessage ?? "Download failed."}");
-                    }
-                    // TASK 0.97: gate the EXISTING in-app toast — no new rendering.
-                    else if (ToastShouldDeliver(ToastEventType.Error))
-                    {
-                        ShowToast($"Failed: {row.FileNameText}", "❌");
-                        MaybeEmitNativeToast($"Failed: {row.FileNameText}", "❌", row);
-                    }
+                    NotifyDownloadFailed(row, row.ErrorMessage ?? string.Empty);
                 }
             }
             else
@@ -4495,6 +4651,8 @@ public partial class MainWindow : Window
         SyncProgressDialogs(running);
         ProcessCancelDelete();
         ProcessPendingCancelCleanup();
+        FlushGroupedNotices();
+        _payloadNotifiedCycles.IntersectWith(_manager.Rows.Select(r => r.CycleId));
         UpdateButtons();
         UpdateViewState();
     }
@@ -4668,6 +4826,7 @@ public partial class MainWindow : Window
 
     private void ShowCompleteDialog(DownloadRow row)
     {
+        if (IsUserBusyNow()) return;
         var wantsDialog = row.ShowCompletionDialog ?? _settings.ShowDownloadCompleteDialog;
         // Restored completed tasks are historical: only a completion observed
         // in this session gets a fresh complete window.
@@ -5384,8 +5543,7 @@ public partial class MainWindow : Window
             var stagedQueue = ApplyResultMeta(result);
             var completedRow = _manager.AddCompletedLocalFile(targetPath, result.Url, result.Category, stagedQueue, result.Description);
             StatusLine.Text = $"Download complete: {completedRow.FileNameText}";
-            ShowToast($"Finished: {completedRow.FileNameText}", "✓");
-            MaybeEmitNativeToast($"Finished: {completedRow.FileNameText}", "✓", completedRow);
+            NotifyDownloadFinished(completedRow);
             return;
         }
 
@@ -5615,6 +5773,14 @@ public partial class MainWindow : Window
             return false;
         }
 
+        if (IsUserBusyNow())
+        {
+            _pendingNotifications.EnqueueClipboard(url);
+            SyncNotificationBadge();
+            StatusLine.Text = Strings.GetOr("clipboard-link-waiting", "A clipboard link is waiting for review.");
+            return false;
+        }
+
         var accepted = await ClipboardCapturePopup.OfferAsync(url);
         if (accepted)
         {
@@ -5743,7 +5909,7 @@ public partial class MainWindow : Window
                 }
                 var completedRow = _manager.AddCompletedLocalFile(targetPath, item.Url, category, "General", "");
                 StatusLine.Text = $"Download complete: {completedRow.FileNameText}";
-                ShowToast($"Finished: {completedRow.FileNameText}", "✓");
+                NotifyDownloadFinished(completedRow);
                 return;
             }
             if (item.StreamBridgeUrl is { Length: > 0 } bridgeUrl)
@@ -8091,8 +8257,16 @@ public partial class MainWindow : Window
     private const int UndoToastTimeoutSeconds = 10;
     private readonly List<UndoToastEntry> _undoStack = new();
     private Action? _toastAction;
+    private Action? _toastSecondaryAction;
     private DispatcherTimer? _toastTimer;
     private bool _toastIsUndo;
+    private IUserInterruptionStateProvider _interruptionProvider = new WindowsUserInterruptionStateProvider();
+    internal IUserInterruptionStateProvider InterruptionProvider { get => _interruptionProvider; set => _interruptionProvider = value ?? new WindowsUserInterruptionStateProvider(); }
+    private readonly BackgroundNotificationQueue _pendingNotifications = new();
+    private readonly GroupedNoticeBuffer _groupedNotices = new();
+    private readonly HashSet<string> _payloadNotifiedCycles = new();
+    private UserInterruptionKind _lastInterruptionKind = UserInterruptionKind.None;
+    private bool _interruptionPolled;
 
     // Panel failures used to live only in the 11px footer, where they were easy
     // to miss. Report them in both places - but never let reporting itself throw
@@ -8104,11 +8278,11 @@ public partial class MainWindow : Window
         ShowToast(message, "⚠");
     }
 
-    internal void ShowToast(string message, string icon = "ℹ", string? actionText = null, Action? action = null, int timeoutSeconds = 6)
+    internal void ShowToast(string message, string icon = "ℹ", string? actionText = null, Action? action = null, int timeoutSeconds = 6, string? secondaryActionText = null, Action? secondaryAction = null)
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.Invoke(() => ShowToast(message, icon, actionText, action, timeoutSeconds));
+            Dispatcher.Invoke(() => ShowToast(message, icon, actionText, action, timeoutSeconds, secondaryActionText, secondaryAction));
             return;
         }
 
@@ -8127,6 +8301,17 @@ public partial class MainWindow : Window
         else
         {
             ToastActionButton.Visibility = Visibility.Collapsed;
+        }
+
+        _toastSecondaryAction = (!string.IsNullOrWhiteSpace(secondaryActionText) && secondaryAction is not null) ? secondaryAction : null;
+        if (_toastSecondaryAction is not null)
+        {
+            ToastSecondaryActionButton.Content = secondaryActionText;
+            ToastSecondaryActionButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ToastSecondaryActionButton.Visibility = Visibility.Collapsed;
         }
 
         ToastContainer.Visibility = Visibility.Visible;
@@ -8176,12 +8361,14 @@ public partial class MainWindow : Window
         var entry = _undoStack[^1];
         _toastIsUndo = true;
         _toastAction = entry.Action;
+        _toastSecondaryAction = null;
         ToastMessage.Text = entry.Message;
         ToastIcon.Text = entry.Icon;
         ToastActionButton.Content = _undoStack.Count > 1
             ? $"Undo ({_undoStack.Count})"
             : "Undo";
         ToastActionButton.Visibility = Visibility.Visible;
+        ToastSecondaryActionButton.Visibility = Visibility.Collapsed;
         ToastContainer.Visibility = Visibility.Visible;
     }
 
@@ -8190,7 +8377,9 @@ public partial class MainWindow : Window
         _toastTimer?.Stop();
         ToastContainer.Visibility = Visibility.Collapsed;
         ToastActionButton.Visibility = Visibility.Collapsed;
+        ToastSecondaryActionButton.Visibility = Visibility.Collapsed;
         _toastAction = null;
+        _toastSecondaryAction = null;
         _toastIsUndo = false;
     }
 
@@ -8200,7 +8389,10 @@ public partial class MainWindow : Window
         var act = _toastAction;
         _toastTimer?.Stop();
         ToastContainer.Visibility = Visibility.Collapsed;
+        ToastActionButton.Visibility = Visibility.Collapsed;
+        ToastSecondaryActionButton.Visibility = Visibility.Collapsed;
         _toastAction = null;
+        _toastSecondaryAction = null;
         _toastIsUndo = false;
 
         if (wasUndo)
@@ -8220,9 +8412,22 @@ public partial class MainWindow : Window
         act?.Invoke();
     }
 
+    private void OnToastSecondaryActionClick(object sender, RoutedEventArgs e)
+    {
+        var act = _toastSecondaryAction;
+        _toastTimer?.Stop();
+        ToastContainer.Visibility = Visibility.Collapsed;
+        _toastAction = null;
+        _toastSecondaryAction = null;
+        ToastActionButton.Visibility = Visibility.Collapsed;
+        ToastSecondaryActionButton.Visibility = Visibility.Collapsed;
+        act?.Invoke();
+    }
+
     private void OnToastCloseClick(object sender, RoutedEventArgs e)
     {
         _undoStack.Clear();
+        _toastSecondaryAction = null;
         HideToast();
     }
 
@@ -8441,9 +8646,15 @@ public partial class MainWindow : Window
         var uri = string.IsNullOrWhiteSpace(manifestOverride) ? core.UpdateManifestUri : new Uri(manifestOverride);
         try {
             var result = await core.Updates.CheckForUpdatesAsync(uri, core.CurrentVersion.ToString(), isManualCheck: false);
-            StatusLine.Text = result.Outcome == Gannet.Core.Updates.UpdateCheckOutcome.UpdateAvailable
-                ? $"Gannet v{result.Manifest?.Version} is available (\u22EF > Check updates)."
-                : "";
+            var updateAvailable = result.Outcome == Gannet.Core.Updates.UpdateCheckOutcome.UpdateAvailable;
+            var updateMessage = $"Gannet v{result.Manifest?.Version} is available (\u22EF > Check updates).";
+            if (updateAvailable && IsUserBusyNow())
+            {
+                _pendingNotifications.EnqueueUpdate(updateMessage);
+                SyncNotificationBadge();
+                StatusLine.Text = "";
+            }
+            else StatusLine.Text = updateAvailable ? updateMessage : "";
         } catch { }
     }
 
