@@ -81,8 +81,10 @@ public class RemoveDialogConsistencyTests
     {
         var source = ReadShellSource("RemoveDownloadDialog.cs");
 
-        Assert.Contains("Content = \"Delete file from disk\"", source, StringComparison.Ordinal);
-        Assert.Contains("IsChecked = false", source, StringComparison.Ordinal);
+        Assert.Contains("bool deleteFromDiskDefault = false", source, StringComparison.Ordinal);
+        Assert.Contains("\"Delete file from disk\"", source, StringComparison.Ordinal);
+        Assert.Contains("\"Also delete the file from disk\"", source, StringComparison.Ordinal);
+        Assert.Contains("IsChecked = deleteFromDiskDefault", source, StringComparison.Ordinal);
         Assert.Contains("RemoveDownload_DeleteFromDisk", source, StringComparison.Ordinal);
         Assert.Contains("public bool DeleteFromDisk", source, StringComparison.Ordinal);
     }

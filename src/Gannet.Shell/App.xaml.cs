@@ -48,6 +48,20 @@ public partial class App : Application
             Environment.Exit(2);
             return;
         }
+        // Preload XML assemblies used lazily by DASH/metalink parsing. If a
+        // .NET servicing update replaces the shared framework folder while
+        // Gannet is running, a first-time lazy load can then fail with
+        // FileLoadException. Touching the types here maps them from the
+        // startup-resolved framework folder before any download needs them.
+        try
+        {
+            _ = typeof(System.Xml.Linq.XDocument).Assembly;
+            _ = typeof(System.Xml.Linq.XElement).Assembly;
+        }
+        catch
+        {
+            // Never fail startup for a preload touch.
+        }
         // An invalid slash-flag command line is a caller error: record one
         // diagnostic line and exit with code 2. This runs before base.OnStartup
         // (StartupUri window creation), before the single-instance mutex, and
@@ -137,10 +151,14 @@ public partial class App : Application
         };
 
         var appVersion = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "unavailable";
+        SmokeMode = HasSmokeArgs(e.Args);
+        DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
         _crashReporting = new CrashReportingHost(
             Gannet.Core.Engine.ProfileRoot.Root,
             appVersion,
-            CrashSessionStore.DefaultStartupWindow);
+            CrashSessionStore.DefaultStartupWindow,
+            e.Args,
+            SmokeMode);
         _crashReporting.InstallUnhandledHandlers(Dispatcher);
 
         ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -166,8 +184,7 @@ public partial class App : Application
                     e.Handled = true;
                 }
             }), true);
-        SmokeMode = HasSmokeArgs(e.Args);
-        DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
+        // SmokeMode and DialogSmoke already computed above before CrashReportingHost construction.
         ShellDiagnosticLog.Default.Append(startupLogPath, $"Before AcquireSingleInstance{Environment.NewLine}");
         var single = AcquireSingleInstance(useMessageBox: !HasSmokeArgs(e.Args) && !cliArgs.HasCli, cliArgs);
         ShellDiagnosticLog.Default.Append(startupLogPath, $"After AcquireSingleInstance: {single}{Environment.NewLine}");
@@ -1683,17 +1700,19 @@ public partial class App : Application
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
+        // Mark clean exit before persistence because Windows may terminate the process during restart/logoff while persistence runs.
+        _crashReporting?.MarkCleanExit();
         PersistWpfState();
         Task.Run(PersistGracefulShutdownAsync).GetAwaiter().GetResult();
-        _crashReporting?.MarkCleanExit();
         base.OnSessionEnding(e);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Mark clean exit before persistence because Windows may terminate the process during restart/logoff while persistence runs.
+        _crashReporting?.MarkCleanExit(e.ApplicationExitCode);
         PersistWpfState();
         Task.Run(PersistGracefulShutdownAsync).GetAwaiter().GetResult();
-        _crashReporting?.MarkCleanExit();
         base.OnExit(e);
     }
 

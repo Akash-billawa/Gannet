@@ -15,6 +15,7 @@ public sealed class SpeedGraphService : IDisposable
     private readonly TorrentJournal? _journal;
     private SpeedGraphConfig _config;
     private bool _disposed;
+    private bool _noSampleJournaled;
     private readonly LinkedList<SpeedSample> _samples = new();
     private readonly Dictionary<string, SpeedSampleRecord> _records =
         new(StringComparer.OrdinalIgnoreCase);
@@ -58,6 +59,7 @@ public sealed class SpeedGraphService : IDisposable
         var ts = now ?? _clock();
         var sample = new SpeedSample(rowId, bytesPerSecond, ts);
         _samples.AddLast(sample);
+        _noSampleJournaled = false;
         Journal("speedgraph.sample_processed", eventId, new
         {
             row_id = rowId, bytes_per_second = bytesPerSecond,
@@ -117,8 +119,12 @@ public sealed class SpeedGraphService : IDisposable
         var record = new SpeedSampleRecord(eventId, "", 0, _samples.Count, ts);
         _records[eventId] = record;
         LastSample = record;
-        Journal("speedgraph.flag_changed", eventId, new
-        { flag = "default_behavior", reason = "no-sample" });
+        if (!_noSampleJournaled)
+        {
+            _noSampleJournaled = true;
+            Journal("speedgraph.flag_changed", eventId, new
+            { flag = "default_behavior", reason = "no-sample" });
+        }
         return record;
     }
 

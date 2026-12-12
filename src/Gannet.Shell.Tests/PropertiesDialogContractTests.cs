@@ -28,11 +28,18 @@ public class PropertiesDialogContractTests
             doc.Descendants().SelectMany(e => e.Attributes()),
             a => a.Value.Contains("loc.browse", StringComparison.Ordinal));
 
-        var savedPathText = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "SavedPathText");
-        Assert.Equal("True", (string?)savedPathText.Attribute("IsReadOnly"));
+        var locationText = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "LocationText");
+        Assert.Equal("TextBlock", locationText.Name.LocalName);
 
-        var openFolderButton = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "OpenFolderButton");
-        Assert.Equal("OnOpenFolder", (string?)openFolderButton.Attribute("Click"));
+        Assert.DoesNotContain(namedElements, e => (string?)e.Attribute(XamlName) == "OpenFolderButton");
+        var showInFolderButton = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "ShowInFolderButton");
+        Assert.Equal("OnOpenFolder", (string?)showInFolderButton.Attribute("Click"));
+
+        var locationRow = locationText.Parent;
+        Assert.NotNull(locationRow);
+        Assert.Contains(
+            locationRow!.Descendants(),
+            e => (string?)e.Attribute(XamlName) == "CopyPathButton");
 
         var cs = File.ReadAllText(ShellSourcePath("PropertiesDialog.xaml.cs"));
         Assert.DoesNotContain("OpenFolderDialog", cs, StringComparison.Ordinal);
@@ -51,7 +58,6 @@ public class PropertiesDialogContractTests
         [
             "UrlBox",
             "DescriptionBox",
-            "UseAuthCheck",
             "AuthUserBox",
             "AuthPassBox",
             "CopyUrlButton",
@@ -63,6 +69,16 @@ public class PropertiesDialogContractTests
         {
             Assert.Contains(namedElements, e => (string?)e.Attribute(XamlName) == name);
         }
+
+        Assert.DoesNotContain(namedElements, e => (string?)e.Attribute(XamlName) == "SourceInfoButton");
+        var sourceDomainButton = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "SourceDomainButton");
+        Assert.Equal("OnSourceInfoClick", (string?)sourceDomainButton.Attribute("Click"));
+        var sourcePopup = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "SourcePopup");
+        Assert.Equal("{Binding ElementName=SourceDomainButton}", (string?)sourcePopup.Attribute("PlacementTarget"));
+
+        Assert.DoesNotContain(namedElements, e => (string?)e.Attribute(XamlName) == "RenameButton");
+        var fileNameButton = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "FileNameButton");
+        Assert.Equal("OnRenameClick", (string?)fileNameButton.Attribute("Click"));
 
         var urlBox = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "UrlBox");
         Assert.Null(urlBox.Attribute("Click"));
@@ -79,16 +95,15 @@ public class PropertiesDialogContractTests
         var xaml = XDocument.Load(ShellSourcePath("PropertiesDialog.xaml")).ToString();
         Assert.DoesNotContain("Process.Start", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("OpenFileDialog", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("loc.open-file", xaml, StringComparison.Ordinal);
     }
 
     [Fact]
     public void PropertiesDialog_FooterDoesNotMentionSavePathRestart()
     {
         var cs = File.ReadAllText(ShellSourcePath("PropertiesDialog.xaml.cs"));
-        Assert.Contains("NoteLabel.Text = \"Changing the address restarts the transfer.\"", cs, StringComparison.Ordinal);
+        Assert.Contains("AddressHintText.Text = \"Changing the address restarts the transfer.\"", cs, StringComparison.Ordinal);
 
-        var noteAssignments = Regex.Matches(cs, @"NoteLabel\.Text\s*=\s*""([^""]*)""");
+        var noteAssignments = Regex.Matches(cs, @"AddressHintText\.Text\s*=\s*""([^""]*)""");
         Assert.NotEmpty(noteAssignments);
         foreach (Match match in noteAssignments)
         {

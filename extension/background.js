@@ -315,6 +315,15 @@ function loadHandledDownloadIds() {
   return handledDownloadLoad;
 }
 
+function markHandledNow(id) {
+  if (!handledDownloadIds) return true;
+  if (handledDownloadIds.has(id)) return false;
+  handledDownloadIds.add(id);
+  while (handledDownloadIds.size > HANDLED_DOWNLOAD_CAP) handledDownloadIds.delete(handledDownloadIds.values().next().value);
+  try { void chrome.storage.local.set({ [HANDLED_DOWNLOAD_KEY]: Array.from(handledDownloadIds) }).catch(() => {}); } catch (_) {}
+  return true;
+}
+
 async function rememberDownloadId(id) {
   const ids = await loadHandledDownloadIds();
   if (ids.has(id)) return false;
@@ -375,6 +384,7 @@ async function seedHandledDownloadIds() {
 }
 
 const handledDownloadSeed = seedHandledDownloadIds().catch(() => {});
+handledDownloadSeed.then(() => { void ensureCaptureRules(); void isCapturePaused(); }).catch(() => {});
 
 function sanitizeFileName(name, defaultExt) {
   if (!name) return defaultExt ? `download.${defaultExt}` : "download";
@@ -582,11 +592,11 @@ function isOpaqueDownload(item) {
 }
 
 // Wait briefly for Chrome to fill in filename/mime from Content-Disposition.
-// Six 250 ms polls cover the normal header-parsing window without stalling a
-// large download (the browser copy continues during the wait).
+// Twenty 250ms polls cover slow header-parsing/redirect/generation cases
+// without stalling a large download (the browser copy continues during the wait).
 async function settleOpaqueDownload(item) {
   let current = item;
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     try {
       const found = await chrome.downloads.search({ id: item.id });
@@ -676,6 +686,10 @@ function normalizeCaptureRules(raw) {
   };
 }
 
+function peekCaptureRules() {
+  return captureRules || null;
+}
+
 async function ensureCaptureRules() {
   if (captureRules) return captureRules;
   if (!captureRulesLoad) {
@@ -753,6 +767,10 @@ async function getCaptureRules() {
     return captureRules;
   })();
   return captureRulesFetch;
+}
+
+function peekCapturePaused() {
+  return capturePausedState;
 }
 
 function isCapturePaused() {
@@ -882,7 +900,8 @@ function extensionFromName(name) {
   if (query >= 0) value = value.slice(0, query);
   const dot = value.lastIndexOf(".");
   if (dot < 0 || dot === value.length - 1) return "";
-  return normalizeCaptureType(value.slice(dot + 1));
+  const ext = normalizeCaptureType(value.slice(dot + 1));
+  return /[a-z]/.test(ext) ? ext : "";
 }
 
 function mimeExtension(mime) {
@@ -1667,8 +1686,9 @@ function getBlobCleanName(item) {
 }
 
 // Browser-native download start (Content-Disposition / download attribute or a
-// missed link click). Hand it to Gannet first; only cancel the browser copy once
-// the native host acknowledges. If Gannet is down the browser download survives.
+// missed link click). Provisionally cancel the browser copy before the host
+// handoff so faster download managers cannot win the race; restart best-effort
+// if Gannet rejects or is unreachable.
 async function onBrowserDownload(item) {
   if (!item || typeof item.id !== "number" || item.byExtensionId) return;
   if (typeof item.url === "string" && item.url.startsWith("data:")) {
@@ -1689,12 +1709,6 @@ async function onBrowserDownload(item) {
   if (isTelegramDownload(item)) {
     return;
   }
-  // Wait for the browser-session seed so replayed historical items are known
-  // before the first one is examined. The promise resolves immediately when
-  // this browser session was already seeded.
-  await handledDownloadSeed;
-  const seen = await loadHandledDownloadIds();
-  if (seen.has(item.id)) return;
   // Historical items must be remembered even when they are filtered out, so a
   // later worker start never re-examines them.
   if (item.state !== "in_progress") {
@@ -1712,10 +1726,14 @@ async function onBrowserDownload(item) {
     await rememberDownloadId(item.id);
     return;
   }
+  if (handledDownloadIds && handledDownloadIds.has(item.id)) return;
+  const seen = await loadHandledDownloadIds();
+  if (seen.has(item.id)) return;
 
   let current = item;
   let url = current.finalUrl || current.url || "";
-  if (await isCapturePaused()) {
+  const paused = peekCapturePaused();
+  if (paused === null ? await isCapturePaused() : paused) {
     console.info("[Gannet] download decision", JSON.stringify({
       decision: "ignored",
       reason: "capture-paused",
@@ -1725,7 +1743,9 @@ async function onBrowserDownload(item) {
     await rememberDownloadId(item.id);
     return;
   }
-  const rules = await getCaptureRules();
+  let rules = peekCaptureRules();
+  if (!rules) rules = await getCaptureRules();
+  else void getCaptureRules();
   const attachmentFor = (u) => attachmentNoted(u);
   let attachment = attachmentFor(url) || attachmentFor(current.finalUrl || "");
   let capturable = isCapturableUrl(url, current.mime, current.filename, rules, attachment);
@@ -1787,12 +1807,23 @@ async function onBrowserDownload(item) {
   }
   // Mark before the host call: if Gannet is unavailable the browser keeps its
   // download, but a later worker start must not replay that same item.
-  if (!(await rememberDownloadId(item.id))) {
+  if (!markHandledNow(item.id)) {
     return;
   }
   const rawName = current.filename ? current.filename.split(/[\\/]/).pop() : downloadName(url);
   const name = sanitizeFileName(rawName);
+  // Provisional cancel raced the host ack; on reject we restart the browser
+  // download (best-effort: downloads.download cannot replay referrer/cookie
+  // headers, so protected URLs may still fail in the browser - logged via the
+  // handoff-failed decision line).
+  downloadTakeovers.add(item.id);
+  try {
+    chrome.downloads.cancel(item.id, () => {
+      if (chrome.runtime.lastError) downloadTakeovers.delete(item.id);
+    });
+  } catch (_) {}
   let reply;
+  let failedReason = "";
   try {
     reply = await sendCapture({
       url,
@@ -1804,22 +1835,23 @@ async function onBrowserDownload(item) {
       fileSize: (current.fileSize && current.fileSize > 0) ? current.fileSize : (current.totalBytes || 0),
       mime: current.mime || ""
     }, tabId, "browser");
+    if (!reply || !reply.ok) {
+      failedReason = (reply && reply.error) ? String(reply.error).slice(0, 64) : "empty-reply";
+    }
   } catch (err) {
-    console.info("[Gannet] download decision", JSON.stringify({
-      decision: "handoff-failed",
-      reason: "host-unreachable",
-      host: originOf(url),
-      attachment
-    }));
-    return;
+    failedReason = "host-unreachable";
   }
-  if (!reply || !reply.ok) {
+  if (failedReason) {
     console.info("[Gannet] download decision", JSON.stringify({
       decision: "handoff-failed",
-      reason: (reply && reply.error) ? String(reply.error).slice(0, 64) : "empty-reply",
+      reason: failedReason,
       host: originOf(url),
       attachment
     }));
+    if (/^https?:/i.test(url)) fallbackUntil.set(url, Date.now() + FALLBACK_TTL_MS);
+    if (Number.isInteger(tabId) && tabId >= 0) fallbackTabs.set(tabId, Date.now() + FALLBACK_TTL_MS);
+    downloadTakeovers.delete(item.id);
+    try { await chrome.downloads.download({ url, filename: name, conflictAction: "uniquify", saveAs: false }); } catch (_) {}
     return;
   }
   console.info("[Gannet] download decision", JSON.stringify({
@@ -1828,13 +1860,6 @@ async function onBrowserDownload(item) {
     host: originOf(url),
     attachment
   }));
-  downloadTakeovers.add(item.id);
-  chrome.downloads.cancel(item.id, () => {
-    const err = chrome.runtime.lastError;
-    if (err) {
-      downloadTakeovers.delete(item.id);
-    }
-  });
 }
 
 chrome.downloads.onCreated.addListener((item) => { onBrowserDownload(item); });
@@ -1916,42 +1941,55 @@ if (typeof chrome !== "undefined" && chrome.downloads && chrome.downloads.onDete
       if (/^https?:/i.test(rawUrl)) {
         (async () => {
           try {
-            if (await isCapturePaused()) {
+            const paused = peekCapturePaused();
+            if (paused === null ? await isCapturePaused() : paused) {
               safeSuggest();
               return;
             }
-            const rules = await getCaptureRules();
-            const attachment = attachmentNoted(rawUrl) || attachmentNoted(item.url || "");
-            const rawName = (item.filename ? item.filename.split(/[\\/]/).pop() : "").trim();
-            let capturable = isCapturableUrl(rawUrl, item.mime, rawName, rules, attachment);
-            if (!capturable && rawName) {
-              const ext = extensionFromName(rawName);
-              if (ext && rules.types.has(ext)) {
-                let urlObj;
-                try { urlObj = new URL(rawUrl); } catch (_) {}
-                if (urlObj && !excludedFromCapture(urlObj, rules)) {
-                  capturable = true;
-                }
-              }
-            }
-            if (!capturable && isDriveDownloadUrl(rawUrl)) {
+            let rules = peekCaptureRules();
+            if (!rules) rules = await getCaptureRules();
+            else void getCaptureRules();
+            const checkCapturable = (targetUrl, mime, targetName, isAttachment) => {
+              if (isCapturableUrl(targetUrl, mime, targetName, rules, isAttachment)) return true;
+              if (!targetName) return false;
+              const ext = extensionFromName(targetName);
+              if (!ext || !rules.types.has(ext)) return false;
               try {
-                capturable = !excludedFromCapture(new URL(rawUrl), rules);
+                return !excludedFromCapture(new URL(targetUrl), rules);
+              } catch (_) {
+                return false;
+              }
+            };
+            let current = item;
+            let url = rawUrl;
+            let attachment = attachmentNoted(url) || attachmentNoted(current.url || "");
+            let rawName = (current.filename ? current.filename.split(/[\\/]/).pop() : "").trim();
+            let capturable = checkCapturable(url, current.mime, rawName, attachment);
+            if (!capturable && isOpaqueDownload(current)) {
+              current = await settleOpaqueDownload(current);
+              url = current.finalUrl || current.url || rawUrl;
+              attachment = attachmentNoted(url) || attachmentNoted(current.url || "") || attachment;
+              rawName = (current.filename ? current.filename.split(/[\\/]/).pop() : "").trim();
+              capturable = checkCapturable(url, current.mime, rawName, attachment);
+            }
+            if (!capturable && isDriveDownloadUrl(url)) {
+              try {
+                capturable = !excludedFromCapture(new URL(url), rules);
               } catch (_) {}
             }
 
             if (capturable) {
-              const name = sanitizeFileName(rawName || downloadName(rawUrl));
+              const name = sanitizeFileName(rawName || downloadName(url));
               const reply = await sendCapture({
-                url: rawUrl,
-                referrer: item.referrer || "",
+                url,
+                referrer: current.referrer || "",
                 name,
-                kind: captureKind(name, rawUrl, item.mime || ""),
-                browserStartedAt: item.startTime,
+                kind: captureKind(name, url, current.mime || ""),
+                browserStartedAt: current.startTime || item.startTime,
                 browserDownloadId: item.id,
-                fileSize: (item.fileSize && item.fileSize > 0) ? item.fileSize : (item.totalBytes || 0),
-                mime: item.mime || ""
-              }, item.tabId, "browser");
+                fileSize: (current.fileSize && current.fileSize > 0) ? current.fileSize : (current.totalBytes || 0),
+                mime: current.mime || ""
+              }, Number.isInteger(current.tabId) ? current.tabId : item.tabId, "browser");
 
               if (reply && reply.ok) {
                 downloadTakeovers.add(item.id);

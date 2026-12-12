@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.Json;
 using Gannet.Core.Diagnostics.CrashReporting;
 using Xunit;
 
@@ -101,12 +103,124 @@ public sealed class CrashPrimitivesTests
         var markdown = CrashMarkdown.Render(report);
 
         Assert.Null(report.Error);
-        Assert.DoesNotContain("## Error", markdown);
+        Assert.Contains("## Error detail", markdown);
+        Assert.Contains("No error was captured for this report.", markdown);
+        Assert.DoesNotContain("## Error\r", markdown);
+        Assert.DoesNotContain("## Error\n", markdown);
         Assert.Contains("## Summary", markdown);
         Assert.Contains("## Loaded modules", markdown);
         Assert.DoesNotContain("## Other threads\r\n\r\nunavailable\r\n## Loaded modules", markdown);
         Assert.DoesNotContain("## Other threads\n\nunavailable\n## Loaded modules", markdown);
         Assert.Equal("Gannet closed unexpectedly", CrashKinds.Heading(CrashKinds.AbnormalExit));
+    }
+
+    [Fact]
+    public void SyntheticErrorDirectSummaryWithAppFrameRendersErrorDetailBeforeMetadata()
+    {
+        var report = CrashReportFactory.Create(CrashKinds.NativeCrash, null, new CrashCaptureContext
+        {
+            SyntheticErrorType = "Native exception 0xE0000001",
+            SyntheticErrorMessage = "An unhandled native exception (0xE0000001) terminated the process.",
+            SampledUiStack = new List<string>
+            {
+                @"   at Gannet.Shell.App.OnStartup() in C:\src\App.xaml.cs:line 42"
+            }
+        });
+
+        Assert.StartsWith("Native exception 0xE0000001: An unhandled native exception", report.Summary);
+        Assert.Contains("App.xaml.cs:42", report.Summary);
+
+        var markdown = CrashMarkdown.Render(report);
+        var errorDetailIdx = markdown.IndexOf("## Error detail", StringComparison.Ordinal);
+        var metadataIdx = markdown.IndexOf("## Metadata", StringComparison.Ordinal);
+        Assert.True(errorDetailIdx >= 0);
+        Assert.True(metadataIdx > errorDetailIdx);
+
+        var errorDetailBlock = markdown[errorDetailIdx..metadataIdx];
+        Assert.Contains("Native exception 0xE0000001: An unhandled native exception (0xE0000001) terminated the process.", errorDetailBlock);
+        Assert.Contains("  File \"C:\\src\\App.xaml.cs\", line 42, in Gannet.Shell.App.OnStartup()", errorDetailBlock);
+        Assert.DoesNotContain("Caused by:", errorDetailBlock);
+    }
+
+    [Fact]
+    public void SyntheticErrorWithoutFramesProducesDirectTypeMessageWithoutParens()
+    {
+        var report = CrashReportFactory.Create(CrashKinds.NativeCrash, null, new CrashCaptureContext
+        {
+            SyntheticErrorType = "Type",
+            SyntheticErrorMessage = "Message"
+        });
+
+        Assert.Equal("Type: Message", report.Summary);
+        Assert.DoesNotContain("()", report.Summary);
+
+        var fallbackReport = CrashReportFactory.Create(CrashKinds.NativeCrash, null, new CrashCaptureContext
+        {
+            SyntheticErrorType = "Type"
+        });
+        Assert.Equal("Type: unavailable", fallbackReport.Summary);
+    }
+
+    [Fact]
+    public void ExceptionWithInnerCauseRendersErrorDetailWithCausedByBeforeMetadata()
+    {
+        Exception captured;
+        try
+        {
+            ThrowWithInnerAndNewlines();
+            throw new InvalidOperationException("unreachable");
+        }
+        catch (Exception ex)
+        {
+            captured = ex;
+        }
+
+        var report = CrashReportFactory.Create(CrashKinds.Crash, captured);
+        var markdown = CrashMarkdown.Render(report);
+
+        var errorDetailIdx = markdown.IndexOf("## Error detail", StringComparison.Ordinal);
+        var metadataIdx = markdown.IndexOf("## Metadata", StringComparison.Ordinal);
+        Assert.True(errorDetailIdx >= 0);
+        Assert.True(metadataIdx > errorDetailIdx);
+
+        var errorDetailBlock = markdown[errorDetailIdx..metadataIdx];
+        Assert.Contains("Caused by:", errorDetailBlock);
+        Assert.Contains("System.ArgumentException", errorDetailBlock);
+    }
+
+    [Fact]
+    public void ErrorDetailSkipsFilePlaceholderWhenPickedFrameHasLineWithoutUsableFile()
+    {
+        var report = new CrashReport
+        {
+            Kind = CrashKinds.Crash,
+            Error = new CrashError
+            {
+                Type = "System.InvalidOperationException",
+                Message = "Boom"
+            },
+            StackTrace = new List<CrashFrame>
+            {
+                new()
+                {
+                    Index = 0,
+                    IsApp = true,
+                    File = "unavailable",
+                    Line = 42,
+                    Method = "Gannet.Shell.App.Work()"
+                }
+            }
+        };
+
+        var markdown = CrashMarkdown.Render(report);
+        var errorDetailIdx = markdown.IndexOf("## Error detail", StringComparison.Ordinal);
+        var metadataIdx = markdown.IndexOf("## Metadata", StringComparison.Ordinal);
+        Assert.True(errorDetailIdx >= 0);
+        Assert.True(metadataIdx > errorDetailIdx);
+
+        var errorDetailBlock = markdown[errorDetailIdx..metadataIdx];
+        Assert.Contains("  line 42, in Gannet.Shell.App.Work()", errorDetailBlock);
+        Assert.DoesNotContain("File \"unavailable\"", errorDetailBlock);
     }
 
     [Fact]
@@ -339,6 +453,230 @@ public sealed class CrashPrimitivesTests
         {
             TryDeleteDirectory(root);
         }
+    }
+
+    [Fact]
+    public void FactoryExtractsWin32AndSyntheticCodesAndKeepsFingerprintStable()
+    {
+        var win32Report = CrashReportFactory.Create(CrashKinds.Crash, new Win32Exception(126));
+        Assert.NotNull(win32Report.Error);
+        Assert.Equal("0x0000007E", win32Report.Error!.Code);
+        Assert.False(string.IsNullOrWhiteSpace(win32Report.Error.Source));
+
+        var nativeReport = CrashReportFactory.Create(CrashKinds.NativeCrash, null, new CrashCaptureContext
+        {
+            SyntheticErrorType = "Native exception 0xE0000001",
+            SyntheticErrorMessage = "Native boom"
+        });
+        Assert.NotNull(nativeReport.Error);
+        Assert.Equal("0xE0000001", nativeReport.Error!.Code);
+        Assert.Equal("Native exception", nativeReport.Error.Source);
+
+        var nonExceptionReport = CrashReportFactory.Create(CrashKinds.BackgroundCrash, null, new CrashCaptureContext
+        {
+            SyntheticErrorType = "System.Text.StringBuilder",
+            SyntheticErrorMessage = "non-exception object"
+        });
+        Assert.NotNull(nonExceptionReport.Error);
+        Assert.Null(nonExceptionReport.Error!.Code);
+        Assert.Equal("System.Text.StringBuilder", nonExceptionReport.Error.Source);
+
+        var r1 = new CrashReport
+        {
+            Kind = CrashKinds.Crash,
+            Error = new CrashError { Type = "System.ComponentModel.Win32Exception", Message = "a", Code = null },
+            StackTrace = new List<CrashFrame> { new() { Index = 0, IsApp = true, Method = "Gannet.Shell.App.Run" } }
+        };
+        var r2 = new CrashReport
+        {
+            Kind = CrashKinds.Crash,
+            Error = new CrashError { Type = "System.ComponentModel.Win32Exception", Message = "a", Code = "0x0000007E" },
+            StackTrace = new List<CrashFrame> { new() { Index = 0, IsApp = true, Method = "Gannet.Shell.App.Run" } }
+        };
+        Assert.Equal(CrashFingerprint.Compute(r1), CrashFingerprint.Compute(r2));
+    }
+
+    [Fact]
+    public void SessionStorePersistsHeartbeatPhaseExitCodeAndLoadsLegacyJson()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var store = new CrashSessionStore(root);
+            var t0 = new DateTimeOffset(2026, 12, 10, 10, 0, 0, TimeSpan.Zero);
+            var t1 = t0.AddSeconds(5);
+            var t2 = t0.AddSeconds(12);
+            var t3 = t0.AddSeconds(20);
+
+            store.Begin("1.0.6", 5555, t0, argumentCount: 2, argumentSwitches: "--test-mode,--smoke", testMode: true, smokeMode: true, environmentSummary: "processors=8");
+            store.MarkPhase("main-window-loaded", t1);
+            store.MarkHeartbeat(t2, "main-window-loaded");
+            store.MarkBreadcrumb(t2, "ui", "clicked start");
+            store.SetExitCode(42, t2);
+            store.MarkCleanExit(t3);
+
+            var reloaded = store.ReadPrevious();
+            Assert.NotNull(reloaded);
+            Assert.Equal("main-window-loaded", reloaded!.StartupPhase);
+            Assert.Equal(t3, reloaded.LastHeartbeatUtc);
+            Assert.Equal(42, reloaded.ExitCode);
+            Assert.Equal(2, reloaded.ArgumentCount);
+            Assert.Equal("--test-mode,--smoke", reloaded.ArgumentSwitches);
+            Assert.True(reloaded.TestMode);
+            Assert.True(reloaded.SmokeMode);
+            Assert.Equal("ui", reloaded.LastBreadcrumbCategory);
+            Assert.Equal("clicked start", reloaded.LastBreadcrumbMessage);
+
+            // Legacy schema v1 JSON without any of the new fields must still deserialize cleanly.
+            var legacyJson = """
+                {
+                  "schemaVersion": 1,
+                  "sessionId": "legacy123",
+                  "startedUtc": "2026-12-01T10:00:00+00:00",
+                  "cleanExit": false,
+                  "reportWritten": false,
+                  "processId": 999,
+                  "startupCrashes": 0,
+                  "appVersion": "1.0.0"
+                }
+                """;
+            File.WriteAllText(store.SessionPath, legacyJson);
+            var legacy = store.ReadPrevious();
+            Assert.NotNull(legacy);
+            Assert.Equal("legacy123", legacy!.SessionId);
+            Assert.Null(legacy.LastHeartbeatUtc);
+            Assert.Null(legacy.StartupPhase);
+            Assert.Null(legacy.ExitCode);
+            Assert.Null(legacy.ArgumentCount);
+            Assert.Null(legacy.TestMode);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public void DiagnosticsSanitizesArgumentsAndAllowlistsEnvironment()
+    {
+        var args = new[]
+        {
+            "--url",
+            "https://alice:supersecret@example.com/file?token=xyz",
+            "--api-key=sk-1234567890abcdefghij",
+            "--Test-Mode",
+            "--test-mode",
+            "--smoke-dialogs-report",
+            "positional_secret_value"
+        };
+
+        var sanitized = CrashDiagnostics.SanitizeArguments(args);
+        Assert.Equal(7, sanitized.Count);
+        Assert.True(sanitized.HasTestMode);
+        Assert.True(sanitized.HasSmokeMode);
+        Assert.Equal("--url,--api-key,--test-mode,--test-mode,--smoke-dialogs-report", sanitized.Switches);
+        Assert.DoesNotContain("supersecret", sanitized.Switches);
+        Assert.DoesNotContain("sk-1234567890abcdefghij", sanitized.Switches);
+        Assert.DoesNotContain("positional_secret_value", sanitized.Switches);
+
+        const string secretVarName = "GANNET_DIAG_TEST_SECRET_VAR";
+        const string secretVarValue = "SECRET_VALUE_MUST_NOT_LEAK_987654";
+        var prior = Environment.GetEnvironmentVariable(secretVarName);
+        try
+        {
+            Environment.SetEnvironmentVariable(secretVarName, secretVarValue);
+            var envSummary = CrashDiagnostics.EnvironmentSummary();
+            Assert.Contains("processors=", envSummary);
+            Assert.Contains("arch=", envSummary);
+            Assert.Contains("culture=", envSummary);
+            Assert.Contains("tz=", envSummary);
+            Assert.DoesNotContain(secretVarValue, envSummary);
+            Assert.DoesNotContain(secretVarName, envSummary);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(secretVarName, prior);
+        }
+    }
+
+    [Fact]
+    public void EventParsersExtractDotNetRuntimeAndApplicationErrorEvidence()
+    {
+        var dotnetText = """
+            Application: Gannet.Shell.exe
+            Framework Version: v10.0.0
+            Description: The process was terminated due to an unhandled exception.
+            Exception Info: System.InvalidOperationException: Boom (0x80131509)
+               at Gannet.Shell.App.OnStartup()
+            """;
+        var parsedDotNet = CrashDiagnostics.ParseDotNetRuntimeEventText(
+            dotnetText,
+            new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        Assert.NotNull(parsedDotNet);
+        Assert.Contains("System.InvalidOperationException", parsedDotNet);
+        Assert.Contains("0x80131509", parsedDotNet);
+
+        var appErrorText = """
+            Faulting application name: Gannet.Shell.exe, version: 1.0.6.0, time stamp: 0x65432100
+            Faulting module name: KERNELBASE.dll, version: 10.0.26100.1, time stamp: 0x11223344
+            Exception code: 0xe0000001
+            Fault offset: 0x000000000003c32c
+            Faulting process id: 0x1092
+            """;
+        var parsedAppError = CrashDiagnostics.ParseApplicationErrorEventText(appErrorText, processId: 0x1092);
+        Assert.NotNull(parsedAppError);
+        Assert.Contains("KERNELBASE.dll", parsedAppError);
+        Assert.Contains("0xE0000001", parsedAppError);
+        Assert.Contains("(match)", parsedAppError);
+    }
+
+    [Fact]
+    public void MarkdownRendersDiagnosisBetweenErrorDetailAndMetadataAndHandlesEmptyReport()
+    {
+        var abnormal = new CrashReport
+        {
+            Kind = CrashKinds.AbnormalExit,
+            Breadcrumbs = new List<CrashBreadcrumb>
+            {
+                new()
+                {
+                    At = new DateTimeOffset(2026, 12, 10, 11, 59, 0, TimeSpan.Zero),
+                    Category = "startup",
+                    Message = "persistence ready"
+                }
+            },
+            State = new CrashState
+            {
+                Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [CrashStateKeys.PreviousLastHeartbeatUtc] = "2026-12-10T11:59:10.0000000+00:00",
+                    [CrashStateKeys.PreviousExitCode] = "-1073741819",
+                    [CrashStateKeys.PreviousStartupPhase] = "session-begin"
+                }
+            }
+        };
+
+        var md = CrashMarkdown.Render(abnormal);
+        var errorDetailIdx = md.IndexOf("## Error detail", StringComparison.Ordinal);
+        var diagnosisIdx = md.IndexOf("## Diagnosis", StringComparison.Ordinal);
+        var metadataIdx = md.IndexOf("## Metadata", StringComparison.Ordinal);
+
+        Assert.True(errorDetailIdx >= 0);
+        Assert.True(diagnosisIdx > errorDetailIdx);
+        Assert.True(metadataIdx > diagnosisIdx);
+
+        var diagBlock = md[diagnosisIdx..metadataIdx];
+        Assert.Contains("- Exit code: -1073741819", diagBlock);
+        Assert.Contains("- Last heartbeat: 2026-12-10T11:59:10.0000000+00:00", diagBlock);
+        Assert.Contains("- Last action: 2026-12-10T11:59:00.0000000+00:00 [startup] persistence ready", diagBlock);
+        Assert.Contains("- Phase: session-begin", diagBlock);
+
+        var empty = new CrashReport { Kind = CrashKinds.AbnormalExit };
+        var emptyMd = CrashMarkdown.Render(empty);
+        var emptyDiagIdx = emptyMd.IndexOf("## Diagnosis", StringComparison.Ordinal);
+        var emptyMetaIdx = emptyMd.IndexOf("## Metadata", StringComparison.Ordinal);
+        var emptyDiagBlock = emptyMd[emptyDiagIdx..emptyMetaIdx];
+        Assert.Contains("unavailable", emptyDiagBlock);
     }
 
     private static void ThrowWithInnerAndNewlines()

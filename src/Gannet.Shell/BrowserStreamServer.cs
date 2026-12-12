@@ -26,6 +26,7 @@ public sealed class BrowserStreamServer : IDisposable
 {
     public static BrowserStreamServer? Current { get; private set; }
 
+    private static readonly TimeSpan DownloadReadIdleTimeout = TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions JsonInsensitive = new() { PropertyNameCaseInsensitive = true };
     private static readonly JsonSerializerOptions JsonCamel = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -505,20 +506,90 @@ public sealed class BrowserStreamServer : IDisposable
         session.IncrementReaders();
         try
         {
-            var contentLength = session.Completed
+            var knownTotal = session.Completed
                 ? session.BytesWritten
-                : (session.ExpectedSize > 0 ? session.ExpectedSize : -1);
+                : (session.ExpectedSize > 0 ? session.ExpectedSize : 0);
 
             var asciiName = AsciiSafeFileName(session.FileName);
             var utf8Name = Uri.EscapeDataString(session.FileName);
-            var sb = new StringBuilder();
-            sb.Append("HTTP/1.1 200 OK\r\n");
-            sb.Append($"Content-Type: {SanitizeHeaderValue(session.Mime, "application/octet-stream")}\r\n");
-            sb.Append($"Content-Disposition: attachment; filename=\"{asciiName}\"; filename*=UTF-8''{utf8Name}\r\n");
-            sb.Append("Accept-Ranges: none\r\n");
-            if (contentLength > 0)
+            var contentType = SanitizeHeaderValue(session.Mime, "application/octet-stream");
+            var contentDisposition = $"attachment; filename=\"{asciiName}\"; filename*=UTF-8''{utf8Name}";
+
+            long rangeStart = 0;
+            long? rangeEnd = null;
+            var isPartial = false;
+
+            if (knownTotal > 0 && TryParseSingleByteRange(req.Header("range"), out var parsedRange))
             {
+                bool unsatisfiable;
+                if (parsedRange.SuffixLength is { } suffixLen)
+                {
+                    if (suffixLen == 0)
+                    {
+                        unsatisfiable = true;
+                    }
+                    else
+                    {
+                        unsatisfiable = false;
+                        rangeStart = Math.Max(0, knownTotal - suffixLen);
+                        rangeEnd = knownTotal - 1;
+                    }
+                }
+                else
+                {
+                    var reqStart = parsedRange.Start!.Value;
+                    if (reqStart >= knownTotal)
+                    {
+                        unsatisfiable = true;
+                    }
+                    else
+                    {
+                        unsatisfiable = false;
+                        rangeStart = reqStart;
+                        rangeEnd = parsedRange.End is { } reqEnd
+                            ? Math.Min(reqEnd, knownTotal - 1)
+                            : knownTotal - 1;
+                    }
+                }
+
+                if (unsatisfiable)
+                {
+                    var sb416 = new StringBuilder();
+                    sb416.Append("HTTP/1.1 416 Range Not Satisfiable\r\n");
+                    sb416.Append("Accept-Ranges: bytes\r\n");
+                    sb416.Append($"Content-Range: bytes */{knownTotal}\r\n");
+                    sb416.Append("Content-Length: 0\r\n");
+                    sb416.Append("Connection: close\r\n\r\n");
+                    var bytes416 = Encoding.ASCII.GetBytes(sb416.ToString());
+                    await stream.WriteAsync(bytes416, ct).ConfigureAwait(false);
+                    await stream.FlushAsync(ct).ConfigureAwait(false);
+                    return;
+                }
+
+                isPartial = true;
+            }
+
+            var sb = new StringBuilder();
+            if (isPartial)
+            {
+                var contentLength = rangeEnd!.Value - rangeStart + 1;
+                sb.Append("HTTP/1.1 206 Partial Content\r\n");
+                sb.Append($"Content-Type: {contentType}\r\n");
+                sb.Append($"Content-Disposition: {contentDisposition}\r\n");
+                sb.Append("Accept-Ranges: bytes\r\n");
+                sb.Append($"Content-Range: bytes {rangeStart}-{rangeEnd.Value}/{knownTotal}\r\n");
                 sb.Append($"Content-Length: {contentLength}\r\n");
+            }
+            else
+            {
+                sb.Append("HTTP/1.1 200 OK\r\n");
+                sb.Append($"Content-Type: {contentType}\r\n");
+                sb.Append($"Content-Disposition: {contentDisposition}\r\n");
+                sb.Append(knownTotal > 0 ? "Accept-Ranges: bytes\r\n" : "Accept-Ranges: none\r\n");
+                if (knownTotal > 0)
+                {
+                    sb.Append($"Content-Length: {knownTotal}\r\n");
+                }
             }
             sb.Append("Connection: close\r\n\r\n");
 
@@ -529,7 +600,7 @@ public sealed class BrowserStreamServer : IDisposable
             if (headOnly) return;
 
             var buffer = new byte[65536];
-            long offset = 0;
+            long offset = rangeStart;
             FileStream? reader = null;
             try
             {
@@ -537,6 +608,12 @@ public sealed class BrowserStreamServer : IDisposable
                 {
                     if (session.Cancelled || session.StreamError is not null)
                     {
+                        break;
+                    }
+
+                    if (rangeEnd is { } endLimit && offset > endLimit)
+                    {
+                        await stream.FlushAsync(ct).ConfigureAwait(false);
                         break;
                     }
 
@@ -552,13 +629,38 @@ public sealed class BrowserStreamServer : IDisposable
                             FileOptions.Asynchronous);
 
                         reader.Position = offset;
-                        var toRead = (int)Math.Min(buffer.Length, available - offset);
-                        var read = await reader.ReadAsync(buffer.AsMemory(0, toRead), ct).ConfigureAwait(false);
-                        if (read > 0)
+                        var maxToRead = available - offset;
+                        if (rangeEnd is { } limit)
                         {
-                            await stream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                            offset += read;
-                            continue;
+                            maxToRead = Math.Min(maxToRead, limit - offset + 1);
+                        }
+                        var toRead = (int)Math.Min(buffer.Length, maxToRead);
+                        if (toRead > 0)
+                        {
+                            int read;
+                            using (var readTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                            {
+                                readTimeoutCts.CancelAfter(DownloadReadIdleTimeout);
+                                try
+                                {
+                                    read = await reader.ReadAsync(buffer.AsMemory(0, toRead), readTimeoutCts.Token).ConfigureAwait(false);
+                                }
+                                catch (OperationCanceledException) when (!ct.IsCancellationRequested && readTimeoutCts.IsCancellationRequested)
+                                {
+                                    break;
+                                }
+                            }
+                            if (read > 0)
+                            {
+                                await stream.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                                offset += read;
+                                if (rangeEnd is { } endAfterRead && offset > endAfterRead)
+                                {
+                                    await stream.FlushAsync(ct).ConfigureAwait(false);
+                                    break;
+                                }
+                                continue;
+                            }
                         }
                     }
 
@@ -592,6 +694,48 @@ public sealed class BrowserStreamServer : IDisposable
                 session.TryDeleteTempFile();
             }
         }
+    }
+
+    private readonly record struct ParsedByteRange(long? Start, long? End, long? SuffixLength);
+
+    private static bool TryParseSingleByteRange(string? headerValue, out ParsedByteRange range)
+    {
+        range = default;
+        if (string.IsNullOrWhiteSpace(headerValue)) return false;
+        var trimmed = headerValue.Trim();
+        if (!trimmed.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
+        var spec = trimmed.Substring("bytes=".Length).Trim();
+        if (spec.Length == 0 || spec.Contains(',')) return false;
+
+        var dash = spec.IndexOf('-');
+        if (dash < 0 || spec.IndexOf('-', dash + 1) >= 0) return false;
+
+        var left = spec.Substring(0, dash).Trim();
+        var right = spec.Substring(dash + 1).Trim();
+        if (left.Length == 0 && right.Length == 0) return false;
+
+        if (left.Length == 0)
+        {
+            if (!long.TryParse(right, NumberStyles.None, CultureInfo.InvariantCulture, out var suffix))
+                return false;
+            range = new ParsedByteRange(null, null, suffix);
+            return true;
+        }
+
+        if (!long.TryParse(left, NumberStyles.None, CultureInfo.InvariantCulture, out var start))
+            return false;
+
+        if (right.Length == 0)
+        {
+            range = new ParsedByteRange(start, null, null);
+            return true;
+        }
+
+        if (!long.TryParse(right, NumberStyles.None, CultureInfo.InvariantCulture, out var end) || start > end)
+            return false;
+
+        range = new ParsedByteRange(start, end, null);
+        return true;
     }
 
     private static string? SanitizeFileName(string name)

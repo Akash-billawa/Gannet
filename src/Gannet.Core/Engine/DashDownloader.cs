@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using Gannet.Core.Networking;
 using Gannet.Core.Security;
 
 namespace Gannet.Core.Engine;
@@ -388,7 +389,7 @@ public sealed class DashDownloader
                     var chunk = new byte[81920];
                     while (true)
                     {
-                        var read = await source.ReadAsync(chunk, ct);
+                        var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(source, chunk, ct);
                         if (read <= 0) break;
                         if (_limiter is not null) await _limiter.AcquireAsync(read, ct);
                         add(read);

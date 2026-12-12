@@ -727,14 +727,14 @@ public sealed class DownloadResolver
             if (!response.IsSuccessStatusCode) return null;
             if (!IsLandingPageContentType(response.Content.Headers.ContentType?.ToString())) return null;
 
-            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using var stream = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
             using var ms = new MemoryStream();
             var buffer = new byte[16 * 1024];
             var total = 0;
             while (total < HtmlReadLimit)
             {
                 var chunk = await stream.ReadAsync(
-                    buffer.AsMemory(0, Math.Min(buffer.Length, HtmlReadLimit - total)), ct).ConfigureAwait(false);
+                    buffer.AsMemory(0, Math.Min(buffer.Length, HtmlReadLimit - total)), linked.Token).ConfigureAwait(false);
                 if (chunk <= 0) break;
                 ms.Write(buffer, 0, chunk);
                 total += chunk;
