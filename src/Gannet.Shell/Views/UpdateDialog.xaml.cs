@@ -119,6 +119,20 @@ public sealed partial class UpdateDialog : Window
 
     public async Task CheckNowAsync(CancellationToken ct = default)
     {
+        if (_downloading || _installing)
+        {
+            SetStatus(Strings.GetOr("upd-status-download-in-progress", "An update is already downloading. Check again when it finishes."));
+            Log(Strings.GetOr("upd-log-check-skipped-downloading", "Check skipped: an update download is in progress."));
+            return;
+        }
+
+        var stagedPath = _stagedPath;
+        var stagedManifest = _manifest;
+        var stagedResult = _lastDownloadResult;
+        var wasReady = !string.IsNullOrWhiteSpace(stagedPath)
+            && stagedResult?.IsSuccess == true
+            && stagedManifest is not null;
+
         CheckBusyText.Visibility = Visibility.Visible;
         AvailablePanel.Visibility = Visibility.Collapsed;
         ReleaseNotesPanel.Visibility = Visibility.Collapsed;
@@ -126,10 +140,13 @@ public sealed partial class UpdateDialog : Window
         LaterButton.Visibility = Visibility.Collapsed;
         TryAgainButton.Visibility = Visibility.Collapsed;
         OpenReleaseButton.Visibility = Visibility.Collapsed;
-        InstallButton.Visibility = Visibility.Collapsed;
+        if (!wasReady)
+        {
+            InstallButton.Visibility = Visibility.Collapsed;
+            ReadyPanel.Visibility = Visibility.Collapsed;
+        }
         DownloadPanel.Visibility = Visibility.Collapsed;
         VerificationPanel.Visibility = Visibility.Collapsed;
-        ReadyPanel.Visibility = Visibility.Collapsed;
         CheckNowButton.IsEnabled = false;
         TryAgainButton.IsEnabled = false;
         SetStatus(Strings.GetOr("upd-status-checking", "Checking for updates..."));
@@ -193,6 +210,37 @@ public sealed partial class UpdateDialog : Window
                     break;
             }
 
+            var superseded = wasReady
+                && result.Outcome == UpdateCheckOutcome.UpdateAvailable
+                && _manifest is not null
+                && stagedManifest is not null
+                && !string.Equals(_manifest.Version, stagedManifest.Version, StringComparison.OrdinalIgnoreCase);
+            if (wasReady && superseded)
+            {
+                _stagedPath = null;
+                _lastDownloadResult = null;
+                InstallButton.Visibility = Visibility.Collapsed;
+                ReadyPanel.Visibility = Visibility.Collapsed;
+                Log(Strings.GetOr("upd-log-check-superseded", "A newer update superseded the downloaded one."));
+            }
+            else if (wasReady)
+            {
+                _manifest = stagedManifest;
+                _stagedPath = stagedPath;
+                _lastDownloadResult = stagedResult;
+                AvailablePanel.Visibility = Visibility.Collapsed;
+                ReleaseNotesPanel.Visibility = Visibility.Collapsed;
+                DownloadPanel.Visibility = Visibility.Collapsed;
+                DownloadButton.Visibility = Visibility.Collapsed;
+                LaterButton.Visibility = Visibility.Visible;
+                if (stagedResult?.Verification is not null) ShowVerification(stagedResult.Verification);
+                ShowReady();
+                InstallButton.Visibility = Visibility.Visible;
+                OpenReleaseButton.Visibility = Visibility.Collapsed;
+                SetStatus(Strings.GetOr("upd-status-installed-verified", "The update was verified. Review it, then install when you are ready."));
+                Log(Strings.GetOr("upd-log-check-kept-ready", "Check complete: the downloaded update is still ready to install."));
+            }
+
             await ReloadPolicyAsync(updateStatus: false, ct).ConfigureAwait(true);
         }
         catch (Exception ex)
@@ -218,6 +266,8 @@ public sealed partial class UpdateDialog : Window
         _cancelAndDiscard = false;
         _lastStageText = null;
         _downloadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        CheckNowButton.IsEnabled = false;
+        TryAgainButton.IsEnabled = false;
 
         DownloadButton.IsEnabled = false;
         TryAgainButton.Visibility = Visibility.Collapsed;
@@ -291,6 +341,8 @@ public sealed partial class UpdateDialog : Window
             _downloadCts?.Dispose();
             _downloadCts = null;
             _downloading = false;
+            CheckNowButton.IsEnabled = true;
+            TryAgainButton.IsEnabled = true;
         }
 
         _lastDownloadResult = result;
