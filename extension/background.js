@@ -378,14 +378,14 @@ const handledDownloadSeed = seedHandledDownloadIds().catch(() => {});
 
 function sanitizeFileName(name, defaultExt) {
   if (!name) return defaultExt ? `download.${defaultExt}` : "download";
+  const entityMap = { "&amp;": "&", "&quot;": "'", "&#39;": "'", "&apos;": "'", "&lt;": "(", "&gt;": ")", "&nbsp;": " " };
+  // Single pass so "&amp;lt;" becomes "&lt;" (then filename-sanitized) instead
+  // of being unescaped twice to "(" (CodeQL js/double-escaping).
   let clean = String(name)
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "(")
-    .replace(/&gt;/g, ")")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;|&quot;|&#39;|&apos;|&lt;|&gt;|&nbsp;/gi, (m) => {
+      const key = m.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(entityMap, key) ? entityMap[key] : m;
+    })
     .replace(/[\\/:*?"<>|]+/g, "-")
     .replace(/[\x00-\x1f\x7f]/g, "")
     .replace(/\s+/g, " ")
