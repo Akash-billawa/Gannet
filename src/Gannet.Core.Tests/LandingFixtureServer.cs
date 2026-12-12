@@ -138,6 +138,18 @@ public sealed class LandingFixtureServer : IDisposable
         }
     }
 
+    // Redirect targets are fixed loopback fixture URIs built in the
+    // constructor; the request path only selects between them (exact route
+    // matches below) and is never reflected into Location. Writing the
+    // header directly keeps that data flow explicit instead of calling
+    // HttpListenerResponse.Redirect from a user-selected branch
+    // (CodeQL cs/user-controlled-bypass, alerts #3-#5).
+    private static void WriteRedirect(HttpListenerContext ctx, Uri target)
+    {
+        ctx.Response.StatusCode = 302;
+        ctx.Response.Headers["Location"] = target.ToString();
+    }
+
     private void WriteResponseAsync(HttpListenerContext ctx)
     {
         try
@@ -155,12 +167,12 @@ public sealed class LandingFixtureServer : IDisposable
 
             if (path == "/redirect-to-landing")
             {
-                ctx.Response.Redirect(LandingUrl.ToString());
+                WriteRedirect(ctx, LandingUrl);
                 ctx.Response.Close();
                 return;
             }
-            if (path == "/loop/a") { ctx.Response.Redirect(LoopBUrl.ToString()); ctx.Response.Close(); return; }
-            if (path == "/loop/b") { ctx.Response.Redirect(LoopAUrl.ToString()); ctx.Response.Close(); return; }
+            if (path == "/loop/a") { WriteRedirect(ctx, LoopBUrl); ctx.Response.Close(); return; }
+            if (path == "/loop/b") { WriteRedirect(ctx, LoopAUrl); ctx.Response.Close(); return; }
 
             if (path is "/fixture.torrent" or "/multi-file.torrent")
             {
