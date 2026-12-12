@@ -3,6 +3,9 @@ using Gannet.Core.Networking;
 
 namespace Gannet.Core.Tests.Networking;
 
+// Timer-sensitive: runs in the serial loopback collection so its delay /
+// inactivity-window margins are not distorted by parallel test load.
+[Collection("LoopbackSerial")]
 public sealed class StreamReadTimeoutTests
 {
     [Fact]
@@ -31,7 +34,7 @@ public sealed class StreamReadTimeoutTests
     [Fact]
     public async Task SlowProgressStream_ResetsWindowPerRead_CompletesAllBytes()
     {
-        var remaining = 10;
+        var remaining = 30;
         byte nextValue = 1;
         await using var stream = new FakeReadStream(
             async (buffer, ct) =>
@@ -48,14 +51,14 @@ public sealed class StreamReadTimeoutTests
         while (true)
         {
             var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(
-                stream, buffer, CancellationToken.None, TimeSpan.FromMilliseconds(300))
-                .AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+                stream, buffer, CancellationToken.None, TimeSpan.FromSeconds(1))
+                .AsTask().WaitAsync(TimeSpan.FromSeconds(20));
             if (read == 0) break;
             for (var i = 0; i < read; i++) received.Add(buffer[i]);
         }
 
-        Assert.Equal(10, received.Count);
-        Assert.Equal(Enumerable.Range(1, 10).Select(i => (byte)i), received);
+        Assert.Equal(30, received.Count);
+        Assert.Equal(Enumerable.Range(1, 30).Select(i => (byte)i), received);
     }
 
     [Fact]
