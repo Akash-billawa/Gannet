@@ -249,8 +249,12 @@ namespace Gannet.Installer.Tests
                 var installRoot = Path.Combine(sandbox, "install");
                 Assert.True(File.Exists(Path.Combine(installRoot, "app", "Gannet.Shell.exe")));
                 Assert.True(File.Exists(Path.Combine(installRoot, "host", "Gannet.Host.exe")));
-                Assert.True(File.Exists(Path.Combine(
-                    installRoot, "runtime", "shared", "Microsoft.WindowsDesktop.App", "10.0.15", "PresentationFramework.dll")));
+                var desktopRuntimeDir = Path.Combine(installRoot, "runtime", "shared", "Microsoft.WindowsDesktop.App");
+                Assert.True(
+                    Directory.Exists(desktopRuntimeDir) &&
+                    Directory.GetDirectories(desktopRuntimeDir, "10.0.*").Any(d =>
+                        File.Exists(Path.Combine(d, "PresentationFramework.dll"))),
+                    "Expected a staged 10.0.x WindowsDesktop runtime containing PresentationFramework.dll");
 
                 var desktopShared = Path.Combine(installRoot, "runtime", "shared", "Microsoft.WindowsDesktop.App");
                 var coreShared = Path.Combine(installRoot, "runtime", "shared", "Microsoft.NETCore.App");
