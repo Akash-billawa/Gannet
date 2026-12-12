@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Version>1.0.7</Version>
-    <BuildNumber>1</BuildNumber>
+    <BuildNumber>2</BuildNumber>
     <AssemblyVersion>$(Version).$(BuildNumber)</AssemblyVersion>
     <FileVersion>$(Version).$(BuildNumber)</FileVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
