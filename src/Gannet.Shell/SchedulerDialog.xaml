@@ -803,7 +803,7 @@
                                             <GridViewColumn Header="{DynamicResource loc.progress}" Width="64">
                                                 <GridViewColumn.CellTemplate>
                                                     <DataTemplate>
-                                                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
+                                                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
                                                                      Height="8" Width="50" VerticalAlignment="Center"
                                                                      Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                     </DataTemplate>

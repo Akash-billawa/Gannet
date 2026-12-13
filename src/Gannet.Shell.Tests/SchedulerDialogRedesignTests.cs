@@ -173,6 +173,14 @@ public sealed class SchedulerDialogRedesignTests
     }
 
     [Fact]
+    public void FilesXaml_ProgressBindingIsOneWayForReadOnlyPercent()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("Value=\"{Binding Percent, Mode=OneWay}\"", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Value=\"{Binding Percent}\"", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void FilesSource_FiltersAndReorderWiring()
     {
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
