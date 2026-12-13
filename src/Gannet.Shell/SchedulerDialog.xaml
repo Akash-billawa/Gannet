@@ -8,6 +8,8 @@
         KeyDown="OnWindowKeyDown"
         AutomationProperties.Name="Scheduler">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+
         <Style x:Key="SegmentRadioStyle" TargetType="{x:Type RadioButton}">
             <Setter Property="Height" Value="24" />
             <Setter Property="MinWidth" Value="84" />
@@ -67,6 +69,49 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FilterChipStyle" TargetType="{x:Type ToggleButton}">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModalSecondaryBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ToggleButton}">
+                        <Border x:Name="Pill" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="13" Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -590,32 +635,200 @@
                     <!-- Files in queue pane inside Inverted Card -->
                     <Grid x:Name="FilesPane" Grid.Row="1" Margin="16,2,16,12" Visibility="Collapsed">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Border Style="{StaticResource InvertedCardStyle}" Padding="6">
-                            <ListView x:Name="FilesList" Background="Transparent"
-                                      BorderThickness="0" Foreground="{DynamicResource InvertedTextPrimaryBrush}">
-                                <ListView.View>
-                                    <GridView>
-                                        <GridViewColumn Header="{DynamicResource loc.file}" Width="200"
-                                                        DisplayMemberBinding="{Binding FileNameText}" />
-                                        <GridViewColumn Header="{DynamicResource loc.status}" Width="105"
-                                                        DisplayMemberBinding="{Binding StatusText}" />
-                                        <GridViewColumn Header="{DynamicResource loc.g-col-size}" Width="85"
-                                                        DisplayMemberBinding="{Binding SizeText}" />
-                                    </GridView>
-                                </ListView.View>
-                            </ListView>
+
+                        <!-- Toolbar: Search + Filter chips + Completed toggle + Clear completed -->
+                        <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
+                            <Grid Width="170" Margin="0,0,8,6" VerticalAlignment="Center">
+                                <TextBox x:Name="FilesSearchBox"
+                                         Style="{StaticResource DialogTextBoxStyle}"
+                                         Height="32" Width="170"
+                                         ToolTip="{DynamicResource loc.search-files-placeholder}"
+                                         AutomationProperties.Name="Search files in queue"
+                                         TextChanged="OnFilesSearchChanged" />
+                                <TextBlock Text="{DynamicResource loc.search-files-placeholder}"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           FontSize="12" Margin="11,0,10,0"
+                                           VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=FilesSearchBox}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <ToggleButton x:Name="FilesWaitingChip"
+                                          Style="{StaticResource FilterChipStyle}"
+                                          IsChecked="True" VerticalAlignment="Center"
+                                          Checked="OnFilesFilterChanged" Unchecked="OnFilesFilterChanged" />
+                            <ToggleButton x:Name="FilesActiveChip"
+                                          Style="{StaticResource FilterChipStyle}"
+                                          IsChecked="True" VerticalAlignment="Center"
+                                          Checked="OnFilesFilterChanged" Unchecked="OnFilesFilterChanged" />
+                            <ToggleButton x:Name="FilesFailedChip"
+                                          Style="{StaticResource FilterChipStyle}"
+                                          IsChecked="False" VerticalAlignment="Center"
+                                          Checked="OnFilesFilterChanged" Unchecked="OnFilesFilterChanged" />
+                            <ToggleButton x:Name="FilesCompletedChip"
+                                          Style="{StaticResource FilterChipStyle}"
+                                          IsChecked="False" VerticalAlignment="Center"
+                                          Checked="OnFilesFilterChanged" Unchecked="OnFilesFilterChanged" />
+
+                            <CheckBox x:Name="ShowCompletedToggle"
+                                      Content="{DynamicResource loc.show-completed}"
+                                      IsChecked="False" Margin="2,0,8,6" VerticalAlignment="Center"
+                                      Checked="OnFilesFilterChanged" Unchecked="OnFilesFilterChanged" />
+                            <Button x:Name="ClearCompletedButton"
+                                    Content="{DynamicResource loc.clear-completed}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Margin="0,0,0,6" VerticalAlignment="Center"
+                                    Click="OnClearCompleted" />
+                        </WrapPanel>
+
+                        <!-- Files table + Empty state overlay -->
+                        <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Padding="6">
+                            <Grid>
+                                <ListView x:Name="FilesList"
+                                          SelectionMode="Extended"
+                                          Background="Transparent" BorderThickness="0"
+                                          Foreground="{DynamicResource InvertedTextPrimaryBrush}"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                          ItemContainerStyle="{StaticResource DialogGridViewItemStyle}"
+                                          SelectionChanged="OnFilesSelectionChanged"
+                                          PreviewMouseLeftButtonDown="OnFilesPreviewMouseLeftButtonDown"
+                                          PreviewMouseMove="OnFilesPreviewMouseMove"
+                                          PreviewMouseLeftButtonUp="OnFilesPreviewMouseLeftButtonUp"
+                                          DragOver="OnFilesDragOver"
+                                          Drop="OnFilesDrop"
+                                          AllowDrop="True">
+                                    <ListView.View>
+                                        <GridView>
+                                            <GridViewColumn Header="" Width="22">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="⠿" Uid="grip" Tag="{Binding}"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                   Cursor="SizeAll"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                   ToolTip="{Binding FullName}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="" Width="28">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox IsChecked="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListViewItem}}, Path=IsSelected, Mode=TwoWay}"
+                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                  AutomationProperties.Name="Select file" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="#" Width="24">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Number}" HorizontalAlignment="Right"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{DynamicResource loc.file}" Width="148">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding FileName}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding FullName}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{DynamicResource loc.status}" Width="78">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="8" Padding="6,1" HorizontalAlignment="Left"
+                                                                Background="{DynamicResource Surface2Brush}">
+                                                            <TextBlock Text="{Binding Status}" FontSize="11"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{DynamicResource loc.g-col-size}" Width="58">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{DynamicResource loc.progress}" Width="64">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}"
+                                                                     Height="8" Width="50" VerticalAlignment="Center"
+                                                                     Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="{DynamicResource loc.eta}" Width="48">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding TimeLeftText}" HorizontalAlignment="Right"
+                                                                   Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                        </GridView>
+                                    </ListView.View>
+                                </ListView>
+
+                                <StackPanel x:Name="FilesEmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Margin="24" Visibility="Collapsed">
+                                    <TextBlock x:Name="FilesEmptyText"
+                                               Text="{DynamicResource loc.nothing-waiting}"
+                                               Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                               FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap"
+                                               MaxWidth="320" Visibility="Collapsed" />
+                                    <Button x:Name="OpenMainListButton"
+                                            Content="{DynamicResource loc.open-main-list}"
+                                            Style="{StaticResource DialogGhostButtonStyle}"
+                                            Foreground="{DynamicResource AccentBrush}"
+                                            FontSize="12" Margin="0,8,0,0" HorizontalAlignment="Center"
+                                            Click="OnOpenMainList" Visibility="Collapsed" />
+                                    <TextBlock x:Name="FilesNoMatchText"
+                                               Text="{DynamicResource loc.no-files-match-filter}"
+                                               Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                                               FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap"
+                                               MaxWidth="320" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Grid>
                         </Border>
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button Content="{DynamicResource loc.move-up}" Style="{StaticResource DialogSecondaryButtonStyle}"
-                                    Height="28" MinWidth="80" Click="OnMoveUp" />
-                            <Button Content="{DynamicResource loc.move-down}" Style="{StaticResource DialogSecondaryButtonStyle}"
-                                    Height="28" MinWidth="88" Margin="8,0,0,0" Click="OnMoveDown" />
-                            <Button Content="{DynamicResource loc.remove-from-queue}" Style="{StaticResource DialogGhostButtonStyle}"
-                                    Height="28" MinWidth="130" Margin="8,0,0,0" Click="OnRemoveFromQueue" />
-                        </StackPanel>
+
+                        <!-- Reorder & Remove actions -->
+                        <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button x:Name="MoveUpButton" Content="{DynamicResource loc.move-up}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Margin="0,0,6,4" Click="OnMoveFilesUp" />
+                            <Button x:Name="MoveDownButton" Content="{DynamicResource loc.move-down}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Margin="0,0,6,4" Click="OnMoveFilesDown" />
+                            <Button x:Name="MoveTopButton" Content="{DynamicResource loc.move-to-top}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Margin="0,0,6,4" Click="OnMoveFilesTop" />
+                            <Button x:Name="MoveBottomButton" Content="{DynamicResource loc.move-to-bottom}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Margin="0,0,6,4" Click="OnMoveFilesBottom" />
+                            <Button x:Name="RemoveFromQueueButton" Content="{DynamicResource loc.remove-from-queue}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="28" Margin="0,0,0,4" Click="OnRemoveFromQueue" />
+                        </WrapPanel>
                     </Grid>
                 </Grid>
             </Grid>

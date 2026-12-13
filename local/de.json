@@ -1730,5 +1730,16 @@
   "validation-queue-name-duplicate": "Eine Warteschlange mit diesem Namen existiert bereits.",
   "unsaved-changes-question": "Änderungen an \"{0}\" speichern?",
   "delete-builtin-queue-tooltip": "Integrierte Warteschlangen können nicht gelöscht werden.",
-  "countdown-note": "Zeigt vor der Ausführung einen 2-Minuten-Countdown an, damit Sie abbrechen können."
+  "countdown-note": "Zeigt vor der Ausführung einen 2-Minuten-Countdown an, damit Sie abbrechen können.",
+  "search-files-placeholder": "Dateien suchen",
+  "filter-waiting": "Wartend",
+  "filter-chip-format": "{0} ({1})",
+  "show-completed": "Abgeschlossene anzeigen",
+  "move-to-top": "Ganz nach oben",
+  "move-to-bottom": "Ganz nach unten",
+  "remove-from-queue-confirm-format": "{0} Dateien aus dieser Warteschlange entfernen? Sie werden in die Hauptwarteschlange verschoben.",
+  "clear-completed-confirm-format": "{0} abgeschlossene Dateien aus dieser Warteschlange entfernen?",
+  "nothing-waiting": "Nichts wartet. Klicken Sie mit der rechten Maustaste auf einen Download und wählen Sie Zur Warteschlange hinzufügen.",
+  "open-main-list": "Hauptliste öffnen",
+  "no-files-match-filter": "Keine Dateien entsprechen diesem Filter."
 }

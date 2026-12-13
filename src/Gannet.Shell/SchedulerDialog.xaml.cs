@@ -55,6 +55,59 @@ public partial class SchedulerDialog : Window
         }
     }
 
+    private sealed class FileRowVm : INotifyPropertyChanged
+    {
+        private int _number;
+
+        public DownloadRow Row { get; }
+
+        public int Number
+        {
+            get => _number;
+            set
+            {
+                if (_number == value) return;
+                _number = value;
+                OnPropertyChanged(nameof(Number));
+            }
+        }
+
+        public string FullName => Row.FileNameText;
+        public string FileName => MiddleEllipsis(Row.FileNameText, 42);
+        public string Status => Strings.IsReady && !string.IsNullOrWhiteSpace(Row.StateLabel)
+            ? Row.StateLabel
+            : Row.StatusText;
+        public string SizeText => Row.SizeText;
+        public double Percent => Row.Percent;
+        public string TimeLeftText => Row.TimeLeftText;
+        public bool IsActive => Row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Seeding;
+
+        public FileRowVm(DownloadRow row, int number)
+        {
+            Row = row;
+            _number = number;
+            Row.PropertyChanged += OnRowPropertyChanged;
+        }
+
+        public void Detach() => Row.PropertyChanged -= OnRowPropertyChanged;
+
+        private void OnRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            OnPropertyChanged(nameof(FileName));
+            OnPropertyChanged(nameof(FullName));
+            OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(SizeText));
+            OnPropertyChanged(nameof(Percent));
+            OnPropertyChanged(nameof(TimeLeftText));
+            OnPropertyChanged(nameof(IsActive));
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void OnPropertyChanged(string propertyName)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+
     private static readonly (DayOfWeek Day, ScheduleDays Mask)[] OrderedDays =
     {
         (DayOfWeek.Monday, ScheduleDays.Monday),
@@ -76,14 +129,17 @@ public partial class SchedulerDialog : Window
     private readonly List<QueueDefinition> _working;
     private readonly Dictionary<QueueDefinition, string> _originalNames = new();
     private readonly ObservableCollection<QueueListItem> _items;
-    private readonly ObservableCollection<DownloadRow> _files = new();
+    private readonly ObservableCollection<FileRowVm> _fileVms = new();
     private readonly List<ToggleButton> _dayButtons = new();
     private readonly DispatcherTimer _timer;
     private readonly string _snapshotJson;
     private QueueListItem? _loadedItem;
+    private FileRowVm? _dragCandidateVm;
+    private Point _dragStartPoint;
     private bool _loading;
     private bool _paneDirty;
     private bool _suppressSwitchGuard;
+    private bool _suppressFilesSelectionChanged;
     private bool _forceClose;
     private bool _suppressNextCancelClose;
     private bool? _wakeTimerSupported;
@@ -135,7 +191,7 @@ public partial class SchedulerDialog : Window
         _snapshotJson = SerializeWorkingForDirtyCheck();
         _items = new ObservableCollection<QueueListItem>(_working.Select(q => new QueueListItem(q)));
         QueueList.ItemsSource = _items;
-        FilesList.ItemsSource = _files;
+        FilesList.ItemsSource = _fileVms;
 
         var initialKey = QueueNames.NormalizeKey(initialQueue);
         var selected = _items.FirstOrDefault(i => string.Equals(i.Def.Name, initialKey, StringComparison.Ordinal))
@@ -162,6 +218,25 @@ public partial class SchedulerDialog : Window
 
     internal static (string Mode, int Count) RetryModeFromLimit(int limit) =>
         limit < 0 ? ("none", 1) : limit == 0 ? ("until", 1) : ("count", Math.Clamp(limit, 1, 10));
+
+    internal static string FileCategory(DownloadState state) => state switch
+    {
+        DownloadState.Running or DownloadState.Probing or DownloadState.Seeding => "active",
+        DownloadState.Error or DownloadState.Stalled => "failed",
+        DownloadState.Completed => "completed",
+        _ => "waiting"
+    };
+
+    internal static string MiddleEllipsis(string? text, int maxChars)
+    {
+        if (string.IsNullOrEmpty(text) || maxChars <= 0) return "";
+        if (text.Length <= maxChars) return text;
+        if (maxChars < 4) return text[..maxChars];
+        var available = maxChars - 1;
+        var headLen = (available + 1) / 2;
+        var tailLen = available - headLen;
+        return string.Concat(text.AsSpan(0, headLen), "\u2026", text.AsSpan(text.Length - tailLen));
+    }
 
     internal static void ApplyPreset(QueueDefinition def, string preset)
     {
@@ -280,6 +355,7 @@ public partial class SchedulerDialog : Window
     protected override void OnClosed(EventArgs e)
     {
         _timer.Stop();
+        foreach (var vm in _fileVms) vm.Detach();
         try
         {
             if (ActualWidth >= MinWidth && ActualHeight >= MinHeight)
@@ -1257,11 +1333,64 @@ public partial class SchedulerDialog : Window
         if (box.Items.Count > 0) box.SelectedIndex = 0;
     }
 
+    private bool AreFilesControlsReady() =>
+        FilesList is not null
+        && FilesSearchBox is not null
+        && FilesWaitingChip is not null
+        && FilesActiveChip is not null
+        && FilesFailedChip is not null
+        && FilesCompletedChip is not null
+        && ShowCompletedToggle is not null
+        && ClearCompletedButton is not null
+        && FilesEmptyPanel is not null
+        && FilesEmptyText is not null
+        && OpenMainListButton is not null
+        && FilesNoMatchText is not null
+        && MoveUpButton is not null
+        && MoveDownButton is not null
+        && MoveTopButton is not null
+        && MoveBottomButton is not null
+        && RemoveFromQueueButton is not null;
+
+    private List<DownloadRow> GetQueueRows(QueueListItem item)
+    {
+        var normalizedKey = QueueNames.NormalizeKey(item.Def.Name);
+        return _manager.Rows
+            .Where(r => string.Equals(QueueNames.NormalizeKey(r.Queue), normalizedKey, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    private static string FormatFilterChip(string locKey, string fallback, int count)
+    {
+        var label = Strings.GetOr(locKey, fallback);
+        return Strings.IsReady
+            ? Strings.Format("filter-chip-format", label, count)
+            : $"{label} ({count})";
+    }
+
     private void RefreshFiles()
     {
+        if (!AreFilesControlsReady()) return;
+
         var item = Selected;
         if (item is null)
         {
+            while (_fileVms.Count > 0)
+            {
+                _fileVms[^1].Detach();
+                _fileVms.RemoveAt(_fileVms.Count - 1);
+            }
+            FilesWaitingChip.Content = FormatFilterChip("filter-waiting", "Waiting", 0);
+            FilesActiveChip.Content = FormatFilterChip("active", "Active", 0);
+            FilesFailedChip.Content = FormatFilterChip("failed", "Failed", 0);
+            FilesCompletedChip.Content = FormatFilterChip("completed", "Completed", 0);
+            ShowCompletedToggle.IsEnabled = false;
+            ClearCompletedButton.IsEnabled = false;
+            FilesEmptyPanel.Visibility = Visibility.Collapsed;
+            FilesEmptyText.Visibility = Visibility.Collapsed;
+            OpenMainListButton.Visibility = Visibility.Collapsed;
+            FilesNoMatchText.Visibility = Visibility.Collapsed;
+            UpdateFilesToolbarState();
             FilesTab.Content = Strings.IsReady ? Strings.Format("files-tab-format", 0) : "Files (0)";
             FooterCountsText.Text = Strings.IsReady
                 ? Strings.Format("queue-counts-format", 0, 0, 0)
@@ -1269,33 +1398,207 @@ public partial class SchedulerDialog : Window
             return;
         }
 
-        var normalizedKey = QueueNames.NormalizeKey(item.Def.Name);
-        var wanted = _manager.Rows
-            .Where(r => string.Equals(QueueNames.NormalizeKey(r.Queue), normalizedKey, StringComparison.Ordinal))
-            .ToList();
+        var queueRows = GetQueueRows(item);
 
-        for (var i = _files.Count - 1; i >= 0; i--)
+        var waitingCount = 0;
+        var activeCount = 0;
+        var failedCount = 0;
+        var completedCount = 0;
+        foreach (var row in queueRows)
         {
-            if (!wanted.Contains(_files[i])) _files.RemoveAt(i);
+            switch (FileCategory(row.State))
+            {
+                case "active": activeCount++; break;
+                case "failed": failedCount++; break;
+                case "completed": completedCount++; break;
+                default: waitingCount++; break;
+            }
         }
-        for (var i = 0; i < wanted.Count; i++)
+
+        FilesWaitingChip.Content = FormatFilterChip("filter-waiting", "Waiting", waitingCount);
+        FilesActiveChip.Content = FormatFilterChip("active", "Active", activeCount);
+        FilesFailedChip.Content = FormatFilterChip("failed", "Failed", failedCount);
+        FilesCompletedChip.Content = FormatFilterChip("completed", "Completed", completedCount);
+
+        ShowCompletedToggle.IsEnabled = completedCount > 0;
+        ClearCompletedButton.IsEnabled = completedCount > 0;
+
+        var showWaiting = FilesWaitingChip.IsChecked == true;
+        var showActive = FilesActiveChip.IsChecked == true;
+        var showFailed = FilesFailedChip.IsChecked == true;
+        var showCompleted = ShowCompletedToggle.IsChecked == true && FilesCompletedChip.IsChecked == true;
+        var query = FilesSearchBox.Text?.Trim() ?? "";
+
+        var filtered = new List<DownloadRow>();
+        foreach (var row in queueRows)
         {
-            var row = wanted[i];
-            var existing = _files.IndexOf(row);
-            if (existing < 0) _files.Insert(i, row);
-            else if (existing != i) _files.Move(existing, i);
+            var cat = FileCategory(row.State);
+            var catEnabled = cat switch
+            {
+                "active" => showActive,
+                "failed" => showFailed,
+                "completed" => showCompleted,
+                _ => showWaiting
+            };
+            if (!catEnabled) continue;
+            if (query.Length > 0 && !row.FileNameText.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            filtered.Add(row);
         }
+
+        var selectedRows = FilesList.SelectedItems.OfType<FileRowVm>().Select(vm => vm.Row).ToHashSet();
+        var filteredSet = filtered.ToHashSet();
+        var listChanged = false;
+
+        for (var i = _fileVms.Count - 1; i >= 0; i--)
+        {
+            if (!filteredSet.Contains(_fileVms[i].Row))
+            {
+                _fileVms[i].Detach();
+                _fileVms.RemoveAt(i);
+                listChanged = true;
+            }
+        }
+
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            var row = filtered[i];
+            var existing = -1;
+            for (var j = 0; j < _fileVms.Count; j++)
+            {
+                if (ReferenceEquals(_fileVms[j].Row, row))
+                {
+                    existing = j;
+                    break;
+                }
+            }
+            if (existing < 0)
+            {
+                _fileVms.Insert(i, new FileRowVm(row, i + 1));
+                listChanged = true;
+            }
+            else if (existing != i)
+            {
+                _fileVms.Move(existing, i);
+                _fileVms[i].Number = i + 1;
+                listChanged = true;
+            }
+            else
+            {
+                _fileVms[i].Number = i + 1;
+            }
+        }
+
+        if (listChanged && selectedRows.Count > 0)
+        {
+            RestoreFilesSelection(selectedRows);
+        }
+
+        if (queueRows.Count == 0)
+        {
+            FilesEmptyPanel.Visibility = Visibility.Visible;
+            FilesEmptyText.Visibility = Visibility.Visible;
+            OpenMainListButton.Visibility = Visibility.Visible;
+            FilesNoMatchText.Visibility = Visibility.Collapsed;
+        }
+        else if (filtered.Count == 0)
+        {
+            FilesEmptyPanel.Visibility = Visibility.Visible;
+            FilesEmptyText.Visibility = Visibility.Collapsed;
+            OpenMainListButton.Visibility = Visibility.Collapsed;
+            FilesNoMatchText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            FilesEmptyPanel.Visibility = Visibility.Collapsed;
+            FilesEmptyText.Visibility = Visibility.Collapsed;
+            OpenMainListButton.Visibility = Visibility.Collapsed;
+            FilesNoMatchText.Visibility = Visibility.Collapsed;
+        }
+
+        UpdateFilesToolbarState();
 
         FilesTab.Content = Strings.IsReady
-            ? Strings.Format("files-tab-format", wanted.Count)
-            : $"Files ({wanted.Count})";
+            ? Strings.Format("files-tab-format", queueRows.Count)
+            : $"Files ({queueRows.Count})";
 
-        var waiting = wanted.Count(r => r.State is DownloadState.Queued or DownloadState.Paused);
-        var completed = wanted.Count(r => r.State == DownloadState.Completed);
-        var running = wanted.Count(r => r.State is DownloadState.Running or DownloadState.Probing);
         FooterCountsText.Text = Strings.IsReady
-            ? Strings.Format("queue-counts-format", waiting, completed, running)
-            : $"{waiting} waiting \u00b7 {completed} completed \u00b7 {running} running";
+            ? Strings.Format("queue-counts-format", waitingCount, completedCount, activeCount)
+            : $"{waitingCount} waiting \u00b7 {completedCount} completed \u00b7 {activeCount} running";
+    }
+
+    private void RestoreFilesSelection(HashSet<DownloadRow> wantedRows)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (FilesList is null) return;
+            _suppressFilesSelectionChanged = true;
+            try
+            {
+                FilesList.SelectedItems.Clear();
+                foreach (var vm in _fileVms)
+                {
+                    if (wantedRows.Contains(vm.Row))
+                    {
+                        FilesList.SelectedItems.Add(vm);
+                    }
+                }
+            }
+            finally
+            {
+                _suppressFilesSelectionChanged = false;
+            }
+            UpdateFilesToolbarState();
+        });
+    }
+
+    private void UpdateFilesToolbarState()
+    {
+        if (!AreFilesControlsReady()) return;
+
+        var item = Selected;
+        if (item is null || FilesList.SelectedItems.Count == 0)
+        {
+            MoveUpButton.IsEnabled = false;
+            MoveDownButton.IsEnabled = false;
+            MoveTopButton.IsEnabled = false;
+            MoveBottomButton.IsEnabled = false;
+            RemoveFromQueueButton.IsEnabled = false;
+            return;
+        }
+
+        var queueRows = GetQueueRows(item);
+        var selectedSet = FilesList.SelectedItems.OfType<FileRowVm>().Select(vm => vm.Row).ToHashSet();
+        var selectedIndices = new List<int>();
+        for (var i = 0; i < queueRows.Count; i++)
+        {
+            if (selectedSet.Contains(queueRows[i])) selectedIndices.Add(i);
+        }
+
+        if (selectedIndices.Count == 0)
+        {
+            MoveUpButton.IsEnabled = false;
+            MoveDownButton.IsEnabled = false;
+            MoveTopButton.IsEnabled = false;
+            MoveBottomButton.IsEnabled = false;
+            RemoveFromQueueButton.IsEnabled = false;
+            return;
+        }
+
+        RemoveFromQueueButton.IsEnabled = true;
+        MoveUpButton.IsEnabled = selectedIndices[0] > 0;
+        MoveDownButton.IsEnabled = selectedIndices[^1] < queueRows.Count - 1;
+        MoveTopButton.IsEnabled = selectedIndices[^1] > selectedIndices.Count - 1;
+        MoveBottomButton.IsEnabled = selectedIndices[0] < queueRows.Count - selectedIndices.Count;
+    }
+
+    private void OnFilesSearchChanged(object sender, TextChangedEventArgs e) => RefreshFiles();
+
+    private void OnFilesFilterChanged(object sender, RoutedEventArgs e) => RefreshFiles();
+
+    private void OnFilesSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFilesSelectionChanged) return;
+        UpdateFilesToolbarState();
     }
 
     private void OnStartStop(object sender, RoutedEventArgs e)
@@ -1479,36 +1782,265 @@ public partial class SchedulerDialog : Window
         if (dialog.ShowDialog(this) == true) AfterActionFileBox.Text = dialog.FileName;
     }
 
-    private void OnMoveUp(object sender, RoutedEventArgs e) => MoveSelected(-1);
-
-    private void OnMoveDown(object sender, RoutedEventArgs e) => MoveSelected(1);
-
-    private void MoveSelected(int delta)
+    private List<DownloadRow> SelectedRowsInOrder(List<DownloadRow> queueRows)
     {
-        if (FilesList.SelectedItem is not DownloadRow row) return;
-        var index = _files.IndexOf(row);
-        var target = index + delta;
-        if (index < 0 || target < 0 || target >= _files.Count) return;
-        var other = _files[target];
-        var from = _manager.Rows.IndexOf(row);
-        var to = _manager.Rows.IndexOf(other);
-        if (from < 0 || to < 0) return;
-        _manager.Rows.Move(from, to);
+        var selectedSet = FilesList.SelectedItems.OfType<FileRowVm>().Select(vm => vm.Row).ToHashSet();
+        return queueRows.Where(selectedSet.Contains).ToList();
+    }
+
+    private void ReorderQueueRows(List<DownloadRow> currentQueueRows, List<DownloadRow> newOrder)
+    {
+        if (currentQueueRows.Count != newOrder.Count) return;
+        var positions = currentQueueRows
+            .Select(r => _manager.Rows.IndexOf(r))
+            .Where(i => i >= 0)
+            .OrderBy(i => i)
+            .ToList();
+        if (positions.Count != newOrder.Count) return;
+
+        for (var i = 0; i < newOrder.Count; i++)
+        {
+            var targetPos = positions[i];
+            var currentPos = _manager.Rows.IndexOf(newOrder[i]);
+            if (currentPos > targetPos)
+            {
+                _manager.Rows.Move(currentPos, targetPos);
+                if (currentPos > targetPos + 1)
+                {
+                    _manager.Rows.Move(targetPos + 1, currentPos);
+                }
+            }
+        }
+    }
+
+    private void OnMoveFilesUp(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } item) return;
+        var queueRows = GetQueueRows(item);
+        var selected = SelectedRowsInOrder(queueRows);
+        if (selected.Count == 0) return;
+
+        var selectedSet = selected.ToHashSet();
+        if (selectedSet.Contains(queueRows[0])) return;
+
+        var order = new List<DownloadRow>(queueRows);
+        for (var i = 1; i < order.Count; i++)
+        {
+            if (selectedSet.Contains(order[i]) && !selectedSet.Contains(order[i - 1]))
+            {
+                (order[i - 1], order[i]) = (order[i], order[i - 1]);
+            }
+        }
+        ApplyFileReorder(queueRows, order, selectedSet);
+    }
+
+    private void OnMoveFilesDown(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } item) return;
+        var queueRows = GetQueueRows(item);
+        var selected = SelectedRowsInOrder(queueRows);
+        if (selected.Count == 0) return;
+
+        var selectedSet = selected.ToHashSet();
+        if (selectedSet.Contains(queueRows[^1])) return;
+
+        var order = new List<DownloadRow>(queueRows);
+        for (var i = order.Count - 2; i >= 0; i--)
+        {
+            if (selectedSet.Contains(order[i]) && !selectedSet.Contains(order[i + 1]))
+            {
+                (order[i], order[i + 1]) = (order[i + 1], order[i]);
+            }
+        }
+        ApplyFileReorder(queueRows, order, selectedSet);
+    }
+
+    private void OnMoveFilesTop(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } item) return;
+        var queueRows = GetQueueRows(item);
+        var selected = SelectedRowsInOrder(queueRows);
+        if (selected.Count == 0) return;
+
+        var selectedSet = selected.ToHashSet();
+        var order = new List<DownloadRow>(queueRows.Count);
+        order.AddRange(selected);
+        order.AddRange(queueRows.Where(r => !selectedSet.Contains(r)));
+        ApplyFileReorder(queueRows, order, selectedSet);
+    }
+
+    private void OnMoveFilesBottom(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } item) return;
+        var queueRows = GetQueueRows(item);
+        var selected = SelectedRowsInOrder(queueRows);
+        if (selected.Count == 0) return;
+
+        var selectedSet = selected.ToHashSet();
+        var order = new List<DownloadRow>(queueRows.Count);
+        order.AddRange(queueRows.Where(r => !selectedSet.Contains(r)));
+        order.AddRange(selected);
+        ApplyFileReorder(queueRows, order, selectedSet);
+    }
+
+    private void ApplyFileReorder(List<DownloadRow> queueRows, List<DownloadRow> order, HashSet<DownloadRow> selection)
+    {
+        ReorderQueueRows(queueRows, order);
         RefreshFiles();
-        FilesList.SelectedItem = row;
-        FilesList.ScrollIntoView(row);
+        RestoreFilesSelection(selection);
     }
 
     private void OnRemoveFromQueue(object sender, RoutedEventArgs e)
     {
-        if (FilesList.SelectedItem is not DownloadRow row) return;
-        if (row.State is DownloadState.Running or DownloadState.Probing) _manager.Pause(row);
-        _manager.SetQueue(new[] { row }, QueueNames.MainQueueKey);
-        StatusLine.Text = Strings.IsReady
-            ? Strings.Format("scheduler-removed-from-queue", row.FileNameText)
-            : "Removed from queue: " + row.FileNameText;
+        if (Selected is not { } item) return;
+        var queueRows = GetQueueRows(item);
+        var selected = SelectedRowsInOrder(queueRows);
+        if (selected.Count == 0) return;
+
+        if (selected.Count > 5)
+        {
+            var confirm = new ConfirmPromptDialog(
+                title: Strings.GetOr("scheduler", "Scheduler"),
+                question: Strings.IsReady
+                    ? Strings.Format("remove-from-queue-confirm-format", selected.Count)
+                    : $"Remove {selected.Count} files from this queue? They will move to the Main Queue.",
+                confirmText: Strings.GetOr("remove-from-queue", "Remove from queue"),
+                cancelText: Strings.GetOr("cancel", "Cancel"))
+            {
+                Owner = this
+            };
+            if (confirm.ShowDialog() != true) return;
+        }
+
+        foreach (var row in selected)
+        {
+            if (row.State is DownloadState.Running or DownloadState.Probing) _manager.Pause(row);
+        }
+        _manager.SetQueue(selected, QueueNames.MainQueueKey);
+
+        StatusLine.Text = selected.Count == 1
+            ? (Strings.IsReady
+                ? Strings.Format("scheduler-removed-from-queue", selected[0].FileNameText)
+                : "Removed from queue: " + selected[0].FileNameText)
+            : (Strings.IsReady
+                ? Strings.Format("scheduler-removed-from-queue", selected.Count.ToString(CultureInfo.InvariantCulture))
+                : $"Removed {selected.Count} files from queue");
         RefreshFiles();
         RefreshQueueItems();
+    }
+
+    private void OnClearCompleted(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } item) return;
+        var completedRows = GetQueueRows(item)
+            .Where(r => r.State == DownloadState.Completed)
+            .ToList();
+        if (completedRows.Count == 0) return;
+
+        if (completedRows.Count > 5)
+        {
+            var confirm = new ConfirmPromptDialog(
+                title: Strings.GetOr("scheduler", "Scheduler"),
+                question: Strings.IsReady
+                    ? Strings.Format("clear-completed-confirm-format", completedRows.Count)
+                    : $"Remove {completedRows.Count} completed files from this queue?",
+                confirmText: Strings.GetOr("clear-completed", "Clear completed"),
+                cancelText: Strings.GetOr("cancel", "Cancel"),
+                isDestructive: true)
+            {
+                Owner = this
+            };
+            if (confirm.ShowDialog() != true) return;
+        }
+
+        foreach (var row in completedRows)
+        {
+            _manager.RemoveAt(row, allowEmptyStore: true);
+        }
+        RefreshFiles();
+        RefreshQueueItems();
+    }
+
+    private void OnOpenMainList(object sender, RoutedEventArgs e) => RequestClose();
+
+    private void OnFilesPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragCandidateVm = null;
+        if (FindGripSource(e.OriginalSource as DependencyObject) is { } grip)
+        {
+            var vm = grip.Tag as FileRowVm ?? grip.DataContext as FileRowVm;
+            if (vm is not null)
+            {
+                _dragCandidateVm = vm;
+                _dragStartPoint = e.GetPosition(FilesList);
+            }
+        }
+    }
+
+    private void OnFilesPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragCandidateVm is not { } vm || e.LeftButton != MouseButtonState.Pressed) return;
+        var pos = e.GetPosition(FilesList);
+        if (Math.Abs(pos.X - _dragStartPoint.X) < 4 && Math.Abs(pos.Y - _dragStartPoint.Y) < 4) return;
+
+        _dragCandidateVm = null;
+        DragDrop.DoDragDrop(FilesList, new DataObject(typeof(FileRowVm), vm), DragDropEffects.Move);
+    }
+
+    private void OnFilesPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        => _dragCandidateVm = null;
+
+    private void OnFilesDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(typeof(FileRowVm)) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnFilesDrop(object sender, DragEventArgs e)
+    {
+        if (Selected is not { } item) return;
+        if (!e.Data.GetDataPresent(typeof(FileRowVm))) return;
+        if (e.Data.GetData(typeof(FileRowVm)) is not FileRowVm draggedVm) return;
+
+        var targetItem = FindAncestor<ListViewItem>(e.OriginalSource as DependencyObject);
+        if (targetItem?.DataContext is not FileRowVm targetVm || ReferenceEquals(draggedVm, targetVm)) return;
+
+        var queueRows = GetQueueRows(item);
+        var draggedIndex = queueRows.IndexOf(draggedVm.Row);
+        var targetIndex = queueRows.IndexOf(targetVm.Row);
+        if (draggedIndex < 0 || targetIndex < 0) return;
+
+        var reordered = new List<DownloadRow>(queueRows);
+        reordered.RemoveAt(draggedIndex);
+        reordered.Insert(targetIndex, draggedVm.Row);
+
+        ApplyFileReorder(queueRows, reordered, new HashSet<DownloadRow> { draggedVm.Row });
+        e.Handled = true;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
+    {
+        while (current is not null)
+        {
+            if (current is T match) return match;
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private static TextBlock? FindGripSource(DependencyObject? current)
+    {
+        while (current is not null)
+        {
+            if (current is TextBlock tb && tb.Uid == "grip") return tb;
+            if (current is ListViewItem) break;
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return null;
     }
 
     private UnsavedChoice PromptUnsaved()

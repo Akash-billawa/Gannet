@@ -1730,5 +1730,16 @@
   "validation-queue-name-duplicate": "Ya existe una cola con ese nombre.",
   "unsaved-changes-question": "¿Guardar los cambios en \"{0}\"?",
   "delete-builtin-queue-tooltip": "Las colas integradas no se pueden eliminar.",
-  "countdown-note": "Muestra una cuenta atrás de 2 minutos antes de ejecutarse para poder cancelar."
+  "countdown-note": "Muestra una cuenta atrás de 2 minutos antes de ejecutarse para poder cancelar.",
+  "search-files-placeholder": "Buscar archivos",
+  "filter-waiting": "En espera",
+  "filter-chip-format": "{0} ({1})",
+  "show-completed": "Mostrar completados",
+  "move-to-top": "Mover al principio",
+  "move-to-bottom": "Mover al final",
+  "remove-from-queue-confirm-format": "¿Quitar {0} archivos de esta cola? Se moverán a la Cola principal.",
+  "clear-completed-confirm-format": "¿Eliminar {0} archivos completados de esta cola?",
+  "nothing-waiting": "No hay nada en espera. Haz clic derecho en una descarga y elige Añadir a la cola.",
+  "open-main-list": "Abrir lista principal",
+  "no-files-match-filter": "Ningún archivo coincide con este filtro."
 }

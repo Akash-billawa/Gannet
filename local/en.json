@@ -1730,5 +1730,16 @@
   "validation-queue-name-duplicate": "A queue with that name already exists.",
   "unsaved-changes-question": "Save changes to \"{0}\"?",
   "delete-builtin-queue-tooltip": "Built-in queues can't be deleted.",
-  "countdown-note": "Shows a 2-minute countdown before running so you can cancel."
+  "countdown-note": "Shows a 2-minute countdown before running so you can cancel.",
+  "search-files-placeholder": "Search files",
+  "filter-waiting": "Waiting",
+  "filter-chip-format": "{0} ({1})",
+  "show-completed": "Show completed",
+  "move-to-top": "Move to top",
+  "move-to-bottom": "Move to bottom",
+  "remove-from-queue-confirm-format": "Remove {0} files from this queue? They will move to the Main Queue.",
+  "clear-completed-confirm-format": "Remove {0} completed files from this queue?",
+  "nothing-waiting": "Nothing waiting. Right-click a download and choose Add to queue.",
+  "open-main-list": "Open main list",
+  "no-files-match-filter": "No files match this filter."
 }
