@@ -1,7 +1,11 @@
+using System.Globalization;
+using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Gannet.Core.Engine;
@@ -9,18 +13,17 @@ using Gannet.Core.Models;
 
 namespace Gannet.Shell;
 
-// Live per-task progress window: overall bar, per-segment chart, connection
-// states and transfer statistics. It reads the row/engine through delegates so
-// the manager remains the only owner of transfer state.
+// Live per-task progress window: compact status card, expandable details/speed/after
+// drawer, inline cancel confirmation, and same-window terminal state morphing.
 public partial class DownloadProgressDialog : Window
 {
-    internal sealed record StateChip(string Text, Brush Background, Brush Foreground);
-
-    private static readonly Brush RemainingBrush = Frozen(32, 255, 255, 255);
     private static readonly Brush RunningGradient = CreateFluentGradient(Color.FromRgb(56, 189, 248), Color.FromRgb(37, 99, 235));
     private static readonly Brush PausedGradient = CreateFluentGradient(Color.FromRgb(251, 191, 36), Color.FromRgb(217, 119, 6));
     private static readonly Brush ErrorGradient = CreateFluentGradient(Color.FromRgb(248, 113, 113), Color.FromRgb(220, 38, 38));
     private static readonly Brush CompleteGradient = CreateFluentGradient(Color.FromRgb(52, 211, 153), Color.FromRgb(16, 185, 129));
+    private static readonly Brush FallbackMutedBrush = FrozenBrush(Color.FromRgb(138, 147, 160));
+    private static readonly Brush FallbackAccentBrush = FrozenBrush(Color.FromRgb(242, 244, 247));
+    private static readonly Brush FallbackHairlineBrush = FrozenBrush(Color.FromArgb(46, 255, 255, 255));
 
     private static LinearGradientBrush CreateFluentGradient(Color start, Color end)
     {
@@ -28,12 +31,13 @@ public partial class DownloadProgressDialog : Window
         brush.Freeze();
         return brush;
     }
-    private static readonly Brush RunningBg = Frozen(70, 31, 111, 235);
-    private static readonly Brush RunningFg = Frozen(255, 88, 166, 255);
-    private static readonly Brush PendingBg = Frozen(60, 110, 118, 129);
-    private static readonly Brush PendingFg = Frozen(255, 139, 148, 158);
-    private static readonly Brush DoneBg = Frozen(80, 35, 134, 54);
-    private static readonly Brush DoneFg = Frozen(255, 63, 185, 80);
+
+    private static SolidColorBrush FrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
 
     private readonly DownloadRow _row;
     private readonly Func<IReadOnlyList<ConnectionSnapshot>> _snapshots;
@@ -43,26 +47,49 @@ public partial class DownloadProgressDialog : Window
     private readonly Action<DownloadRow> _cancelDeletePartial;
     private readonly Action<DownloadRow> _torrentRemoveKeep;
     private readonly Action<DownloadRow> _torrentRemoveDelete;
-    private readonly Gannet.Shell.AppSettings? _settings;
+    private readonly AppSettings? _settings;
     private readonly Action? _persist;
+    private readonly Action<DownloadRow, int?>? _setSpeedLimit;
+    private readonly Func<DownloadRow, bool>? _supportsLiveSpeedLimit;
+    private readonly Action<DownloadRow>? _retry;
+    private readonly Action<DownloadRow>? _refreshLink;
+    private readonly Action<DownloadRow>? _openFile;
+    private readonly Action<DownloadRow>? _openFolder;
+    private readonly int _cascadeIndex;
     private readonly DispatcherTimer _timer;
-    private bool _terminal;
-    private bool _collapsed;
-    private string _activeTab = "info";
-    // Aggregate fill for stream rows (no per-segment snapshots); animated so
-    // the unified bar glides between ticks instead of snapping. The commanded
-    // width is tracked separately because the local Width property does not
-    // reflect a held animation's current value.
-    private Rectangle? _aggregateFill;
-    private double _aggregateCanvasWidth;
-    private double _aggregateFillWidth;
+    private readonly List<double> _speedSamples = new();
 
-    public DownloadProgressDialog(DownloadRow row,
+    private bool _terminal;
+    private bool _keepForTerminal;
+    private bool _terminalShown;
+    private bool _detailsExpanded;
+    private bool _loadingControls;
+    private bool _hasSavedPlacement;
+    private DateTime _lastSampleAtUtc;
+    private long _lastSampleDownloaded;
+    private double _smoothedSpeed;
+    private double _peakSpeed;
+    private int _sampleCount;
+    private string _lastProgressAutomationName = string.Empty;
+
+    public DownloadProgressDialog(
+        DownloadRow row,
         Func<IReadOnlyList<ConnectionSnapshot>> snapshots,
-        Action<DownloadRow> pause, Action<DownloadRow> resume,
-        Action<DownloadRow> cancelWithUndo, Action<DownloadRow> cancelDeletePartial,
-        Action<DownloadRow> torrentRemoveKeep, Action<DownloadRow> torrentRemoveDelete,
-        Gannet.Shell.AppSettings? settings = null, Action? persist = null)
+        Action<DownloadRow> pause,
+        Action<DownloadRow> resume,
+        Action<DownloadRow> cancelWithUndo,
+        Action<DownloadRow> cancelDeletePartial,
+        Action<DownloadRow> torrentRemoveKeep,
+        Action<DownloadRow> torrentRemoveDelete,
+        AppSettings? settings = null,
+        Action? persist = null,
+        Action<DownloadRow, int?>? setSpeedLimit = null,
+        Func<DownloadRow, bool>? supportsLiveSpeedLimit = null,
+        Action<DownloadRow>? retry = null,
+        Action<DownloadRow>? refreshLink = null,
+        Action<DownloadRow>? openFile = null,
+        Action<DownloadRow>? openFolder = null,
+        int cascadeIndex = 0)
     {
         InitializeComponent();
         _row = row;
@@ -75,29 +102,106 @@ public partial class DownloadProgressDialog : Window
         _torrentRemoveDelete = torrentRemoveDelete;
         _settings = settings;
         _persist = persist;
-        ThreadCountBox.ItemsSource = new[] { 1, 2, 4, 8, 16, 24, 32 };
-        ThreadCountBox.SelectedItem = row.Connections;
-        ThreadUseGlobalSwitch.IsChecked = row.ConnectionsUseGlobal;
-        SpeedLimitUnlimitedSwitch.IsChecked = row.SpeedLimitKbPerSec is null;
-        SpeedLimitBox.Text = (row.SpeedLimitKbPerSec ?? 512).ToString();
-        SyncSpeedLimitPanel();
-        ShutdownOnCompleteSwitch.IsChecked = row.ShutdownOnComplete;
-        ShutdownAllSwitch.IsChecked = settings?.ShutdownWhenAllComplete ?? false;
-        ShutdownOnCompleteHint.Text = row.ShutdownOnComplete ? "Enabled" : "Disabled";
-        ShutdownAllHint.Text = (settings?.ShutdownWhenAllComplete ?? false) ? "Enabled" : "Disabled";
-        var effectiveCompletion = row.ShowCompletionDialog ?? _settings?.ShowDownloadCompleteDialog ?? true;
-        CompletionDialogSwitch.IsChecked = effectiveCompletion;
-        CompletionDialogHint.Text = effectiveCompletion ? "Enabled" : "Disabled";
-        Title = $"Download Progress - {row.FileNameText}";
+        _setSpeedLimit = setSpeedLimit;
+        _supportsLiveSpeedLimit = supportsLiveSpeedLimit;
+        _retry = retry;
+        _refreshLink = refreshLink;
+        _openFile = openFile;
+        _openFolder = openFolder;
+        _cascadeIndex = Math.Max(0, cascadeIndex);
+
+        InitializeHeader();
+        InitializeDrawerControls();
+        ApplyInitialPlacement(onLoaded: false);
+
+        Title = $"{Strings.GetOr("state-downloading", "Downloading")} · {row.FileNameText}";
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => Refresh();
-        Loaded += (_, _) => { Refresh(); _timer.Start(); };
-        Closed += (_, _) => _timer.Stop();
+        Loaded += (_, _) =>
+        {
+            ApplyInitialPlacement(onLoaded: true);
+            Refresh();
+            _timer.Start();
+        };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            SavePlacement();
+        };
     }
 
-    internal int SegmentBarCount => SegmentCanvas.Children.Count;
-    internal int ConnectionChipCount => ConnectionStates.Items.Count;
     internal string ShownPercent => PercentText.Text;
+
+    internal static string SegmentChipLabel(ConnectionSnapshot s) => s.Status switch
+    {
+        SegmentStatus.Running => s.Downloaded == 0 ? "connecting" : "downloading",
+        SegmentStatus.Pending => "pending",
+        _ => "done"
+    };
+
+    internal static bool IsExpiredLink(DownloadRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var msg = row.ErrorMessage;
+        if (string.IsNullOrWhiteSpace(msg)) return false;
+        return msg.Contains("expired", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("403", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("410", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("link", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string MiddleEllipsis(string? text, int maxChars)
+    {
+        if (string.IsNullOrEmpty(text) || maxChars <= 0) return string.Empty;
+        if (text.Length <= maxChars) return text;
+        if (maxChars < 4) return text[..maxChars];
+        var available = maxChars - 1;
+        var headLen = (available + 1) / 2;
+        var tailLen = available - headLen;
+        return string.Concat(text.AsSpan(0, headLen), "\u2026", text.AsSpan(text.Length - tailLen));
+    }
+
+    internal static string FormatDuration(TimeSpan span)
+    {
+        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+        if (span.TotalSeconds < 60)
+        {
+            var secs = Math.Max(1, (int)Math.Round(span.TotalSeconds, MidpointRounding.AwayFromZero));
+            return FormatLoc("duration-seconds", "{0} s", secs);
+        }
+        if (span.TotalMinutes < 60)
+        {
+            var mins = Math.Max(1, (int)Math.Round(span.TotalMinutes, MidpointRounding.AwayFromZero));
+            return FormatLoc("duration-minutes", "{0} min", mins);
+        }
+        if (span.TotalHours < 48)
+        {
+            var hours = Math.Max(1, (int)Math.Round(span.TotalHours, MidpointRounding.AwayFromZero));
+            return FormatLoc("duration-hours", "{0} h", hours);
+        }
+        var days = Math.Max(1, (int)Math.Round(span.TotalDays, MidpointRounding.AwayFromZero));
+        return FormatLoc("duration-days", "{0} d", days);
+    }
+
+    internal static (double Left, double Top) ClampPositionToArea(
+        double left, double top, double width, double height, Rect area)
+    {
+        if (double.IsNaN(left) || double.IsNaN(top)) return (area.Left, area.Top);
+        var clampedLeft = width > area.Width
+            ? area.Left + (area.Width - width) / 2.0
+            : Math.Clamp(left, area.Left, area.Left + area.Width - width);
+        var clampedTop = height > area.Height
+            ? area.Top + (area.Height - height) / 2.0
+            : Math.Clamp(top, area.Top, area.Top + area.Height - height);
+        return (clampedLeft, clampedTop);
+    }
+
+    internal void KeepForTerminal()
+    {
+        if (_terminal) return;
+        _keepForTerminal = true;
+        Refresh();
+    }
 
     internal void CloseForTerminal()
     {
@@ -107,51 +211,239 @@ public partial class DownloadProgressDialog : Window
         Close();
     }
 
-    internal void Refresh()
+    private void InitializeHeader()
     {
         try
         {
-            FileText.Text = _row.FileNameText;
-            Title = string.IsNullOrEmpty(_row.PercentText) || _row.PercentText == "--"
-                ? $"Download Progress - {_row.FileNameText}"
-                : $"{_row.PercentText} {_row.FileNameText}";
-            StatusText.Text = _row.StatusText;
-            var phase = _row.PhaseText;
-            PhaseValue.Text = phase;
-            PhaseValue.Visibility = string.IsNullOrEmpty(phase) ? Visibility.Collapsed : Visibility.Visible;
-            PercentText.Text = _row.PercentText;
-            PathValue.Text = _row.TargetPath;
-            SizeValue.Text = _row.SizeText;
-            SpeedValue.Text = _row.SpeedText;
-            AverageValue.Text = _row.AverageSpeedText;
-            TimeLeftValue.Text = _row.TimeLeftText;
-            TransferredValue.Text = Human(_row.Downloaded);
-            ElapsedValue.Text = _row.ElapsedText;
-            ResumeValue.Text = _row.ResumeText;
+            HeaderIcon.Data = Geometry.Parse(_row.CategoryIconGeometry);
+        }
+        catch { }
 
-            var parts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(_row.SpeedText) && _row.SpeedText != "--") parts.Add(_row.SpeedText);
-            if (!string.IsNullOrWhiteSpace(_row.SizeText) && _row.SizeText != "--")
+        Brush? iconBrush = null;
+        if (!string.IsNullOrWhiteSpace(_row.CategoryColorBrush))
+        {
+            iconBrush = TryFindResource(_row.CategoryColorBrush) as Brush;
+            if (iconBrush is null)
             {
-                var transferred = Human(_row.Downloaded);
-                parts.Add($"{transferred} / {_row.SizeText}");
+                try
+                {
+                    var color = (Color)ColorConverter.ConvertFromString(_row.CategoryColorBrush);
+                    iconBrush = FrozenBrush(color);
+                }
+                catch { }
             }
-            else if (_row.Downloaded > 0)
-            {
-                parts.Add(Human(_row.Downloaded));
-            }
-            if (!string.IsNullOrWhiteSpace(_row.TimeLeftText) && _row.TimeLeftText != "--") parts.Add($"{_row.TimeLeftText} left");
-            CompactTelemetryText.Text = string.Join("  •  ", parts);
-            CompactTelemetryText.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        HeaderIcon.Stroke = iconBrush ?? (TryFindResource("TextSecondaryBrush") as Brush) ?? FallbackMutedBrush;
 
-            var running = _row.State == DownloadState.Running;
-            var paused = _row.State == DownloadState.Paused;
-            var queued = _row.State == DownloadState.Queued;
-            var seeding = _row.State == DownloadState.Seeding;
-            var stalled = _row.State == DownloadState.Stalled;
-            PauseButton.Content = paused ? "Resume" : "Pause";
-            PauseButton.IsEnabled = running || paused;
-            CancelDownloadButton.IsEnabled = running || paused || queued || seeding || stalled;
+        HeaderFileText.Text = _row.FileNameText;
+        HeaderFileText.ToolTip = _row.FileNameText;
+
+        var host = string.Empty;
+        if (Uri.TryCreate(_row.Url, UriKind.Absolute, out var uri))
+        {
+            host = uri.Host;
+        }
+        HeaderDomainText.Text = host;
+        HeaderDomainText.Visibility = string.IsNullOrEmpty(host) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void InitializeDrawerControls()
+    {
+        _loadingControls = true;
+        try
+        {
+            _detailsExpanded = _settings?.ProgressDetailsExpanded ?? false;
+            ApplyDetailsExpandedState();
+
+            PathValueText.Text = MiddleEllipsis(_row.TargetPath, 44);
+            PathValueText.ToolTip = _row.TargetPath;
+            SourceLinkText.Text = MiddleEllipsis(_row.Url, 44);
+            SourceLinkText.ToolTip = _row.Url;
+
+            var supportsLive = _supportsLiveSpeedLimit?.Invoke(_row) ?? false;
+            SpeedLimitRow.IsEnabled = supportsLive;
+            SpeedLimitRow.ToolTip = supportsLive
+                ? null
+                : Strings.GetOr("speed-limit-live-only",
+                    "The speed limit can only be changed during the download for direct downloads. For streams and torrents it applies on the next run.");
+            SpeedLimitHintText.Text = supportsLive
+                ? Strings.GetOr("speed-limit-hint-live", "Applies immediately")
+                : Strings.GetOr("speed-limit-hint-next-run", "Applies on the next run");
+
+            var unlimited = _row.SpeedLimitKbPerSec is null;
+            SpeedLimitSwitch.IsChecked = unlimited;
+            SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec ?? 512).ToString(CultureInfo.InvariantCulture);
+            SpeedLimitBox.IsEnabled = supportsLive && !unlimited;
+
+            var afterTag = _row.CloseProgressOnComplete
+                ? "close-window"
+                : (!string.IsNullOrWhiteSpace(_row.CompletionActionOverride)
+                    ? _row.CompletionActionOverride
+                    : (_settings?.CompletedFileAction ?? "none"));
+            SelectComboByTag(AfterDownloadBox, afterTag, "none");
+
+            var whenAllTag = AppSettings.EffectiveWhenAllFinish(_settings);
+            SelectComboByTag(WhenAllFinishBox, whenAllTag, "none");
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+    }
+
+    private void ApplyInitialPlacement(bool onLoaded)
+    {
+        if (!onLoaded)
+        {
+            if (_settings?.ProgressWindowPlacements is { } placements
+                && placements.TryGetValue("progress", out var saved)
+                && !double.IsNaN(saved.Left) && !double.IsNaN(saved.Top))
+            {
+                _hasSavedPlacement = true;
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = saved.Left + _cascadeIndex * 24;
+                Top = saved.Top + _cascadeIndex * 24;
+                ClampToVisibleWorkArea(this);
+            }
+            return;
+        }
+
+        if (_hasSavedPlacement)
+        {
+            ClampToVisibleWorkArea(this);
+            return;
+        }
+
+        if (_cascadeIndex > 0)
+        {
+            Left += _cascadeIndex * 16;
+            Top += _cascadeIndex * 16;
+            ClampToVisibleWorkArea(this);
+        }
+    }
+
+    private static void ClampToVisibleWorkArea(Window window)
+    {
+        var virtualArea = new Rect(
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight);
+        var area = virtualArea.Width > 0 && virtualArea.Height > 0
+            ? virtualArea
+            : SystemParameters.WorkArea;
+        var w = double.IsNaN(window.Width) || window.Width <= 0 ? window.ActualWidth : window.Width;
+        var h = double.IsNaN(window.Height) || window.Height <= 0 ? window.ActualHeight : window.Height;
+        if (w <= 0) w = 460;
+        if (h <= 0) h = 220;
+        var (left, top) = ClampPositionToArea(window.Left, window.Top, w, h, area);
+        window.Left = left;
+        window.Top = top;
+    }
+
+    private void SavePlacement()
+    {
+        if (_settings is null || WindowState == WindowState.Minimized) return;
+        if (double.IsNaN(Left) || double.IsNaN(Top)) return;
+        try
+        {
+            _settings.ProgressWindowPlacements ??= new Dictionary<string, ProgressWindowPlacement>(StringComparer.Ordinal);
+            var w = double.IsNaN(ActualWidth) || ActualWidth <= 0 ? Width : ActualWidth;
+            var h = double.IsNaN(ActualHeight) || ActualHeight <= 0 ? Height : ActualHeight;
+            _settings.ProgressWindowPlacements["progress"] = new ProgressWindowPlacement(Left, Top, w, h);
+            _settings.Save();
+        }
+        catch { }
+    }
+
+    internal void Refresh()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+
+        try
+        {
+            var state = ProgressDisplayStateMapper.Map(_row);
+            if (state == ProgressDisplayState.Completed && _row.CloseProgressOnComplete)
+            {
+                CloseForTerminal();
+                return;
+            }
+
+            if (state is ProgressDisplayState.Completed or ProgressDisplayState.Failed or ProgressDisplayState.Cancelled)
+            {
+                if (_keepForTerminal && !_terminalShown)
+                {
+                    ShowTerminal(state);
+                }
+                return;
+            }
+
+            if (_terminalShown)
+            {
+                _terminalShown = false;
+                _keepForTerminal = false;
+                TerminalPanel.Visibility = Visibility.Collapsed;
+                LivePanel.Visibility = Visibility.Visible;
+                ApplyDetailsExpandedState();
+            }
+
+            UpdateSpeedSample(state);
+
+            HeaderFileText.Text = _row.FileNameText;
+            HeaderFileText.ToolTip = _row.FileNameText;
+            var percentText = ProgressFormat.PercentText(_row);
+            PercentText.Text = percentText;
+            PercentText.Visibility = string.IsNullOrEmpty(percentText) ? Visibility.Collapsed : Visibility.Visible;
+
+            var unknown = ProgressFormat.IsUnknownSize(_row);
+            ProgressBarControl.IsIndeterminate = state is ProgressDisplayState.Connecting or ProgressDisplayState.Finalizing || unknown;
+            ProgressBarControl.Value = ProgressFormat.BarPercent(_row);
+            ProgressBarControl.Foreground = BrushForState(state);
+
+            var stableSpeed = _sampleCount >= 3;
+            var sizePart = unknown
+                ? FormatLoc("progress-downloaded-format", "{0} downloaded", ProgressFormat.FormatBytes(_row.Downloaded))
+                : (ProgressFormat.SizePairText(_row) ?? string.Empty);
+            var speedPart = stableSpeed
+                ? ProgressFormat.FormatSpeed((long)Math.Round(_smoothedSpeed))
+                : Strings.GetOr("progress-calculating", "Calculating…");
+            var etaPart = GetEtaPart(state, unknown, stableSpeed);
+
+            TelemetryText.Text = ComposeTelemetry(state, sizePart, speedPart, etaPart);
+
+            if (_row.IsTorrentRow)
+            {
+                TorrentLineText.Visibility = Visibility.Visible;
+                var ratio = _row.TorrentRatioText == "--" ? "0.00" : _row.TorrentRatioText;
+                TorrentLineText.Text = FormatLoc("progress-torrent-line-format",
+                    "Peers {0} · Seeds {1} · Up {2} · Ratio {3}",
+                    _row.TorrentConnections,
+                    _row.TorrentSeeders,
+                    ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes),
+                    ratio);
+            }
+            else
+            {
+                TorrentLineText.Visibility = Visibility.Collapsed;
+            }
+
+            var isPaused = state == ProgressDisplayState.Paused;
+            PauseButton.Content = isPaused
+                ? Strings.GetOr("resume-download", "Resume download")
+                : Strings.GetOr("pause-download", "Pause download");
+            PauseButton.IsEnabled = state is ProgressDisplayState.Downloading
+                or ProgressDisplayState.Paused
+                or ProgressDisplayState.Reconnecting
+                or ProgressDisplayState.Finalizing
+                or ProgressDisplayState.Seeding;
+            CancelDownloadButton.IsEnabled = state is ProgressDisplayState.Connecting
+                or ProgressDisplayState.Downloading
+                or ProgressDisplayState.Paused
+                or ProgressDisplayState.Reconnecting
+                or ProgressDisplayState.Finalizing
+                or ProgressDisplayState.Queued
+                or ProgressDisplayState.Seeding
+                or ProgressDisplayState.Stalled;
 
             if (CancelConfirmPanel.Visibility == Visibility.Visible
                 && _row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error or DownloadState.Seeding)
@@ -159,271 +451,470 @@ public partial class DownloadProgressDialog : Window
                 HideCancelConfirm();
             }
 
-            var snapshots = _snapshots();
-            DrawSegments(snapshots);
-            UpdateChips(snapshots);
+            Title = string.IsNullOrEmpty(percentText)
+                ? $"{Strings.GetOr("state-downloading", "Downloading")} · {_row.FileNameText}"
+                : $"{percentText} · {_row.FileNameText}";
+
+            UpdateProgressAutomationName(unknown, percentText, etaPart);
+
+            if (DetailsDrawer.Visibility == Visibility.Visible)
+            {
+                RefreshDetailsDrawer(unknown, speedPart, etaPart);
+            }
         }
         catch
         {
-            // The owning row can disappear while the window is closing; the
-            // timer stops on terminal close, so a single failed tick is benign.
+            // Row state can transition while closing; a single missed tick is benign.
         }
     }
 
-    private Brush ResolveProgressBrush() => _row.State switch
+    private void UpdateSpeedSample(ProgressDisplayState state)
     {
-        DownloadState.Paused => PausedGradient,
-        DownloadState.Error => ErrorGradient,
-        DownloadState.Completed or DownloadState.Seeding => CompleteGradient,
-        _ => RunningGradient
+        var nowUtc = DateTime.UtcNow;
+        if (_lastSampleAtUtc == default)
+        {
+            _lastSampleAtUtc = nowUtc;
+            _lastSampleDownloaded = _row.Downloaded;
+            return;
+        }
+
+        var dt = (nowUtc - _lastSampleAtUtc).TotalSeconds;
+        if (dt < 1.0) return;
+
+        var currentDownloaded = _row.Downloaded;
+        var delta = Math.Max(0L, currentDownloaded - _lastSampleDownloaded);
+        var instSpeed = state == ProgressDisplayState.Paused ? 0.0 : delta / dt;
+
+        _lastSampleAtUtc = nowUtc;
+        _lastSampleDownloaded = currentDownloaded;
+
+        if (_sampleCount == 0)
+        {
+            _smoothedSpeed = instSpeed;
+        }
+        else
+        {
+            const double alpha = 0.35;
+            _smoothedSpeed = alpha * instSpeed + (1.0 - alpha) * _smoothedSpeed;
+        }
+
+        _sampleCount++;
+        _speedSamples.Add(_smoothedSpeed);
+        if (_speedSamples.Count > 60) _speedSamples.RemoveAt(0);
+        if (_smoothedSpeed > _peakSpeed) _peakSpeed = _smoothedSpeed;
+    }
+
+    private string GetEtaPart(ProgressDisplayState state, bool unknown, bool stableSpeed)
+    {
+        if (unknown || state == ProgressDisplayState.Finalizing) return string.Empty;
+        if (stableSpeed && _smoothedSpeed > 1.0 && _row.TotalSize > _row.Downloaded)
+        {
+            var remainingSeconds = (_row.TotalSize - _row.Downloaded) / _smoothedSpeed;
+            var duration = FormatDuration(TimeSpan.FromSeconds(remainingSeconds));
+            return $"{duration} {Strings.GetOr("progress-time-left-suffix", "left")}";
+        }
+        return Strings.GetOr("progress-calculating", "Calculating…");
+    }
+
+    private string ComposeTelemetry(ProgressDisplayState state, string sizePart, string speedPart, string etaPart)
+    {
+        static string JoinNonEmpty(params string[] parts)
+            => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+        return state switch
+        {
+            ProgressDisplayState.Downloading => JoinNonEmpty(sizePart, speedPart, etaPart),
+            ProgressDisplayState.Connecting => JoinNonEmpty(Strings.GetOr("progress-connecting", "Connecting…"), sizePart),
+            ProgressDisplayState.Reconnecting => JoinNonEmpty(
+                string.IsNullOrWhiteSpace(_row.PhaseText) ? Strings.GetOr("state-retrying", "Reconnecting…") : _row.PhaseText,
+                sizePart),
+            ProgressDisplayState.Finalizing => JoinNonEmpty(Strings.GetOr("progress-verifying", "Verifying…"), sizePart),
+            ProgressDisplayState.Paused => JoinNonEmpty(Strings.GetOr("state-paused", "Paused"), sizePart),
+            ProgressDisplayState.Queued => JoinNonEmpty(Strings.GetOr("state-queued", "Queued"), sizePart),
+            ProgressDisplayState.Stalled => JoinNonEmpty(Strings.GetOr("state-stalled", "Stalled"), sizePart),
+            ProgressDisplayState.Seeding => JoinNonEmpty(
+                Strings.GetOr("state-seeding", "Seeding"),
+                sizePart,
+                ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes)),
+            _ => sizePart
+        };
+    }
+
+    private Brush BrushForState(ProgressDisplayState state) => state switch
+    {
+        ProgressDisplayState.Connecting or ProgressDisplayState.Downloading => RunningGradient,
+        ProgressDisplayState.Paused or ProgressDisplayState.Reconnecting or ProgressDisplayState.Finalizing or ProgressDisplayState.Stalled => PausedGradient,
+        ProgressDisplayState.Completed or ProgressDisplayState.Seeding => CompleteGradient,
+        ProgressDisplayState.Failed => ErrorGradient,
+        _ => ResolveMutedBrush()
     };
 
-    private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots)
+    private Brush ResolveMutedBrush()
     {
-        var width = SegmentCanvas.ActualWidth;
-        if (double.IsNaN(width) || width < 2) width = 560;
-        const double top = 0;
-        var height = SegmentCanvas.ActualHeight;
-        if (double.IsNaN(height) || height < 2) height = 8;
-        var radius = height / 2d;
-        var total = Math.Max(_row.TotalSize, _row.Downloaded);
-        if (total <= 0) total = 1;
-
-        var barBrush = ResolveProgressBrush();
-
-        if (snapshots.Count == 0)
+        if (TryFindResource("MutedStateBrush") is SolidColorBrush b)
         {
-            // Stream rows (HLS/DASH/yt-dlp) have no per-segment snapshots, so
-            // the chart used to mirror the old thin bar exactly. It is now the
-            // single unified bar: one background, one animated aggregate fill.
-            if (_aggregateFill is null || Math.Abs(_aggregateCanvasWidth - width) > 0.5)
+            return b.IsFrozen ? b : FrozenBrush(b.Color);
+        }
+        return FallbackMutedBrush;
+    }
+
+    private void UpdateProgressAutomationName(bool unknown, string percentText, string etaPart)
+    {
+        var name = unknown
+            ? FormatLoc("progress-automation-unknown-format", "{0}, downloading, {1}",
+                _row.FileNameText, ProgressFormat.FormatBytes(_row.Downloaded))
+            : FormatLoc("progress-automation-format", "{0}, {1} percent, {2}",
+                _row.FileNameText, percentText.TrimEnd('%'), etaPart);
+
+        if (!string.Equals(_lastProgressAutomationName, name, StringComparison.Ordinal))
+        {
+            _lastProgressAutomationName = name;
+            AutomationProperties.SetName(ProgressBarControl, name);
+        }
+    }
+
+    private void RefreshDetailsDrawer(bool unknown, string speedPart, string etaPart)
+    {
+        if (DetailsPane.Visibility == Visibility.Visible)
+        {
+            PathValueText.Text = MiddleEllipsis(_row.TargetPath, 44);
+            PathValueText.ToolTip = _row.TargetPath;
+            SourceLinkText.Text = MiddleEllipsis(_row.Url, 44);
+            SourceLinkText.ToolTip = _row.Url;
+
+            SizeValueText.Text = unknown
+                ? Strings.GetOr("progress-unknown-size", "Unknown size")
+                : ProgressFormat.FormatBytes(_row.TotalSize);
+            DownloadedValueText.Text = ProgressFormat.FormatBytes(_row.Downloaded);
+            CurrentSpeedText.Text = speedPart;
+            AverageValueText.Text = AverageSpeedDisplay();
+            TimeLeftValueText.Text = string.IsNullOrEmpty(etaPart)
+                ? Strings.GetOr("progress-unknown-size", "Unknown size")
+                : etaPart;
+            ElapsedValueText.Text = _row.ElapsedText;
+
+            var snapshots = _snapshots();
+            var connCount = _row.IsTorrentRow
+                ? _row.TorrentConnections
+                : (snapshots.Count > 0 ? snapshots.Count : _row.Connections);
+            ConnectionsValueText.Text = connCount.ToString(CultureInfo.CurrentCulture);
+            StartedValueText.Text = _row.StartedUtc?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? string.Empty;
+            ResumableBadge.Visibility = _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
+
+            if (_row.IsTorrentRow)
             {
-                SegmentCanvas.Children.Clear();
-                AddBar(0, top, width, height, RemainingBrush, radius);
-                _aggregateFill = new Rectangle
-                {
-                    Height = height,
-                    Fill = barBrush,
-                    Width = 0,
-                    RadiusX = radius,
-                    RadiusY = radius
-                };
-                Canvas.SetLeft(_aggregateFill, 0);
-                Canvas.SetTop(_aggregateFill, top);
-                SegmentCanvas.Children.Add(_aggregateFill);
-                _aggregateCanvasWidth = width;
-                _aggregateFillWidth = 0;
+                TorrentRows.Visibility = Visibility.Visible;
+                TorrentPeersText.Text = _row.TorrentConnections.ToString(CultureInfo.CurrentCulture);
+                TorrentSeedsText.Text = _row.TorrentSeeders.ToString(CultureInfo.CurrentCulture);
+                TorrentUploadText.Text = ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes);
+                TorrentRatioValueText.Text = _row.TorrentRatioText == "--" ? "0.00" : _row.TorrentRatioText;
             }
             else
             {
-                _aggregateFill.Fill = barBrush;
-            }
-            AnimateAggregateFill(Math.Clamp(width * _row.Percent / 100d, 0, width));
-            return;
-        }
-
-        _aggregateFill = null;
-        SegmentCanvas.Children.Clear();
-
-        AddBar(0, top, width, height, RemainingBrush, radius);
-        const double gap = 2.0;
-        foreach (var segment in snapshots)
-        {
-            var length = Math.Max(segment.End - segment.Start + 1, 1);
-            var x = width * segment.Start / total;
-            var w = Math.Max(1, width * length / total);
-            var segW = Math.Max(1, w - gap);
-            var chunkRadius = Math.Min(radius, segW / 2d);
-            AddBar(x + gap / 2d, top, segW, height, RemainingBrush, chunkRadius);
-            var ratio = Math.Clamp(segment.Downloaded / (double)length, 0, 1);
-            if (ratio > 0)
-            {
-                var filledW = Math.Max(1, segW * ratio);
-                var fillRadius = Math.Min(radius, filledW / 2d);
-                AddBar(x + gap / 2d, top, filledW, height, barBrush, fillRadius);
+                TorrentRows.Visibility = Visibility.Collapsed;
             }
         }
-    }
 
-    private void AnimateAggregateFill(double target)
-    {
-        if (_aggregateFill is null) return;
-        if (Math.Abs(_aggregateFillWidth - target) < 0.5)
+        if (SpeedPane.Visibility == Visibility.Visible)
         {
-            _aggregateFill.BeginAnimation(WidthProperty, null);
-            _aggregateFill.Width = target;
-            _aggregateFillWidth = target;
-            return;
+            RefreshSpeedGraph(speedPart);
         }
-        var animation = new DoubleAnimation
-        {
-            From = _aggregateFillWidth,
-            To = target,
-            Duration = TimeSpan.FromMilliseconds(220),
-            FillBehavior = FillBehavior.HoldEnd
-        };
-        animation.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        _aggregateFill.BeginAnimation(WidthProperty, animation);
-        _aggregateFillWidth = target;
     }
 
-    internal static string SegmentChipLabel(ConnectionSnapshot s) => s.Status switch
+    private void RefreshSpeedGraph(string currentSpeedText)
     {
-        SegmentStatus.Running => s.Downloaded == 0 ? "connecting" : "downloading",
-        SegmentStatus.Pending => "pending",
-        _ => "done"
-    };
+        SpeedStatsText.Text = FormatLoc("progress-speed-stats-format",
+            "Current {0} · Average {1} · Peak {2}",
+            currentSpeedText,
+            AverageSpeedDisplay(),
+            ProgressFormat.FormatSpeed((long)Math.Round(_peakSpeed)));
 
-    private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots)
-    {
-        if (snapshots.Count == 0)
+        var w = SpeedGraphCanvas.ActualWidth;
+        var h = SpeedGraphCanvas.ActualHeight;
+        if (double.IsNaN(w) || double.IsNaN(h) || w <= 2 || h <= 2) return;
+
+        SpeedGraphCanvas.Children.Clear();
+        var hairline = (TryFindResource("HairlineBrush") as Brush) ?? FallbackHairlineBrush;
+        SpeedGraphCanvas.Children.Add(new Line
         {
-            ConnectionStates.ItemsSource = new[]
-            {
-                new StateChip("single stream", PendingBg, PendingFg)
-            };
-            return;
+            X1 = 0,
+            X2 = w,
+            Y1 = h - 1,
+            Y2 = h - 1,
+            Stroke = hairline,
+            StrokeThickness = 1
+        });
+
+        if (_speedSamples.Count < 2) return;
+        var peak = Math.Max(1.0, _speedSamples.Max());
+        var accent = (TryFindResource("AccentBrush") as Brush) ?? FallbackAccentBrush;
+        var polyline = new Polyline
+        {
+            Stroke = accent,
+            StrokeThickness = 1.5,
+            StrokeLineJoin = PenLineJoin.Round
+        };
+
+        var count = _speedSamples.Count;
+        var usableHeight = Math.Max(2.0, h - 4.0);
+        for (var i = 0; i < count; i++)
+        {
+            var x = i * w / Math.Max(1, count - 1);
+            var ratio = Math.Clamp(_speedSamples[i] / peak, 0.0, 1.0);
+            var y = usableHeight * (1.0 - ratio) + 1.0;
+            polyline.Points.Add(new Point(x, y));
         }
+        SpeedGraphCanvas.Children.Add(polyline);
+    }
 
-        ConnectionStates.ItemsSource = snapshots.Select(s =>
+    private void ShowTerminal(ProgressDisplayState state)
+    {
+        _terminalShown = true;
+        LivePanel.Visibility = Visibility.Collapsed;
+        DetailsDrawer.Visibility = Visibility.Collapsed;
+        TerminalPanel.Visibility = Visibility.Visible;
+
+        PercentText.Text = state == ProgressDisplayState.Completed ? "100%" : string.Empty;
+        PercentText.Visibility = state == ProgressDisplayState.Completed ? Visibility.Visible : Visibility.Collapsed;
+
+        CompleteOpenButton.Visibility = state == ProgressDisplayState.Completed ? Visibility.Visible : Visibility.Collapsed;
+        CompleteOpenFolderButton.Visibility = state == ProgressDisplayState.Completed ? Visibility.Visible : Visibility.Collapsed;
+        RetryButton.Visibility = state == ProgressDisplayState.Failed ? Visibility.Visible : Visibility.Collapsed;
+        RefreshLinkButton.Visibility = state == ProgressDisplayState.Failed && IsExpiredLink(_row) ? Visibility.Visible : Visibility.Collapsed;
+        RestartButton.Visibility = state == ProgressDisplayState.Cancelled ? Visibility.Visible : Visibility.Collapsed;
+        CloseButton.Visibility = Visibility.Visible;
+
+        if (state == ProgressDisplayState.Completed)
         {
-            var (bg, fg) = s.Status switch
-            {
-                SegmentStatus.Running => (RunningBg, RunningFg),
-                SegmentStatus.Pending => (PendingBg, PendingFg),
-                _ => (DoneBg, DoneFg)
-            };
-            var label = SegmentChipLabel(s);
-            return new StateChip($"C{s.Connection} seg{s.Segment} {label}", bg, fg);
-        }).ToList();
-    }
-
-    private void AddBar(double x, double y, double width, double height, Brush brush, double radius = 0)
-    {
-        if (width <= 0) return;
-        var rect = new Rectangle
+            TerminalTitleText.Text = Strings.GetOr("progress-completed-title", "Download complete");
+            var totalBytes = Math.Max(_row.TotalSize, _row.Downloaded);
+            var facts = new List<string>();
+            if (totalBytes > 0) facts.Add(ProgressFormat.FormatBytes(totalBytes));
+            var avg = _row.AverageSpeedText;
+            if (!string.IsNullOrWhiteSpace(avg) && avg != "--") facts.Add(avg);
+            if (!string.IsNullOrWhiteSpace(_row.ElapsedText)) facts.Add(_row.ElapsedText);
+            var pathLine = MiddleEllipsis(_row.TargetPath, 54);
+            TerminalMessageText.Text = facts.Count > 0 && !string.IsNullOrEmpty(pathLine)
+                ? $"{string.Join(" · ", facts)}\n{pathLine}"
+                : (facts.Count > 0 ? string.Join(" · ", facts) : pathLine);
+            TerminalMessageText.ToolTip = _row.TargetPath;
+            TerminalMessageText.Visibility = Visibility.Visible;
+            Title = _row.FileNameText;
+            CompleteOpenButton.Focus();
+        }
+        else if (state == ProgressDisplayState.Failed)
         {
-            Width = width,
-            Height = height,
-            Fill = brush,
-            RadiusX = radius,
-            RadiusY = radius
-        };
-        Canvas.SetLeft(rect, x);
-        Canvas.SetTop(rect, y);
-        SegmentCanvas.Children.Add(rect);
+            TerminalTitleText.Text = Strings.GetOr("progress-failed-title", "Download failed");
+            var reason = _row.ErrorMessage?.Trim();
+            TerminalMessageText.Text = string.IsNullOrEmpty(reason)
+                ? Strings.GetOr("download-failed", "Download failed")
+                : reason;
+            TerminalMessageText.Visibility = Visibility.Visible;
+            Title = $"{TerminalTitleText.Text} · {_row.FileNameText}";
+            RetryButton.Focus();
+        }
+        else
+        {
+            TerminalTitleText.Text = Strings.GetOr("state-cancelled", "Cancelled");
+            TerminalMessageText.Text = _row.Downloaded > 0
+                ? ProgressFormat.FormatBytes(_row.Downloaded)
+                : string.Empty;
+            TerminalMessageText.Visibility = string.IsNullOrEmpty(TerminalMessageText.Text)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            Title = $"{TerminalTitleText.Text} · {_row.FileNameText}";
+            RestartButton.Focus();
+        }
     }
 
-    private void OnSelectTab(object sender, RoutedEventArgs e)
+    private void ApplyDetailsExpandedState()
     {
-        var tab = sender == SpeedTabButton ? "speed" : sender == OnCompletionTabButton ? "oncompletion" : "info";
-        _activeTab = tab;
-        InfoTabButton.Tag = tab == "info" ? "active" : "";
-        SpeedTabButton.Tag = tab == "speed" ? "active" : "";
-        OnCompletionTabButton.Tag = tab == "oncompletion" ? "active" : "";
-        InfoPanel.Visibility = tab == "info" ? Visibility.Visible : Visibility.Collapsed;
-        SpeedPanel.Visibility = tab == "speed" ? Visibility.Visible : Visibility.Collapsed;
-        OnCompletionPanel.Visibility = tab == "oncompletion" ? Visibility.Visible : Visibility.Collapsed;
+        DetailsDrawer.Visibility = _detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        DetailsChevronRotate.Angle = _detailsExpanded ? 180 : 0;
     }
 
-    private void OnCollapse(object sender, RoutedEventArgs e)
+    private void OnToggleDetails(object sender, RoutedEventArgs e)
     {
-        _collapsed = !_collapsed;
-        DetailsDrawer.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
-        TabStrip.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
-        TabPages.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
-        CollapseChevron.Data = Geometry.Parse(_collapsed ? "M 2 1 L 10 8.5 L 18 1" : "M 2 8 L 10 1.5 L 18 8");
-        CollapseButton.ToolTip = _collapsed ? "Expand details (show statistics & settings)" : "Collapse details (compact view)";
-        CollapseButton.Tag = _collapsed ? "Up" : "Down";
+        _detailsExpanded = !_detailsExpanded;
+        ApplyDetailsExpandedState();
+        if (_settings is not null)
+        {
+            _settings.ProgressDetailsExpanded = _detailsExpanded;
+            _persist?.Invoke();
+        }
+        if (_detailsExpanded) Refresh();
     }
 
-    private void SyncSpeedLimitPanel()
+    private void OnDetailsTabChecked(object sender, RoutedEventArgs e)
     {
-        var unlimited = SpeedLimitUnlimitedSwitch.IsChecked == true;
-        SpeedLimitValuePanel.Visibility = unlimited ? Visibility.Collapsed : Visibility.Visible;
-        SpeedLimitHintText.Text = unlimited ? "Unlimited" : "Limited";
-        // Thread count: effective value follows global settings when the
-        // switch is on; the combo is then decorative only.
-        var useGlobal = ThreadUseGlobalSwitch.IsChecked == true;
-        ThreadCountBox.IsEnabled = !useGlobal;
-        ThreadCountBox.Opacity = useGlobal ? 0.55 : 1;
+        if (DetailsPane is null || SpeedPane is null || AfterPane is null) return;
+        DetailsPane.Visibility = DetailsTabRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SpeedPane.Visibility = SpeedTabRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        AfterPane.Visibility = AfterTabRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (IsLoaded) Refresh();
     }
 
-    private void OnThreadUseGlobalChanged(object sender, RoutedEventArgs e)
+    private void OnOpenFolderDetail(object sender, RoutedEventArgs e) => _openFolder?.Invoke(_row);
+
+    private void OnCopyPath(object sender, RoutedEventArgs e)
     {
-        _row.ConnectionsUseGlobal = ThreadUseGlobalSwitch.IsChecked == true;
-        SyncSpeedLimitPanel();
-        _persist?.Invoke();
+        try
+        {
+            if (!string.IsNullOrEmpty(_row.TargetPath)) Clipboard.SetText(_row.TargetPath);
+        }
+        catch { }
     }
 
-    private void OnThreadCountChanged(object sender, SelectionChangedEventArgs e)
+    private void OnCopyLink(object sender, RoutedEventArgs e)
     {
-        if (ThreadCountBox.SelectedItem is not int value) return;
-        if (_row.Connections != value) _row.Connections = value;
-        _persist?.Invoke();
+        try
+        {
+            if (!string.IsNullOrEmpty(_row.Url)) Clipboard.SetText(_row.Url);
+        }
+        catch { }
     }
 
     private void OnSpeedLimitChanged(object sender, RoutedEventArgs e)
     {
-        var unlimited = SpeedLimitUnlimitedSwitch.IsChecked == true;
-        _row.SpeedLimitKbPerSec = unlimited
-            ? null
-            : Math.Max(1, int.TryParse(SpeedLimitBox.Text, out var value) && value > 0 ? value : 512);
-        if (!unlimited) SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec ?? 1).ToString();
-        SyncSpeedLimitPanel();
+        if (_loadingControls) return;
+        var switchOn = SpeedLimitSwitch.IsChecked == true;
+        var supportsLive = _supportsLiveSpeedLimit?.Invoke(_row) ?? false;
+        SpeedLimitBox.IsEnabled = supportsLive && !switchOn;
+
+        int? limitKb = null;
+        if (!switchOn)
+        {
+            limitKb = int.TryParse(SpeedLimitBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0
+                ? parsed
+                : (_row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512);
+            SpeedLimitBox.Text = limitKb.Value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        _row.SpeedLimitKbPerSec = limitKb;
+        _setSpeedLimit?.Invoke(_row, limitKb);
         _persist?.Invoke();
     }
 
-    private void OnSpeedLimitBoxLostFocus(object sender, RoutedEventArgs e)
+    private void OnSpeedLimitBoxLostFocus(object sender, RoutedEventArgs e) => ApplySpeedLimitFromBox();
+
+    private void OnSpeedLimitBoxKeyDown(object sender, KeyEventArgs e)
     {
-        if (SpeedLimitUnlimitedSwitch.IsChecked == true) return;
-        if (!int.TryParse(SpeedLimitBox.Text, out var value) || value <= 0)
+        if (e.Key == Key.Enter)
         {
-            SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec ?? 1).ToString();
+            ApplySpeedLimitFromBox();
+            e.Handled = true;
+        }
+    }
+
+    private void ApplySpeedLimitFromBox()
+    {
+        if (_loadingControls || SpeedLimitSwitch.IsChecked == true) return;
+        if (!int.TryParse(SpeedLimitBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0)
+        {
+            SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512)
+                .ToString(CultureInfo.InvariantCulture);
             return;
         }
-        _row.SpeedLimitKbPerSec = value;
+
+        _row.SpeedLimitKbPerSec = parsed;
+        _setSpeedLimit?.Invoke(_row, parsed);
         _persist?.Invoke();
     }
 
-    private void OnShutdownOnCompleteChanged(object sender, RoutedEventArgs e)
+    private void OnAfterDownloadChanged(object sender, SelectionChangedEventArgs e)
     {
-        _row.ShutdownOnComplete = ShutdownOnCompleteSwitch.IsChecked == true;
-        ShutdownOnCompleteHint.Text = _row.ShutdownOnComplete ? "Enabled" : "Disabled";
-        _persist?.Invoke();
-    }
-
-    private void OnShutdownAllChanged(object sender, RoutedEventArgs e)
-    {
-        if (_settings is not null)
+        if (_loadingControls) return;
+        if (AfterDownloadBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        if (tag == "close-window")
         {
-            _settings.ShutdownWhenAllComplete = ShutdownAllSwitch.IsChecked == true;
-            ShutdownAllHint.Text = _settings.ShutdownWhenAllComplete ? "Enabled" : "Disabled";
-            _persist?.Invoke();
+            _row.CloseProgressOnComplete = true;
+            _row.CompletionActionOverride = "none";
         }
+        else
+        {
+            _row.CloseProgressOnComplete = false;
+            _row.CompletionActionOverride = tag;
+        }
+        _persist?.Invoke();
     }
 
-    private void OnCompletionDialogChanged(object sender, RoutedEventArgs e)
+    private void OnWhenAllFinishChanged(object sender, SelectionChangedEventArgs e)
     {
-        var effective = CompletionDialogSwitch.IsChecked == true;
-        _row.ShowCompletionDialog = effective;
-        CompletionDialogHint.Text = effective ? "Enabled" : "Disabled";
+        if (_loadingControls || _settings is null) return;
+        if (WhenAllFinishBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        _settings.WhenAllDownloadsFinish = tag;
+        _settings.ShutdownWhenAllComplete = string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
         _persist?.Invoke();
     }
 
     private void OnPauseResume(object sender, RoutedEventArgs e)
     {
-        if (_row.State == DownloadState.Running) _pause(_row);
-        else if (_row.State == DownloadState.Paused) _resume(_row);
+        if (_row.State is DownloadState.Running or DownloadState.Seeding) _pause(_row);
+        else if (_row.State is DownloadState.Paused or DownloadState.Queued) _resume(_row);
         Refresh();
     }
 
-    private void OnHide(object sender, RoutedEventArgs e) => Hide();
+    private void OnHide(object sender, RoutedEventArgs e)
+    {
+        if (_terminalShown) Close();
+        else Hide();
+    }
+
+    private void OnTerminalOpenFile(object sender, RoutedEventArgs e)
+    {
+        _openFile?.Invoke(_row);
+        Close();
+    }
+
+    private void OnTerminalOpenFolder(object sender, RoutedEventArgs e) => _openFolder?.Invoke(_row);
+
+    private void OnTerminalRetry(object sender, RoutedEventArgs e)
+    {
+        if (_retry is not null) _retry(_row);
+        else _resume(_row);
+        Refresh();
+    }
+
+    private void OnTerminalRefreshLink(object sender, RoutedEventArgs e) => _refreshLink?.Invoke(_row);
+
+    private void OnTerminalRestart(object sender, RoutedEventArgs e)
+    {
+        _resume(_row);
+        Refresh();
+    }
+
+    private void OnTerminalClose(object sender, RoutedEventArgs e) => Close();
+
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            if (CancelConfirmPanel.Visibility == Visibility.Visible)
+            {
+                HideCancelConfirm();
+                e.Handled = true;
+                return;
+            }
+            e.Handled = true;
+            Hide();
+            return;
+        }
+
+        if (e.Key == Key.Space)
+        {
+            if (Keyboard.FocusedElement is TextBoxBase or ComboBox) return;
+            if (PauseButton.IsVisible && PauseButton.IsEnabled)
+            {
+                e.Handled = true;
+                OnPauseResume(this, new RoutedEventArgs());
+            }
+        }
+    }
 
     private void OnCancelDownload(object sender, RoutedEventArgs e)
     {
-        if (_terminal) return;
-        if (_row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error or DownloadState.Seeding) return;
+        if (_terminal || _terminalShown) return;
+        if (_row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error) return;
 
         if (!CancelConfirmationPolicy.RequiresInlineConfirmation(_settings, _row))
         {
@@ -535,18 +1026,38 @@ public partial class DownloadProgressDialog : Window
         Refresh();
     }
 
-    private static Brush Frozen(byte a, byte r, byte g, byte b)
+    private static void SelectComboByTag(ComboBox box, string? tag, string fallbackTag)
     {
-        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
+        foreach (var item in box.Items)
+        {
+            if (item is ComboBoxItem cbi && cbi.Tag is string s
+                && string.Equals(s, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedItem = cbi;
+                return;
+            }
+        }
+        foreach (var item in box.Items)
+        {
+            if (item is ComboBoxItem cbi && cbi.Tag is string s
+                && string.Equals(s, fallbackTag, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedItem = cbi;
+                return;
+            }
+        }
     }
 
-    private static string Human(long bytes) => bytes switch
+    private string AverageSpeedDisplay()
     {
-        >= 1024L * 1024 * 1024 => $"{bytes / (1024d * 1024 * 1024):F2} GB",
-        >= 1024L * 1024 => $"{bytes / (1024d * 1024):F1} MB",
-        >= 1024 => $"{bytes / 1024d:F1} KB",
-        _ => $"{bytes} B"
-    };
+        var avg = _row.AverageSpeedText;
+        return string.IsNullOrWhiteSpace(avg) || avg == "--"
+            ? Strings.GetOr("progress-calculating", "Calculating…")
+            : avg;
+    }
+
+    private static string FormatLoc(string key, string fallbackFormat, params object?[] args)
+        => Strings.IsReady
+            ? Strings.Format(key, args)
+            : string.Format(CultureInfo.InvariantCulture, fallbackFormat, args);
 }

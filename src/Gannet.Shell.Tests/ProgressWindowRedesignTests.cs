@@ -1,0 +1,166 @@
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Windows;
+using Gannet.Core.Engine;
+using Xunit;
+
+namespace Gannet.Shell.Tests;
+
+public sealed class ProgressWindowRedesignTests
+{
+    private static string ShellRootDir =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Gannet.Shell"));
+
+    private static string ReadShellFile(string relative) =>
+        File.ReadAllText(Path.Combine(ShellRootDir, relative));
+
+    [Fact]
+    public void SourceContracts_RedesignSymbolsAndXamlIdsPresent()
+    {
+        var coordinator = ReadShellFile("WindowCoordinator.cs");
+        Assert.Contains("KeepForTerminal", coordinator, StringComparison.Ordinal);
+
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("ShowTerminal", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("IsExpiredLink", dialogCs, StringComparison.Ordinal);
+
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+        Assert.Contains("TaskbarItemInfo", mainCs, StringComparison.Ordinal);
+        Assert.Contains("ProgressMorphVisible", mainCs, StringComparison.Ordinal);
+
+        var managerCs = ReadShellFile("DownloadManager.cs");
+        Assert.Contains("SupportsLiveSpeedLimit", managerCs, StringComparison.Ordinal);
+
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        string[] requiredIds =
+        [
+            "PercentText",
+            "ProgressBarControl",
+            "TelemetryText",
+            "PauseButton",
+            "HideButton",
+            "CancelDownloadButton",
+            "DetailsButton",
+            "SpeedGraphCanvas",
+            "SpeedLimitSwitch",
+            "SpeedLimitBox",
+            "AfterDownloadBox",
+            "WhenAllFinishBox",
+            "TerminalPanel",
+            "RetryButton",
+            "RefreshLinkButton",
+            "RestartButton",
+            "CompleteOpenButton",
+            "CompleteOpenFolderButton"
+        ];
+        foreach (var id in requiredIds)
+        {
+            Assert.Contains($"x:Name=\"{id}\"", xaml, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("single stream", xaml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("StopButton", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LiveSpeedLimit_ClearingRestoresFullSpeedImmediately()
+    {
+        var manager = new DownloadManager(() => new AppSettings(), () => { });
+        var row = new DownloadRow { Url = "https://example.com/archive.bin" };
+        manager.Rows.Add(row);
+
+        manager.SetRowSpeedLimit(row, 64);
+
+        var registryField = typeof(DownloadManager).GetField(
+            "_rowLimiterLists",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(registryField);
+
+        var registry = Assert.IsType<Dictionary<DownloadRow, List<RateLimiter>>>(registryField!.GetValue(manager));
+        Assert.True(registry.TryGetValue(row, out var limiters));
+        var limiter = Assert.Single(limiters!);
+
+        // Drain the initial 1-second burst (64 KiB) so the next acquire must wait on the rate cap.
+        await limiter.AcquireAsync(64 * 1024);
+
+        var blockedTask = limiter.AcquireAsync(32 * 1024).AsTask();
+        var blockedWinner = await Task.WhenAny(blockedTask, Task.Delay(300));
+        Assert.NotSame(blockedTask, blockedWinner);
+
+        // Clearing the limit must zero the active limiter immediately so full speed resumes.
+        manager.SetRowSpeedLimit(row, null);
+
+        var restoreTask = limiter.AcquireAsync(1_000_000).AsTask();
+        var restoreWinner = await Task.WhenAny(restoreTask, Task.Delay(300));
+        Assert.Same(restoreTask, restoreWinner);
+        await restoreTask;
+
+        var drainedWinner = await Task.WhenAny(blockedTask, Task.Delay(300));
+        Assert.Same(blockedTask, drainedWinner);
+        await blockedTask;
+    }
+
+    [Fact]
+    public void PersistedRoundtrip_PreservesSpeedLimitAndCompletionPreferences()
+    {
+        var row = new DownloadRow
+        {
+            Url = "https://example.com/payload.iso",
+            TargetPath = @"C:\Downloads\payload.iso",
+            SpeedLimitKbPerSec = 256,
+            CompletionActionOverride = "open-file",
+            CloseProgressOnComplete = true
+        };
+
+        var persisted = PersistedDownload.ToPersisted(row);
+        var json = JsonSerializer.Serialize(persisted);
+        var rehydrated = JsonSerializer.Deserialize<PersistedDownload>(json);
+        Assert.NotNull(rehydrated);
+
+        var restored = PersistedDownload.FromPersisted(rehydrated!);
+        Assert.Equal(256, restored.SpeedLimitKbPerSec);
+        Assert.Equal("open-file", restored.CompletionActionOverride);
+        Assert.True(restored.CloseProgressOnComplete);
+    }
+
+    [Fact]
+    public void SupportsLiveSpeedLimit_TrueOnlyForSegmentedHttpRows()
+    {
+        var manager = new DownloadManager(() => new AppSettings(), () => { });
+
+        Assert.True(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://example.com/file.zip" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://example.com/a.m3u8", StreamType = "hls" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://example.com/a.mpd", StreamType = "dash" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://example.com/stream", StreamType = "browser-stream" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://example.com/t", StreamType = "torrent" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "magnet:?xt=urn:btih:deadbeef" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://www.youtube.com/watch?v=abc", StreamType = "youtube" }));
+        Assert.False(manager.SupportsLiveSpeedLimit(new DownloadRow { Url = "https://mega.nz/file/abc#key", StreamType = "mega" }));
+    }
+
+    [Fact]
+    public void DialogHelpers_EllipsisDurationExpiredLinkClampAndWhenAllEffective()
+    {
+        Assert.Equal("C:\\very\\l\u2026file.zip", DownloadProgressDialog.MiddleEllipsis("C:\\very\\long\\nested\\path\\file.zip", 18));
+        Assert.Equal("45 s", DownloadProgressDialog.FormatDuration(TimeSpan.FromSeconds(45)));
+        Assert.Equal("3 min", DownloadProgressDialog.FormatDuration(TimeSpan.FromMinutes(3)));
+        Assert.Equal("5 h", DownloadProgressDialog.FormatDuration(TimeSpan.FromHours(5)));
+        Assert.Equal("3 d", DownloadProgressDialog.FormatDuration(TimeSpan.FromDays(3)));
+
+        var expiredRow = new DownloadRow { Url = "https://example.com/file" };
+        expiredRow.SetTerminated(DownloadState.Error, "HTTP 403 Forbidden - link expired");
+        Assert.True(DownloadProgressDialog.IsExpiredLink(expiredRow));
+
+        var otherErr = new DownloadRow { Url = "https://example.com/file" };
+        otherErr.SetTerminated(DownloadState.Error, "Disk full");
+        Assert.False(DownloadProgressDialog.IsExpiredLink(otherErr));
+
+        var clamped = DownloadProgressDialog.ClampPositionToArea(5000, -200, 460, 220, new Rect(0, 0, 1920, 1040));
+        Assert.Equal(1920 - 460, clamped.Left);
+        Assert.Equal(0, clamped.Top);
+
+        Assert.Equal("shutdown", AppSettings.EffectiveWhenAllFinish(new AppSettings { ShutdownWhenAllComplete = true }));
+        Assert.Equal("sleep", AppSettings.EffectiveWhenAllFinish(new AppSettings { WhenAllDownloadsFinish = "sleep", ShutdownWhenAllComplete = true }));
+    }
+}

@@ -82,6 +82,8 @@ public enum TorrentRecoveryIntent
 // ProxyProfilesDialog. The password is DPAPI-protected at rest in the local
 // settings.json (SecretProtector, CurrentUser scope); the public property still
 // yields plaintext to callers. Never written to logs, never synced anywhere.
+public sealed record ProgressWindowPlacement(double Left, double Top, double Width = 0, double Height = 0);
+
 public sealed class ProxyProfile
 {
     private string _password = string.Empty;
@@ -352,6 +354,22 @@ public sealed class AppSettings
     // Options > Torrents: typed settings, migration and defaults for the
     // v1 torrent page. Absent settings use the built-in defaults.
     public Gannet.Core.Engine.TorrentSettings Torrents { get; set; } = new();
+    // Progress dialog placement remembered per key ("progress"), and drawer/post-queue preferences.
+    public bool ProgressDetailsExpanded { get; set; }
+    public string WhenAllDownloadsFinish { get; set; } = "none";
+    public Dictionary<string, ProgressWindowPlacement>? ProgressWindowPlacements { get; set; }
+
+    internal static string EffectiveWhenAllFinish(AppSettings? settings)
+    {
+        if (settings is null) return "none";
+        if (!string.IsNullOrWhiteSpace(settings.WhenAllDownloadsFinish)
+            && !string.Equals(settings.WhenAllDownloadsFinish, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return settings.WhenAllDownloadsFinish;
+        }
+        return settings.ShutdownWhenAllComplete ? "shutdown" : "none";
+    }
+
     // "Shutdown System When All Downloads Complete" arm (AB DM semantics,
     // On Completion tab, queue-level). Fires only after every row reaching a
     // non-terminal state in this session ends in Completed (never on
@@ -782,6 +800,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // Tri-state: null = follow the global ShowDownloadCompleteDialog
     // setting; explicit true/false overrides it for this row only.
     public bool? ShowCompletionDialog { get; internal set; }
+    // Per-download completion action override (null = use global CompletedFileAction;
+    // "none" | "open-file" | "open-folder") and whether to close the progress window on complete.
+    public string? CompletionActionOverride { get; internal set; }
+    public bool CloseProgressOnComplete { get; internal set; }
     public string DashVideoId { get; internal set; } = "";
     public string DashAudioId { get; internal set; } = "";
     public string DashTextId { get; internal set; } = "";
@@ -1992,10 +2014,177 @@ public sealed class PersistedDownload
     // Tri-state per-download override of the global ShowDownloadCompleteDialog
     // setting; null = follow the global setting.
     public bool? ShowCompletionDialog { get; set; }
+    public string? CompletionActionOverride { get; set; }
+    public bool CloseProgressOnComplete { get; set; }
     // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): serialized
     // TorrentJobOptionsSnapshot captured at job submission. Older stores omit
     // this field (null); readers treat a missing snapshot as "no capture".
     public string? TorrentJobOptionsSnapshot { get; set; }
+
+    internal static PersistedDownload ToPersisted(DownloadRow row, long? totalSizeOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var rowSize = totalSizeOverride ?? (row.TotalSize > 0 ? row.TotalSize : row.Downloaded);
+        return new PersistedDownload
+        {
+            // D-027: tracker credentials (passkey/authkey/...) are encrypted
+            // before they reach the store; the runtime row keeps the clear
+            // value so the engine can still authenticate.
+            Url = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Url),
+            TargetPath = row.TargetPath,
+            JournalPath = row.JournalPath,
+            CycleId = row.CycleId,
+            FileName = row.FileNameText,
+            TotalSize = rowSize,
+            Connections = row.Connections,
+            Category = row.Category,
+            Queue = row.Queue,
+            SourceProject = row.SourceProject,
+            AllowOverwrite = row.AllowOverwrite,
+            Description = row.Description,
+            ProxyProfile = row.ProxyProfileName,
+            AuthUser = row.AuthUser,
+            AuthPass = row.AuthPass,
+            Referrer = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Referrer),
+            ParentUrl = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.ParentUrl),
+            SourceUrl = row.SourceUrl is null ? "" : Gannet.Core.Models.TrackerSecret.ProtectUrl(row.SourceUrl),
+            BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
+            UserAgent = row.UserAgent,
+            LastAttemptUtc = row.LastAttemptUtc,
+            StartedUtc = row.StartedUtc,
+            CompletedUtc = row.CompletedUtc,
+            ActiveMilliseconds = row.ActiveMilliseconds,
+            State = row.State,
+            // TASK 0.53 (Feature F12 / B6): the Stalled diagnostic is a
+            // persisting user-facing message, not a transient error.
+            Error = row.State is DownloadState.Error or DownloadState.Stalled ? row.ErrorMessage : null,
+            StreamType = row.StreamType,
+            TorrentPayloadIndex = row.TorrentPayloadIndex,
+            TorrentFileSelection = row.TorrentFileSelection,
+            TorrentRecoveryIntent = row.RecoveryIntent.ToString(),
+            PayloadCompleteAtUtc = row.PayloadCompleteAtUtc,
+            SeedingActive = row.SeedingActive,
+            SeedingStopped = row.SeedingStopped,
+            PriorSessionUploadedBytes = row.PriorSessionUploadedBytes,
+            PayloadCompletionNotifiedAtUtc = row.PayloadCompletionNotifiedAtUtc,
+            TorrentInfoHash = row.TorrentInfoHash,
+            TorrentTrackers = row.TorrentTrackers?.Count > 0 ? new List<string>(row.TorrentTrackers) : null,
+            IsPrivateTorrent = row.TorrentIsPrivate,
+            TorrentRemoveUnselectedFiles = row.TorrentRemoveUnselectedFiles,
+            TorrentAllFiles = row.TorrentAllFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            TorrentRootFolder = row.TorrentRootFolder,
+            SeedExistingFiles = row.SeedExistingFiles,
+            Aria2Gid = row.Aria2Gid,
+            TorrentSelectedFiles = row.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            DashVideoId = row.DashVideoId,
+            DashAudioId = row.DashAudioId,
+            DashTextId = row.DashTextId,
+            Held = row.IsHeld,
+            ManualPause = row.ManualPause,
+            IsDeferred = row.IsDeferred,
+            ConnectionsUseGlobal = row.ConnectionsUseGlobal,
+            SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
+            ShutdownOnComplete = row.ShutdownOnComplete,
+            ShowCompletionDialog = row.ShowCompletionDialog,
+            CompletionActionOverride = row.CompletionActionOverride,
+            CloseProgressOnComplete = row.CloseProgressOnComplete,
+            // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope):
+            // per-row job option snapshot (see TorrentJobOptionsSnapshot).
+            TorrentJobOptionsSnapshot = row.TorrentJobOptionsSnapshotJson,
+            // TASK 0.51 (Feature F10 / B2): per-torrent overrides.
+            TorrentOverrides = row.TorrentOverrides
+        };
+    }
+
+    internal static DownloadRow FromPersisted(PersistedDownload saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        var row = new DownloadRow
+        {
+            Url = saved.Url,
+            TargetPath = saved.TargetPath,
+            JournalPath = saved.JournalPath,
+            CycleId = string.IsNullOrWhiteSpace(saved.CycleId) ? Guid.NewGuid().ToString("N") : saved.CycleId,
+            Connections = saved.Connections,
+            StreamType = saved.StreamType ?? "",
+            TorrentPayloadIndex = saved.TorrentPayloadIndex,
+            TorrentFileSelection = saved.TorrentFileSelection,
+            TorrentInfoHash = saved.TorrentInfoHash,
+            TorrentTrackers = saved.TorrentTrackers?.ToList(),
+            Aria2Gid = saved.Aria2Gid ?? "",
+            TorrentIsPrivate = saved.IsPrivateTorrent,
+            TorrentJobOptionsSnapshotJson = saved.TorrentJobOptionsSnapshot,
+            TorrentOverrides = saved.TorrentOverrides,
+            TorrentRootFolder = saved.TorrentRootFolder ?? "",
+            SeedExistingFiles = saved.SeedExistingFiles,
+            TorrentRemoveUnselectedFiles = saved.TorrentRemoveUnselectedFiles,
+            TorrentAllFiles = saved.TorrentAllFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            PayloadCompleteAtUtc = saved.PayloadCompleteAtUtc,
+            SeedingActive = saved.SeedingActive,
+            SeedingStopped = saved.SeedingStopped,
+            PriorSessionUploadedBytes = saved.PriorSessionUploadedBytes,
+            PayloadCompletionNotifiedAtUtc = saved.PayloadCompletionNotifiedAtUtc,
+            TorrentSelectedFiles = saved.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            DashVideoId = saved.DashVideoId ?? "",
+            DashAudioId = saved.DashAudioId ?? "",
+            DashTextId = saved.DashTextId ?? "",
+            Category = string.IsNullOrEmpty(saved.Category) ? "General" : saved.Category,
+            Queue = QueueNames.NormalizeKey(saved.Queue),
+            SourceProject = saved.SourceProject ?? "",
+            AllowOverwrite = saved.AllowOverwrite,
+            Description = saved.Description,
+            ProxyProfileName = saved.ProxyProfile ?? "",
+            AuthUser = saved.AuthUser ?? "",
+            AuthPass = saved.AuthPass ?? "",
+            Referrer = saved.Referrer ?? "",
+            ParentUrl = saved.ParentUrl ?? "",
+            SourceUrl = saved.SourceUrl ?? "",
+            BrowserCookies = saved.BrowserCookies ?? new(),
+            UserAgent = saved.UserAgent ?? "",
+            State = saved.State,
+            IsHeld = saved.Held && saved.State != DownloadState.Completed,
+            ManualPause = saved.ManualPause && saved.State == DownloadState.Paused,
+            IsDeferred = saved.IsDeferred && saved.State == DownloadState.Queued,
+            ConnectionsUseGlobal = saved.ConnectionsUseGlobal,
+            SpeedLimitKbPerSec = saved.SpeedLimitKbPerSec,
+            ShutdownOnComplete = saved.ShutdownOnComplete,
+            ShowCompletionDialog = saved.ShowCompletionDialog,
+            CompletionActionOverride = saved.CompletionActionOverride,
+            CloseProgressOnComplete = saved.CloseProgressOnComplete
+        };
+        if (Enum.TryParse<TorrentRecoveryIntent>(saved.TorrentRecoveryIntent, ignoreCase: true, out var intent))
+        {
+            row.RecoveryIntent = intent;
+        }
+        if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
+        row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
+        row.NoteProgress(0, saved.TotalSize);
+        if (saved.State is DownloadState.Error or DownloadState.Stalled)
+        {
+            row.SetTerminated(saved.State, saved.Error);
+        }
+        return row;
+    }
 }
 
 // Persisted task-table layout: column order, hidden columns and widths,
@@ -2033,85 +2222,7 @@ public static class DownloadStore
             {
                 try { rowSize = new FileInfo(row.TargetPath).Length; } catch { }
             }
-            list.Add(new PersistedDownload
-            {
-                // D-027: tracker credentials (passkey/authkey/...) are encrypted
-                // before they reach the store; the runtime row keeps the clear
-                // value so the engine can still authenticate.
-                Url = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Url),
-                TargetPath = row.TargetPath,
-                JournalPath = row.JournalPath,
-                CycleId = row.CycleId,
-                FileName = row.FileNameText,
-                TotalSize = rowSize,
-                Connections = row.Connections,
-                Category = row.Category,
-                Queue = row.Queue,
-                SourceProject = row.SourceProject,
-                AllowOverwrite = row.AllowOverwrite,
-                Description = row.Description,
-                ProxyProfile = row.ProxyProfileName,
-                AuthUser = row.AuthUser,
-                AuthPass = row.AuthPass,
-                Referrer = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Referrer),
-                ParentUrl = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.ParentUrl),
-                SourceUrl = row.SourceUrl is null ? "" : Gannet.Core.Models.TrackerSecret.ProtectUrl(row.SourceUrl),
-                BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
-                UserAgent = row.UserAgent,
-                LastAttemptUtc = row.LastAttemptUtc,
-                StartedUtc = row.StartedUtc,
-                CompletedUtc = row.CompletedUtc,
-                ActiveMilliseconds = row.ActiveMilliseconds,
-                State = row.State,
-                // TASK 0.53 (Feature F12 / B6): the Stalled diagnostic is a
-                // persisting user-facing message, not a transient error.
-                Error = row.State is DownloadState.Error or DownloadState.Stalled ? row.ErrorMessage : null,
-                StreamType = row.StreamType,
-                TorrentPayloadIndex = row.TorrentPayloadIndex,
-                TorrentFileSelection = row.TorrentFileSelection,
-                TorrentRecoveryIntent = row.RecoveryIntent.ToString(),
-                PayloadCompleteAtUtc = row.PayloadCompleteAtUtc,
-                SeedingActive = row.SeedingActive,
-                SeedingStopped = row.SeedingStopped,
-                PriorSessionUploadedBytes = row.PriorSessionUploadedBytes,
-                PayloadCompletionNotifiedAtUtc = row.PayloadCompletionNotifiedAtUtc,
-                TorrentInfoHash = row.TorrentInfoHash,
-                TorrentTrackers = row.TorrentTrackers?.Count > 0 ? new List<string>(row.TorrentTrackers) : null,
-                IsPrivateTorrent = row.TorrentIsPrivate,
-                TorrentRemoveUnselectedFiles = row.TorrentRemoveUnselectedFiles,
-                TorrentAllFiles = row.TorrentAllFiles?.Select(f => new PersistedTorrentFile
-                {
-                    Index = f.Index,
-                    Path = f.Path,
-                    Length = f.Length
-                }).ToList(),
-                TorrentRootFolder = row.TorrentRootFolder,
-                SeedExistingFiles = row.SeedExistingFiles,
-                Aria2Gid = row.Aria2Gid,
-                TorrentSelectedFiles = row.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
-                {
-                    Index = f.Index,
-                    Path = f.Path,
-                    Length = f.Length
-                }).ToList(),
-                DashVideoId = row.DashVideoId,
-                DashAudioId = row.DashAudioId,
-                DashTextId = row.DashTextId,
-                Held = row.IsHeld,
-                ManualPause = row.ManualPause,
-                IsDeferred = row.IsDeferred,
-                ConnectionsUseGlobal = row.ConnectionsUseGlobal,
-                SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
-                ShutdownOnComplete = row.ShutdownOnComplete,
-                ShowCompletionDialog = row.ShowCompletionDialog,
-                // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope):
-                // per-row job option snapshot (see TorrentJobOptionsSnapshot).
-                // Written at job submission; used to re-create the job with
-                // exactly the option map it started with until the user opts in.
-                TorrentJobOptionsSnapshot = row.TorrentJobOptionsSnapshotJson,
-                // TASK 0.51 (Feature F10 / B2): per-torrent overrides.
-                TorrentOverrides = row.TorrentOverrides
-            });
+            list.Add(PersistedDownload.ToPersisted(row, rowSize));
         }
         return SaveRows(list, allowEmpty);
     }
