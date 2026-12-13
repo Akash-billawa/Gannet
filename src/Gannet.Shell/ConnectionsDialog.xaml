@@ -46,7 +46,7 @@
                         <DataGridTextColumn Header="{DynamicResource loc.connection}" Binding="{Binding Connection}" Width="100" />
                         <DataGridTextColumn Header="{DynamicResource loc.segment}" Binding="{Binding Segment}" Width="80" />
                         <DataGridTextColumn Header="{DynamicResource loc.byte-range}" Binding="{Binding Range}" Width="180" />
-                        <DataGridTextColumn Header="{DynamicResource loc.Downloaded}" Binding="{Binding Downloaded}" Width="110" />
+                        <DataGridTextColumn Header="{DynamicResource loc.downloaded}" Binding="{Binding Downloaded}" Width="110" />
                         <DataGridTextColumn Header="{DynamicResource loc.remaining}" Binding="{Binding Remaining}" Width="110" />
                         <DataGridTextColumn Header="{DynamicResource loc.status}" Binding="{Binding Status}" Width="*" />
                     </DataGrid.Columns>

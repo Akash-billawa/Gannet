@@ -224,6 +224,53 @@ public sealed class LocaleCatalogParityTests
         }
     }
 
+    [Fact]
+    public void ProgressDialogLocRefs_HaveExactCaseNonEmptyEnglishLabels()
+    {
+        var xamlPath = FindRepoFile("src", "Gannet.Shell", "DownloadProgressDialog.xaml");
+        var xaml = File.ReadAllText(xamlPath);
+        var refs = Regex.Matches(xaml, @"\{DynamicResource\s+loc\.([A-Za-z0-9._-]+)\}")
+            .Select(m => m.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.NotEmpty(refs);
+
+        var en = LoadCatalog("en");
+        var failures = new List<string>();
+        foreach (var key in refs)
+        {
+            if (!en.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+                failures.Add(key);
+        }
+
+        Assert.True(failures.Count == 0,
+            $"Missing or blank exact-case en.json key(s) referenced by DownloadProgressDialog.xaml: {string.Join(", ", failures)}");
+    }
+
+    [Fact]
+    public void NoDuplicateDownloadedKey_AnyCasing()
+    {
+        var errors = new List<string>();
+        foreach (var locale in ShippedLocales)
+        {
+            var path = FindRepoFile("local", $"{locale}.json");
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var matches = doc.RootElement.EnumerateObject()
+                .Select(p => p.Name)
+                .Where(name => string.Equals(name, "downloaded", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (matches.Count != 1 || !string.Equals(matches[0], "downloaded", StringComparison.Ordinal))
+            {
+                errors.Add($"{locale}.json: expected single lowercase 'downloaded', found [{string.Join(", ", matches)}]");
+            }
+        }
+
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
     private static string? FindBraceError(string value)
     {
         var i = 0;

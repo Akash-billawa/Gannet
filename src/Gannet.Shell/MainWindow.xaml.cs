@@ -11542,9 +11542,9 @@ public partial class MainWindow : Window
             lines.Add($"PROGRESS_PERCENT={progress?.ShownPercent ?? "-"}");
             lines.Add($"PROGRESS_BARS={(progress is null ? 0 : 1)}");
             lines.Add($"PROGRESS_CHIPS={progress?.ConnectionsValueText.Text ?? "0"}");
-            lines.Add($"PROGRESS_AVG={progress?.AverageValueText.Text ?? "-"}");
-            lines.Add($"PROGRESS_SPEED={progress?.CurrentSpeedText.Text ?? "-"}");
-            lines.Add($"PROGRESS_LEFT={progress?.TimeLeftValueText.Text ?? "-"}");
+            lines.Add($"PROGRESS_AVG={progress?.SmokeAverageSpeedText ?? "-"}");
+            lines.Add($"PROGRESS_SPEED={progress?.SmokeSpeedText ?? "-"}");
+            lines.Add($"PROGRESS_LEFT={progress?.SmokeTimeLeftText ?? "-"}");
             lines.Add($"PROGRESS_RESUME={(progress is null ? "-" : (progress.ResumableBadge.Visibility == Visibility.Visible ? "Resumable" : "Not resumable"))}");
             lines.Add($"PROGRESS_WINDOW={progress?.WindowState.ToString() ?? "-"}");
             lines.Add($"PROGRESS_DELETE_DEFAULT={progress?.ConfirmDeletePartialCheck.IsChecked}");

@@ -65,6 +65,13 @@ internal static class Strings
         if (_catalog is null || _language is null) return;
         // Assigning an existing key updates every DynamicResource reference.
         foreach (var key in _catalog.Keys)
-            _language["loc." + key] = _catalog.Get(key);
+        {
+            var value = _catalog.Get(key);
+            _language["loc." + key] = value;
+            // WPF resource keys are case-sensitive, whereas the catalog may keep another casing.
+            var lower = key.ToLowerInvariant();
+            if (!string.Equals(lower, key, StringComparison.Ordinal))
+                _language["loc." + lower] = value;
+        }
     }
 }

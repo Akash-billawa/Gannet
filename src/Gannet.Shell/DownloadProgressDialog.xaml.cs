@@ -71,6 +71,9 @@ public partial class DownloadProgressDialog : Window
     private double _peakSpeed;
     private int _sampleCount;
     private string _lastProgressAutomationName = string.Empty;
+    private string _smokeSpeedText = string.Empty;
+    private string _smokeAverageSpeedText = string.Empty;
+    private string _smokeTimeLeftText = string.Empty;
 
     public DownloadProgressDialog(
         DownloadRow row,
@@ -131,6 +134,9 @@ public partial class DownloadProgressDialog : Window
     }
 
     internal string ShownPercent => PercentText.Text;
+    internal string SmokeSpeedText => _smokeSpeedText;
+    internal string SmokeAverageSpeedText => _smokeAverageSpeedText;
+    internal string SmokeTimeLeftText => _smokeTimeLeftText;
 
     internal static string SegmentChipLabel(ConnectionSnapshot s) => s.Status switch
     {
@@ -181,6 +187,23 @@ public partial class DownloadProgressDialog : Window
         }
         var days = Math.Max(1, (int)Math.Round(span.TotalDays, MidpointRounding.AwayFromZero));
         return FormatLoc("duration-days", "{0} d", days);
+    }
+
+    internal static string FormatStartedLabel(
+        DateTime? startedUtc,
+        DateTime nowLocal,
+        CultureInfo culture,
+        string todayLabel,
+        string yesterdayLabel)
+    {
+        if (startedUtc is null) return string.Empty;
+        var local = startedUtc.Value.ToLocalTime();
+        var time = local.ToString("t", culture);
+        var date = local.Date;
+        var today = nowLocal.Date;
+        if (date == today) return $"{todayLabel}, {time}";
+        if (date == today.AddDays(-1)) return $"{yesterdayLabel}, {time}";
+        return $"{local.ToString("d", culture)}, {time}";
     }
 
     internal static (double Left, double Top) ClampPositionToArea(
@@ -294,6 +317,7 @@ public partial class DownloadProgressDialog : Window
         }
         HeaderDomainText.Text = host;
         HeaderDomainText.Visibility = string.IsNullOrEmpty(host) ? Visibility.Collapsed : Visibility.Visible;
+        ResumableBadge.Visibility = _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void InitializeDrawerControls()
@@ -506,9 +530,18 @@ public partial class DownloadProgressDialog : Window
 
             UpdateProgressAutomationName(unknown, percentText, etaPart);
 
+            _smokeSpeedText = speedPart;
+            _smokeAverageSpeedText = AverageSpeedDisplay();
+            _smokeTimeLeftText = state == ProgressDisplayState.Paused
+                ? Strings.GetOr("state-paused", "Paused")
+                : string.IsNullOrEmpty(etaPart)
+                    ? Strings.GetOr("progress-unknown-size", "Unknown size")
+                    : etaPart;
+            ResumableBadge.Visibility = _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
+
             if (DetailsDrawer.Visibility == Visibility.Visible)
             {
-                RefreshDetailsDrawer(unknown, speedPart, etaPart);
+                RefreshDetailsDrawer(unknown, speedPart);
             }
         }
         catch
@@ -624,7 +657,7 @@ public partial class DownloadProgressDialog : Window
         }
     }
 
-    private void RefreshDetailsDrawer(bool unknown, string speedPart, string etaPart)
+    private void RefreshDetailsDrawer(bool unknown, string speedPart)
     {
         if (DetailsPane.Visibility == Visibility.Visible)
         {
@@ -637,11 +670,6 @@ public partial class DownloadProgressDialog : Window
                 ? Strings.GetOr("progress-unknown-size", "Unknown size")
                 : ProgressFormat.FormatBytes(_row.TotalSize);
             DownloadedValueText.Text = ProgressFormat.FormatBytes(_row.Downloaded);
-            CurrentSpeedText.Text = speedPart;
-            AverageValueText.Text = AverageSpeedDisplay();
-            TimeLeftValueText.Text = string.IsNullOrEmpty(etaPart)
-                ? Strings.GetOr("progress-unknown-size", "Unknown size")
-                : etaPart;
             ElapsedValueText.Text = _row.ElapsedText;
 
             var snapshots = _snapshots();
@@ -649,8 +677,12 @@ public partial class DownloadProgressDialog : Window
                 ? _row.TorrentConnections
                 : (snapshots.Count > 0 ? snapshots.Count : _row.Connections);
             ConnectionsValueText.Text = connCount.ToString(CultureInfo.CurrentCulture);
-            StartedValueText.Text = _row.StartedUtc?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? string.Empty;
-            ResumableBadge.Visibility = _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
+            StartedValueText.Text = FormatStartedLabel(
+                _row.StartedUtc,
+                DateTime.Now,
+                CultureInfo.CurrentCulture,
+                Strings.GetOr("today", "Today"),
+                Strings.GetOr("yesterday", "Yesterday"));
 
             if (_row.IsTorrentRow)
             {
