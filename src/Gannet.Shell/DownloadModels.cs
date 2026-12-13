@@ -613,9 +613,10 @@ public sealed class UserCategory
 }
 
 // One queue's scheduler configuration. The built-in "General" lane is the
-// main download queue; every other lane is a custom queue. Only custom queues
-// may switch to periodic synchronization (IDM rule). Times are local HH:MM;
-// empty StartTime means the queue is manual-only.
+// main download queue; every other lane is a custom queue. Any queue may run
+// periodically inside its window (repeats every PeriodMinutes while the window
+// is open); definitions default to non-periodic. Times are local HH:MM; empty
+// StartTime means the queue is manual-only.
 public sealed class QueueDefinition
 {
     public string Name { get; set; } = "";

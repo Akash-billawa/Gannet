@@ -557,10 +557,6 @@
                                                     Style="{StaticResource DialogSecondaryButtonStyle}"
                                                     Height="28" Margin="0,0,0,4" Click="OnPreset" />
                                         </WrapPanel>
-                                        <TextBlock x:Name="EveryHourReasonText"
-                                                   Text="{DynamicResource loc.every-hour-main-unavailable}"
-                                                   Style="{StaticResource DialogHelperTextStyle}"
-                                                   Margin="0,2,0,8" Visibility="Collapsed" />
 
                                         <!-- Days -->
                                         <TextBlock Text="{DynamicResource loc.days-label}"
