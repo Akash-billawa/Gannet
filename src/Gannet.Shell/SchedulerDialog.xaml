@@ -306,7 +306,6 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Ellipse Grid.Column="0" Width="8" Height="8"
                                                      Fill="{Binding DotBrush}"
@@ -332,23 +331,6 @@
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding DetailText}" />
                                             </StackPanel>
-                                            <Border x:Name="QueueChipBorder" Grid.Column="2" CornerRadius="8" Padding="5,1"
-                                                    Margin="6,0,0,0" VerticalAlignment="Center"
-                                                    Background="{Binding ChipBackground}">
-                                                <Border.Style>
-                                                    <Style TargetType="{x:Type Border}">
-                                                        <Setter Property="Visibility" Value="Visible" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ChipText}" Value="">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock Text="{Binding ChipText}"
-                                                           Style="{StaticResource SchedulerChipTextStyle}"
-                                                           Foreground="{Binding ChipForeground}" />
-                                            </Border>
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>

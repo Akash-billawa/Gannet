@@ -1071,8 +1071,10 @@ public partial class SchedulerDialog : Window
     }
 
     internal bool TryReadPane(out QueueDefinition values)
+        => TryReadPaneFor(Selected, out values);
+
+    private bool TryReadPaneFor(QueueListItem? item, out QueueDefinition values)
     {
-        var item = Selected;
         if (item is null)
         {
             values = new QueueDefinition();
@@ -1512,12 +1514,12 @@ public partial class SchedulerDialog : Window
         var primaryFg = ThemeManager.GetBrush("TextPrimaryBrush");
         var secondaryFg = ThemeManager.GetBrush("TextSecondaryBrush");
 
-        var selected = Selected;
-        var selectedDiffers = selected is not null && PaneDiffersFromWorking();
-        QueueDefinition? selectedEffective = null;
-        if (selected is not null)
+        var loadedItem = _loadedItem ?? Selected;
+        var loadedDiffers = loadedItem is not null && PaneDiffersFromWorking();
+        QueueDefinition? loadedEffective = null;
+        if (loadedItem is not null)
         {
-            selectedEffective = TryReadPane(out var values) ? values : selected.Def;
+            loadedEffective = TryReadPaneFor(loadedItem, out var values) ? values : loadedItem.Def;
         }
 
         foreach (var item in _items)
@@ -1526,10 +1528,10 @@ public partial class SchedulerDialog : Window
             var idx = string.IsNullOrWhiteSpace(def.Name) ? customIndex : customIndex++;
             var accent = QueueColors.AccentFor(def.Name, idx);
             var dotBrush = QueueColors.Brush(accent, 0xFF);
-            var isSelected = ReferenceEquals(item, selected);
-            var effectiveDef = isSelected && selectedEffective is not null ? selectedEffective : def;
+            var isLoaded = ReferenceEquals(item, loadedItem);
+            var effectiveDef = isLoaded && loadedEffective is not null ? loadedEffective : def;
             var detail = BuildDetailText(effectiveDef);
-            var showUnsaved = isSelected && selectedDiffers;
+            var showUnsaved = isLoaded && loadedDiffers;
 
             string chipText;
             Brush chipBg;
@@ -1726,8 +1728,9 @@ public partial class SchedulerDialog : Window
             _firstInvalidControl?.Focus();
             return false;
         }
-        if (Selected is not { } item) return true;
-        if (!TryReadPane(out var values)) return false;
+        var item = _loadedItem ?? Selected;
+        if (item is null) return true;
+        if (!TryReadPaneFor(item, out var values)) return false;
 
         var def = item.Def;
         var isBuiltIn = QueueNames.IsMainQueue(def.Name) || QueueNames.IsSyncQueue(def.Name);
@@ -2537,7 +2540,7 @@ public partial class SchedulerDialog : Window
 
     private UnsavedChoice PromptUnsaved()
     {
-        var displayName = Selected?.DisplayName ?? "";
+        var displayName = (_loadedItem ?? Selected)?.DisplayName ?? "";
         UnsavedPromptMessage.Text = Strings.IsReady
             ? Strings.Format("unsaved-changes-question", displayName)
             : $"Save changes to \"{displayName}\"?";
@@ -2579,12 +2582,13 @@ public partial class SchedulerDialog : Window
 
     private bool PaneDiffersFromWorking()
     {
-        if (Selected is null) return false;
+        var item = _loadedItem ?? Selected;
+        if (item is null) return false;
         if (ScheduledModeRadio.IsChecked == true && !TryParseTimeValue(StartTimeBox.Text, out _)) return true;
         if (StopAtToggle.IsChecked == true && !TryParseTimeValue(StopTimeBox.Text, out _)) return true;
-        if (!TryReadPane(out var values)) return true;
+        if (!TryReadPaneFor(item, out var values)) return true;
         var a = JsonSerializer.Serialize(NormalizeForCompare(values));
-        var b = JsonSerializer.Serialize(NormalizeForCompare(Selected.Def));
+        var b = JsonSerializer.Serialize(NormalizeForCompare(item.Def));
         return !string.Equals(a, b, StringComparison.Ordinal);
     }
 

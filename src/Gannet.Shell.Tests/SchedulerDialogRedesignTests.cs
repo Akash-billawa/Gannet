@@ -346,7 +346,7 @@ public sealed class SchedulerDialogRedesignTests
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
         Assert.DoesNotContain("chip-manual", source, StringComparison.Ordinal);
         var xaml = ReadShellFile("SchedulerDialog.xaml");
-        Assert.Contains("QueueChipBorder", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("QueueChipBorder", xaml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -370,8 +370,35 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Contains("chipText = \"\"", source, StringComparison.Ordinal);
 
         var xaml = ReadShellFile("SchedulerDialog.xaml");
-        Assert.Contains("QueueChipBorder", xaml, StringComparison.Ordinal);
-        Assert.Contains("Binding=\"{Binding ChipText}\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("UnsavedDotVisibility", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void QueueSwitch_ComparesPaneAgainstLoadedItem()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.Contains("TryReadPaneFor", source, StringComparison.Ordinal);
+
+        var differsStart = source.IndexOf("private bool PaneDiffersFromWorking()", StringComparison.Ordinal);
+        Assert.True(differsStart >= 0);
+        var differsEnd = source.IndexOf("private bool HasUnsavedChanges()", differsStart, StringComparison.Ordinal);
+        Assert.True(differsEnd > differsStart);
+        var differsRegion = source.Substring(differsStart, differsEnd - differsStart);
+        Assert.Contains("_loadedItem ?? Selected", differsRegion, StringComparison.Ordinal);
+
+        var applyStart = source.IndexOf("private bool ApplyPaneToWorking()", StringComparison.Ordinal);
+        Assert.True(applyStart >= 0);
+        var applyEnd = source.IndexOf("private static string SelectedComboTag", applyStart, StringComparison.Ordinal);
+        Assert.True(applyEnd > applyStart);
+        var applyRegion = source.Substring(applyStart, applyEnd - applyStart);
+        Assert.Contains("_loadedItem ?? Selected", applyRegion, StringComparison.Ordinal);
+
+        var promptStart = source.IndexOf("private UnsavedChoice PromptUnsaved()", StringComparison.Ordinal);
+        Assert.True(promptStart >= 0);
+        var promptEnd = source.IndexOf("private void CompleteUnsavedPrompt", promptStart, StringComparison.Ordinal);
+        Assert.True(promptEnd > promptStart);
+        var promptRegion = source.Substring(promptStart, promptEnd - promptStart);
+        Assert.Contains("_loadedItem ?? Selected", promptRegion, StringComparison.Ordinal);
     }
 
     [Fact]
