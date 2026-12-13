@@ -211,13 +211,62 @@ public partial class DownloadProgressDialog : Window
         Close();
     }
 
+    private const string GenericFileGeometry =
+        "M5,4 A2,2 0 0 1 7,2 H14 L19,7 V20 A2,2 0 0 1 17,22 H7 A2,2 0 0 1 5,20 Z M14,2 V7 H19 M8.5,12.5 H15.5 M8.5,16.5 H13.5";
+
+    internal static string FileTypeIconGeometry(string? kind)
+    {
+        var k = kind?.Trim();
+        if (string.IsNullOrEmpty(k))
+        {
+            return GenericFileGeometry;
+        }
+
+        if (k.StartsWith("installer-", StringComparison.OrdinalIgnoreCase))
+        {
+            return "M12,3.5 V15 M7.5,10.5 L12,15 L16.5,10.5 M4,15 V19.5 H20 V15";
+        }
+
+        return k switch
+        {
+            _ when string.Equals(k, "document", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(k, "pdf", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(k, "text", StringComparison.OrdinalIgnoreCase)
+                => "M5,2 H14 L19,7 V22 H5 Z M14,2 V7 H19 M8,11 H16 M8,14.5 H16 M8,18 H13",
+            _ when string.Equals(k, "image", StringComparison.OrdinalIgnoreCase)
+                => "M3,4 H21 V20 H3 Z M3,17 L8.5,11.5 L13,16 L16,13 L21,18 M15,7.5 A1.5,1.5 0 1 1 15,10.5 A1.5,1.5 0 1 1 15,7.5",
+            _ when string.Equals(k, "video", StringComparison.OrdinalIgnoreCase)
+                => "M3,5 H21 V19 H3 Z M10,8.5 L16,12 L10,15.5 Z",
+            _ when string.Equals(k, "audio", StringComparison.OrdinalIgnoreCase)
+                => "M8,17.5 V5 L18,3.5 V15.5 M8,17.5 A2.5,2 0 1 1 3,17.5 A2.5,2 0 1 1 8,17.5 M18,15.5 A2.5,2 0 1 1 13,15.5 A2.5,2 0 1 1 18,15.5",
+            _ when string.Equals(k, "archive", StringComparison.OrdinalIgnoreCase)
+                => "M4,4 H20 V20 H4 Z M12,4 V20 M9.5,7 H12 M12,9.5 H14.5 M9.5,12 H12 M12,14.5 H14.5 M9.5,17 H12",
+            _ when string.Equals(k, "spreadsheet", StringComparison.OrdinalIgnoreCase)
+                => "M3,4 H21 V20 H3 Z M3,9 H21 M3,14.5 H21 M9,4 V20 M15,4 V20",
+            _ when string.Equals(k, "presentation", StringComparison.OrdinalIgnoreCase)
+                => "M2.5,4 H21.5 M4,4 H20 V15 H4 Z M12,15 V19 M8,20.5 L12,18.5 L16,20.5",
+            _ when string.Equals(k, "disc", StringComparison.OrdinalIgnoreCase)
+                => "M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M12,9.5 A2.5,2.5 0 1 1 12,14.5 A2.5,2.5 0 1 1 12,9.5",
+            _ when string.Equals(k, "torrent", StringComparison.OrdinalIgnoreCase)
+                => "M6,4 H10 V12 A2,2 0 0 0 14,12 V4 H18 V12 A6,6 0 0 1 6,12 Z M6,8 H10 M14,8 H18",
+            _ when string.Equals(k, "sticker", StringComparison.OrdinalIgnoreCase)
+                => "M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M9,9.5 V10.5 M15,9.5 V10.5 M8.5,14 A4.5,4.5 0 0 0 15.5,14",
+            _ => GenericFileGeometry
+        };
+    }
+
     private void InitializeHeader()
     {
+        var badge = FileTypeBadge.For(_row.FileNameText);
         try
         {
-            HeaderIcon.Data = Geometry.Parse(_row.CategoryIconGeometry);
+            HeaderIcon.Data = Geometry.Parse(FileTypeIconGeometry(badge.Kind));
         }
-        catch { }
+        catch
+        {
+            HeaderIcon.Data = Geometry.Parse(FileTypeIconGeometry("other"));
+        }
+        AutomationProperties.SetName(HeaderIcon, badge.Tooltip);
 
         Brush? iconBrush = null;
         if (!string.IsNullOrWhiteSpace(_row.CategoryColorBrush))

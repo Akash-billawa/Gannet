@@ -171,4 +171,44 @@ public sealed class ProgressWindowRedesignTests
         Assert.Contains("ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed)", dialogCs, StringComparison.Ordinal);
         Assert.Contains("JoinNonEmpty(sizePart, speedPart)", dialogCs, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void FileTypeIconGeometry_AllKindsNonEmptyAndGenericFallback()
+    {
+        string?[] kinds =
+        [
+            "document", "pdf", "text", "image", "video", "audio", "archive",
+            "spreadsheet", "presentation", "disc", "installer-windows",
+            "installer-mac", "installer-linux", "installer-android",
+            "torrent", "sticker", "other", null, "bogus"
+        ];
+
+        foreach (var kind in kinds)
+        {
+            var path = DownloadProgressDialog.FileTypeIconGeometry(kind);
+            Assert.False(string.IsNullOrWhiteSpace(path));
+            Assert.NotNull(System.Windows.Media.Geometry.Parse(path));
+        }
+
+        var generic = DownloadProgressDialog.FileTypeIconGeometry("other");
+        Assert.Equal(generic, DownloadProgressDialog.FileTypeIconGeometry(null));
+        Assert.Equal(generic, DownloadProgressDialog.FileTypeIconGeometry("bogus"));
+        Assert.NotEqual(generic, DownloadProgressDialog.FileTypeIconGeometry("document"));
+    }
+
+    [Fact]
+    public void HeaderUsesFileTypeBadge()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("FileTypeBadge.For", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("FileTypeIconGeometry", dialogCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ProgressTrackHasVisibleLightAndDarkTokens()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.Contains("HairlineStrongBrush", xaml, StringComparison.Ordinal);
+        Assert.Contains("Surface2Brush", xaml, StringComparison.Ordinal);
+    }
 }
