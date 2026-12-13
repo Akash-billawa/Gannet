@@ -52,6 +52,7 @@ internal static class ThemeManager
         ["RowActionMutedBrush"] = ("#FF828B98", "#FF5F6874"),
         ["AccentSelectionBrush"] = ("#1EFFFFFF", "#0D000000"),
         ["AccentSelectionStrongBrush"] = ("#2EFFFFFF", "#16000000"),
+        ["GraphLineBrush"] = ("#FFF2F4F7", "#FF1D4ED8"),
         ["VioletBrush"] = ("#FFB9C0CA", "#FF59616B"),
         // Schedule lane hues: the canvas blocks and the header legend read the
         // same tokens, so the two cannot drift apart.
