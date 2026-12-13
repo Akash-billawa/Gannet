@@ -748,14 +748,39 @@ public sealed class ScheduleGrid : Canvas
             }
         }
 
-        // Current-time laser line across the full grid width when today is in view.
+        // Current-time laser line across the full grid width when today is in view:
+        // faint outside today's column, strong within today's column.
         if (hasToday)
         {
+            Pen BuildFaintCurrentTimePen()
+            {
+                Brush faintBrush = CurrentTimeBrush;
+                if (CurrentTimeBrush is SolidColorBrush solid)
+                {
+                    var c = solid.Color;
+                    var tinted = new SolidColorBrush(Color.FromArgb(0x33, c.R, c.G, c.B));
+                    tinted.Freeze();
+                    faintBrush = tinted;
+                }
+                var faint = new Pen(faintBrush, 1);
+                faint.Freeze();
+                return faint;
+            }
+
             var y = _now.TimeOfDay.TotalMinutes / 60d * HourHeight;
             var x1 = GutterWidth + todayIndex * dayWidth + 2;
+            var x2 = Math.Min(width, GutterWidth + (todayIndex + 1) * dayWidth);
+
+            var faintPen = BuildFaintCurrentTimePen();
+            if (x1 - GutterWidth > 1e-6)
+                dc.DrawLine(faintPen, new Point(GutterWidth, y), new Point(x1, y));
+            if (width - x2 > 1e-6)
+                dc.DrawLine(faintPen, new Point(x2, y), new Point(width, y));
+
             var pen = new Pen(CurrentTimeBrush, 1.5);
             pen.Freeze();
-            dc.DrawLine(pen, new Point(GutterWidth, y), new Point(width, y));
+            if (x2 > x1)
+                dc.DrawLine(pen, new Point(x1, y), new Point(x2, y));
             dc.DrawEllipse(CurrentTimeBrush, null, new Point(x1, y), 3, 3);
 
             var nowLabel = new FormattedText(

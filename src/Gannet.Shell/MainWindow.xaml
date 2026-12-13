@@ -1704,7 +1704,8 @@
                         <!-- 7-day header strip with a 64px time gutter -->
                         <Border Grid.Row="1" Background="Transparent"
                                 BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,0,0,1">
-                            <Grid>
+                            <Grid Width="{Binding ViewportWidth, ElementName=ScheduleScroll}"
+                                  HorizontalAlignment="Left">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="64" />
                                     <ColumnDefinition Width="*" />
