@@ -300,7 +300,8 @@ public partial class MainWindow
 
         var def = FindQueueDefinition(row.Queue);
         var attempts = rt.RetryAttempts.GetValueOrDefault(row);
-        if (def is not null && (def.RetryLimit <= 0 || attempts < def.RetryLimit))
+        // 0 = retry until it works; >0 = that many retries; <0 = do not retry.
+        if (def is not null && (def.RetryLimit == 0 || (def.RetryLimit > 0 && attempts < def.RetryLimit)))
         {
             rt.RetryAttempts[row] = attempts + 1;
             rt.Retries++;
@@ -398,7 +399,24 @@ public partial class MainWindow
     private void OpenQueueScheduler(string? initialQueue = null)
     {
         EnsureQueueDefinitions();
-        var dialog = new SchedulerDialog(_settings, _manager, initialQueue ?? SelectedQueueLane(), StartQueueNow, StopQueueNow)
+        var dialog = new SchedulerDialog(
+            _settings,
+            _manager,
+            initialQueue ?? SelectedQueueLane(),
+            StartQueueNow,
+            StopQueueNow,
+            isRunning: name => _queueRuntime.TryGetValue(QueueNames.NormalizeKey(name), out var rt) && rt.Active,
+            isPaused: name => FindQueueDefinition(name)?.SchedulePaused == true,
+            setPaused: (name, paused) =>
+            {
+                var def = FindQueueDefinition(name);
+                if (def is not null)
+                {
+                    def.SchedulePaused = paused;
+                    _settings.Save();
+                    ScheduleNextWake();
+                }
+            })
         {
             Owner = this
         };
