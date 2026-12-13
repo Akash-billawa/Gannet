@@ -113,6 +113,10 @@ public partial class MainWindow : Window
     private bool _speedScheduleTickRunning;
     private DateTime _scheduleWeekStart = WeekStartFor(DateTime.Today);
     private bool _scheduleViewActive;
+    private readonly HashSet<string> _scheduleHiddenLanes = new(StringComparer.Ordinal);
+    private DateTime _dragCreateStart;
+    private DateTime _dragCreateEnd;
+    private bool _suppressSpeedEvent;
     // One modeless Grabber window per project, keyed by project id.
     private readonly Dictionary<string, GrabberDialog> _grabberWindows = new(StringComparer.OrdinalIgnoreCase);
     // WP-M3b: live Core power/scheduler wiring — WM_POWERBROADCAST wake hook,
@@ -125,10 +129,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        // The schedule legend speaks the same lane names as the Transfers rail;
-        // both read QueueNames so a rename cannot split the two surfaces.
-        ScheduleMainQueueLegend.Text = QueueNames.MainQueueName;
-        ScheduleSyncQueueLegend.Text = QueueNames.SyncQueueName;
         _settings = AppSettings.Load();
         // Placeholder text and every runtime-built string follow the active
         // locale; the language picker raises LanguageChanged so an open window
@@ -242,6 +242,9 @@ public partial class MainWindow : Window
         _speedScheduleTimer.Tick += (_, _) => _ = OnSpeedScheduleTickAsync("timer-tick");
         _speedScheduleTimer.Start();
         ScheduleGrid.BlockClicked += OnScheduleBlockClicked;
+        ScheduleGrid.CreateRequested += OnScheduleCreateRequested;
+        ScheduleGrid.BlockMoved += OnScheduleBlockMoved;
+        ScheduleGrid.BlockMenuAction += OnScheduleBlockMenuAction;
         ScheduleGrid.PaintedSlotsChanged += OnSchedulePaintedSlotsChanged;
         PreviewKeyDown += OnWindowKeyDown;
         SizeChanged += OnWindowSizeChanged;
@@ -296,6 +299,7 @@ public partial class MainWindow : Window
         // placeholder), so without this the footer kept the previous language
         // until the next integration event.
         UpdateIntegrationStatus();
+        if (_scheduleViewActive) RefreshScheduleView();
     }
 
     // --- Tray (M13) ---------------------------------------------------------
@@ -13295,23 +13299,221 @@ public partial class MainWindow : Window
     }
 
     private void OnScheduleBlockClicked(object? sender, ScheduleBlockClickedEventArgs e)
+        => OpenScheduleBlockEditor(e.Block);
+
+    private void OpenScheduleBlockEditor(ScheduleBlock block)
     {
-        if (e.Block.Payload is GrabberProject project)
+        if (block.Payload is GrabberProject project)
         {
             ScheduleGrabberProject(project);
         }
-        else if (e.Block.Payload is QueueDefinition definition)
+        else if (block.Payload is QueueDefinition definition)
         {
             OpenQueueScheduler(definition.Name);
         }
         if (_scheduleViewActive) RefreshScheduleView();
     }
 
+    private void OnScheduleCreateRequested(object? sender, ScheduleCreateRequestedEventArgs e)
+    {
+        if (ScheduleCreatePopup is null || DragCreateQueueBox is null
+            || DragCreateRangeText is null || DragCreateThisWeekRadio is null
+            || DragCreateEveryWeekRadio is null || DragCreateErrorText is null) return;
+
+        _dragCreateStart = e.Start;
+        _dragCreateEnd = e.End;
+
+        EnsureQueueDefinitions();
+        DragCreateQueueBox.Items.Clear();
+        var preferredIdx = -1;
+        var mainIdx = -1;
+        var idx = 0;
+        foreach (var def in _settings.Queues)
+        {
+            if (string.IsNullOrWhiteSpace(def.Name)) continue;
+            var item = new ComboBoxItem
+            {
+                Content = QueueDisplayName(def.Name),
+                Tag = def.Name
+            };
+            DragCreateQueueBox.Items.Add(item);
+            if (preferredIdx < 0 && TryParseClock(def.StartTime, out _)) preferredIdx = idx;
+            if (mainIdx < 0 && QueueNames.IsMainQueue(def.Name)) mainIdx = idx;
+            idx++;
+        }
+
+        if (DragCreateQueueBox.Items.Count > 0)
+        {
+            DragCreateQueueBox.SelectedIndex = preferredIdx >= 0 ? preferredIdx : (mainIdx >= 0 ? mainIdx : 0);
+        }
+
+        DragCreateRangeText.Text = $"{e.Start.ToString("ddd d MMM", CultureInfo.CurrentCulture)} {ScheduleFormat.FormatTimeRange(e.Start, e.End)}";
+        DragCreateThisWeekRadio.IsChecked = false;
+        DragCreateEveryWeekRadio.IsChecked = true;
+        DragCreateErrorText.Visibility = Visibility.Collapsed;
+        ScheduleCreatePopup.IsOpen = true;
+    }
+
+    private void OnDragCreateConfirm(object sender, RoutedEventArgs e)
+    {
+        var key = (DragCreateQueueBox?.SelectedItem as ComboBoxItem)?.Tag as string;
+        var def = string.IsNullOrWhiteSpace(key) ? null : FindQueueDefinition(key);
+        if (def is null)
+        {
+            if (DragCreateErrorText is not null)
+            {
+                DragCreateErrorText.Text = Strings.IsReady
+                    ? Strings.GetOr("drag-create-no-queue", "Choose a queue.")
+                    : "Choose a queue.";
+                DragCreateErrorText.Visibility = Visibility.Visible;
+            }
+            return;
+        }
+
+        var end = _dragCreateEnd;
+        var startText = _dragCreateStart.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var stopText = end.ToString("HH:mm", CultureInfo.InvariantCulture);
+        if (string.Equals(startText, stopText, StringComparison.Ordinal))
+        {
+            stopText = end.AddMinutes(-15).ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        def.StartTime = startText;
+        def.StopTime = stopText;
+
+        var dayMask = _dragCreateStart.DayOfWeek.ToMask();
+        if (DragCreateThisWeekRadio?.IsChecked == true)
+        {
+            def.Days = (int)dayMask;
+            def.OneTimeDate = _dragCreateStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            def.Days = def.Days == 0 ? (int)dayMask : (int)(((ScheduleDays)def.Days) | dayMask);
+            def.OneTimeDate = "";
+        }
+
+        def.SchedulePaused = false;
+        def.LastStartDay = "";
+        def.IsPeriodic = def.IsPeriodic && QueueNames.IsSyncQueue(def.Name);
+
+        _settings.Save();
+        ScheduleNextWake();
+        if (ScheduleCreatePopup is not null) ScheduleCreatePopup.IsOpen = false;
+        RefreshScheduleView();
+    }
+
+    private void OnDragCreateCancel(object sender, RoutedEventArgs e)
+    {
+        if (ScheduleCreatePopup is not null) ScheduleCreatePopup.IsOpen = false;
+    }
+
+    private void OnScheduleBlockMoved(object? sender, ScheduleBlockMovedEventArgs e)
+    {
+        if (e.Block.Payload is QueueDefinition def0)
+        {
+            var def = FindQueueDefinition(def0.Name) ?? def0;
+            def.StartTime = e.NewStart.ToString("HH:mm", CultureInfo.InvariantCulture);
+            def.StopTime = e.NewEnd.ToString("HH:mm", CultureInfo.InvariantCulture);
+            var oldMask = e.Block.Start.DayOfWeek.ToMask();
+            var newMask = e.NewStart.DayOfWeek.ToMask();
+            if (oldMask != newMask)
+            {
+                var m = ((ScheduleDays)def.Days & ~oldMask) | newMask;
+                def.Days = (int)(m == ScheduleDays.None ? newMask : m);
+            }
+            if (!string.IsNullOrEmpty(def.OneTimeDate))
+            {
+                def.OneTimeDate = e.NewStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+            def.LastStartDay = "";
+            _settings.Save();
+            ScheduleNextWake();
+        }
+        RefreshScheduleView();
+    }
+
+    private void OnScheduleBlockMenuAction(object? sender, ScheduleBlockMenuActionEventArgs e)
+    {
+        switch (e.Action)
+        {
+            case "edit":
+                OpenScheduleBlockEditor(e.Block);
+                break;
+            case "start":
+                if (e.Block.Payload is QueueDefinition startDef)
+                {
+                    StartQueueNow(startDef.Name);
+                    RefreshScheduleView();
+                }
+                else if (e.Block.Payload is GrabberProject startProject)
+                {
+                    ScheduleGrabberProject(startProject);
+                }
+                break;
+            case "skip":
+                if (e.Block.Payload is QueueDefinition skipDef0)
+                {
+                    var def = FindQueueDefinition(skipDef0.Name) ?? skipDef0;
+                    if (def.IsPeriodic)
+                    {
+                        RuntimeFor(def.Name).LastPeriodicStart = DateTime.Now;
+                    }
+                    else
+                    {
+                        def.LastStartDay = e.Block.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        _settings.Save();
+                    }
+                    RefreshScheduleView();
+                }
+                break;
+            case "pause":
+                if (e.Block.Payload is QueueDefinition pauseDef0)
+                {
+                    var def = FindQueueDefinition(pauseDef0.Name) ?? pauseDef0;
+                    def.SchedulePaused = !def.SchedulePaused;
+                    _settings.Save();
+                    ScheduleNextWake();
+                    RefreshScheduleView();
+                }
+                break;
+            case "delete":
+                var confirm = new ConfirmPromptDialog(
+                    Strings.Get("scheduler"),
+                    Strings.Format("delete-schedule-confirm-format", e.Block.Title),
+                    null,
+                    confirmText: Strings.Get("delete-schedule"),
+                    cancelText: Strings.Get("cancel"),
+                    isDestructive: true)
+                {
+                    Owner = this
+                };
+                if (confirm.ShowDialog() != true) return;
+                if (e.Block.Payload is QueueDefinition delDef0)
+                {
+                    var def = FindQueueDefinition(delDef0.Name) ?? delDef0;
+                    def.StartTime = "";
+                    def.StopTime = "";
+                    def.OneTimeDate = "";
+                    def.IsPeriodic = false;
+                    _settings.Save();
+                    ScheduleNextWake();
+                }
+                else if (e.Block.Payload is GrabberProject delProject)
+                {
+                    delProject.ScheduleMode = "none";
+                    _settings.Save();
+                }
+                RefreshScheduleView();
+                break;
+        }
+    }
+
     private void RefreshScheduleView()
     {
         if (ScheduleGrid is null || ScheduleDayHeaders is null || ScheduleRangeText is null
             || ScheduleZoneText is null || ScheduleNextText is null
-            || ScheduleBandwidthText is null || ScheduleEmpty is null) return;
+            || ScheduleEmpty is null) return;
 
         var headers = new List<ScheduleDayHeader>();
         for (var day = 0; day < 7; day++)
@@ -13328,9 +13530,11 @@ public partial class MainWindow : Window
         ScheduleRangeText.Text = ScheduleFormat.FormatWeekRange(_scheduleWeekStart);
         ScheduleZoneText.Text = ScheduleFormat.FormatZoneLabel(TimeZoneInfo.Local);
         ScheduleNextText.Text = BuildNextRunChipText();
-        ScheduleBandwidthText.Text = FormatBandwidthCap();
 
         var blocks = BuildScheduleBlocks();
+        RebuildScheduleLegend(blocks);
+        RefreshScheduleSpeedBox();
+
         ScheduleGrid.Now = DateTime.Now;
         var keepRecurring = ScheduledPainterMigration.HasRecurring(_settings.ScheduledPainters);
         ScheduleGrid.SetSchedule(_scheduleWeekStart, blocks, preservePaintedAcrossWeeks: keepRecurring);
@@ -13340,6 +13544,136 @@ public partial class MainWindow : Window
             ScheduleGrid.RestorePaintedState(persisted);
         }
         ScheduleEmpty.Visibility = blocks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RebuildScheduleLegend(IReadOnlyList<ScheduleBlock> blocks)
+    {
+        if (ScheduleLegendChips is null) return;
+        ScheduleLegendChips.Children.Clear();
+        EnsureQueueDefinitions();
+
+        Button MakeChip(string key, string display, int count, Brush dotBrush)
+        {
+            var hidden = _scheduleHiddenLanes.Contains(key);
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(new TextBlock
+            {
+                Text = "\u25CF",
+                Foreground = dotBrush,
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 5, 0)
+            });
+            content.Children.Add(new TextBlock
+            {
+                Text = $"{display} ({count})",
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var chip = new Button
+            {
+                Content = content,
+                Tag = key,
+                Height = 26,
+                Padding = new Thickness(8, 0, 8, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Opacity = hidden ? 0.45 : 1.0
+            };
+            if (TryFindResource("GhostButtonStyle") is Style ghostStyle)
+                chip.Style = ghostStyle;
+            System.Windows.Automation.AutomationProperties.SetName(chip, display);
+            chip.Click += (_, _) =>
+            {
+                if (!_scheduleHiddenLanes.Add(key))
+                    _scheduleHiddenLanes.Remove(key);
+                RefreshScheduleView();
+            };
+            return chip;
+        }
+
+        var customIndex = 0;
+        foreach (var def in _settings.Queues)
+        {
+            if (string.IsNullOrWhiteSpace(def.Name)) continue;
+            var accent = QueueColors.AccentFor(def.Name, customIndex++);
+            var count = blocks.Count(b => ReferenceEquals(b.Payload, def));
+            var hasSchedule = TryParseClock(def.StartTime, out _);
+            if (count == 0 && !hasSchedule && !_scheduleHiddenLanes.Contains(def.Name)) continue;
+
+            var dotBrush = new SolidColorBrush(accent);
+            dotBrush.Freeze();
+            ScheduleLegendChips.Children.Add(MakeChip(def.Name, QueueDisplayName(def.Name), count, dotBrush));
+        }
+
+        var grabberCount = blocks.Count(b => b.Payload is GrabberProject);
+        var hasScheduledGrabber = _settings.GrabberProjects.Any(
+            p => GrabberSchedule.ParseMode(p.ScheduleMode) != GrabberScheduleMode.None);
+        if (grabberCount > 0 || hasScheduledGrabber || _scheduleHiddenLanes.Contains("grabber"))
+        {
+            var emerald = (TryFindResource("EmeraldBrush") as Brush) ?? Brushes.Gray;
+            var grabberLabel = Strings.IsReady ? Strings.GetOr("grabber", "Grabber") : "Grabber";
+            ScheduleLegendChips.Children.Add(MakeChip("grabber", grabberLabel, grabberCount, emerald));
+        }
+    }
+
+    private void RefreshScheduleSpeedBox()
+    {
+        if (ScheduleSpeedBox is null) return;
+        _suppressSpeedEvent = true;
+        try
+        {
+            ScheduleSpeedBox.Items.Clear();
+            var unlimitedText = Strings.IsReady
+                ? Strings.GetOr("speed-unlimited", "Unlimited")
+                : "Unlimited";
+            var presets = new (int Kb, string Label)[]
+            {
+                (0, unlimitedText),
+                (512, "512 KB/s"),
+                (1024, "1 MB/s"),
+                (2048, "2 MB/s"),
+                (5120, "5 MB/s"),
+                (10240, "10 MB/s")
+            };
+
+            var currentKb = Math.Max(0, _settings.SpeedLimitKbPerSec);
+            var hasCurrent = false;
+            ComboBoxItem? selected = null;
+            foreach (var (kb, label) in presets)
+            {
+                var item = new ComboBoxItem { Content = label, Tag = kb };
+                ScheduleSpeedBox.Items.Add(item);
+                if (kb == currentKb)
+                {
+                    hasCurrent = true;
+                    selected = item;
+                }
+            }
+
+            if (!hasCurrent)
+            {
+                var customItem = new ComboBoxItem { Content = $"{currentKb} KB/s", Tag = currentKb };
+                ScheduleSpeedBox.Items.Add(customItem);
+                selected = customItem;
+            }
+
+            ScheduleSpeedBox.SelectedItem = selected;
+        }
+        finally
+        {
+            _suppressSpeedEvent = false;
+        }
+    }
+
+    private void OnScheduleSpeedChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSpeedEvent) return;
+        if (ScheduleSpeedBox?.SelectedItem is ComboBoxItem { Tag: int kb })
+        {
+            _settings.SpeedLimitKbPerSec = Math.Max(0, kb);
+            _settings.Save();
+        }
     }
 
     private void OnSchedulePaintedSlotsChanged(object? sender, EventArgs e)
@@ -13377,6 +13711,11 @@ public partial class MainWindow : Window
                 nowUtc,
                 rangeEndUtc,
                 tz);
+            if (!string.IsNullOrEmpty(def.OneTimeDate))
+            {
+                windows = windows.Where(w =>
+                    w.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == def.OneTimeDate).ToList();
+            }
             var displayName = QueueDisplayName(def.Name);
 
             var running = windows.FirstOrDefault(occ => occ.StartUtc <= nowUtc && nowUtc < occ.EndUtc);
@@ -13411,13 +13750,6 @@ public partial class MainWindow : Window
             : $"Next: {best.Value.DisplayName} \u00b7 {whenText} ({relative})";
     }
 
-    private string FormatBandwidthCap()
-    {
-        var kb = Math.Max(0, _settings.SpeedLimitKbPerSec);
-        if (kb == 0) return "Unlimited";
-        return kb >= 1024 ? $"{kb / 1024d:0.#} MB/s" : $"{kb} KB/s";
-    }
-
     private List<ScheduleBlock> BuildScheduleBlocks()
     {
         var blocks = new List<ScheduleBlock>();
@@ -13431,6 +13763,7 @@ public partial class MainWindow : Window
         {
             if (string.IsNullOrWhiteSpace(def.Name)) continue;
             var colors = ScheduleQueueColors(def.Name, customIndex++);
+            if (_scheduleHiddenLanes.Contains(def.Name)) continue;
             if (!TryParseClock(def.StartTime, out var start)) continue;
 
             var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
@@ -13449,12 +13782,19 @@ public partial class MainWindow : Window
                 rangeStartUtc.AddDays(-1),
                 rangeStartUtc.AddDays(8),
                 tz);
+            if (!string.IsNullOrEmpty(def.OneTimeDate))
+            {
+                windows = windows.Where(w =>
+                    w.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == def.OneTimeDate).ToList();
+            }
             foreach (var occ in windows)
             {
                 AddScheduleSegments(blocks, occ.StartUtc.LocalDateTime, occ.EndUtc.LocalDateTime,
                     title, detail, colors, def, compact: false);
             }
         }
+
+        if (_scheduleHiddenLanes.Contains("grabber")) return blocks;
 
         var blockText = ThemeManager.GetBrush("TextPrimaryBrush");
         var grabberColors = (QueueColors.Brush(0x34, 0xD3, 0x99, 0x24),

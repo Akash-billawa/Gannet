@@ -96,4 +96,42 @@ public sealed class SchedulePageRedesignTests
         Assert.Contains("HowItWorksPopup", mainXaml, StringComparison.Ordinal);
         Assert.Contains("CreateScheduleButton", mainXaml, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void OneTimeDate_DefaultEmptyAndCloneCopies()
+    {
+        var def = new QueueDefinition { Name = "Custom" };
+        Assert.Equal("", def.OneTimeDate);
+
+        def.OneTimeDate = "2026-12-14";
+        var copy = def.Clone();
+        Assert.Equal("2026-12-14", copy.OneTimeDate);
+    }
+
+    [Fact]
+    public void Source_PageHasDragAndMenuWiring()
+    {
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+
+        Assert.Contains("CreateRequested", gridCs, StringComparison.Ordinal);
+        Assert.Contains("ScheduleBlockMovedEventArgs", gridCs, StringComparison.Ordinal);
+        Assert.Contains("StrokeDashArray", gridCs, StringComparison.Ordinal);
+
+        Assert.Contains("OnScheduleBlockMoved", mainCs, StringComparison.Ordinal);
+        Assert.Contains("OnScheduleBlockMenuAction", mainCs, StringComparison.Ordinal);
+        Assert.Contains("DragCreateConfirm", mainCs, StringComparison.Ordinal);
+
+        Assert.Contains("ScheduleLegendChips", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("ScheduleSpeedBox", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("ScheduleCreatePopup", mainXaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Source_LegendBandwidthTextRemoved()
+    {
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+        Assert.DoesNotContain("ScheduleBandwidthText", mainXaml, StringComparison.Ordinal);
+    }
 }

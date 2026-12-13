@@ -1752,5 +1752,15 @@
   "next-chip-running-format": "{0} · выполняется до {1}",
   "continues-next-day": "Продолжается на следующий день",
   "continues-from-previous-day": "Начато в предыдущий день",
-  "painted-schedule": "Нарисованное расписание"
+  "painted-schedule": "Нарисованное расписание",
+  "speed-limit-label": "Ограничение скорости",
+  "speed-unlimited": "Без ограничений",
+  "new-schedule": "Новое расписание",
+  "repeat-this-week": "Только на этой неделе",
+  "repeat-every-week": "Каждую неделю",
+  "skip-next-run": "Пропустить следующий запуск",
+  "delete-schedule": "Удалить расписание",
+  "delete-schedule-confirm-format": "Удалить расписание для {0}? Очередь станет ручной.",
+  "overlaps-block-format": "Пересекается с {0}",
+  "drag-create-no-queue": "Выберите очередь."
 }

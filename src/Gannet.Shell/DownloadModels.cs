@@ -567,6 +567,8 @@ public sealed class QueueDefinition
     public bool SchedulePaused { get; set; }
     public bool KeepAwakeWhileRunning { get; set; }
     public bool DontRunOnMetered { get; set; }
+    // yyyy-MM-dd of the single occurrence when set (drag-created 'this week only' schedules); empty = recurring weekly mask applies.
+    public string OneTimeDate { get; set; } = "";
 
     public QueueDefinition Clone() => new()
     {
@@ -586,7 +588,8 @@ public sealed class QueueDefinition
         MissedPolicy = MissedPolicy,
         SchedulePaused = SchedulePaused,
         KeepAwakeWhileRunning = KeepAwakeWhileRunning,
-        DontRunOnMetered = DontRunOnMetered
+        DontRunOnMetered = DontRunOnMetered,
+        OneTimeDate = OneTimeDate
     };
 }
 

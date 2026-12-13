@@ -1752,5 +1752,15 @@
   "next-chip-running-format": "{0} · en ejecución hasta las {1}",
   "continues-next-day": "Continúa al día siguiente",
   "continues-from-previous-day": "Empezó el día anterior",
-  "painted-schedule": "Horario dibujado"
+  "painted-schedule": "Horario dibujado",
+  "speed-limit-label": "Límite de velocidad",
+  "speed-unlimited": "Ilimitado",
+  "new-schedule": "Nueva programación",
+  "repeat-this-week": "Solo esta semana",
+  "repeat-every-week": "Cada semana",
+  "skip-next-run": "Omitir la próxima ejecución",
+  "delete-schedule": "Eliminar programación",
+  "delete-schedule-confirm-format": "¿Eliminar la programación de {0}? La cola pasará a ser manual.",
+  "overlaps-block-format": "Se solapa con {0}",
+  "drag-create-no-queue": "Elige una cola."
 }
