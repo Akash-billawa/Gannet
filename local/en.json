@@ -1886,5 +1886,9 @@
   "copy-item-id": "Copy item ID",
   "file-not-found-short": "File not found",
   "every-hour-disabled-tooltip": "Every hour repeat is only available for the Synchronization queue.",
-  "dont-save": "Don't save"
+  "dont-save": "Don't save",
+  "painted-slot-title": "Painted slot",
+  "painted-slot-inactive-status": "Inactive",
+  "painted-slot-inactive-reason": "Painted slots don't run anything. Turn this into a schedule to run it automatically.",
+  "painted-slot-every-week": "Every week"
 }

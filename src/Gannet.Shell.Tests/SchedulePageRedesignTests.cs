@@ -205,4 +205,24 @@ public sealed class SchedulePageRedesignTests
 
         Assert.Contains("ScheduleHintDismissed && blocks.Count > 0", mainCs, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Source_PaintedSlotClickShowsDetailWithEditDelete()
+    {
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+
+        Assert.Contains("PaintedSlotClicked", gridCs, StringComparison.Ordinal);
+        Assert.Contains("RemovePaintedRange", gridCs, StringComparison.Ordinal);
+        Assert.Contains("painted-slot-inactive-status", gridCs, StringComparison.Ordinal);
+
+        Assert.Contains("PaintedSlotPopup", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("PaintedSlotQueueBox", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("PaintedSlotEditButton", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("PaintedSlotDeleteButton", mainXaml, StringComparison.Ordinal);
+
+        Assert.Contains("OnPaintedSlotClicked", mainCs, StringComparison.Ordinal);
+        Assert.Contains("OnPaintedSlotEdit", mainCs, StringComparison.Ordinal);
+    }
 }

@@ -1886,5 +1886,9 @@
   "copy-item-id": "Copier l’ID d’élément",
   "file-not-found-short": "Fichier introuvable",
   "every-hour-disabled-tooltip": "La répétition toutes les heures est réservée à la file de synchronisation.",
-  "dont-save": "Ne pas enregistrer"
+  "dont-save": "Ne pas enregistrer",
+  "painted-slot-title": "Plage dessinée",
+  "painted-slot-inactive-status": "Inactif",
+  "painted-slot-inactive-reason": "Les plages dessinées n'exécutent rien. Convertissez celle-ci en planning pour l'exécuter automatiquement.",
+  "painted-slot-every-week": "Chaque semaine"
 }

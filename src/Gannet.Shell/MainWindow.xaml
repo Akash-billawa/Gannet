@@ -1906,6 +1906,58 @@
                                     </StackPanel>
                                 </Border>
                             </Popup>
+                            <Popup x:Name="PaintedSlotPopup"
+                                   PlacementTarget="{Binding ElementName=ScheduleGrid}"
+                                   Placement="Mouse"
+                                   AllowsTransparency="True"
+                                   StaysOpen="False">
+                                <Border Background="{DynamicResource ElevatedSurfaceBrush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                                        CornerRadius="10" Padding="14" MinWidth="300">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource loc.painted-slot-title}"
+                                                   FontWeight="SemiBold" FontSize="13"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{DynamicResource loc.queue}" Margin="0,10,0,2"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <ComboBox x:Name="PaintedSlotQueueBox" Height="30" Margin="0,0,0,8"
+                                                  Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Queue" />
+                                        <TextBlock x:Name="PaintedSlotDaysText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="PaintedSlotTimeText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="PaintedSlotStatusText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="PaintedSlotReasonText"
+                                                   Style="{StaticResource DialogHelperTextStyle}"
+                                                   TextWrapping="Wrap" Margin="0,0,0,10" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button x:Name="PaintedSlotDeleteButton"
+                                                    Content="{DynamicResource loc.delete}"
+                                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                                    Height="30" MinWidth="76"
+                                                    Click="OnPaintedSlotDelete"
+                                                    AutomationProperties.Name="Delete painted slot" />
+                                            <Button Content="{DynamicResource loc.cancel}"
+                                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                                    Height="30" MinWidth="76" Margin="8,0,0,0"
+                                                    Click="OnPaintedSlotClose" />
+                                            <Button x:Name="PaintedSlotEditButton"
+                                                    Content="{DynamicResource loc.edit}"
+                                                    Style="{StaticResource DialogPrimaryButtonStyle}"
+                                                    Height="30" MinWidth="76" Margin="8,0,0,0"
+                                                    IsDefault="True"
+                                                    Click="OnPaintedSlotEdit"
+                                                    AutomationProperties.Name="Turn painted slot into a schedule" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
                         </Grid>
                     </Grid>
                 </Grid>
