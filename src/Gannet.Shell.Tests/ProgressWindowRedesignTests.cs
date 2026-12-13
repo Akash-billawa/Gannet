@@ -285,4 +285,90 @@ public sealed class ProgressWindowRedesignTests
         Assert.DoesNotContain("Today", otherLabel, StringComparison.Ordinal);
         Assert.DoesNotContain("Yesterday", otherLabel, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ProgressTabRadioStyle_UsedByDialogTabsNotGlobalSegment()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.Contains("x:Key=\"ProgressTabRadioStyle\"", xaml, StringComparison.Ordinal);
+        Assert.True(
+            Regex.Matches(xaml, "ProgressTabRadioStyle").Count >= 4,
+            "Expected ProgressTabRadioStyle definition plus 3 drawer tab references.");
+
+        foreach (var tabName in new[] { "DetailsTabRadio", "SpeedTabRadio", "AfterTabRadio" })
+        {
+            var match = Regex.Match(xaml, $@"<RadioButton\b[^>]*x:Name=""{tabName}""[^>]*>");
+            Assert.True(match.Success, $"Missing tab radio {tabName}");
+            Assert.Contains("Style=\"{StaticResource ProgressTabRadioStyle}\"", match.Value, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("SegmentRadioStyle", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PanesShareFixedMinHeight()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var paneMatches = Regex.Matches(
+            xaml,
+            @"<StackPanel\b[^>]*x:Name=""(?:DetailsPane|SpeedPane|AfterPane)""[^>]*MinHeight=""(\d+)""[^>]*>");
+        Assert.True(paneMatches.Count >= 3, $"Expected >= 3 panes with MinHeight, found {paneMatches.Count}");
+
+        var heights = paneMatches.Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).ToList();
+        Assert.Single(heights);
+    }
+
+    [Fact]
+    public void ExpandAnimation_UsesReducedMotionAnd140msCap()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.True(
+            cs.Contains("IsReducedMotion", StringComparison.Ordinal)
+            || cs.Contains("ClientAreaAnimation", StringComparison.Ordinal));
+        Assert.Contains("FromMilliseconds(140)", cs, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("", true, null)]
+    [InlineData("0", true, null)]
+    [InlineData("512", true, 512)]
+    [InlineData("512 KB/s", true, 512)]
+    [InlineData("2 MB/s", true, 2048)]
+    [InlineData("1.5 MB", true, 1536)]
+    [InlineData("abc", false, null)]
+    [InlineData("-5", false, null)]
+    public void TryParseSpeedLimit_Cases(string input, bool expectedOk, int? expectedKb)
+    {
+        var ok = DownloadProgressDialog.TryParseSpeedLimit(input, out var actualKb);
+        Assert.Equal(expectedOk, ok);
+        Assert.Equal(expectedKb, actualKb);
+    }
+
+    [Fact]
+    public void SpeedLimitToggle_LimitOnMeansChecked()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("IsChecked = limitOn", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SpeedGraph_HasRawSamplesGridlinesAreaAndLabels()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.Contains("_graphSamples", cs, StringComparison.Ordinal);
+        Assert.Contains("SpeedGraphMaxText", xaml, StringComparison.Ordinal);
+        Assert.Contains("60 s", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AfterPane_HasRenameDividerSubtitlePowerWarning()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("loc.progress-when-this-download-finishes", xaml, StringComparison.Ordinal);
+        Assert.Contains("loc.progress-when-all-subtitle", xaml, StringComparison.Ordinal);
+        Assert.Contains("PowerWarningText", xaml, StringComparison.Ordinal);
+        Assert.Contains("UpdatePowerWarning", cs, StringComparison.Ordinal);
+    }
 }

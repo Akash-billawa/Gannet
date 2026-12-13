@@ -6,10 +6,12 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Gannet.Core.Engine;
 using Gannet.Core.Models;
+using Gannet.Shell.Services;
 
 namespace Gannet.Shell;
 
@@ -58,12 +60,16 @@ public partial class DownloadProgressDialog : Window
     private readonly int _cascadeIndex;
     private readonly DispatcherTimer _timer;
     private readonly List<double> _speedSamples = new();
+    private readonly List<double> _graphSamples = new();
 
     private bool _terminal;
     private bool _keepForTerminal;
     private bool _terminalShown;
     private bool _detailsExpanded;
+    private bool _detailsAnimating;
+    private DoubleAnimation? _detailsHeightAnimation;
     private bool _loadingControls;
+    private bool _applyingSpeedLimit;
     private bool _hasSavedPlacement;
     private DateTime _lastSampleAtUtc;
     private long _lastSampleDownloaded;
@@ -326,7 +332,8 @@ public partial class DownloadProgressDialog : Window
         try
         {
             _detailsExpanded = _settings?.ProgressDetailsExpanded ?? false;
-            ApplyDetailsExpandedState();
+            ApplyDetailsExpandedState(animate: false);
+            TorrentRows.Visibility = _row.IsTorrentRow ? Visibility.Visible : Visibility.Collapsed;
 
             PathValueText.Text = MiddleEllipsis(_row.TargetPath, 44);
             PathValueText.ToolTip = _row.TargetPath;
@@ -343,10 +350,11 @@ public partial class DownloadProgressDialog : Window
                 ? Strings.GetOr("speed-limit-hint-live", "Applies immediately")
                 : Strings.GetOr("speed-limit-hint-next-run", "Applies on the next run");
 
-            var unlimited = _row.SpeedLimitKbPerSec is null;
-            SpeedLimitSwitch.IsChecked = unlimited;
-            SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec ?? 512).ToString(CultureInfo.InvariantCulture);
-            SpeedLimitBox.IsEnabled = supportsLive && !unlimited;
+            var limitOn = _row.SpeedLimitKbPerSec is > 0;
+            SpeedLimitSwitch.IsChecked = limitOn;
+            SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512)
+                .ToString(CultureInfo.InvariantCulture);
+            SpeedLimitBox.IsEnabled = supportsLive && limitOn;
 
             var afterTag = _row.CloseProgressOnComplete
                 ? "close-window"
@@ -357,6 +365,7 @@ public partial class DownloadProgressDialog : Window
 
             var whenAllTag = AppSettings.EffectiveWhenAllFinish(_settings);
             SelectComboByTag(WhenAllFinishBox, whenAllTag, "none");
+            UpdatePowerWarning(whenAllTag);
         }
         finally
         {
@@ -457,7 +466,7 @@ public partial class DownloadProgressDialog : Window
                 _keepForTerminal = false;
                 TerminalPanel.Visibility = Visibility.Collapsed;
                 LivePanel.Visibility = Visibility.Visible;
-                ApplyDetailsExpandedState();
+                ApplyDetailsExpandedState(animate: false);
             }
 
             UpdateSpeedSample(state);
@@ -583,6 +592,8 @@ public partial class DownloadProgressDialog : Window
         _sampleCount++;
         _speedSamples.Add(_smoothedSpeed);
         if (_speedSamples.Count > 60) _speedSamples.RemoveAt(0);
+        _graphSamples.Add(instSpeed);
+        if (_graphSamples.Count > 60) _graphSamples.RemoveAt(0);
         if (_smoothedSpeed > _peakSpeed) _peakSpeed = _smoothedSpeed;
     }
 
@@ -733,32 +744,98 @@ public partial class DownloadProgressDialog : Window
             StrokeThickness = 1
         });
 
-        if (_speedSamples.Count < 2) return;
-        var peak = Math.Max(1.0, _speedSamples.Max());
-        var accent = (TryFindResource("AccentBrush") as Brush) ?? FallbackAccentBrush;
-        var polyline = new Polyline
+        if (_graphSamples.Count < 2)
         {
+            SpeedGraphMaxText.Text = string.Empty;
+            return;
+        }
+
+        var peak = Math.Max(1.0, _graphSamples.Max());
+        SpeedGraphMaxText.Text = FormatLoc(
+            "progress-speed-max-format",
+            "Max {0}",
+            ProgressFormat.FormatSpeed((long)Math.Round(peak)));
+
+        var usableHeight = Math.Max(2.0, h - 4.0);
+        foreach (var frac in new[] { 0.25, 0.50, 0.75 })
+        {
+            var gy = usableHeight * (1.0 - frac) + 1.0;
+            SpeedGraphCanvas.Children.Add(new Line
+            {
+                X1 = 0,
+                X2 = w,
+                Y1 = gy,
+                Y2 = gy,
+                Stroke = hairline,
+                StrokeThickness = 1,
+                Opacity = 0.45
+            });
+        }
+
+        var count = _graphSamples.Count;
+        var spacing = w / 59.0;
+        var steppedPoints = new PointCollection(count * 2);
+        var firstX = w;
+        var prevY = 0.0;
+        for (var i = 0; i < count; i++)
+        {
+            var x = w - (count - 1 - i) * spacing;
+            var ratio = Math.Clamp(_graphSamples[i] / peak, 0.0, 1.0);
+            var y = usableHeight * (1.0 - ratio) + 1.0;
+            if (i == 0)
+            {
+                firstX = x;
+                steppedPoints.Add(new Point(x, y));
+            }
+            else
+            {
+                steppedPoints.Add(new Point(x, prevY));
+                steppedPoints.Add(new Point(x, y));
+            }
+            prevY = y;
+        }
+
+        var accent = (TryFindResource("AccentBrush") as Brush) ?? FallbackAccentBrush;
+        Brush areaFill;
+        if (accent is SolidColorBrush solidAccent)
+        {
+            var c = solidAccent.Color;
+            areaFill = FrozenBrush(Color.FromArgb(38, c.R, c.G, c.B));
+        }
+        else
+        {
+            var fallbackArea = new SolidColorBrush(Colors.Gray) { Opacity = 0.15 };
+            fallbackArea.Freeze();
+            areaFill = fallbackArea;
+        }
+
+        var areaPoints = new PointCollection(steppedPoints.Count + 2);
+        foreach (var pt in steppedPoints)
+        {
+            areaPoints.Add(pt);
+        }
+        areaPoints.Add(new Point(w, h - 1));
+        areaPoints.Add(new Point(firstX, h - 1));
+        SpeedGraphCanvas.Children.Add(new Polygon
+        {
+            Points = areaPoints,
+            Fill = areaFill
+        });
+
+        SpeedGraphCanvas.Children.Add(new Polyline
+        {
+            Points = steppedPoints,
             Stroke = accent,
             StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round
-        };
-
-        var count = _speedSamples.Count;
-        var usableHeight = Math.Max(2.0, h - 4.0);
-        for (var i = 0; i < count; i++)
-        {
-            var x = i * w / Math.Max(1, count - 1);
-            var ratio = Math.Clamp(_speedSamples[i] / peak, 0.0, 1.0);
-            var y = usableHeight * (1.0 - ratio) + 1.0;
-            polyline.Points.Add(new Point(x, y));
-        }
-        SpeedGraphCanvas.Children.Add(polyline);
+        });
     }
 
     private void ShowTerminal(ProgressDisplayState state)
     {
         _terminalShown = true;
         LivePanel.Visibility = Visibility.Collapsed;
+        CancelDetailsHeightAnimation();
         DetailsDrawer.Visibility = Visibility.Collapsed;
         TerminalPanel.Visibility = Visibility.Visible;
 
@@ -815,10 +892,87 @@ public partial class DownloadProgressDialog : Window
         }
     }
 
-    private void ApplyDetailsExpandedState()
+    private void CancelDetailsHeightAnimation()
     {
-        DetailsDrawer.Visibility = _detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        _detailsHeightAnimation = null;
+        DetailsDrawer.BeginAnimation(HeightProperty, null);
+        DetailsDrawer.ClearValue(HeightProperty);
+        _detailsAnimating = false;
+    }
+
+    private void ApplyDetailsExpandedState(bool animate = true)
+    {
+        if (_detailsAnimating)
+        {
+            CancelDetailsHeightAnimation();
+            animate = false;
+        }
+
         DetailsChevronRotate.Angle = _detailsExpanded ? 180 : 0;
+
+        var quick = ThemeManager.QuickMotionDuration;
+        var cap = TimeSpan.FromMilliseconds(140);
+        var duration = quick.HasTimeSpan
+            ? (quick.TimeSpan > cap ? cap : quick.TimeSpan)
+            : TimeSpan.Zero;
+        var instant = !animate
+            || AccessibilityThemeCoordinator.IsReducedMotion
+            || !SystemParameters.ClientAreaAnimation
+            || duration <= TimeSpan.Zero;
+
+        if (_detailsExpanded)
+        {
+            if (instant)
+            {
+                CancelDetailsHeightAnimation();
+                DetailsDrawer.Visibility = Visibility.Visible;
+                return;
+            }
+
+            DetailsDrawer.Visibility = Visibility.Visible;
+            DetailsDrawer.ClearValue(HeightProperty);
+            DetailsDrawer.UpdateLayout();
+            var targetHeight = DetailsDrawer.ActualHeight;
+            if (targetHeight <= 0) return;
+
+            DetailsDrawer.Height = 0;
+            var anim = new DoubleAnimation(0, targetHeight, new Duration(duration))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            _detailsAnimating = true;
+            _detailsHeightAnimation = anim;
+            anim.Completed += (_, _) =>
+            {
+                if (!ReferenceEquals(_detailsHeightAnimation, anim)) return;
+                CancelDetailsHeightAnimation();
+            };
+            DetailsDrawer.BeginAnimation(HeightProperty, anim);
+            return;
+        }
+
+        if (instant || DetailsDrawer.Visibility != Visibility.Visible || DetailsDrawer.ActualHeight <= 0)
+        {
+            CancelDetailsHeightAnimation();
+            DetailsDrawer.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var startHeight = DetailsDrawer.ActualHeight;
+        DetailsDrawer.Height = startHeight;
+        var collapseAnim = new DoubleAnimation(startHeight, 0, new Duration(duration))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
+        _detailsAnimating = true;
+        _detailsHeightAnimation = collapseAnim;
+        collapseAnim.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_detailsHeightAnimation, collapseAnim)) return;
+            DetailsDrawer.Visibility = Visibility.Collapsed;
+            CancelDetailsHeightAnimation();
+        };
+        DetailsDrawer.BeginAnimation(HeightProperty, collapseAnim);
     }
 
     private void OnToggleDetails(object sender, RoutedEventArgs e)
@@ -862,25 +1016,118 @@ public partial class DownloadProgressDialog : Window
         catch { }
     }
 
-    private void OnSpeedLimitChanged(object sender, RoutedEventArgs e)
+    internal static bool TryParseSpeedLimit(string? text, out int? limitKb)
     {
-        if (_loadingControls) return;
-        var switchOn = SpeedLimitSwitch.IsChecked == true;
-        var supportsLive = _supportsLiveSpeedLimit?.Invoke(_row) ?? false;
-        SpeedLimitBox.IsEnabled = supportsLive && !switchOn;
-
-        int? limitKb = null;
-        if (!switchOn)
+        if (string.IsNullOrWhiteSpace(text))
         {
-            limitKb = int.TryParse(SpeedLimitBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0
-                ? parsed
-                : (_row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512);
-            SpeedLimitBox.Text = limitKb.Value.ToString(CultureInfo.InvariantCulture);
+            limitKb = null;
+            return true;
         }
 
+        var s = text.Trim();
+        var mult = 1.0;
+        if (s.EndsWith("kb/s", StringComparison.OrdinalIgnoreCase))
+        {
+            s = s[..^4].Trim();
+        }
+        else if (s.EndsWith("mb/s", StringComparison.OrdinalIgnoreCase))
+        {
+            s = s[..^4].Trim();
+            mult = 1024.0;
+        }
+        else if (s.EndsWith("kb", StringComparison.OrdinalIgnoreCase))
+        {
+            s = s[..^2].Trim();
+        }
+        else if (s.EndsWith("mb", StringComparison.OrdinalIgnoreCase))
+        {
+            s = s[..^2].Trim();
+            mult = 1024.0;
+        }
+
+        if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            && !double.TryParse(s, NumberStyles.Float, CultureInfo.CurrentCulture, out value))
+        {
+            limitKb = null;
+            return false;
+        }
+
+        if (double.IsNaN(value) || double.IsInfinity(value) || value < 0)
+        {
+            limitKb = null;
+            return false;
+        }
+
+        if (value == 0)
+        {
+            limitKb = null;
+            return true;
+        }
+
+        var scaled = value * mult;
+        if (scaled > int.MaxValue)
+        {
+            limitKb = null;
+            return false;
+        }
+
+        var kb = (int)Math.Round(scaled, MidpointRounding.AwayFromZero);
+        if (kb < 1)
+        {
+            limitKb = null;
+            return true;
+        }
+
+        limitKb = kb;
+        return true;
+    }
+
+    private void ApplySpeedLimitValue(int? limitKb)
+    {
         _row.SpeedLimitKbPerSec = limitKb;
         _setSpeedLimit?.Invoke(_row, limitKb);
         _persist?.Invoke();
+    }
+
+    private void OnSpeedLimitChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls || _applyingSpeedLimit) return;
+        _applyingSpeedLimit = true;
+        try
+        {
+            var limitOn = SpeedLimitSwitch.IsChecked == true;
+            var supportsLive = _supportsLiveSpeedLimit?.Invoke(_row) ?? false;
+            SpeedLimitBox.IsEnabled = supportsLive && limitOn;
+
+            if (!limitOn)
+            {
+                ApplySpeedLimitValue(null);
+                return;
+            }
+
+            if (!TryParseSpeedLimit(SpeedLimitBox.Text, out var parsedKb))
+            {
+                var fallbackKb = _row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512;
+                SpeedLimitBox.Text = fallbackKb.ToString(CultureInfo.InvariantCulture);
+                ApplySpeedLimitValue(fallbackKb);
+                return;
+            }
+
+            if (parsedKb is null)
+            {
+                SpeedLimitSwitch.IsChecked = false;
+                SpeedLimitBox.IsEnabled = false;
+                ApplySpeedLimitValue(null);
+                return;
+            }
+
+            SpeedLimitBox.Text = parsedKb.Value.ToString(CultureInfo.InvariantCulture);
+            ApplySpeedLimitValue(parsedKb.Value);
+        }
+        finally
+        {
+            _applyingSpeedLimit = false;
+        }
     }
 
     private void OnSpeedLimitBoxLostFocus(object sender, RoutedEventArgs e) => ApplySpeedLimitFromBox();
@@ -896,17 +1143,32 @@ public partial class DownloadProgressDialog : Window
 
     private void ApplySpeedLimitFromBox()
     {
-        if (_loadingControls || SpeedLimitSwitch.IsChecked == true) return;
-        if (!int.TryParse(SpeedLimitBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0)
+        if (_loadingControls || _applyingSpeedLimit || SpeedLimitSwitch.IsChecked != true) return;
+        if (!TryParseSpeedLimit(SpeedLimitBox.Text, out var parsedKb))
         {
             SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512)
                 .ToString(CultureInfo.InvariantCulture);
             return;
         }
 
-        _row.SpeedLimitKbPerSec = parsed;
-        _setSpeedLimit?.Invoke(_row, parsed);
-        _persist?.Invoke();
+        if (parsedKb is null)
+        {
+            _applyingSpeedLimit = true;
+            try
+            {
+                SpeedLimitSwitch.IsChecked = false;
+                SpeedLimitBox.IsEnabled = false;
+            }
+            finally
+            {
+                _applyingSpeedLimit = false;
+            }
+            ApplySpeedLimitValue(null);
+            return;
+        }
+
+        SpeedLimitBox.Text = parsedKb.Value.ToString(CultureInfo.InvariantCulture);
+        ApplySpeedLimitValue(parsedKb.Value);
     }
 
     private void OnAfterDownloadChanged(object sender, SelectionChangedEventArgs e)
@@ -926,12 +1188,21 @@ public partial class DownloadProgressDialog : Window
         _persist?.Invoke();
     }
 
+    private void UpdatePowerWarning(string? tag)
+    {
+        var showWarning = string.Equals(tag, "sleep", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "hibernate", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
+        PowerWarningText.Visibility = showWarning ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OnWhenAllFinishChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingControls || _settings is null) return;
         if (WhenAllFinishBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
         _settings.WhenAllDownloadsFinish = tag;
         _settings.ShutdownWhenAllComplete = string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
+        UpdatePowerWarning(tag);
         _persist?.Invoke();
     }
 

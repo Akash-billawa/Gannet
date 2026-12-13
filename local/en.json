@@ -1925,5 +1925,8 @@
   "progress-peers": "Peers",
   "progress-seeds": "Seeds",
   "progress-upload": "Upload speed",
-  "progress-ratio": "Ratio"
+  "progress-ratio": "Ratio",
+  "progress-when-this-download-finishes": "When this download finishes",
+  "progress-when-all-subtitle": "Applies to every download",
+  "progress-speed-max-format": "Max {0}"
 }

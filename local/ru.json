@@ -1925,5 +1925,8 @@
   "progress-peers": "Пиры",
   "progress-seeds": "Сиды",
   "progress-upload": "Скорость отдачи",
-  "progress-ratio": "Рейтинг"
+  "progress-ratio": "Рейтинг",
+  "progress-when-this-download-finishes": "Когда эта загрузка завершится",
+  "progress-when-all-subtitle": "Применяется к каждой загрузке",
+  "progress-speed-max-format": "Макс {0}"
 }
