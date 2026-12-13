@@ -23,15 +23,17 @@ public sealed class HlsDownloader
     private readonly int _connections;
     private readonly RateLimiter? _limiter;
     private readonly IntegrityVerifier _verifier;
+    private readonly Action<int>? _reconnectAttempt;
     private readonly ConcurrentDictionary<string, Task<byte[]>> _keys = new(StringComparer.OrdinalIgnoreCase);
 
     public HlsDownloader(HttpClient http, int connections = 8, RateLimiter? limiter = null,
-        IntegrityVerifier? verifier = null)
+        IntegrityVerifier? verifier = null, Action<int>? reconnectAttempt = null)
     {
         _http = http;
         _connections = Math.Clamp(connections, 1, 16);
         _limiter = limiter;
         _verifier = verifier ?? new IntegrityVerifier(new SafeFileGuard(), new MotwWriter());
+        _reconnectAttempt = reconnectAttempt;
     }
 
     public static async Task<HlsPlan> PrepareAsync(HttpClient http, Uri manifestUri, string? audioUriText = null, CancellationToken ct = default, TimeSpan? probeBudget = null, bool audioOnly = false, string? preferredVariantUri = null)
@@ -513,6 +515,7 @@ public sealed class HlsDownloader
             {
                 await DownloadPartAsync(segment.Uri, path, segment.RangeStart, segment.RangeLength, segment.Key,
                     segment.Sequence, add, ct);
+                _reconnectAttempt?.Invoke(0);
                 return;
             }
             catch (OperationCanceledException) { throw; }
@@ -522,6 +525,10 @@ public sealed class HlsDownloader
                 last = ex;
                 StreamWorkStore.DeleteFile(path);
                 StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
+                if (attempt + 1 < 6)
+                {
+                    _reconnectAttempt?.Invoke(attempt + 2);
+                }
                 var isTransientRateLimit = ex is HttpRequestException hre &&
                     (hre.Message.Contains("503") || hre.Message.Contains("429") || hre.Message.Contains("500") || hre.Message.Contains("502") || hre.Message.Contains("504"));
                 var delayMs = isTransientRateLimit

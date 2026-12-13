@@ -46,6 +46,7 @@ public sealed class DownloadManager
     private readonly Action<bool>? _persistAllowEmpty;
     private readonly object _gate = new();
     private readonly List<DownloadRow> _queue = new();
+    private readonly Dictionary<DownloadRow, List<RateLimiter>> _rowLimiterLists = new();
     // Shared aggregate speed cap across concurrently running rows.
     private RateLimiter? _limiter;
     private readonly Action<AppSettings>? _persistSettings;
@@ -1812,7 +1813,12 @@ public sealed class DownloadManager
                 row.SetTerminated(DownloadState.Running);
                 _persist();
 
-                var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer);
+                var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer,
+                    reconnectAttempt: n =>
+                    {
+                        if (n <= 0) row.NotePhase(null);
+                        else row.NotePhase($"Reconnecting (attempt {n})...");
+                    });
                 var draft = await dashDownloader.RunAsync(dashPlan, row.TargetPath,
                     (done, total) => row.NoteProgress(done, total), work, token);
                 if (row.RunGeneration != generation) return;
@@ -1841,7 +1847,12 @@ public sealed class DownloadManager
             row.SetTerminated(DownloadState.Running);
             _persist();
 
-            var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer);
+            var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer,
+                reconnectAttempt: n =>
+                {
+                    if (n <= 0) row.NotePhase(null);
+                    else row.NotePhase($"Reconnecting (attempt {n})...");
+                });
             var written = await downloader.RunAsync(plan, row.TargetPath,
                 (done, total) => row.NoteProgress(done, total), work, token);
             if (row.RunGeneration != generation) return;
@@ -4170,12 +4181,47 @@ public sealed class DownloadManager
         return _limiter;
     }
 
-    // Per-download cap for this row, created per run; the global aggregate cap
-    // (if any) still applies on top of it. Null = the row stays Unlimited.
-    private static IReadOnlyList<RateLimiter>? RowLimiters(DownloadRow row)
+    // Per-download cap for this row, held in a stable list instance per row
+    // so live speed limit updates affect running segmented jobs immediately;
+    // the global aggregate cap (if any) still applies on top of it.
+    // Null = the row stays Unlimited.
+    private IReadOnlyList<RateLimiter>? RowLimiters(DownloadRow row) => SyncRowLimiterList(row);
+
+    private IReadOnlyList<RateLimiter>? SyncRowLimiterList(DownloadRow row)
     {
-        if (row.SpeedLimitKbPerSec is not > 0) return null;
-        return new List<RateLimiter> { new RateLimiter((long)row.SpeedLimitKbPerSec.Value * 1024L) };
+        lock (_gate) return SyncRowLimiterListLocked(row);
+    }
+
+    private IReadOnlyList<RateLimiter>? SyncRowLimiterListLocked(DownloadRow row)
+    {
+        if (!_rowLimiterLists.TryGetValue(row, out var list))
+        {
+            list = new List<RateLimiter>(1);
+            _rowLimiterLists[row] = list;
+        }
+        var kb = row.SpeedLimitKbPerSec;
+        if (kb is > 0)
+        {
+            var bytesPerSec = (long)kb.Value * 1024L;
+            if (list.Count == 0) list.Add(new RateLimiter(bytesPerSec));
+            else list[0].SetLimit(bytesPerSec);
+        }
+        else
+        {
+            list.Clear();
+        }
+        return list.Count > 0 ? list : null;
+    }
+
+    public void SetRowSpeedLimit(DownloadRow row, int? kbPerSec)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        row.SpeedLimitKbPerSec = kbPerSec is > 0 ? kbPerSec : null;
+        lock (_gate)
+        {
+            _ = SyncRowLimiterListLocked(row);
+            if (!Rows.Contains(row)) _rowLimiterLists.Remove(row);
+        }
     }
 
     // TASK 0.38 (AT-11 / D-044): push the Live apply-scope torrent settings
@@ -5279,7 +5325,11 @@ public sealed class DownloadManager
 
     public void RemoveAt(DownloadRow row, bool allowEmptyStore = false)
     {
-        lock (_gate) _queue.Remove(row);
+        lock (_gate)
+        {
+            _queue.Remove(row);
+            _rowLimiterLists.Remove(row);
+        }
         if (row.State is DownloadState.Running or DownloadState.Probing)
         {
             // The active stream run still owns its work directory; ask it to
