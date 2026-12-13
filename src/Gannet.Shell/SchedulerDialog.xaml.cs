@@ -581,7 +581,7 @@ public partial class SchedulerDialog : Window
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
         if (_unsavedPromptFrame is not null) return;
-        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        if ((e.Key == Key.Enter || e.Key == Key.S) && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
             OnSaveClick(sender, e);
@@ -1650,24 +1650,32 @@ public partial class SchedulerDialog : Window
         {
             HeaderChipText.Text = Strings.GetOr("chip-running", "Running");
             HeaderChipBorder.Background = ThemeManager.GetBrush("PrimaryCtaBrush");
+            HeaderChipBorder.BorderThickness = new Thickness(0);
+            HeaderChipBorder.BorderBrush = Brushes.Transparent;
             HeaderChipText.Foreground = ThemeManager.GetBrush("PrimaryCtaTextBrush");
         }
         else if (paused)
         {
             HeaderChipText.Text = Strings.GetOr("status-schedule-paused", "Schedule paused");
             HeaderChipBorder.Background = ThemeManager.GetBrush("AmberBrush");
+            HeaderChipBorder.BorderThickness = new Thickness(0);
+            HeaderChipBorder.BorderBrush = Brushes.Transparent;
             HeaderChipText.Foreground = ThemeManager.GetBrush("TextPrimaryBrush");
         }
         else if (scheduled)
         {
             HeaderChipText.Text = Strings.GetOr("chip-scheduled", "Scheduled");
             HeaderChipBorder.Background = ThemeManager.GetBrush("Surface2Brush");
+            HeaderChipBorder.BorderThickness = new Thickness(1);
+            HeaderChipBorder.BorderBrush = ThemeManager.GetBrush("HairlineBrush");
             HeaderChipText.Foreground = ThemeManager.GetBrush("TextPrimaryBrush");
         }
         else
         {
             HeaderChipText.Text = Strings.GetOr("status-idle", "Idle");
             HeaderChipBorder.Background = ThemeManager.GetBrush("Surface2Brush");
+            HeaderChipBorder.BorderThickness = new Thickness(1);
+            HeaderChipBorder.BorderBrush = ThemeManager.GetBrush("HairlineBrush");
             HeaderChipText.Foreground = ThemeManager.GetBrush("TextSecondaryBrush");
         }
 
