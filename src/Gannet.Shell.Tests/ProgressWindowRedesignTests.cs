@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using Gannet.Core.Engine;
 using Xunit;
@@ -210,5 +212,77 @@ public sealed class ProgressWindowRedesignTests
         var xaml = ReadShellFile("DownloadProgressDialog.xaml");
         Assert.Contains("HairlineStrongBrush", xaml, StringComparison.Ordinal);
         Assert.Contains("Surface2Brush", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DetailsPane_HasNoTelemetryDuplicateRows()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.DoesNotContain("CurrentSpeedText", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("AverageValueText", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("TimeLeftValueText", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"DownloadedValueText\"", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResumableBadge_IsInHeaderBeforeLivePanel()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var badgeIdx = xaml.IndexOf("x:Name=\"ResumableBadge\"", StringComparison.Ordinal);
+        var liveIdx = xaml.IndexOf("x:Name=\"LivePanel\"", StringComparison.Ordinal);
+        Assert.True(badgeIdx >= 0);
+        Assert.True(liveIdx > badgeIdx);
+    }
+
+    [Fact]
+    public void DetailIconButtons_HaveToolTipAndAutomationName()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var expected = new (string ButtonName, string LocKey)[]
+        {
+            ("OpenFolderDetailButton", "loc.open-folder"),
+            ("CopyPathButton", "loc.progress-copy-path"),
+            ("CopyLinkButton", "loc.progress-copy-link")
+        };
+
+        foreach (var (buttonName, locKey) in expected)
+        {
+            var match = Regex.Match(xaml, $@"<Button\b[^>]*x:Name=""{buttonName}""[^>]*>");
+            Assert.True(match.Success, $"Missing button {buttonName}");
+            var tag = match.Value;
+            Assert.Contains($"ToolTip=\"{{DynamicResource {locKey}}}\"", tag, StringComparison.Ordinal);
+            Assert.Contains($"AutomationProperties.Name=\"{{DynamicResource {locKey}}}\"", tag, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void FormatStartedLabel_TodayYesterdayAndRegionalDate()
+    {
+        var enGb = CultureInfo.GetCultureInfo("en-GB");
+        var enUs = CultureInfo.GetCultureInfo("en-US");
+        var nowLocal = new DateTime(2026, 12, 13, 23, 0, 0, DateTimeKind.Local);
+
+        Assert.Equal(
+            string.Empty,
+            DownloadProgressDialog.FormatStartedLabel(null, nowLocal, enGb, "Today", "Yesterday"));
+
+        var todayLocal = new DateTime(2026, 12, 13, 22, 47, 0, DateTimeKind.Local);
+        var todayLabel = DownloadProgressDialog.FormatStartedLabel(
+            todayLocal.ToUniversalTime(), nowLocal, enGb, "Today", "Yesterday");
+        Assert.StartsWith("Today,", todayLabel, StringComparison.Ordinal);
+        Assert.Contains("22:47", todayLabel, StringComparison.Ordinal);
+
+        var yesterdayLocal = new DateTime(2026, 12, 12, 14, 5, 0, DateTimeKind.Local);
+        var yesterdayLabel = DownloadProgressDialog.FormatStartedLabel(
+            yesterdayLocal.ToUniversalTime(), nowLocal, enGb, "Today", "Yesterday");
+        Assert.StartsWith("Yesterday,", yesterdayLabel, StringComparison.Ordinal);
+        Assert.Contains("14:05", yesterdayLabel, StringComparison.Ordinal);
+
+        var otherLocal = new DateTime(2026, 12, 1, 9, 15, 0, DateTimeKind.Local);
+        var otherLabel = DownloadProgressDialog.FormatStartedLabel(
+            otherLocal.ToUniversalTime(), nowLocal, enUs, "Today", "Yesterday");
+        Assert.Contains("/", otherLabel, StringComparison.Ordinal);
+        Assert.DoesNotContain("Today", otherLabel, StringComparison.Ordinal);
+        Assert.DoesNotContain("Yesterday", otherLabel, StringComparison.Ordinal);
     }
 }
