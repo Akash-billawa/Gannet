@@ -247,11 +247,46 @@ public sealed class SchedulerDialogRedesignTests
     public void NoManualDuplication()
     {
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.DoesNotContain("chip-manual", source, StringComparison.Ordinal);
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("QueueChipBorder", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PrefillSelectsMatchingItem()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.Contains("StartTimeBox.SelectedItem = match", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManualChipHiddenDetailSingle()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
         var start = source.IndexOf("private string BuildDetailText(QueueDefinition def)", StringComparison.Ordinal);
         Assert.True(start >= 0);
         var end = source.IndexOf("private static string FormatDaysPart", start, StringComparison.Ordinal);
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
-        Assert.DoesNotContain("return Strings.GetOr(\"manual\"", region, StringComparison.Ordinal);
+        Assert.Contains("Strings.GetOr(\"manual\"", region, StringComparison.Ordinal);
+        Assert.Contains("chipText = \"\"", source, StringComparison.Ordinal);
+
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("QueueChipBorder", xaml, StringComparison.Ordinal);
+        Assert.Contains("Binding=\"{Binding ChipText}\"", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ComboTextForegroundExplicit()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        var startTimeIndex = xaml.IndexOf("x:Name=\"StartTimeBox\"", StringComparison.Ordinal);
+        Assert.True(startTimeIndex >= 0);
+        var stopTimeIndex = xaml.IndexOf("x:Name=\"StopTimeBox\"", startTimeIndex, StringComparison.Ordinal);
+        Assert.True(stopTimeIndex > startTimeIndex);
+        var startSection = xaml.Substring(startTimeIndex, stopTimeIndex - startTimeIndex);
+        Assert.Contains("Foreground=\"{DynamicResource TextPrimaryBrush}\"", startSection, StringComparison.Ordinal);
+        Assert.Contains("CaretBrush", startSection, StringComparison.Ordinal);
+        Assert.Contains("CaretBrush", xaml, StringComparison.Ordinal);
     }
 }

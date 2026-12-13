@@ -216,9 +216,19 @@
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding DetailText}" />
                                             </StackPanel>
-                                            <Border Grid.Column="2" CornerRadius="8" Padding="5,1"
+                                            <Border x:Name="QueueChipBorder" Grid.Column="2" CornerRadius="8" Padding="5,1"
                                                     Margin="6,0,0,0" VerticalAlignment="Center"
                                                     Background="{Binding ChipBackground}">
+                                                <Border.Style>
+                                                    <Style TargetType="{x:Type Border}">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ChipText}" Value="">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
                                                 <TextBlock Text="{Binding ChipText}" FontSize="10.5"
                                                            FontWeight="Medium"
                                                            Foreground="{Binding ChipForeground}" />
@@ -276,7 +286,7 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" MinWidth="120" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
@@ -416,7 +426,15 @@
                                             <ComboBox Grid.Row="0" Grid.Column="1" x:Name="StartTimeBox"
                                                       IsEditable="True"
                                                       Style="{StaticResource DialogComboBoxStyle}"
-                                                      Height="32" Width="150" HorizontalAlignment="Left" />
+                                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                                      Height="32" Width="150" HorizontalAlignment="Left">
+                                                <ComboBox.Resources>
+                                                    <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource {x:Type TextBox}}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
+                                                    </Style>
+                                                </ComboBox.Resources>
+                                            </ComboBox>
                                             <TextBlock Grid.Row="1" Grid.Column="1" x:Name="StartErrorText"
                                                        Foreground="{DynamicResource ErrorTextBrush}"
                                                        FontSize="11.5" Margin="0,4,0,4"
@@ -430,7 +448,15 @@
                                             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
                                                 <ComboBox x:Name="StopTimeBox" IsEditable="True"
                                                           Style="{StaticResource DialogComboBoxStyle}"
-                                                          Height="32" Width="150" />
+                                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                                          Height="32" Width="150">
+                                                    <ComboBox.Resources>
+                                                        <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource {x:Type TextBox}}">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        </Style>
+                                                    </ComboBox.Resources>
+                                                </ComboBox>
                                                 <TextBlock x:Name="EndsNextDayText"
                                                            Text="{DynamicResource loc.ends-next-day}"
                                                            Style="{StaticResource DialogHelperTextStyle}"

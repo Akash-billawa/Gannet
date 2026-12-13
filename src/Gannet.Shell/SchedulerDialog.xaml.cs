@@ -343,6 +343,16 @@ public partial class SchedulerDialog : Window
         }
     }
 
+    private static void SetTimeComboText(ComboBox box, string text)
+    {
+        box.Text = text;
+        var match = string.IsNullOrEmpty(text)
+            ? null
+            : box.Items.Cast<object>().FirstOrDefault(i => string.Equals(i.ToString(), text, StringComparison.Ordinal));
+        box.SelectedItem = match;
+        box.Text = text;
+    }
+
     private static string FormatTimeValue(TimeOnly time)
         => time.ToString("t", CultureInfo.CurrentCulture);
 
@@ -483,6 +493,7 @@ public partial class SchedulerDialog : Window
             if (item is null)
             {
                 QueueNameBox.Text = "";
+                QueueNameBox.ToolTip = null;
                 QueueNameBox.IsEnabled = false;
                 _startTimeTouched = false;
                 _stopTimeTouched = false;
@@ -496,6 +507,7 @@ public partial class SchedulerDialog : Window
             var isBuiltIn = QueueNames.IsMainQueue(def.Name) || QueueNames.IsSyncQueue(def.Name);
 
             QueueNameBox.Text = isBuiltIn ? item.DisplayName : def.Name;
+            QueueNameBox.ToolTip = item.DisplayName;
             QueueNameBox.IsEnabled = !isBuiltIn;
 
             RenameQueueMenuItem.IsEnabled = !isBuiltIn;
@@ -508,13 +520,11 @@ public partial class SchedulerDialog : Window
             ManualModeRadio.IsChecked = !isScheduled;
             ScheduledModeRadio.IsChecked = isScheduled;
 
-            StartTimeBox.SelectedItem = null;
-            StartTimeBox.Text = isScheduled ? FormatTimeValue(startTime) : "";
+            SetTimeComboText(StartTimeBox, isScheduled ? FormatTimeValue(startTime) : "");
 
             var hasStop = TryParseTimeValue(def.StopTime, out var stopTime);
             StopAtToggle.IsChecked = hasStop;
-            StopTimeBox.SelectedItem = null;
-            StopTimeBox.Text = hasStop ? FormatTimeValue(stopTime) : "";
+            SetTimeComboText(StopTimeBox, hasStop ? FormatTimeValue(stopTime) : "");
             StopTimeBox.IsEnabled = hasStop;
 
             var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
@@ -587,6 +597,7 @@ public partial class SchedulerDialog : Window
     private void OnQueueNameChanged(object sender, TextChangedEventArgs e)
     {
         if (_loading) return;
+        QueueNameBox.ToolTip = string.IsNullOrWhiteSpace(QueueNameBox.Text) ? null : QueueNameBox.Text;
         RefreshValidation();
     }
 
@@ -598,8 +609,11 @@ public partial class SchedulerDialog : Window
             _loading = true;
             try
             {
-                StartTimeBox.SelectedItem = null;
-                StartTimeBox.Text = FormatTimeValue(new TimeOnly(22, 0));
+                var text = FormatTimeValue(new TimeOnly(22, 0));
+                StartTimeBox.Text = text;
+                var match = StartTimeBox.Items.Cast<object>().FirstOrDefault(i => string.Equals(i.ToString(), text, StringComparison.Ordinal));
+                if (match is not null) StartTimeBox.SelectedItem = match;
+                StartTimeBox.Text = text; // re-assert after selection
             }
             finally
             {
@@ -764,22 +778,19 @@ public partial class SchedulerDialog : Window
 
             if (TryParseTimeValue(scratch.StartTime, out var st))
             {
-                StartTimeBox.SelectedItem = null;
-                StartTimeBox.Text = FormatTimeValue(st);
+                SetTimeComboText(StartTimeBox, FormatTimeValue(st));
             }
 
             if (TryParseTimeValue(scratch.StopTime, out var et))
             {
                 StopAtToggle.IsChecked = true;
-                StopTimeBox.SelectedItem = null;
-                StopTimeBox.Text = FormatTimeValue(et);
+                SetTimeComboText(StopTimeBox, FormatTimeValue(et));
                 StopTimeBox.IsEnabled = true;
             }
             else
             {
                 StopAtToggle.IsChecked = false;
-                StopTimeBox.SelectedItem = null;
-                StopTimeBox.Text = "";
+                SetTimeComboText(StopTimeBox, "");
                 StopTimeBox.IsEnabled = false;
             }
 
@@ -1198,7 +1209,7 @@ public partial class SchedulerDialog : Window
                 chipBg = pausedBg;
                 chipFg = primaryFg;
             }
-            else if (!string.IsNullOrWhiteSpace(def.StartTime))
+            else if (TryParseTimeValue(def.StartTime, out _))
             {
                 chipText = Strings.GetOr("chip-scheduled", "Scheduled");
                 chipBg = scheduledBg;
@@ -1206,7 +1217,7 @@ public partial class SchedulerDialog : Window
             }
             else
             {
-                chipText = Strings.GetOr("chip-manual", "Manual");
+                chipText = "";
                 chipBg = Brushes.Transparent;
                 chipFg = secondaryFg;
             }
@@ -1217,6 +1228,11 @@ public partial class SchedulerDialog : Window
 
     private string BuildDetailText(QueueDefinition def)
     {
+        if (!TryParseTimeValue(def.StartTime, out var start))
+        {
+            return Strings.GetOr("manual", "Manual");
+        }
+
         var normalizedKey = QueueNames.NormalizeKey(def.Name);
         var waitingCount = _manager.Rows.Count(r =>
             string.Equals(QueueNames.NormalizeKey(r.Queue), normalizedKey, StringComparison.Ordinal)
@@ -1224,11 +1240,6 @@ public partial class SchedulerDialog : Window
         var waitingText = Strings.IsReady
             ? Strings.Format("waiting-count-format", waitingCount)
             : $"{waitingCount} waiting";
-
-        if (!TryParseTimeValue(def.StartTime, out var start))
-        {
-            return waitingCount > 0 ? waitingText : "";
-        }
 
         var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
         var startStr = FormatTimeValue(start);
@@ -1280,12 +1291,17 @@ public partial class SchedulerDialog : Window
             StartStopButton.IsEnabled = false;
             PauseScheduleButton.IsEnabled = false;
             PauseScheduleButton.Visibility = Visibility.Collapsed;
+            QueueNameBox.ToolTip = null;
             return;
         }
 
+        QueueNameBox.ToolTip = string.IsNullOrWhiteSpace(QueueNameBox.Text) ? item.DisplayName : QueueNameBox.Text;
+
         var running = _isRunning(item.Def.Name);
-        var isManualState = string.IsNullOrWhiteSpace(item.Def.StartTime) && !item.Def.SchedulePaused && !running;
-        HeaderChipBorder.Visibility = isManualState ? Visibility.Collapsed : Visibility.Visible;
+        var isManualState = !TryParseTimeValue(item.Def.StartTime, out _) && !item.Def.SchedulePaused && !running;
+        HeaderChipBorder.Visibility = isManualState || string.IsNullOrEmpty(item.ChipText)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         StartStopButton.IsEnabled = true;
         PauseScheduleButton.IsEnabled = true;
         PauseScheduleButton.Visibility = ManualModeRadio.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
@@ -1362,7 +1378,11 @@ public partial class SchedulerDialog : Window
             if (!string.Equals(QueueNameBox.Text, newKey, StringComparison.Ordinal))
             {
                 _loading = true;
-                try { QueueNameBox.Text = newKey; }
+                try
+                {
+                    QueueNameBox.Text = newKey;
+                    QueueNameBox.ToolTip = newKey;
+                }
                 finally { _loading = false; }
             }
         }
