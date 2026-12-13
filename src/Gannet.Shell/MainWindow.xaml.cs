@@ -3694,9 +3694,16 @@ public partial class MainWindow : Window
         try { _tray?.SetPendingNotifications(_pendingNotifications.PendingCount); } catch { }
     }
 
+    private bool ProgressMorphVisible(DownloadRow row) =>
+        _windows.ProgressDialogs.TryGetValue(row, out var dialog)
+        && dialog.IsVisible
+        && dialog.WindowState != WindowState.Minimized
+        && !(row.State == DownloadState.Completed && row.CloseProgressOnComplete);
+
     internal void NotifyDownloadFinished(DownloadRow row)
     {
         if (row is null) return;
+        if (ProgressMorphVisible(row)) return;
         if (!string.IsNullOrEmpty(row.CycleId) && !_payloadNotifiedCycles.Add(row.CycleId)) return;
         if (IsUserBusyNow()) { _pendingNotifications.EnqueueCompletion(row); SyncNotificationBadge(); return; }
         _groupedNotices.AddCompletion(row);
@@ -3705,6 +3712,7 @@ public partial class MainWindow : Window
     internal void NotifyDownloadFailed(DownloadRow row, string reason)
     {
         if (row is null) return;
+        if (ProgressMorphVisible(row)) return;
         if (IsUserBusyNow()) { _pendingNotifications.EnqueueError(row, reason ?? string.Empty); SyncNotificationBadge(); return; }
         _groupedNotices.AddError(row, reason ?? string.Empty);
     }
@@ -4289,6 +4297,8 @@ public partial class MainWindow : Window
             row.SpeedLimitKbPerSec = saved.SpeedLimitKbPerSec;
             row.ShutdownOnComplete = saved.ShutdownOnComplete;
             row.ShowCompletionDialog = saved.ShowCompletionDialog;
+            row.CompletionActionOverride = saved.CompletionActionOverride;
+            row.CloseProgressOnComplete = saved.CloseProgressOnComplete;
             if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
             row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
             if (saved.State is DownloadState.Error or DownloadState.Stalled)
@@ -4788,7 +4798,7 @@ public partial class MainWindow : Window
                     else
                     {
                         InvokeCompletedAction(row);
-                        ShowCompleteDialog(row);
+                        if (!ProgressMorphVisible(row)) ShowCompleteDialog(row);
                         CheckShutdownOnCompletion(row);
                         if ((row.CompletedUtc ?? row.PayloadCompleteAtUtc) is { } payloadDoneAt
                             && payloadDoneAt >= _runStartedUtc.AddSeconds(-1))
@@ -4804,7 +4814,7 @@ public partial class MainWindow : Window
                 {
                     completionShift = true;
                     InvokeCompletedAction(row);
-                    if (!IsUserBusyNow()) ShowCompleteDialog(row);
+                    if (!ProgressMorphVisible(row) && !IsUserBusyNow()) ShowCompleteDialog(row);
                     CheckShutdownOnCompletion(row);
                     NotifyDownloadFinished(row);
                     // Only completions observed in this session trigger the
@@ -4827,7 +4837,7 @@ public partial class MainWindow : Window
                 {
                     Services.CrashReportingHost.LogBreadcrumb("download", "failed");
                     SoundService.Play(_settings.Sounds.DownloadFailed, System.Media.SystemSounds.Hand, "DownloadFailed");
-                    NotifyDownloadFailed(row, row.ErrorMessage ?? string.Empty);
+                    if (!ProgressMorphVisible(row)) NotifyDownloadFailed(row, row.ErrorMessage ?? string.Empty);
                 }
             }
             else
@@ -4860,6 +4870,7 @@ public partial class MainWindow : Window
         _payloadNotifiedCycles.IntersectWith(_manager.Rows.Select(r => r.CycleId));
         UpdateButtons();
         UpdateViewState();
+        UpdateTaskbarProgress();
     }
 
     // Emits at most one sound per event type per refresh tick. That keeps a
@@ -4986,11 +4997,98 @@ public partial class MainWindow : Window
                 CancelRowDeletePartial,   // confirmed delete-partial
                 CancelAndRemoveRow,       // torrent remove and keep files
                 CancelAndDeleteRow,       // torrent remove and delete files
-                _settings, () => { _settings.Save(); Persist(); })
+                _settings, () => { _settings.Save(); Persist(); },
+                setSpeedLimit: (r, kb) => _manager.SetRowSpeedLimit(r, kb),
+                supportsLiveSpeedLimit: r => _manager.SupportsLiveSpeedLimit(r),
+                retry: r => _manager.RetryRow(r),
+                refreshLink: RefreshAddressForRow,
+                openFile: OpenFileOrFolder,
+                openFolder: OpenContainingFolder,
+                cascadeIndex: _windows.ProgressDialogs.Count)
             {
                 Owner = this
             },
             _manager.Rows.ToList());
+    }
+
+    private string _lastTaskbarStateKey = string.Empty;
+
+    private void UpdateTaskbarProgress()
+    {
+        var active = _manager.Rows
+            .Where(r => r.State is DownloadState.Running or DownloadState.Probing)
+            .ToList();
+
+        System.Windows.Shell.TaskbarItemProgressState state;
+        double progressValue = 0.0;
+
+        if (active.Count > 0)
+        {
+            long knownTotal = 0;
+            long knownDownloaded = 0;
+            foreach (var r in active)
+            {
+                if (r.TotalSize > 0)
+                {
+                    knownTotal += r.TotalSize;
+                    knownDownloaded += Math.Clamp(r.Downloaded, 0, r.TotalSize);
+                }
+            }
+            if (knownTotal > 0)
+            {
+                state = System.Windows.Shell.TaskbarItemProgressState.Normal;
+                progressValue = Math.Clamp((double)knownDownloaded / knownTotal, 0.0, 1.0);
+            }
+            else
+            {
+                state = System.Windows.Shell.TaskbarItemProgressState.Indeterminate;
+                progressValue = 0.0;
+            }
+        }
+        else
+        {
+            var paused = _manager.Rows
+                .Where(r => (r.State == DownloadState.Paused || (r.State == DownloadState.Queued && !r.IsDeferred)) && !r.IsHeld)
+                .ToList();
+            if (paused.Count > 0)
+            {
+                long knownTotal = 0;
+                long knownDownloaded = 0;
+                foreach (var r in paused)
+                {
+                    if (r.TotalSize > 0)
+                    {
+                        knownTotal += r.TotalSize;
+                        knownDownloaded += Math.Clamp(r.Downloaded, 0, r.TotalSize);
+                    }
+                }
+                state = System.Windows.Shell.TaskbarItemProgressState.Paused;
+                progressValue = knownTotal > 0
+                    ? Math.Clamp((double)knownDownloaded / knownTotal, 0.0, 1.0)
+                    : 0.0;
+            }
+            else if (_failedSeen.Any(r => r.State == DownloadState.Error
+                && (r.CompletedUtc ?? r.LastAttemptUtc) is { } at
+                && at >= _runStartedUtc.AddSeconds(-1)))
+            {
+                state = System.Windows.Shell.TaskbarItemProgressState.Error;
+                progressValue = 1.0;
+            }
+            else
+            {
+                state = System.Windows.Shell.TaskbarItemProgressState.None;
+                progressValue = 0.0;
+            }
+        }
+
+        var percentInt = (int)Math.Round(progressValue * 100.0, MidpointRounding.AwayFromZero);
+        var key = $"{state}|{percentInt}";
+        if (string.Equals(_lastTaskbarStateKey, key, StringComparison.Ordinal)) return;
+        _lastTaskbarStateKey = key;
+
+        TaskbarItemInfo ??= new System.Windows.Shell.TaskbarItemInfo();
+        TaskbarItemInfo.ProgressState = state;
+        TaskbarItemInfo.ProgressValue = progressValue;
     }
 
     // Shutdown evaluation at a genuine in-session completion edge. Per-row arm
@@ -5002,7 +5100,8 @@ public partial class MainWindow : Window
         {
             if (_shutdownArmed) return; // one countdown at a time
             var rowArmed = completedRow.ShutdownOnComplete;
-            var queueArmed = _settings.ShutdownWhenAllComplete;
+            var eff = AppSettings.EffectiveWhenAllFinish(_settings);
+            var queueArmed = !string.Equals(eff, "none", StringComparison.OrdinalIgnoreCase);
             if (!rowArmed && !queueArmed) return;
             // Only completions observed in this session arm the countdown.
             if ((completedRow.CompletedUtc ?? completedRow.PayloadCompleteAtUtc) is not { } completedAt
@@ -5018,8 +5117,46 @@ public partial class MainWindow : Window
                 if (remaining) return;
             }
             _shutdownArmed = true;
-            var scope = rowArmed ? ShutdownArmScope.PerDownload : ShutdownArmScope.AllDownloads;
-            ShutdownCountdownDialog.ShowShutdownCountdown(this, scope);
+            if (rowArmed)
+            {
+                ShutdownCountdownDialog.ShowShutdownCountdown(this, ShutdownArmScope.PerDownload);
+                return;
+            }
+
+            if (string.Equals(eff, "shutdown", StringComparison.OrdinalIgnoreCase)
+                && _settings.ShutdownWhenAllComplete
+                && string.Equals(_settings.WhenAllDownloadsFinish, "none", StringComparison.OrdinalIgnoreCase))
+            {
+                ShutdownCountdownDialog.ShowShutdownCountdown(this, ShutdownArmScope.AllDownloads);
+                return;
+            }
+
+            if (string.Equals(eff, "exit", StringComparison.OrdinalIgnoreCase))
+            {
+                _bypassCloseToTray = true;
+                Close();
+                return;
+            }
+
+            var kind = eff.ToLowerInvariant() switch
+            {
+                "sleep" => Gannet.Core.Queues.PostQueueActionKind.SleepSystem,
+                "hibernate" => Gannet.Core.Queues.PostQueueActionKind.HibernateSystem,
+                "shutdown" => Gannet.Core.Queues.PostQueueActionKind.ShutdownSystem,
+                _ => Gannet.Core.Queues.PostQueueActionKind.None
+            };
+            if (kind != Gannet.Core.Queues.PostQueueActionKind.None)
+            {
+                var guard = App.Core?.PowerGuard;
+                if (guard is not null)
+                {
+                    _ = guard.RequestPowerActionAsync(kind, "All downloads finished.", null, CancellationToken.None);
+                }
+                else if (kind == Gannet.Core.Queues.PostQueueActionKind.ShutdownSystem)
+                {
+                    ShutdownCountdownDialog.ShowShutdownCountdown(this, ShutdownArmScope.AllDownloads);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -5250,7 +5387,10 @@ public partial class MainWindow : Window
         // M18 after-download open action: at-most-once per cycle. External
         // commands (open file/open folder) must not re-run when a crash makes
         // their previous outcome uncertain.
-        switch (_settings.CompletedFileAction)
+        var effectiveAction = !string.IsNullOrWhiteSpace(row.CompletionActionOverride)
+            ? row.CompletionActionOverride
+            : _settings.CompletedFileAction;
+        switch (effectiveAction)
         {
             case "open-file":
                 if (OpenCompletedHook is { } recordFile)
@@ -8395,15 +8535,19 @@ public partial class MainWindow : Window
     }
 
     private void OnRefreshAddress(object sender, RoutedEventArgs e)
+        => RefreshAddressForRow(MenuTargetRow());
+
+    private void RefreshAddressForRow(DownloadRow? row)
     {
+        if (row is null) return;
         // A torrent row has no editable source address; route to properties
         // instead of an address refresh that cannot apply.
-        if (MenuTargetRow() is { IsTorrentRow: true })
+        if (row.IsTorrentRow)
         {
-            OpenRowProperties(focusUrl: false);
+            OpenRowProperties(row, focusUrl: false);
             return;
         }
-        OpenRowProperties(focusUrl: true);
+        OpenRowProperties(row, focusUrl: true);
     }
 
     private bool RetryRowFromProperties(DownloadRow row)
@@ -8422,9 +8566,10 @@ public partial class MainWindow : Window
     // Row properties: compact properties sheet with live state controls, inline
     // completed-file rename, category/notes editing, and server sign-in/address
     // edits. Only one Properties window is allowed per row at a time.
-    private void OpenRowProperties(bool focusUrl)
+    private void OpenRowProperties(bool focusUrl) => OpenRowProperties(MenuTargetRow(), focusUrl);
+
+    private void OpenRowProperties(DownloadRow? row, bool focusUrl)
     {
-        var row = MenuTargetRow();
         if (row is null) return;
         if (_propertiesDialogs.TryGetValue(row, out var existing) && existing.IsLoaded)
         {
@@ -11381,7 +11526,8 @@ public partial class MainWindow : Window
             DownloadProgressDialog? progress = null;
             for (var i = 0; i < 400; i++)
             {
-                if (_windows.ProgressDialogs.TryGetValue(first, out var dialog) && dialog.SegmentBarCount > 0)
+                if (_windows.ProgressDialogs.TryGetValue(first, out var dialog)
+                    && (dialog.ProgressBarControl.Value > 0 || dialog.ProgressBarControl.IsIndeterminate))
                 {
                     progress = dialog;
                     break;
@@ -11394,12 +11540,12 @@ public partial class MainWindow : Window
             await System.Threading.Tasks.Task.Delay(1600);
             lines.Add($"PROGRESS_SHOWN={progress is not null}");
             lines.Add($"PROGRESS_PERCENT={progress?.ShownPercent ?? "-"}");
-            lines.Add($"PROGRESS_BARS={progress?.SegmentBarCount ?? 0}");
-            lines.Add($"PROGRESS_CHIPS={progress?.ConnectionChipCount ?? 0}");
-            lines.Add($"PROGRESS_AVG={progress?.AverageValue.Text ?? "-"}");
-            lines.Add($"PROGRESS_SPEED={progress?.SpeedValue.Text ?? "-"}");
-            lines.Add($"PROGRESS_LEFT={progress?.TimeLeftValue.Text ?? "-"}");
-            lines.Add($"PROGRESS_RESUME={progress?.ResumeValue.Text ?? "-"}");
+            lines.Add($"PROGRESS_BARS={(progress is null ? 0 : 1)}");
+            lines.Add($"PROGRESS_CHIPS={progress?.ConnectionsValueText.Text ?? "0"}");
+            lines.Add($"PROGRESS_AVG={progress?.AverageValueText.Text ?? "-"}");
+            lines.Add($"PROGRESS_SPEED={progress?.CurrentSpeedText.Text ?? "-"}");
+            lines.Add($"PROGRESS_LEFT={progress?.TimeLeftValueText.Text ?? "-"}");
+            lines.Add($"PROGRESS_RESUME={(progress is null ? "-" : (progress.ResumableBadge.Visibility == Visibility.Visible ? "Resumable" : "Not resumable"))}");
             lines.Add($"PROGRESS_WINDOW={progress?.WindowState.ToString() ?? "-"}");
             lines.Add($"PROGRESS_DELETE_DEFAULT={progress?.ConfirmDeletePartialCheck.IsChecked}");
             if (progress is not null)
@@ -11432,7 +11578,7 @@ public partial class MainWindow : Window
 
             _manager.Pause(first);
             await System.Threading.Tasks.Task.Delay(600);
-            lines.Add($"PAUSE_STATUS={progress?.StatusText.Text ?? "-"}");
+            lines.Add($"PAUSE_STATUS={progress?.TelemetryText.Text ?? "-"}");
             lines.Add($"PAUSE_BUTTON={progress?.PauseButton.Content ?? "-"}");
             _manager.Resume(first);
             await System.Threading.Tasks.Task.Delay(300);

@@ -1,19 +1,20 @@
 <Window x:Class="Gannet.Shell.DownloadProgressDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{DynamicResource loc.download-progress}" Width="640" SizeToContent="Height"
-        MinHeight="160" MinWidth="540"
+        Title="{DynamicResource loc.download-progress}"
+        Width="460" MinWidth="460" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         ShowInTaskbar="False" Style="{StaticResource DialogWindowStyle}"
+        KeyDown="OnWindowKeyDown"
         AutomationProperties.Name="Download Progress">
 
     <Window.Resources>
-        <!-- Pill toggle switch used by the Speed and On Completion tabs -->
+        <!-- Pill toggle switch used by the Speed tab -->
         <Style x:Key="SwitchStyle" TargetType="{x:Type ToggleButton}">
             <Setter Property="Width" Value="44" />
             <Setter Property="Height" Value="22" />
-            <Setter Property="Background" Value="{DynamicResource InvertedSectionBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource InvertedSectionBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource HairlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Cursor" Value="Hand" />
@@ -26,7 +27,7 @@
                                     BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="11" SnapsToDevicePixels="True" />
                             <Ellipse x:Name="Thumb" Width="16" Height="16"
-                                     Fill="{DynamicResource InvertedTextSecondaryBrush}"
+                                     Fill="{DynamicResource TextSecondaryBrush}"
                                      HorizontalAlignment="Left" VerticalAlignment="Center"
                                      Margin="2,0,0,0" />
                         </Grid>
@@ -39,8 +40,10 @@
                                 <Setter TargetName="Thumb" Property="HorizontalAlignment"
                                         Value="Right" />
                                 <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0" />
-                                <Setter TargetName="Thumb" Property="Fill"
-                                        Value="#FFFFFFFF" />
+                                <Setter TargetName="Thumb" Property="Fill" Value="#FFFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -48,47 +51,63 @@
             </Setter>
         </Style>
 
-        <!-- Tab strip button: transparent with an accent underline when open -->
-        <Style x:Key="TabButtonStyle" TargetType="{x:Type Button}">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-            <Setter Property="Padding" Value="0,10,0,8" />
-            <Setter Property="Margin" Value="0,0,22,0" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0,0,0,2" />
-            <Setter Property="Cursor" Value="Hand" />
+        <!-- Unified progress bar template respecting Foreground per display state and IsIndeterminate -->
+        <Style x:Key="ProgressDialogBarStyle" TargetType="{x:Type ProgressBar}">
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <ControlTemplate TargetType="{x:Type ProgressBar}">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="5"
+                                ClipToBounds="True" SnapsToDevicePixels="True">
+                            <Grid x:Name="PART_Track">
+                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                        Background="{TemplateBinding Foreground}"
+                                        CornerRadius="5" />
+                                <Border x:Name="IndeterminateGlow" HorizontalAlignment="Left"
+                                        Width="140" CornerRadius="5" Visibility="Collapsed"
+                                        Background="{TemplateBinding Foreground}">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="GlowTranslate" X="-140" />
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Grid>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsIndeterminate" Value="True">
+                                <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="IndeterminateGlow" Property="Visibility" Value="Visible" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard x:Name="IndeterminateStoryboard">
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="GlowTranslate"
+                                                             Storyboard.TargetProperty="X"
+                                                             From="-140" To="460"
+                                                             Duration="0:0:1.4" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <StopStoryboard BeginStoryboardName="IndeterminateStoryboard" />
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-            <Style.Triggers>
-                <Trigger Property="Tag" Value="active">
-                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                </Trigger>
-            </Style.Triggers>
         </Style>
 
-        <Style x:Key="FieldLabelStyle" TargetType="{x:Type TextBlock}">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource InvertedTextPrimaryBrush}" />
+        <Style x:Key="DetailLabelStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
-        <Style x:Key="FieldHintStyle" TargetType="{x:Type TextBlock}">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Margin" Value="0,2,0,0" />
-            <Setter Property="Foreground" Value="{DynamicResource InvertedTextSecondaryBrush}" />
+        <Style x:Key="DetailValueStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         </Style>
     </Window.Resources>
 
@@ -98,27 +117,22 @@
             SnapsToDevicePixels="True">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="46" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="40" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Custom Liquid Glass Caption -->
+            <!-- Row 0: Custom Caption -->
             <Grid Grid.Row="0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <Path Data="M 10,4 V 14 M 10,14 L 14,10 M 10,14 L 6,10 M 4,17 H 16"
-                          Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.3"
-                          Width="13" Height="14" Stretch="Uniform" Margin="0,0,8,0" />
-                    <TextBlock Text="{DynamicResource loc.transfer-in-progress}" FontSize="12.5" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                </StackPanel>
+                <TextBlock x:Name="CaptionTitleText"
+                           Text="{DynamicResource loc.download-progress}"
+                           FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           VerticalAlignment="Center" Margin="16,0,44,0"
+                           TextTrimming="CharacterEllipsis" />
                 <Button Style="{StaticResource ModalCloseButtonStyle}"
                         Width="28" Height="28" Margin="0,0,6,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Click="OnHide" ToolTip="{DynamicResource loc.hide-window}"
+                        Click="OnHide" ToolTip="{DynamicResource loc.hide}"
                         AutomationProperties.Name="Hide">
                     <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
@@ -126,107 +140,195 @@
                 </Button>
             </Grid>
 
-            <!-- Row 1: Persistent Primary Summary Card (Always visible in both Compact and Detailed views) -->
-            <Border Grid.Row="1" Margin="16,0,16,10"
-                    Style="{StaticResource InvertedCardStyle}" Padding="16,12">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Grid Grid.Row="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock x:Name="FileText" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource InvertedTextPrimaryBrush}"
-                                       TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                <TextBlock x:Name="StatusText" FontSize="11"
-                                           Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
-                                <TextBlock x:Name="PhaseValue" FontSize="11" Margin="6,0,0,0" Visibility="Collapsed"
-                                           Foreground="{DynamicResource InvertedTextMutedBrush}" />
-                            </StackPanel>
-                        </StackPanel>
-                        <TextBlock x:Name="PercentText" Grid.Column="1" FontSize="22"
-                                   FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"
-                                   VerticalAlignment="Center"
-                                   FontFamily="{DynamicResource MonoFontFamily}"
-                                   Typography.NumeralAlignment="Tabular" />
-                    </Grid>
-
-                    <TextBlock x:Name="CompactTelemetryText" Grid.Row="1" Margin="0,6,0,0"
-                               FontSize="11.5" FontFamily="{DynamicResource MonoFontFamily}"
-                               Foreground="{DynamicResource InvertedTextSecondaryBrush}"
-                               TextTrimming="CharacterEllipsis" />
-                </Grid>
-            </Border>
-
-            <!-- Row 2: Unified Progress Segment Canvas + Collapse/Expand Chevron Button -->
-            <Border Grid.Row="2" Padding="16,0,16,12">
-                <Grid VerticalAlignment="Center">
+            <!-- Row 1: Content -->
+            <StackPanel Grid.Row="1">
+                <!-- 1. Header -->
+                <Grid Margin="16,2,16,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button x:Name="CollapseButton" Grid.Column="0"
-                            Width="28" Height="28" VerticalAlignment="Center"
-                            Click="OnCollapse" Style="{StaticResource DialogGhostButtonStyle}"
-                            Padding="0" ToolTip="{DynamicResource loc.collapse-details-compact-view}"
-                            AutomationProperties.Name="Toggle details">
-                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Path x:Name="CollapseChevron" Data="M 2 8 L 10 1.5 L 18 8"
-                                  Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.6"
-                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                  Stretch="Uniform" Width="10" Height="6" VerticalAlignment="Center" />
-                        </Grid>
-                    </Button>
-                    <Border Grid.Column="1" Margin="12,0,0,0" Height="8" VerticalAlignment="Center"
-                            Background="{DynamicResource ModalSecondaryBorderBrush}"
-                            BorderThickness="0" CornerRadius="4" SnapsToDevicePixels="True">
-                        <Canvas x:Name="SegmentCanvas" Height="8" ClipToBounds="True" />
-                    </Border>
-                </Grid>
-            </Border>
 
-            <!-- Row 3: Expandable Details Drawer (Collapses completely to 0 height in compact mode) -->
-            <StackPanel x:Name="DetailsDrawer" Grid.Row="3" Margin="16,0,16,8">
-                <!-- Tab strip -->
-                <Border x:Name="TabStrip" BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,0,0,1">
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="InfoTabButton" Content="{DynamicResource loc.info}" Tag="active"
-                                Style="{StaticResource TabButtonStyle}" Click="OnSelectTab"
-                                AutomationProperties.Name="Info tab" />
-                        <Button x:Name="SpeedTabButton" Content="{DynamicResource loc.speed}"
-                                Style="{StaticResource TabButtonStyle}" Click="OnSelectTab"
-                                AutomationProperties.Name="Speed tab" />
-                        <Button x:Name="OnCompletionTabButton" Content="{DynamicResource loc.on-completion}"
-                                Style="{StaticResource TabButtonStyle}" Click="OnSelectTab"
-                                AutomationProperties.Name="On Completion tab" />
+                    <Path x:Name="HeaderIcon" Grid.Column="0"
+                          Width="20" Height="20" Stretch="Uniform"
+                          Fill="Transparent" StrokeThickness="1.5"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          VerticalAlignment="Center" Margin="0,0,12,0" />
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock x:Name="HeaderFileText"
+                                   FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="HeaderDomainText"
+                                   FontSize="11" Foreground="{DynamicResource MetaDomainBrush}"
+                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                     </StackPanel>
-                </Border>
 
-                <!-- Inverted Dark Block Tab Pages -->
-                <Border x:Name="TabPagesBorder" Style="{StaticResource InvertedCardStyle}" Margin="0,10,0,0">
-                    <Grid x:Name="TabPages" Height="220">
-                        <!-- ===== INFO TAB ===== -->
-                        <ScrollViewer x:Name="InfoPanel" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
+                    <TextBlock x:Name="PercentText" Grid.Column="2"
+                               FontSize="19" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               Typography.NumeralAlignment="Tabular" />
+                </Grid>
 
-                                <Grid Grid.Row="0">
+                <!-- 2-6. Live Progress Section -->
+                <StackPanel x:Name="LivePanel">
+                    <ProgressBar x:Name="ProgressBarControl"
+                                 Margin="16,0,16,0"
+                                 Height="10" Minimum="0" Maximum="100"
+                                 Style="{StaticResource ProgressDialogBarStyle}" />
+
+                    <TextBlock x:Name="TelemetryText"
+                               Margin="16,8,16,0"
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                               Typography.NumeralAlignment="Tabular"
+                               TextTrimming="CharacterEllipsis" />
+
+                    <TextBlock x:Name="TorrentLineText"
+                               Margin="16,4,16,0"
+                               FontSize="11.5" Foreground="{DynamicResource MetaDomainBrush}"
+                               Typography.NumeralAlignment="Tabular"
+                               TextTrimming="CharacterEllipsis"
+                               Visibility="Collapsed" />
+
+                    <!-- 5. Inline Cancel Confirmation Panel -->
+                    <Border x:Name="CancelConfirmPanel" Visibility="Collapsed"
+                            Margin="0,12,0,0"
+                            Background="{DynamicResource ModalFooterBrush}"
+                            BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                            Padding="16,12">
+                        <StackPanel>
+                            <TextBlock x:Name="CancelConfirmMessage" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <CheckBox x:Name="ConfirmDeletePartialCheck"
+                                      Content="{DynamicResource loc.delete-partial-file}" IsChecked="False"
+                                      Margin="0,8,0,0" Foreground="{DynamicResource TextPrimaryBrush}"
+                                      Visibility="Collapsed" />
+                            <WrapPanel HorizontalAlignment="Right" Margin="0,12,0,0">
+                                <Button x:Name="KeepDownloadingButton" Content="{DynamicResource loc.keep-downloading}"
+                                        Style="{StaticResource DialogSecondaryButtonStyle}" IsCancel="True"
+                                        Margin="0,0,8,4" Click="OnKeepDownloading" />
+                                <Button x:Name="PauseFromConfirmButton" Content="{DynamicResource loc.pause-download}"
+                                        Style="{StaticResource DialogSecondaryButtonStyle}" Margin="0,0,8,4"
+                                        Click="OnPauseFromConfirm" />
+                                <Button x:Name="ConfirmCancelButton" Content="{DynamicResource loc.cancel-download}"
+                                        Style="{StaticResource DialogGhostButtonStyle}" Margin="0,0,0,4"
+                                        Click="OnConfirmCancel" />
+                                <Button x:Name="TorrentRemoveKeepButton" Content="{DynamicResource loc.remove-and-keep-files}"
+                                        Style="{StaticResource DialogSecondaryButtonStyle}" Margin="0,0,8,4"
+                                        Click="OnTorrentRemoveKeep" Visibility="Collapsed" />
+                                <Button x:Name="TorrentRemoveDeleteButton" Content="{DynamicResource loc.remove-and-delete-files}"
+                                        Style="{StaticResource DialogGhostButtonStyle}" Margin="0,0,0,4"
+                                        Click="OnTorrentRemoveDelete" Visibility="Collapsed" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 6. Main Buttons Row -->
+                    <Grid Margin="16,14,16,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button x:Name="PauseButton" Grid.Column="0"
+                                Style="{StaticResource DialogPrimaryButtonStyle}"
+                                MinWidth="96" Click="OnPauseResume" />
+                        <Button x:Name="CancelDownloadButton" Grid.Column="1"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Content="{DynamicResource loc.cancel-download}"
+                                Margin="8,0,0,0" Click="OnCancelDownload" />
+                        <Button x:Name="HideButton" Grid.Column="2"
+                                Style="{StaticResource DialogGhostButtonStyle}"
+                                Content="{DynamicResource loc.hide}"
+                                Margin="8,0,0,0" Click="OnHide" />
+                        <Button x:Name="DetailsButton" Grid.Column="4"
+                                Style="{StaticResource DialogGhostButtonStyle}"
+                                Click="OnToggleDetails"
+                                AutomationProperties.Name="Details">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource loc.details}" VerticalAlignment="Center" />
+                                <Path x:Name="DetailsChevron" Data="M 1 1 L 5 5 L 9 1"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="8" Height="5" Stretch="Uniform"
+                                      Margin="6,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
+                                        <RotateTransform x:Name="DetailsChevronRotate" Angle="0" />
+                                    </Path.RenderTransform>
+                                </Path>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+
+                <!-- 8. Terminal Morph Panel -->
+                <StackPanel x:Name="TerminalPanel" Visibility="Collapsed" Margin="16,0,16,16">
+                    <TextBlock x:Name="TerminalTitleText"
+                               FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="TerminalMessageText"
+                               Margin="0,4,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <WrapPanel x:Name="TerminalButtons" Orientation="Horizontal" Margin="0,14,0,0">
+                        <Button x:Name="CompleteOpenButton"
+                                Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Content="{DynamicResource loc.gs-open-file}"
+                                Margin="0,0,8,0" Click="OnTerminalOpenFile" />
+                        <Button x:Name="CompleteOpenFolderButton"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Content="{DynamicResource loc.open-folder}"
+                                Margin="0,0,8,0" Click="OnTerminalOpenFolder" />
+                        <Button x:Name="RetryButton"
+                                Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Content="{DynamicResource loc.progress-retry}"
+                                Margin="0,0,8,0" Click="OnTerminalRetry" />
+                        <Button x:Name="RefreshLinkButton"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Content="{DynamicResource loc.progress-refresh-link}"
+                                Margin="0,0,8,0" Click="OnTerminalRefreshLink" />
+                        <Button x:Name="RestartButton"
+                                Style="{StaticResource DialogPrimaryButtonStyle}"
+                                Content="{DynamicResource loc.restart-download}"
+                                Margin="0,0,8,0" Click="OnTerminalRestart" />
+                        <Button x:Name="CloseButton"
+                                Style="{StaticResource DialogGhostButtonStyle}"
+                                Content="{DynamicResource loc.close}"
+                                Click="OnTerminalClose" />
+                    </WrapPanel>
+                </StackPanel>
+
+                <!-- 7. Expandable Details Drawer -->
+                <StackPanel x:Name="DetailsDrawer" Visibility="Collapsed" Margin="16,0,16,16">
+                    <Border BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <RadioButton x:Name="DetailsTabRadio" GroupName="ProgressDetailsTabs"
+                                             Style="{StaticResource SegmentRadioStyle}"
+                                             Content="{DynamicResource loc.details}" IsChecked="True"
+                                             Checked="OnDetailsTabChecked" Margin="0,0,6,0" />
+                                <RadioButton x:Name="SpeedTabRadio" GroupName="ProgressDetailsTabs"
+                                             Style="{StaticResource SegmentRadioStyle}"
+                                             Content="{DynamicResource loc.speed}"
+                                             Checked="OnDetailsTabChecked" Margin="0,0,6,0" />
+                                <RadioButton x:Name="AfterTabRadio" GroupName="ProgressDetailsTabs"
+                                             Style="{StaticResource SegmentRadioStyle}"
+                                             Content="{DynamicResource loc.after-download-label}"
+                                             Checked="OnDetailsTabChecked" />
+                            </StackPanel>
+
+                            <!-- Details Pane -->
+                            <StackPanel x:Name="DetailsPane">
+                                <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="105" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="100" />
+                                        <ColumnDefinition Width="Auto" MinWidth="120" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -235,234 +337,225 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource loc.save-to}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
-                                    <TextBlock x:Name="PathValue" Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="3"
-                                               Foreground="{DynamicResource InvertedTextPrimaryBrush}" TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource loc.save-to}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,6">
+                                        <TextBlock x:Name="PathValueText" Style="{StaticResource DetailValueStyle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                            <Button x:Name="OpenFolderDetailButton"
+                                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                                    Height="24" Padding="8,0" FontSize="11"
+                                                    Content="{DynamicResource loc.open-folder}"
+                                                    Click="OnOpenFolderDetail" />
+                                            <Button x:Name="CopyPathButton"
+                                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                                    Height="24" Padding="8,0" Margin="6,0,0,0" FontSize="11"
+                                                    Content="{DynamicResource loc.progress-copy-path}"
+                                                    Click="OnCopyPath" />
+                                        </StackPanel>
+                                    </StackPanel>
 
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Size:" Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,6,0,0" />
-                                    <TextBlock x:Name="SizeValue" Grid.Row="1" Grid.Column="1" Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,6,0,0"
-                                               FontFamily="{DynamicResource MonoFontFamily}" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{DynamicResource loc.speed-2}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,6,0,0" />
-                                    <TextBlock x:Name="SpeedValue" Grid.Row="1" Grid.Column="3" Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,6,0,0"
-                                               FontFamily="{DynamicResource MonoFontFamily}" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource loc.progress-source-link}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,6">
+                                        <TextBlock x:Name="SourceLinkText" Style="{StaticResource DetailValueStyle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <Button x:Name="CopyLinkButton" HorizontalAlignment="Left" Margin="0,4,0,0"
+                                                Style="{StaticResource DialogGhostButtonStyle}"
+                                                Height="24" Padding="8,0" FontSize="11"
+                                                Content="{DynamicResource loc.progress-copy-link}"
+                                                Click="OnCopyLink" />
+                                    </StackPanel>
 
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource loc.average-speed}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,6,0,0" />
-                                    <TextBlock x:Name="AverageValue" Grid.Row="2" Grid.Column="1" Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,6,0,0"
-                                               FontFamily="{DynamicResource MonoFontFamily}" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="Time left:" Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,6,0,0" />
-                                    <TextBlock x:Name="TimeLeftValue" Grid.Row="2" Grid.Column="3" Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,6,0,0"
-                                               FontFamily="{DynamicResource MonoFontFamily}" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource loc.size}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="SizeValueText" Grid.Row="2" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
 
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource loc.transferred}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,6,0,0" />
-                                    <TextBlock x:Name="TransferredValue" Grid.Row="3" Grid.Column="1" Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,6,0,0"
-                                               FontFamily="{DynamicResource MonoFontFamily}" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock Grid.Row="3" Grid.Column="2" Text="{DynamicResource loc.active-time}" Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,6,0,0" />
-                                    <TextBlock x:Name="ElapsedValue" Grid.Row="3" Grid.Column="3" Foreground="{DynamicResource InvertedTextPrimaryBrush}" Margin="0,6,0,0"
-                                               FontFamily="{DynamicResource MonoFontFamily}" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource loc.downloaded}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="DownloadedValueText" Grid.Row="3" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
 
-                                    <TextBlock x:Name="ResumeValue" Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="4"
-                                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" Margin="0,8,0,0" />
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource loc.speed-2}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="CurrentSpeedText" Grid.Row="4" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource loc.average-speed}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="AverageValueText" Grid.Row="5" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="{DynamicResource loc.progress-time-left-label}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="TimeLeftValueText" Grid.Row="6" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                    <TextBlock Grid.Row="7" Grid.Column="0" Text="{DynamicResource loc.active-time}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="ElapsedValueText" Grid.Row="7" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                    <TextBlock Grid.Row="8" Grid.Column="0" Text="{DynamicResource loc.connections}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="ConnectionsValueText" Grid.Row="8" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                    <TextBlock Grid.Row="9" Grid.Column="0" Text="{DynamicResource loc.progress-started-label}"
+                                               Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                    <TextBlock x:Name="StartedValueText" Grid.Row="9" Grid.Column="1"
+                                               Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
                                 </Grid>
 
-                                <!-- Connection status chips in inverted inner section -->
-                                <Border Grid.Row="1" Margin="0,10,0,0" Style="{StaticResource InvertedSectionStyle}">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="52">
-                                        <ItemsControl x:Name="ConnectionStates" Margin="2">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <WrapPanel />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Background="{Binding Background}" CornerRadius="4"
-                                                            Padding="6,2" Margin="0,0,4,4">
-                                                        <TextBlock Text="{Binding Text}" Foreground="{Binding Foreground}"
-                                                                   FontSize="10" FontFamily="{DynamicResource MonoFontFamily}" />
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </ScrollViewer>
+                                <Border x:Name="ResumableBadge"
+                                        Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}"
+                                        BorderThickness="1" CornerRadius="6"
+                                        Padding="8,3" Margin="0,2,0,0"
+                                        HorizontalAlignment="Left">
+                                    <TextBlock Text="{DynamicResource loc.progress-resumable}"
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 </Border>
-                            </Grid>
-                        </ScrollViewer>
 
-                    <!-- ===== SPEED TAB ===== -->
-                    <StackPanel x:Name="SpeedPanel" Visibility="Collapsed" Margin="0,4,0,0">
-                        <Grid Margin="0,10,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{DynamicResource loc.thread-count}" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBlock Text="{DynamicResource loc.use-global-settings}" Style="{StaticResource FieldHintStyle}" />
+                                <!-- Torrent-only detail rows -->
+                                <StackPanel x:Name="TorrentRows" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource loc.progress-peers}"
+                                                   Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                        <TextBlock x:Name="TorrentPeersText" Grid.Row="0" Grid.Column="1"
+                                                   Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource loc.progress-seeds}"
+                                                   Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                        <TextBlock x:Name="TorrentSeedsText" Grid.Row="1" Grid.Column="1"
+                                                   Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource loc.progress-upload}"
+                                                   Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                        <TextBlock x:Name="TorrentUploadText" Grid.Row="2" Grid.Column="1"
+                                                   Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource loc.progress-ratio}"
+                                                   Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,0" />
+                                        <TextBlock x:Name="TorrentRatioValueText" Grid.Row="3" Grid.Column="1"
+                                                   Style="{StaticResource DetailValueStyle}" />
+                                    </Grid>
+                                </StackPanel>
                             </StackPanel>
-                            <ToggleButton x:Name="ThreadUseGlobalSwitch" Grid.Column="1" VerticalAlignment="Top"
-                                          Style="{StaticResource SwitchStyle}"
-                                          AutomationProperties.Name="Use global settings"
-                                          Checked="OnThreadUseGlobalChanged"
-                                          Unchecked="OnThreadUseGlobalChanged" />
-                        </Grid>
 
-                        <ComboBox x:Name="ThreadCountBox" Margin="0,10,0,0" Width="110" HorizontalAlignment="Left"
-                                  Style="{StaticResource DialogComboBoxStyle}"
-                                  AutomationProperties.Name="Thread count"
-                                  SelectionChanged="OnThreadCountChanged" />
+                            <!-- Speed Pane -->
+                            <StackPanel x:Name="SpeedPane" Visibility="Collapsed">
+                                <Border Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="6"
+                                        ClipToBounds="True">
+                                    <Canvas x:Name="SpeedGraphCanvas" Height="64" ClipToBounds="True" />
+                                </Border>
+                                <TextBlock x:Name="SpeedStatsText"
+                                           Margin="0,6,0,12" FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Typography.NumeralAlignment="Tabular" />
 
-                        <Grid Margin="0,22,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{DynamicResource loc.speed-limit}" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBlock x:Name="SpeedLimitHintText" Text="{DynamicResource loc.unlimited}" Style="{StaticResource FieldHintStyle}" />
+                                <Grid x:Name="SpeedLimitRow" ToolTipService.ShowOnDisabled="True">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource loc.speed-limit-label}"
+                                                   FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock x:Name="SpeedLimitHintText"
+                                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ToggleButton x:Name="SpeedLimitSwitch"
+                                                      Style="{StaticResource SwitchStyle}"
+                                                      AutomationProperties.Name="Unlimited speed"
+                                                      Checked="OnSpeedLimitChanged"
+                                                      Unchecked="OnSpeedLimitChanged" />
+                                        <TextBox x:Name="SpeedLimitBox" Width="90" Margin="10,0,0,0"
+                                                 Style="{StaticResource DialogTextBoxStyle}"
+                                                 AutomationProperties.Name="Speed limit in kilobytes per second"
+                                                 LostFocus="OnSpeedLimitBoxLostFocus"
+                                                 KeyDown="OnSpeedLimitBoxKeyDown" />
+                                        <TextBlock Text="{DynamicResource loc.kb-s}"
+                                                   VerticalAlignment="Center" Margin="6,0,0,0"
+                                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </Grid>
                             </StackPanel>
-                            <ToggleButton x:Name="SpeedLimitUnlimitedSwitch" Grid.Column="1" VerticalAlignment="Top"
-                                          Style="{StaticResource SwitchStyle}"
-                                          AutomationProperties.Name="Unlimited speed"
-                                          Checked="OnSpeedLimitChanged"
-                                          Unchecked="OnSpeedLimitChanged" />
-                        </Grid>
-                        <Grid x:Name="SpeedLimitValuePanel" Margin="0,10,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="SpeedLimitBox" Grid.Column="0" Width="120" HorizontalAlignment="Left"
-                                     Style="{StaticResource DialogTextBoxStyle}"
-                                     AutomationProperties.Name="Speed limit in kilobytes per second"
-                                     LostFocus="OnSpeedLimitBoxLostFocus" />
-                            <TextBlock Grid.Column="1" Text="{DynamicResource loc.kb-s}" VerticalAlignment="Center" Margin="8,0,0,0"
-                                       Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
-                        </Grid>
-                        <TextBlock x:Name="SpeedLimitHint2" Margin="0,8,0,0" FontSize="11"
-                                   Foreground="{DynamicResource InvertedTextMutedBrush}"
-                                   Text="{DynamicResource loc.per-download-cap-applies-only-to-this-row-the-global-aggrega}" />
-                    </StackPanel>
 
-                    <!-- ===== ON COMPLETION TAB ===== -->
-                    <StackPanel x:Name="OnCompletionPanel" Visibility="Collapsed" Margin="0,4,0,0">
-                        <Grid Margin="0,10,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="26" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{DynamicResource loc.shutdown-system-on-completion}" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBlock x:Name="ShutdownOnCompleteHint" Text="{DynamicResource loc.disabled}" Style="{StaticResource FieldHintStyle}" />
+                            <!-- After Download Pane -->
+                            <StackPanel x:Name="AfterPane" Visibility="Collapsed">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="190" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.after-download-label}"
+                                               FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <ComboBox x:Name="AfterDownloadBox" Grid.Column="1"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="After download"
+                                              SelectionChanged="OnAfterDownloadChanged">
+                                        <ComboBoxItem Tag="none" Content="{DynamicResource loc.do-nothing}" />
+                                        <ComboBoxItem Tag="open-file" Content="{DynamicResource loc.gs-open-file}" />
+                                        <ComboBoxItem Tag="open-folder" Content="{DynamicResource loc.open-folder}" />
+                                        <ComboBoxItem Tag="close-window" Content="{DynamicResource loc.close-window-choice}" />
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="190" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.when-all-finish-label}"
+                                               FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <ComboBox x:Name="WhenAllFinishBox" Grid.Column="1"
+                                              Style="{StaticResource DialogComboBoxStyle}"
+                                              AutomationProperties.Name="When all downloads finish"
+                                              SelectionChanged="OnWhenAllFinishChanged">
+                                        <ComboBoxItem Tag="none" Content="{DynamicResource loc.do-nothing}" />
+                                        <ComboBoxItem Tag="sleep" Content="{DynamicResource loc.gs-sleep}" />
+                                        <ComboBoxItem Tag="hibernate" Content="{DynamicResource loc.gs-hibernate}" />
+                                        <ComboBoxItem Tag="shutdown" Content="{DynamicResource loc.gs-shutdown}" />
+                                        <ComboBoxItem Tag="exit" Content="{DynamicResource loc.exit-gannet}" />
+                                    </ComboBox>
+                                </Grid>
+
+                                <TextBlock Text="{DynamicResource loc.when-all-countdown-note}"
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap" Margin="0,10,0,0" />
                             </StackPanel>
-                            <Button x:Name="ShutdownOnCompleteHelp" Grid.Column="1" Content="{DynamicResource loc.str}"
-                                    Style="{StaticResource DialogGhostButtonStyle}"
-                                    Width="22" Height="22" FontSize="11" Padding="0"
-                                    AutomationProperties.Name="About shutdown on completion"
-                                    ToolTip="{DynamicResource loc.shut-down-windows-after-this-download-finishes-only-fires-wh}" />
-                            <ToggleButton x:Name="ShutdownOnCompleteSwitch" Grid.Column="2" VerticalAlignment="Top"
-                                          Style="{StaticResource SwitchStyle}"
-                                          AutomationProperties.Name="Shutdown system on completion"
-                                          Checked="OnShutdownOnCompleteChanged"
-                                          Unchecked="OnShutdownOnCompleteChanged" />
-                        </Grid>
-
-                        <Grid Margin="0,18,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="26" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{DynamicResource loc.shutdown-when-all-downloads-complete}" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBlock x:Name="ShutdownAllHint" Text="{DynamicResource loc.disabled}" Style="{StaticResource FieldHintStyle}" />
-                            </StackPanel>
-                            <Button x:Name="ShutdownAllHelp" Grid.Column="1" Content="{DynamicResource loc.str}"
-                                    Style="{StaticResource DialogGhostButtonStyle}"
-                                    Width="22" Height="22" FontSize="11" Padding="0"
-                                    AutomationProperties.Name="About shutdown when all downloads complete"
-                                    ToolTip="{DynamicResource loc.shut-down-windows-once-every-running-and-queued-download-has}" />
-                            <ToggleButton x:Name="ShutdownAllSwitch" Grid.Column="2" VerticalAlignment="Top"
-                                          Style="{StaticResource SwitchStyle}"
-                                          AutomationProperties.Name="Shutdown when all downloads complete"
-                                          Checked="OnShutdownAllChanged"
-                                          Unchecked="OnShutdownAllChanged" />
-                        </Grid>
-
-                        <Grid Margin="0,18,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="26" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="{DynamicResource loc.show-download-completion-dialog}" Style="{StaticResource FieldLabelStyle}" />
-                                <TextBlock x:Name="CompletionDialogHint" Text="{DynamicResource loc.enabled}" Style="{StaticResource FieldHintStyle}" />
-                            </StackPanel>
-                            <Button x:Name="CompletionDialogHelp" Grid.Column="1" Content="{DynamicResource loc.str}"
-                                    Style="{StaticResource DialogGhostButtonStyle}"
-                                    Width="22" Height="22" FontSize="11" Padding="0"
-                                    AutomationProperties.Name="About the completion dialog"
-                                    ToolTip="{DynamicResource loc.override-of-the-global-options-downloads-setting-the-global}" />
-                            <ToggleButton x:Name="CompletionDialogSwitch" Grid.Column="2" VerticalAlignment="Top"
-                                          Style="{StaticResource SwitchStyle}"
-                                          AutomationProperties.Name="Show download completion dialog"
-                                          Checked="OnCompletionDialogChanged"
-                                          Unchecked="OnCompletionDialogChanged" />
-                        </Grid>
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </StackPanel>
-
-            <!-- Row 4: Inline Cancel Confirmation Panel -->
-            <Border x:Name="CancelConfirmPanel" Grid.Row="4" Visibility="Collapsed"
-                    Background="{DynamicResource ModalFooterBrush}"
-                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
-                    Padding="16,12">
-                <StackPanel>
-                    <TextBlock x:Name="CancelConfirmMessage" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <CheckBox x:Name="ConfirmDeletePartialCheck"
-                              Content="{DynamicResource loc.delete-partial-file}" IsChecked="False"
-                              Margin="0,8,0,0" Foreground="{DynamicResource TextPrimaryBrush}"
-                              Visibility="Collapsed" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                        <Button x:Name="KeepDownloadingButton" Content="{DynamicResource loc.keep-downloading}"
-                                Style="{StaticResource DialogSecondaryButtonStyle}" IsCancel="True"
-                                Click="OnKeepDownloading" />
-                        <Button x:Name="PauseFromConfirmButton" Content="{DynamicResource loc.pause-download}"
-                                Style="{StaticResource DialogSecondaryButtonStyle}" Margin="8,0,0,0"
-                                Click="OnPauseFromConfirm" />
-                        <Button x:Name="ConfirmCancelButton" Content="{DynamicResource loc.cancel-download}"
-                                Style="{StaticResource DialogGhostButtonStyle}" Margin="8,0,0,0"
-                                Click="OnConfirmCancel" />
-                        <Button x:Name="TorrentRemoveKeepButton" Content="{DynamicResource loc.remove-and-keep-files}"
-                                Style="{StaticResource DialogSecondaryButtonStyle}" Margin="8,0,0,0"
-                                Click="OnTorrentRemoveKeep" Visibility="Collapsed" />
-                        <Button x:Name="TorrentRemoveDeleteButton" Content="{DynamicResource loc.remove-and-delete-files}"
-                                Style="{StaticResource DialogGhostButtonStyle}" Margin="8,0,0,0"
-                                Click="OnTorrentRemoveDelete" Visibility="Collapsed" />
-                    </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
-            </Border>
-
-            <!-- Row 5: Action Buttons Footer -->
-            <Border Grid.Row="5" Background="{DynamicResource ModalFooterBrush}"
-                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
-                    Padding="16,12" CornerRadius="0,0,18,18">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="PauseButton" Content="{DynamicResource loc.Pause}" Style="{StaticResource DialogSecondaryButtonStyle}"
-                            Width="84" Click="OnPauseResume" />
-                    <Button x:Name="HideButton" Content="{DynamicResource loc.hide}" Style="{StaticResource DialogSecondaryButtonStyle}"
-                            Width="84" Margin="8,0,0,0" Click="OnHide" />
-                    <Button x:Name="CancelDownloadButton" Content="{DynamicResource loc.cancel-download}" Style="{StaticResource DialogGhostButtonStyle}"
-                            Width="120" Margin="8,0,0,0" Click="OnCancelDownload" />
-                </StackPanel>
-            </Border>
+            </StackPanel>
         </Grid>
     </Border>
 </Window>

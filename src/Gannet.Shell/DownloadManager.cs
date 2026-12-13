@@ -4205,12 +4205,26 @@ public sealed class DownloadManager
             var bytesPerSec = (long)kb.Value * 1024L;
             if (list.Count == 0) list.Add(new RateLimiter(bytesPerSec));
             else list[0].SetLimit(bytesPerSec);
+            return list;
         }
-        else
-        {
-            list.Clear();
-        }
-        return list.Count > 0 ? list : null;
+        foreach (var limiter in list) limiter.SetLimit(0);
+        return null;
+    }
+
+    public bool SupportsLiveSpeedLimit(DownloadRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        // Live per-row limiting is wired for the segmented HTTP engine (RowLimiters list).
+        // Torrent (aria2), stream (HLS/Dash/browser-stream), YouTube, and MEGA rows apply limits on the next run only.
+        return !row.IsTorrentRow
+            && !MegaClient.IsMegaFileUrl(row.Url)
+            && !string.Equals(row.StreamType, "hls", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(row.StreamType, "dash", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(row.StreamType, "browser-stream", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(row.StreamType, "youtube", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(row.StreamType, "ytdl", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(row.StreamType, "mega", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(row.StreamType, "mega-zip", StringComparison.OrdinalIgnoreCase);
     }
 
     public void SetRowSpeedLimit(DownloadRow row, int? kbPerSec)
