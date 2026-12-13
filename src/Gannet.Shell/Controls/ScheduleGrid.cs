@@ -356,6 +356,17 @@ public sealed class ScheduleGrid : Canvas
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && (_draftActive || _draftPending))
+        {
+            _draftPending = false;
+            _draftActive = false;
+            Cursor = null;
+            ToolTipService.SetToolTip(this, null);
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
             case Key.Right:
@@ -695,6 +706,8 @@ public sealed class ScheduleGrid : Canvas
             slotStroke.Freeze();
             var slotPen = new Pen(slotStroke, 1);
             slotPen.Freeze();
+            var primaryBrush = ThemeManager.GetBrush("TextPrimaryBrush");
+            var slotTextBrush = primaryBrush is SolidColorBrush textSolid ? textSolid : Brushes.White;
             var slotHeight = HourHeight / 2d;
             foreach (var (dayIndex, slots) in _paintedSlots)
             {
@@ -709,8 +722,28 @@ public sealed class ScheduleGrid : Canvas
                     if (slot == previous + 1) { previous = slot; continue; }
                     var top = runStart * slotHeight;
                     var height = (previous - runStart + 1) * slotHeight;
-                    dc.DrawRoundedRectangle(slotFill, slotPen,
-                        new Rect(left, top + 1, blockWidth, Math.Max(2, height - 2)), 3, 3);
+                    var runRect = new Rect(left, top + 1, blockWidth, Math.Max(2, height - 2));
+                    dc.DrawRoundedRectangle(slotFill, slotPen, runRect, 3, 3);
+
+                    var runStartTime = _weekStart.AddDays(dayIndex).AddMinutes(runStart * 30);
+                    var runEndTime = _weekStart.AddDays(dayIndex).AddMinutes((previous + 1) * 30);
+                    var runLabel = Gannet.Shell.ScheduleFormat.FormatTimeRange(runStartTime, runEndTime);
+                    var formattedRunLabel = new FormattedText(
+                        runLabel,
+                        CultureInfo.CurrentCulture,
+                        FlowDirection.LeftToRight,
+                        typeface,
+                        10.5,
+                        slotTextBrush,
+                        dpi);
+                    if (formattedRunLabel.Width <= blockWidth - 10)
+                    {
+                        var labelX = left + 6;
+                        var maxY = Math.Max(runRect.Top, runRect.Bottom - formattedRunLabel.Height);
+                        var labelY = Math.Clamp(top + Math.Max(1, (height - formattedRunLabel.Height) / 2d), runRect.Top, maxY);
+                        dc.DrawText(formattedRunLabel, new Point(labelX, labelY));
+                    }
+
                     runStart = slot;
                     previous = slot;
                 }
