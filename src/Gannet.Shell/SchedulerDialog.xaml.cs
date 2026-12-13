@@ -1407,9 +1407,10 @@ public partial class SchedulerDialog : Window
 
         var tz = TimeZoneInfo.Local;
         var nowUtc = DateTimeOffset.UtcNow;
+        var paused = item.Def.SchedulePaused;
         var preview = QueueWindowCalculator.GetNextRun(days, start, stop, nowUtc, tz);
 
-        if (preview.IsCurrentlyInsideWindow)
+        if (!paused && preview.IsCurrentlyInsideWindow)
         {
             var stopLocal = TimeZoneInfo.ConvertTime(preview.NextStopUtc ?? nowUtc.AddHours(1), tz);
             var nowLocal = TimeZoneInfo.ConvertTime(nowUtc, tz);
@@ -1421,7 +1422,7 @@ public partial class SchedulerDialog : Window
                 : $"Running now \u00b7 until {stopFormatted}";
             NextRunPreviewText.Visibility = Visibility.Visible;
         }
-        else if (preview.NextStartUtc is { } nextStartUtc)
+        else if (!paused && preview.NextStartUtc is { } nextStartUtc)
         {
             var startLocal = TimeZoneInfo.ConvertTime(nextStartUtc, tz);
             var range = startLocal.ToString("ddd d MMM, HH:mm", CultureInfo.CurrentCulture);
@@ -1579,13 +1580,7 @@ public partial class SchedulerDialog : Window
             return $"{Strings.GetOr("repeat-every", "Repeat every")} {Math.Max(1, def.PeriodMinutes)} min \u00b7 {daysPart} \u00b7 {startStr}";
         }
 
-        TimeOnly stop = default;
-        var hasStop = !string.IsNullOrWhiteSpace(def.StopTime)
-                      && TryParseTimeValue(def.StopTime, out stop)
-                      && stop != start;
-        return hasStop
-            ? $"{daysPart} \u00b7 {startStr} \u2192 {FormatTimeValue(stop)}"
-            : $"{daysPart} \u00b7 {startStr}";
+        return $"{daysPart} \u00b7 {startStr}";
     }
 
     private static string FormatDaysPart(ScheduleDays days)
@@ -1672,7 +1667,7 @@ public partial class SchedulerDialog : Window
         else
         {
             HeaderChipText.Text = Strings.GetOr("status-idle", "Idle");
-            HeaderChipBorder.Background = Brushes.Transparent;
+            HeaderChipBorder.Background = ThemeManager.GetBrush("Surface2Brush");
             HeaderChipText.Foreground = ThemeManager.GetBrush("TextSecondaryBrush");
         }
 
