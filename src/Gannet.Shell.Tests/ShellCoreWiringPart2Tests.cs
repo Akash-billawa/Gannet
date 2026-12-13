@@ -434,7 +434,7 @@ public class ShellCoreWiringPart2Tests
                 rtl.Close();
 
                 window.Begin(PostQueueActionKind.ShutdownSystem, 58);
-                Assert.Contains("58 seconds", ((TextBlock)window.FindName("ActionText")!).Text);
+                Assert.Contains("58 s", ((TextBlock)window.FindName("ActionText")!).Text);
                 cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(0, power.CallCount);
                 window.Close();
