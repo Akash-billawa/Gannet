@@ -554,6 +554,17 @@ public sealed class QueueDefinition
     public bool WakeToStart { get; set; } = true;
     // Daily guard for a one-time schedule (yyyy-MM-dd).
     public string LastStartDay { get; set; } = "";
+    // Day mask (Gannet.Core.Schedules.ScheduleDays values). Legacy settings
+    // without this field keep the old every-day behaviour.
+    public int Days { get; set; } = 127;
+    // Seconds between automatic retries of a failed row in this queue.
+    public int RetryDelaySeconds { get; set; } = 30;
+    // "start" = run when Gannet opens inside the window (legacy behaviour);
+    // "skip" = miss this occurrence entirely if Gannet was not running at its start.
+    public string MissedPolicy { get; set; } = "start";
+    public bool SchedulePaused { get; set; }
+    public bool KeepAwakeWhileRunning { get; set; }
+    public bool DontRunOnMetered { get; set; }
 
     public QueueDefinition Clone() => new()
     {
@@ -567,7 +578,13 @@ public sealed class QueueDefinition
         AfterActionFile = AfterActionFile,
         ForceClose = ForceClose,
         WakeToStart = WakeToStart,
-        LastStartDay = LastStartDay
+        LastStartDay = LastStartDay,
+        Days = Days,
+        RetryDelaySeconds = RetryDelaySeconds,
+        MissedPolicy = MissedPolicy,
+        SchedulePaused = SchedulePaused,
+        KeepAwakeWhileRunning = KeepAwakeWhileRunning,
+        DontRunOnMetered = DontRunOnMetered
     };
 }
 

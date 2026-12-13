@@ -92,7 +92,7 @@ public static class NextRunCalculator
         return ResolveLocal(stopDate, schedule.StopTime.Value, tz);
     }
 
-    private static (DateTimeOffset StartUtc, DateTimeOffset? StopUtc) BuildSlot(
+    internal static (DateTimeOffset StartUtc, DateTimeOffset? StopUtc) BuildSlot(
         ScheduleDefinition schedule, DateOnly date, TimeZoneInfo tz)
     {
         var start = ResolveLocal(date, schedule.StartTime, tz);
@@ -105,7 +105,7 @@ public static class NextRunCalculator
         return (start, ResolveLocal(stopDate, schedule.StopTime.Value, tz));
     }
 
-    private static DateTimeOffset ResolveLocal(DateOnly date, TimeOnly time, TimeZoneInfo tz)
+    internal static DateTimeOffset ResolveLocal(DateOnly date, TimeOnly time, TimeZoneInfo tz)
     {
         var local = DateTime.SpecifyKind(date.ToDateTime(time), DateTimeKind.Unspecified);
 
@@ -131,7 +131,7 @@ public static class NextRunCalculator
         return new DateTimeOffset(local, tz.GetUtcOffset(local)).ToUniversalTime();
     }
 
-    private static bool MatchesDay(ScheduleDays days, DateOnly date)
+    internal static bool MatchesDay(ScheduleDays days, DateOnly date)
         => date.DayOfWeek switch
         {
             DayOfWeek.Monday => days.HasFlag(ScheduleDays.Monday),
