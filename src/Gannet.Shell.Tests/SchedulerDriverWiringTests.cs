@@ -63,6 +63,57 @@ public sealed class SchedulerDriverWiringTests
         Assert.DoesNotContain("DispatcherTimer", wndProc, StringComparison.Ordinal);
     }
 
+    [SkippableFact]
+    public void EvaluateQueue_UsesCalculatorAndNewFields()
+    {
+        var source = ReadRepoFile("src", "Gannet.Shell", "QueueScheduler.cs");
+
+        Assert.Contains("QueueWindowCalculator.GetWindows", source, StringComparison.Ordinal);
+        Assert.Contains("def.SchedulePaused", source, StringComparison.Ordinal);
+        Assert.Contains("MissedPolicy", source, StringComparison.Ordinal);
+        Assert.Contains("SKIP_MISSED", source, StringComparison.Ordinal);
+        Assert.Contains("DontRunOnMetered", source, StringComparison.Ordinal);
+        Assert.Contains("METERED_SKIP", source, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void RetryDelay_IsPerQueue()
+    {
+        var source = ReadRepoFile("src", "Gannet.Shell", "QueueScheduler.cs");
+        var block = ExtractMethodBlock(source, "private void HandleQueueRowFinished(");
+
+        Assert.Contains("RetryDelaySeconds", block, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void PowerAfterActionsUseCountdownGuard()
+    {
+        var source = ReadRepoFile("src", "Gannet.Shell", "QueueScheduler.cs");
+        var block = ExtractMethodBlock(source, "private void RunQueueAfterAction(");
+
+        Assert.Contains("RequestPowerActionAsync", block, StringComparison.Ordinal);
+        Assert.Contains("AFTER_ACTION_COUNTDOWN", block, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void WakeScheduleReturnsBoolAndLogsBlocked()
+    {
+        var wakeSource = ReadRepoFile("src", "Gannet.Shell", "WakeTimerService.cs");
+        var schedulerSource = ReadRepoFile("src", "Gannet.Shell", "QueueScheduler.cs");
+
+        Assert.Contains("public bool Schedule", wakeSource, StringComparison.Ordinal);
+        Assert.Contains("WAKE_BLOCKED", schedulerSource, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void KeepAwakeWired()
+    {
+        var source = ReadRepoFile("src", "Gannet.Shell", "QueueScheduler.cs");
+
+        Assert.Contains("SetThreadExecutionState", source, StringComparison.Ordinal);
+        Assert.Contains("KeepAwakeWhileRunning", source, StringComparison.Ordinal);
+    }
+
     private static string ExtractMethodBlock(string source, string signatureStart)
     {
         var start = source.IndexOf(signatureStart, StringComparison.Ordinal);
