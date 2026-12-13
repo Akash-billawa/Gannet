@@ -94,11 +94,15 @@ public class RowActionStyleContractTests
         var startButton = Assert.Single(doc.Descendants()
             .Where(e => (string?)e.Attribute(nameAttr) == "StartButton"));
 
-        var widthRaw = (string?)startButton.Attribute("Width");
+        var widthRaw = (string?)startButton.Attribute("MinWidth") ?? (string?)startButton.Attribute("Width");
         Assert.NotNull(widthRaw);
         Assert.True(double.TryParse(widthRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var width));
-        Assert.True(width >= 150);
+        Assert.True(width >= 130);
 
-        Assert.Equal("{DynamicResource loc.start-download}", (string?)startButton.Attribute("Content"));
+        Assert.Null(startButton.Attribute("Content"));
+
+        var cs = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "Gannet.Shell", "FileInfoDialog.xaml.cs")));
+        Assert.Contains("StartButton.Content = Strings.GetOr(\"download\", \"Download\")", cs, StringComparison.Ordinal);
     }
 }

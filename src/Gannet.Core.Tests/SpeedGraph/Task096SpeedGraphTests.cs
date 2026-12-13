@@ -674,6 +674,22 @@ public sealed class Task096SpeedGraphTests : IDisposable
         Assert.Contains("default behavior is unchanged", SpeedFacts.HonestLimitsDisclosure);
     }
 
+    [SkippableFact] public void SpeedGraph_NoSample_DeduplicatesUntilSampleRecorded()
+    {
+        var (svc, journal) = NewService();
+        svc.RecordNoSample("none-1", T0);
+        svc.RecordNoSample("none-2", T0.AddSeconds(1));
+        svc.RecordNoSample("none-3", T0.AddSeconds(2));
+
+        Assert.Single(journal.Query(kind: "speedgraph.flag_changed"));
+
+        svc.RecordSample("sample-1", "row-1", 1024, T0.AddSeconds(3));
+        svc.RecordNoSample("none-4", T0.AddSeconds(4));
+
+        Assert.Equal(2, journal.Query(kind: "speedgraph.flag_changed").Count);
+        Assert.Single(journal.Query(kind: "speedgraph.sample_processed"));
+    }
+
     // ---------- Claim pins (never claim a CANNOT) ----------
 
     // R-96-47 — never claim a new chart engine.

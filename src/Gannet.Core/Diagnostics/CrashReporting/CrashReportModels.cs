@@ -89,6 +89,8 @@ public sealed class CrashError
     public string Type { get; set; } = "unavailable";
     public string Message { get; set; } = "unavailable";
     public string CauseChain { get; set; } = "unavailable";
+    public string? Code { get; set; }
+    public string? Source { get; set; }
 }
 
 public sealed class CrashFrame

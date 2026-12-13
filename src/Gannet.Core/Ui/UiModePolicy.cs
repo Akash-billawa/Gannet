@@ -51,6 +51,7 @@ public static class UiModePolicy
             ["menu.add-batch-download"] = UiSurfaceScope.NormalOnly,
             ["menu.stream-variant-picker"] = UiSurfaceScope.NormalOnly,
             ["menu.audio-extraction"] = UiSurfaceScope.NormalOnly,
+            ["menu.dvr"] = UiSurfaceScope.NormalOnly,
 
             // Torrent-only surfaces: everything backed by the torrent engine or
             // its cap contributors (C1/F4/F6/F12/F16/F18/F19/F21/F23/F25).

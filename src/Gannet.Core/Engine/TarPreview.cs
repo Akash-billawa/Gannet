@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Gannet.Core.Networking;
 
 namespace Gannet.Core.Engine;
 
@@ -109,7 +110,8 @@ public static class TarPreview
         while (buffer.Length < limit)
         {
             var want = (int)Math.Min(chunk.Length, limit - buffer.Length);
-            var read = await stream.ReadAsync(chunk.AsMemory(0, want), ct);
+            var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(
+                stream, chunk.AsMemory(0, want), ct);
             if (read == 0) break;
             buffer.Write(chunk, 0, read);
         }

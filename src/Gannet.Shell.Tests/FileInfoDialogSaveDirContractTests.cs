@@ -11,26 +11,26 @@ public class FileInfoDialogSaveDirContractTests
     private static string ShellSourcePath(string relative) => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Gannet.Shell", relative));
 
     [Fact]
-    public void FileInfoDialog_HasNoFolderPicker()
+    public void FileInfoDialog_HasEditableSaveFolderComboAndBrowseButton()
     {
         var doc = XDocument.Load(ShellSourcePath("FileInfoDialog.xaml"));
         var namedElements = doc.Descendants().Where(e => e.Attribute(XamlName) is not null).ToList();
 
-        Assert.DoesNotContain(namedElements, e => (string?)e.Attribute(XamlName) == "SaveDirBox");
-        Assert.DoesNotContain(namedElements, e => (string?)e.Attribute(XamlName) == "BrowseButton");
-        Assert.DoesNotContain(
-            doc.Descendants().SelectMany(e => e.Attributes()),
-            a => a.Value.Contains("loc.browse", StringComparison.Ordinal));
+        Assert.DoesNotContain(namedElements, e => (string?)e.Attribute(XamlName) == "SaveDirText");
 
-        var saveDirText = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "SaveDirText");
-        Assert.Equal("True", (string?)saveDirText.Attribute("IsReadOnly"));
-        Assert.Equal("Save to", (string?)saveDirText.Attribute("AutomationProperties.Name"));
+        var saveDirBox = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "SaveDirBox");
+        Assert.Equal("ComboBox", saveDirBox.Name.LocalName);
+        Assert.Equal("True", (string?)saveDirBox.Attribute("IsEditable"));
+        Assert.Equal("Save to", (string?)saveDirBox.Attribute("AutomationProperties.Name"));
+
+        var browseButton = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "BrowseButton");
+        Assert.Equal("{DynamicResource loc.browse}", (string?)browseButton.Attribute("Content"));
 
         var cs = File.ReadAllText(ShellSourcePath("FileInfoDialog.xaml.cs"));
-        Assert.DoesNotContain("SaveDirBox", cs, StringComparison.Ordinal);
-        Assert.DoesNotContain("OpenFolderDialog", cs, StringComparison.Ordinal);
-        Assert.DoesNotContain("OnBrowse", cs, StringComparison.Ordinal);
-        Assert.DoesNotContain("_programmaticDir", cs, StringComparison.Ordinal);
+        Assert.Contains("SaveDirBox", cs, StringComparison.Ordinal);
+        Assert.Contains("OpenFolderDialog", cs, StringComparison.Ordinal);
+        Assert.Contains("OnBrowseSaveDir", cs, StringComparison.Ordinal);
+        Assert.Contains("_settingSaveDirProgrammatically", cs, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -62,7 +62,6 @@ public class FileInfoDialogSaveDirContractTests
             "DescriptionBox",
             "UseAuthCheck",
             "PreviewButton",
-            "LaterButton",
             "StartButton"
         ];
 
@@ -72,6 +71,7 @@ public class FileInfoDialogSaveDirContractTests
         }
 
         var startButton = Assert.Single(namedElements, e => (string?)e.Attribute(XamlName) == "StartButton");
-        Assert.Equal("150", (string?)startButton.Attribute("Width"));
+        Assert.Null(startButton.Attribute("Width"));
+        Assert.Equal("130", (string?)startButton.Attribute("MinWidth"));
     }
 }

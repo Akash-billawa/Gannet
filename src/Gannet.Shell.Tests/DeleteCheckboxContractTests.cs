@@ -46,11 +46,10 @@ public class DeleteCheckboxContractTests
     {
         var source = ReadShellSource("RemoveDownloadDialog.cs");
 
-        Assert.True(
-            source.Contains("Content = \"Delete file from disk\"", StringComparison.Ordinal) ||
-            source.Contains("Content=\"Delete file from disk\"", StringComparison.Ordinal),
-            "Expected Content = \"Delete file from disk\" in RemoveDownloadDialog.cs.");
-        Assert.Contains("IsChecked = false", source, StringComparison.Ordinal);
+        Assert.Contains("bool deleteFromDiskDefault = false", source, StringComparison.Ordinal);
+        Assert.Contains("\"Delete file from disk\"", source, StringComparison.Ordinal);
+        Assert.Contains("\"Also delete the file from disk\"", source, StringComparison.Ordinal);
+        Assert.Contains("IsChecked = deleteFromDiskDefault", source, StringComparison.Ordinal);
         Assert.Contains("RemoveDownload_DeleteFromDisk", source, StringComparison.Ordinal);
         Assert.Contains("public bool DeleteFromDisk", source, StringComparison.Ordinal);
     }
