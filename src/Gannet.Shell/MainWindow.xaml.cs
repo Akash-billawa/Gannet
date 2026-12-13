@@ -14390,7 +14390,7 @@ public partial class MainWindow : Window
         ScheduleEmpty.Visibility = blocks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (ScheduleHintBar is not null)
         {
-            ScheduleHintBar.Visibility = (_scheduleViewActive && !_settings.ScheduleHintDismissed)
+            ScheduleHintBar.Visibility = (_scheduleViewActive && !_settings.ScheduleHintDismissed && blocks.Count > 0)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }

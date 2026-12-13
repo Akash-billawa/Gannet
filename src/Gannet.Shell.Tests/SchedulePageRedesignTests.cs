@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -178,5 +179,30 @@ public sealed class SchedulePageRedesignTests
         Assert.Contains("0x33", gridCs, StringComparison.Ordinal);
         Assert.Contains("x1", gridCs, StringComparison.Ordinal);
         Assert.Contains("x2", gridCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PaintedRunsDrawTimeRangeLabels()
+    {
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+
+        Assert.True(Regex.Matches(gridCs, "FormatTimeRange").Count >= 2);
+        Assert.Contains("painted-schedule", gridCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DraftEscapeClearsPreview()
+    {
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+
+        Assert.Contains("Key.Escape", gridCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HintHiddenWhenWeekEmpty()
+    {
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+
+        Assert.Contains("ScheduleHintDismissed && blocks.Count > 0", mainCs, StringComparison.Ordinal);
     }
 }
