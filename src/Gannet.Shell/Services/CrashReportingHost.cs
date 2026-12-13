@@ -26,6 +26,7 @@ public sealed class CrashReportingHost
     private const long SleepResumeGapMs = 4000;
     private const long UiStackSampleIntervalMs = 3000;
     private const long StoreHeartbeatIntervalMs = 5000;
+    private const long StoreBreadcrumbIntervalMs = StoreHeartbeatIntervalMs;
     private const int MaxSampledUiStackFrames = 40;
     private const uint NativeTestExceptionCode = 0xE0000001;
     private const string DeferredReportMarkerFileName = "deferred-report.txt";
@@ -62,8 +63,12 @@ public sealed class CrashReportingHost
     private System.Threading.Timer? _watchdogTimer;
     private TimeSpan _freezeTimeout = CrashFreezeMonitor.DefaultThreshold;
     private int _freezeTimeoutSeconds;
+    private sealed record PendingBreadcrumb(DateTimeOffset AtUtc, string Category, string Message);
+
     private long _lastHeartbeatTick64;
     private long _lastStoreHeartbeatTick64;
+    private long _lastStoreBreadcrumbTick64 = Environment.TickCount64 - StoreBreadcrumbIntervalMs;
+    private PendingBreadcrumb? _pendingStoreBreadcrumb;
     private long _lastWatchdogTick64;
     private List<string>? _lastUiStack;
     private long _lastUiStackTick64;
@@ -413,8 +418,22 @@ public sealed class CrashReportingHost
         if (!Enabled || _journal is null) return;
         try
         {
+            var utcNow = DateTimeOffset.UtcNow;
             _journal.Add(category, message);
-            _sessionStore?.MarkBreadcrumb(DateTimeOffset.UtcNow, category, message);
+            if (_sessionStore is null || string.IsNullOrWhiteSpace(message)) return;
+
+            var now = Environment.TickCount64;
+            var lastStoreTick = Volatile.Read(ref _lastStoreBreadcrumbTick64);
+            if (now - lastStoreTick >= StoreBreadcrumbIntervalMs &&
+                Interlocked.CompareExchange(ref _lastStoreBreadcrumbTick64, now, lastStoreTick) == lastStoreTick)
+            {
+                Interlocked.Exchange(ref _pendingStoreBreadcrumb, null);
+                _sessionStore.MarkBreadcrumb(utcNow, category, message);
+            }
+            else
+            {
+                Interlocked.Exchange(ref _pendingStoreBreadcrumb, new PendingBreadcrumb(utcNow, category, message));
+            }
         }
         catch
         {
@@ -725,6 +744,20 @@ public sealed class CrashReportingHost
             Interlocked.CompareExchange(ref _lastStoreHeartbeatTick64, now, lastStoreTick) == lastStoreTick)
         {
             _sessionStore?.MarkHeartbeat(DateTimeOffset.UtcNow, Volatile.Read(ref _currentPhase));
+        }
+
+        if (Volatile.Read(ref _pendingStoreBreadcrumb) is not null)
+        {
+            var lastBreadcrumbTick = Volatile.Read(ref _lastStoreBreadcrumbTick64);
+            if (now - lastBreadcrumbTick >= StoreBreadcrumbIntervalMs &&
+                Interlocked.CompareExchange(ref _lastStoreBreadcrumbTick64, now, lastBreadcrumbTick) == lastBreadcrumbTick)
+            {
+                var pending = Interlocked.Exchange(ref _pendingStoreBreadcrumb, null);
+                if (pending is not null)
+                {
+                    _sessionStore?.MarkBreadcrumb(pending.AtUtc, pending.Category, pending.Message);
+                }
+            }
         }
 
         try

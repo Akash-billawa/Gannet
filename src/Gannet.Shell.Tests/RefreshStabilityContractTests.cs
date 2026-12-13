@@ -98,4 +98,102 @@ public class RefreshStabilityContractTests
         Assert.True(deriveIdx > clearIdx, "Expected TryDeriveFromUrl(url) after clearing _probeTarget.");
         Assert.True(probeIdx > deriveIdx, "Expected BeginProbe() inside TryDeriveFromUrl(url) branch.");
     }
+
+    [Fact]
+    public void RefreshUi_GuardsPropertyChangedNotificationsAgainstUnchangedValues()
+    {
+        var cs = File.ReadAllText(ShellSourcePath("DownloadModels.cs"));
+        var refreshUi = ExtractSection(cs, "public void RefreshUi()", "internal void SetTerminated(");
+
+        var wasSpeedIdx = refreshUi.IndexOf("var wasSpeed = SpeedText;", StringComparison.Ordinal);
+        var speedGuardIdx = refreshUi.IndexOf("!string.Equals(wasSpeed, SpeedText", StringComparison.Ordinal);
+        var speedNotifyIdx = refreshUi.IndexOf("OnPropertyChanged(nameof(SpeedText))", StringComparison.Ordinal);
+        Assert.True(wasSpeedIdx >= 0, "Expected SpeedText snapshot before ComputeSpeed.");
+        Assert.True(speedGuardIdx > wasSpeedIdx, "Expected SpeedText comparison before notification.");
+        Assert.True(speedNotifyIdx > speedGuardIdx, "Expected OnPropertyChanged(nameof(SpeedText)) inside guard.");
+
+        var wasLeftIdx = refreshUi.IndexOf("var wasLeft = TimeLeftText;", StringComparison.Ordinal);
+        var leftGuardIdx = refreshUi.IndexOf("!string.Equals(wasLeft, TimeLeftText", StringComparison.Ordinal);
+        var leftNotifyIdx = refreshUi.IndexOf("OnPropertyChanged(nameof(TimeLeftText))", StringComparison.Ordinal);
+        Assert.True(wasLeftIdx >= 0 && leftGuardIdx > wasLeftIdx && leftNotifyIdx > leftGuardIdx);
+
+        Assert.Contains("Raise(ref _lastPercentText, PercentText, nameof(PercentText));", refreshUi, StringComparison.Ordinal);
+        Assert.Contains("Raise(ref _lastSizeText, SizeText, nameof(SizeText));", refreshUi, StringComparison.Ordinal);
+        Assert.Contains("Raise(ref _lastStatusText, StatusText, nameof(StatusText));", refreshUi, StringComparison.Ordinal);
+        Assert.DoesNotContain("OnPropertyChanged(nameof(PercentText))", refreshUi, StringComparison.Ordinal);
+        Assert.DoesNotContain("OnPropertyChanged(nameof(SizeText))", refreshUi, StringComparison.Ordinal);
+        Assert.DoesNotContain("OnPropertyChanged(nameof(StatusText))", refreshUi, StringComparison.Ordinal);
+
+        var raiseHelper = ExtractSection(cs, "private void Raise<T>(", "private void OnPropertyChanged(");
+        var eqIdx = raiseHelper.IndexOf("EqualityComparer<T>.Default.Equals(field, value)", StringComparison.Ordinal);
+        var raiseNotifyIdx = raiseHelper.IndexOf("OnPropertyChanged(name);", StringComparison.Ordinal);
+        Assert.True(eqIdx >= 0 && raiseNotifyIdx > eqIdx, "Expected Raise<T> to guard OnPropertyChanged with equality check.");
+    }
+
+    [Fact]
+    public void OnRefreshTick_GuardsChromeUpdatesAndReusesSoundScratchSets()
+    {
+        var cs = File.ReadAllText(ShellSourcePath("MainWindow.xaml.cs"));
+        var onRefreshTick = ExtractSection(cs, "private void OnRefreshTick(object? sender, EventArgs e)", "private void ObserveRunSoundTransitions()");
+
+        Assert.Contains("var safetyRepaint = ++_refreshUiTickCounter >= 8;", onRefreshTick, StringComparison.Ordinal);
+        Assert.Contains("if (row.State is DownloadState.Running or DownloadState.Seeding || safetyRepaint)", onRefreshTick, StringComparison.Ordinal);
+
+        var guardIdx = onRefreshTick.IndexOf("if (rowCount != _lastRefreshRowCount || completionShift || filterOrNavChanged || safetyRepaint)", StringComparison.Ordinal);
+        var buttonsIdx = onRefreshTick.IndexOf("UpdateButtons();", StringComparison.Ordinal);
+        var viewStateIdx = onRefreshTick.IndexOf("UpdateViewState();", StringComparison.Ordinal);
+        Assert.True(guardIdx >= 0, "Expected dirty/counter guard before chrome updates in OnRefreshTick.");
+        Assert.True(buttonsIdx > guardIdx, "Expected UpdateButtons() inside dirty/counter guard.");
+        Assert.True(viewStateIdx > buttonsIdx, "Expected UpdateViewState() inside dirty/counter guard.");
+
+        var observeSounds = ExtractSection(cs, "private void ObserveRunSoundTransitions()", "private void OnOfflineRewriteTick(");
+        Assert.Contains("_soundLiveScratch", observeSounds, StringComparison.Ordinal);
+        Assert.DoesNotContain("new HashSet<DownloadRow>()", observeSounds, StringComparison.Ordinal);
+
+        var updateViewState = ExtractSection(cs, "private void UpdateViewState()", "if (EmptyState is null");
+        Assert.Contains("viewCollection.Count", updateViewState, StringComparison.Ordinal);
+        Assert.Contains("_cachedVisibleCount = visible;", updateViewState, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DownloadProgressDialog_RefreshCachesSnapshotSignatureBeforeRebuildingCanvasAndChips()
+    {
+        var cs = File.ReadAllText(ShellSourcePath("DownloadProgressDialog.xaml.cs"));
+        var refresh = ExtractSection(cs, "internal void Refresh()", "private Brush ResolveProgressBrush()");
+
+        Assert.Contains("var signature = ComputeSnapshotSignature(snapshots);", refresh, StringComparison.Ordinal);
+        Assert.Contains("DrawSegments(snapshots, signature);", refresh, StringComparison.Ordinal);
+        Assert.Contains("UpdateChips(snapshots, signature);", refresh, StringComparison.Ordinal);
+
+        var drawSegments = ExtractSection(cs, "private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots, SnapshotSignature signature)", "private void AnimateAggregateFill(");
+        var segGuardIdx = drawSegments.IndexOf("if (_lastSegmentSignature == signature", StringComparison.Ordinal);
+        var segClearIdx = drawSegments.LastIndexOf("SegmentCanvas.Children.Clear();", StringComparison.Ordinal);
+        Assert.True(segGuardIdx >= 0, "Expected snapshot signature guard in DrawSegments.");
+        Assert.True(segClearIdx > segGuardIdx, "Expected signature guard before clearing SegmentCanvas on segmented path.");
+
+        var updateChips = ExtractSection(cs, "private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots, SnapshotSignature signature)", "private void AddBar(");
+        var chipGuardIdx = updateChips.IndexOf("if (_lastChipSignature == signature)", StringComparison.Ordinal);
+        var itemsSourceIdx = updateChips.IndexOf("ConnectionStates.ItemsSource =", StringComparison.Ordinal);
+        Assert.True(chipGuardIdx >= 0, "Expected snapshot signature guard in UpdateChips.");
+        Assert.True(itemsSourceIdx > chipGuardIdx, "Expected signature guard before replacing ConnectionStates.ItemsSource.");
+    }
+
+    [Fact]
+    public void CrashReportingHost_BreadcrumbThrottlesSessionStoreMirror()
+    {
+        var cs = File.ReadAllText(ShellSourcePath(Path.Combine("Services", "CrashReportingHost.cs")));
+        Assert.Contains("StoreBreadcrumbIntervalMs", cs, StringComparison.Ordinal);
+        Assert.Contains("_lastStoreBreadcrumbTick64", cs, StringComparison.Ordinal);
+
+        var breadcrumb = ExtractSection(cs, "public void Breadcrumb(string category, string message)", "public static void LogBreadcrumb(");
+        var journalIdx = breadcrumb.IndexOf("_journal.Add(category, message);", StringComparison.Ordinal);
+        var intervalIdx = breadcrumb.IndexOf("StoreBreadcrumbIntervalMs", StringComparison.Ordinal);
+        var casIdx = breadcrumb.IndexOf("Interlocked.CompareExchange(ref _lastStoreBreadcrumbTick64", StringComparison.Ordinal);
+        var storeIdx = breadcrumb.IndexOf("_sessionStore.MarkBreadcrumb(", StringComparison.Ordinal);
+
+        Assert.True(journalIdx >= 0, "Expected immediate journal append in Breadcrumb.");
+        Assert.True(intervalIdx > journalIdx, "Expected StoreBreadcrumbIntervalMs throttle check after journal append.");
+        Assert.True(casIdx > intervalIdx, "Expected Interlocked.CompareExchange guard on _lastStoreBreadcrumbTick64.");
+        Assert.True(storeIdx > casIdx, "Expected _sessionStore.MarkBreadcrumb inside throttle guard.");
+    }
 }

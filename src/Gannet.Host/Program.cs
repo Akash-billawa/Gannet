@@ -170,6 +170,24 @@ while (true)
         continue;
     }
 
+    if (string.Equals(parsed?.Type, "hello", StringComparison.Ordinal))
+    {
+        if (NativeMessagingHost.TryParseExtensionHello(message, out var extensionId, out var version))
+        {
+            NativeMessagingHost.RecordExtensionConnection(
+                NativeMessagingHost.DefaultDataRoot,
+                extensionId,
+                version,
+                DateTime.UtcNow);
+            await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
+            {
+                Ok = true,
+                ReqId = parsed?.ReqId
+            }, NmJson.CamelCase));
+        }
+        continue;
+    }
+
     if (!string.IsNullOrWhiteSpace(parsed?.Type))
     {
         await WriteMessageAsync(stdout, JsonSerializer.Serialize(
