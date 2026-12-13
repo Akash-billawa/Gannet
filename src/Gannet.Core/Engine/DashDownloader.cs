@@ -24,15 +24,17 @@ public sealed class DashDownloader
     private readonly int _connections;
     private readonly RateLimiter? _limiter;
     private readonly IntegrityVerifier _verifier;
+    private readonly Action<int>? _reconnectAttempt;
     private volatile bool _preferCleanUrls;
 
     public DashDownloader(HttpClient http, int connections = 8, RateLimiter? limiter = null,
-        IntegrityVerifier? verifier = null)
+        IntegrityVerifier? verifier = null, Action<int>? reconnectAttempt = null)
     {
         _http = http;
         _connections = Math.Clamp(connections, 1, 16);
         _limiter = limiter;
         _verifier = verifier ?? new IntegrityVerifier(new SafeFileGuard(), new MotwWriter());
+        _reconnectAttempt = reconnectAttempt;
     }
 
     public static string ContainerExtension => ".mp4";
@@ -299,6 +301,7 @@ public sealed class DashDownloader
             try
             {
                 await DownloadPartAsync(uri, rangeStart, rangeLength, path, add, report, ct);
+                _reconnectAttempt?.Invoke(0);
                 return;
             }
             catch (OperationCanceledException)
@@ -314,6 +317,10 @@ public sealed class DashDownloader
                 last = ex;
                 StreamWorkStore.DeleteFile(path);
                 StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
+                if (attempt + 1 < 8)
+                {
+                    _reconnectAttempt?.Invoke(attempt + 2);
+                }
                 var isTransientRateLimit = ex is HttpRequestException hre &&
                     (hre.Message.Contains("503") || hre.Message.Contains("429") || hre.Message.Contains("500") || hre.Message.Contains("502") || hre.Message.Contains("504"));
                 var delayMs = isTransientRateLimit
