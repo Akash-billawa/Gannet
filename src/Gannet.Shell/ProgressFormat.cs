@@ -32,12 +32,12 @@ internal static class ProgressFormat
             return "100%";
         }
 
-        var total = row.TotalSize;
-        if (total <= 0)
+        if (row.UnknownSize || row.TotalSize <= 0)
         {
             return string.Empty;
         }
 
+        var total = row.TotalSize;
         var raw = 100.0 * Math.Max(0L, row.Downloaded) / total;
         var pct = (int)Math.Clamp(Math.Round(raw, MidpointRounding.AwayFromZero), 0, 99);
         return string.Create(CultureInfo.InvariantCulture, $"{pct}%");
@@ -51,12 +51,12 @@ internal static class ProgressFormat
             return 100.0;
         }
 
-        var total = row.TotalSize;
-        if (total <= 0)
+        if (row.UnknownSize || row.TotalSize <= 0)
         {
             return 0.0;
         }
 
+        var total = row.TotalSize;
         var raw = 100.0 * Math.Max(0L, row.Downloaded) / total;
         return Math.Clamp(raw, 0.0, 99.0);
     }
@@ -64,18 +64,18 @@ internal static class ProgressFormat
     public static bool IsUnknownSize(DownloadRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.TotalSize <= 0;
+        return row.UnknownSize || row.TotalSize <= 0;
     }
 
     public static string? SizePairText(DownloadRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        var total = row.TotalSize;
-        if (total <= 0)
+        if (row.UnknownSize || row.TotalSize <= 0)
         {
             return null;
         }
 
+        var total = row.TotalSize;
         var downloaded = Math.Max(0L, row.Downloaded);
         return $"{FormatBytes(downloaded)} of {FormatBytes(total)}";
     }
@@ -112,6 +112,52 @@ internal static class ProgressFormat
 
     public static string FormatSpeed(long bytesPerSecond)
         => FormatBytes(Math.Max(0L, bytesPerSecond)) + "/s";
+
+    internal static (bool showCalculating, double etaSeconds) EtaDecision(
+        int sampleCount,
+        double smoothedSpeed,
+        double recentAverageSpeed,
+        long remainingBytes)
+    {
+        if (sampleCount < 3) return (true, 0);
+        if (!(recentAverageSpeed >= 1.0)) return (true, 0);
+        if (smoothedSpeed < 0.01 * recentAverageSpeed) return (true, 0);
+        if (remainingBytes <= 0) return (false, 0);
+
+        var eta = remainingBytes / recentAverageSpeed;
+        if (!(eta <= 86400.0)) return (true, 0);
+        return (false, eta);
+    }
+
+    internal static long NiceGraphScaleBytes(double rawPeak, double smoothedPeak)
+    {
+        var needed = Math.Max(Math.Max(rawPeak, smoothedPeak), 1.0);
+        for (var unit = 1024L; unit <= (1L << 40); unit *= 1024L)
+        {
+            foreach (var m in new[] { 1L, 2L, 5L })
+            {
+                if (needed <= (double)m * unit)
+                {
+                    return m * unit;
+                }
+            }
+        }
+        return 5L * (1L << 40);
+    }
+
+    internal static double RecentAverageSpeed(IReadOnlyList<double> samples, int window = 12)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Count == 0 || window <= 0) return 0.0;
+        var take = Math.Min(window, samples.Count);
+        var start = samples.Count - take;
+        var sum = 0.0;
+        for (var i = start; i < samples.Count; i++)
+        {
+            sum += samples[i];
+        }
+        return sum / take;
+    }
 }
 
 internal static class ProgressDisplayStateMapper

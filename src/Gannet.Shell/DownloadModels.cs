@@ -920,6 +920,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
     private string _targetPath = string.Empty;
     private long _downloaded;
     private long _total;
+    private bool _unknownSize;
     private DownloadState _state = DownloadState.Probing;
     private string? _errorMessage;
     private List<(long ticks, long bytes)> _ticks = new();
@@ -951,6 +952,11 @@ public sealed class DownloadRow : INotifyPropertyChanged
     }
     public long TotalSize { get { lock (_lock) return _total; } }
     public long Downloaded { get { lock (_lock) return _downloaded; } }
+    public bool UnknownSize
+    {
+        get { lock (_lock) return _unknownSize; }
+        set { lock (_lock) _unknownSize = value; }
+    }
     public bool IsPauseRequested { get; internal set; }
     // True when the user paused this row by hand (row menu / toolbar / shortcut)
     // rather than the queue scheduler or the quota limiter. A manual pause is a
@@ -1587,8 +1593,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public string ElapsedText => FormatSpan(ActiveSeconds);
     // HLS/DASH keep completed parts in a stable work directory, so pause and
     // restart-resume are supported for them too. yt-dlp owns its own partial
-    // files and is restarted from scratch by this app.
-    public bool CanResume => StreamType is not ("youtube" or "ytdl");
+    // files and is restarted from scratch by this app. Unknown-length direct
+    // streams (TotalSize == 0) cannot safely resume by byte offset.
+    public bool CanResume => StreamType is not ("youtube" or "ytdl")
+        && (StreamType is ("hls" or "dash") || TotalSize > 0);
     public string ResumeText => CanResume ? "Resume supported" : "Resume not supported";
 
     // Estimated time remaining from the same tick history the speed readout
@@ -1634,15 +1642,27 @@ public sealed class DownloadRow : INotifyPropertyChanged
             _downloaded = downloaded;
             if (total > 0)
             {
-                if (_total > 0 && Math.Abs(total - _total) < Math.Max(64 * 1024, _total / 100))
+                if (_unknownSize && total <= downloaded && _state != DownloadState.Completed)
                 {
-                    total = _total;
+                    _total = 0;
                 }
-                _total = Math.Max(total, downloaded);
+                else
+                {
+                    if (total > downloaded)
+                    {
+                        _unknownSize = false;
+                    }
+                    if (_total > 0 && Math.Abs(total - _total) < Math.Max(64 * 1024, _total / 100))
+                    {
+                        total = _total;
+                    }
+                    _total = Math.Max(total, downloaded);
+                }
             }
             else
             {
-                _total = total;
+                _unknownSize = true;
+                _total = 0;
             }
             _totalIsEstimate = estimate;
             if (_total > 0 && _downloaded > 0)
@@ -1968,6 +1988,7 @@ public sealed class PersistedDownload
     public string CycleId { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
     public long TotalSize { get; set; }
+    public bool UnknownSize { get; set; }
     public int Connections { get; set; }
     public string Category { get; set; } = "General";
     public string Queue { get; set; } = "General";
@@ -2065,6 +2086,7 @@ public sealed class PersistedDownload
             CycleId = row.CycleId,
             FileName = row.FileNameText,
             TotalSize = rowSize,
+            UnknownSize = row.UnknownSize,
             Connections = row.Connections,
             Category = row.Category,
             Queue = row.Queue,
@@ -2199,7 +2221,8 @@ public sealed class PersistedDownload
             ShutdownOnComplete = saved.ShutdownOnComplete,
             ShowCompletionDialog = saved.ShowCompletionDialog,
             CompletionActionOverride = saved.CompletionActionOverride,
-            CloseProgressOnComplete = saved.CloseProgressOnComplete
+            CloseProgressOnComplete = saved.CloseProgressOnComplete,
+            UnknownSize = saved.UnknownSize
         };
         if (Enum.TryParse<TorrentRecoveryIntent>(saved.TorrentRecoveryIntent, ignoreCase: true, out var intent))
         {
@@ -2207,7 +2230,14 @@ public sealed class PersistedDownload
         }
         if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
         row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
-        row.NoteProgress(0, saved.TotalSize);
+        if (saved.UnknownSize && saved.State != DownloadState.Completed)
+        {
+            row.NoteProgress(saved.TotalSize, 0);
+        }
+        else
+        {
+            row.NoteProgress(0, saved.TotalSize);
+        }
         if (saved.State is DownloadState.Error or DownloadState.Stalled)
         {
             row.SetTerminated(saved.State, saved.Error);

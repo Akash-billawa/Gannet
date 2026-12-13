@@ -459,4 +459,76 @@ public sealed class ProgressWindowRedesignTests
             RowWithState(DownloadState.Error)
         }));
     }
+
+    [Fact]
+    public void GraphScale_UsesNiceScaleAndLeftMaxLabel()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+
+        Assert.Contains("NiceGraphScaleBytes", cs, StringComparison.Ordinal);
+        var maxMatch = Regex.Match(xaml, @"<TextBlock\b[^>]*x:Name=""SpeedGraphMaxText""[^>]*>");
+        Assert.True(maxMatch.Success, "Missing SpeedGraphMaxText");
+        Assert.Contains("HorizontalAlignment=\"Left\"", maxMatch.Value, StringComparison.Ordinal);
+        Assert.Contains("60 s", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StraightGraphLine_NoStepPoints()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.DoesNotContain("steppedPoints", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("prevY", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResumableBadge_GatedByTerminalStates()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("ShowResumableBadge", cs, StringComparison.Ordinal);
+        Assert.Contains("ProgressDisplayState.Cancelled", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FailedView_HasKeptLineAndCopyError()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+
+        Assert.Contains("CopyErrorButton", xaml, StringComparison.Ordinal);
+        Assert.Contains("loc.progress-copy-error", xaml, StringComparison.Ordinal);
+        Assert.Contains("progress-failed-kept-resume-format", cs, StringComparison.Ordinal);
+        Assert.Contains("OnCopyError", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WindowTitle_FollowsState()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("StateTitleText", cs, StringComparison.Ordinal);
+        Assert.Contains("StateTitleText(state)", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IconOnlyButtons_HaveToolTipAndAutomationName_All()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        string[] keys =
+        [
+            "loc.open-folder",
+            "loc.progress-copy-path",
+            "loc.progress-copy-link",
+            "loc.progress-copy-error"
+        ];
+
+        foreach (var key in keys)
+        {
+            var toolTipCount = Regex.Matches(xaml, Regex.Escape($"ToolTip=\"{{DynamicResource {key}}}\"")).Count;
+            var autoNameCount = Regex.Matches(xaml, Regex.Escape($"AutomationProperties.Name=\"{{DynamicResource {key}}}\"")).Count;
+            Assert.True(toolTipCount >= 1, $"Expected ToolTip using {key}");
+            Assert.True(autoNameCount >= 1, $"Expected AutomationProperties.Name using {key}");
+            Assert.True(Regex.Matches(xaml, Regex.Escape($"{{DynamicResource {key}}}")).Count >= 2,
+                $"Expected at least 2 references for {key}");
+        }
+    }
 }

@@ -174,7 +174,7 @@
                         Width="28" Height="28" Margin="0,0,6,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center"
                         Click="OnHide" ToolTip="{DynamicResource loc.hide}"
-                        AutomationProperties.Name="Hide">
+                        AutomationProperties.Name="{DynamicResource loc.hide}">
                     <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                           StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
@@ -346,6 +346,12 @@
                                 Style="{StaticResource DialogPrimaryButtonStyle}"
                                 Content="{DynamicResource loc.progress-retry}"
                                 Margin="0,0,8,0" Click="OnTerminalRetry" />
+                        <Button x:Name="CopyErrorButton"
+                                Style="{StaticResource DialogGhostButtonStyle}"
+                                Content="{DynamicResource loc.progress-copy-error}"
+                                ToolTip="{DynamicResource loc.progress-copy-error}"
+                                AutomationProperties.Name="{DynamicResource loc.progress-copy-error}"
+                                Margin="0,0,8,0" Click="OnCopyError" />
                         <Button x:Name="RefreshLinkButton"
                                 Style="{StaticResource DialogSecondaryButtonStyle}"
                                 Content="{DynamicResource loc.progress-refresh-link}"
@@ -532,20 +538,20 @@
                                     <Grid Height="64">
                                         <Canvas x:Name="SpeedGraphCanvas" Height="64" ClipToBounds="True" />
                                         <TextBlock x:Name="SpeedGraphMaxText"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                   Margin="0,1,2,0" FontSize="10"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                   Margin="2,1,0,0" FontSize="10"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                                    Typography.NumeralAlignment="Tabular"
                                                    IsHitTestVisible="False" />
-                                        <TextBlock Text="60 s"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                   Margin="0,0,2,2" FontSize="10"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                                   IsHitTestVisible="False" />
                                     </Grid>
                                 </Border>
+                                <TextBlock Text="60 s"
+                                           HorizontalAlignment="Right"
+                                           Margin="0,3,2,0" FontSize="10"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           IsHitTestVisible="False" />
                                 <TextBlock x:Name="SpeedStatsText"
-                                           Margin="0,6,0,12" FontSize="11.5"
+                                           Margin="0,2,0,12" FontSize="11.5"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                            Typography.NumeralAlignment="Tabular" />
 

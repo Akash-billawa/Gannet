@@ -1895,7 +1895,7 @@
   "progress-connecting": "Подключение…",
   "progress-verifying": "Проверка…",
   "progress-downloaded-format": "Загружено {0}",
-  "progress-unknown-size": "Неизвестный размер",
+  "progress-unknown-size": "Неизвестно",
   "progress-resumable": "Поддерживает докачку",
   "progress-copy-path": "Копировать путь",
   "progress-copy-link": "Копировать ссылку",
@@ -1936,5 +1936,8 @@
   "power-countdown-verb-sleep": "Сон",
   "power-countdown-verb-hibernate": "Спящий режим",
   "power-countdown-reason-downloads": "Все загрузки завершены.",
-  "power-countdown-alert": "Запланировано действие с питанием; оно выполнится по окончании обратного отсчёта."
+  "power-countdown-alert": "Запланировано действие с питанием; оно выполнится по окончании обратного отсчёта.",
+  "progress-copy-error": "Копировать ошибку",
+  "progress-failed-kept-resume-format": "{0} сохранено. Повтор продолжит.",
+  "progress-failed-kept-restart-format": "{0} сохранено. Повтор начнёт сначала."
 }

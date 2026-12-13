@@ -187,4 +187,65 @@ public class ProgressFormatTests
         Assert.Contains("reconnectAttempt", hls, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("reconnectAttempt", manager, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void EtaDecision_Cases()
+    {
+        Assert.Equal((true, 0.0), ProgressFormat.EtaDecision(0, 0, 0, 1000));
+        Assert.Equal((true, 0.0), ProgressFormat.EtaDecision(2, 50_000, 50_000, 1_000_000));
+        Assert.Equal((true, 0.0), ProgressFormat.EtaDecision(5, 0.5, 100_000, 1_000_000));
+
+        var ok = ProgressFormat.EtaDecision(5, 90_000, 100_000, 5_000_000);
+        Assert.False(ok.showCalculating);
+        Assert.Equal(50.0, ok.etaSeconds, 3);
+
+        Assert.Equal((true, 0.0), ProgressFormat.EtaDecision(5, 90_000, 1_000, 100_000_000_000));
+        Assert.Equal((false, 0.0), ProgressFormat.EtaDecision(5, 90_000, 100_000, 0));
+    }
+
+    [Fact]
+    public void NiceGraphScale_SpikeAtLeastPeak()
+    {
+        var spike = ProgressFormat.NiceGraphScaleBytes(1_700_000, 600_000);
+        Assert.Equal(2L * 1024 * 1024, spike);
+        Assert.True(spike >= 1_700_000);
+        Assert.True(spike >= 600_000);
+
+        Assert.Equal(1024L * 1024, ProgressFormat.NiceGraphScaleBytes(600_000, 600_000));
+        Assert.Equal(1024L, ProgressFormat.NiceGraphScaleBytes(100, 100));
+        Assert.Equal(1024L, ProgressFormat.NiceGraphScaleBytes(0, 0));
+    }
+
+    [Fact]
+    public void RecentAverageSpeed_LastWindowOnly()
+    {
+        var samples = Enumerable.Range(1, 20).Select(x => (double)x).ToList();
+        Assert.Equal(14.5, ProgressFormat.RecentAverageSpeed(samples, 12), 6);
+        Assert.Equal(0.0, ProgressFormat.RecentAverageSpeed(Array.Empty<double>(), 12), 6);
+    }
+
+    [Fact]
+    public void UnknownSize_RowSemantics()
+    {
+        var unknownHttp = MakeRow(0, 0, DownloadState.Running);
+        unknownHttp.UnknownSize = true;
+        unknownHttp.NoteProgress(2048, 2048);
+        Assert.True(ProgressFormat.IsUnknownSize(unknownHttp));
+        Assert.Equal(0L, unknownHttp.TotalSize);
+        Assert.Equal(2048L, unknownHttp.Downloaded);
+        Assert.Equal("", ProgressFormat.PercentText(unknownHttp));
+        Assert.False(unknownHttp.CanResume);
+
+        unknownHttp.SetTerminated(DownloadState.Completed);
+        Assert.Equal("100%", ProgressFormat.PercentText(unknownHttp));
+
+        var hlsUnknown = new DownloadRow { Url = "https://example.com/live.m3u8", StreamType = "hls" };
+        hlsUnknown.NoteProgress(1024, 0);
+        Assert.True(hlsUnknown.CanResume);
+
+        var knownHttp = MakeRow(512, 4096, DownloadState.Running);
+        Assert.False(ProgressFormat.IsUnknownSize(knownHttp));
+        Assert.False(knownHttp.UnknownSize);
+        Assert.True(knownHttp.CanResume);
+    }
 }

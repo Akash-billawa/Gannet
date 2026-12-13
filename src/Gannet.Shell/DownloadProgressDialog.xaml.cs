@@ -123,7 +123,7 @@ public partial class DownloadProgressDialog : Window
         InitializeDrawerControls();
         ApplyInitialPlacement(onLoaded: false);
 
-        Title = $"{Strings.GetOr("state-downloading", "Downloading")} · {row.FileNameText}";
+        Title = $"{StateTitleText(ProgressDisplayStateMapper.Map(row))} · {row.FileNameText}";
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => Refresh();
         Loaded += (_, _) =>
@@ -323,7 +323,7 @@ public partial class DownloadProgressDialog : Window
         }
         HeaderDomainText.Text = host;
         HeaderDomainText.Visibility = string.IsNullOrEmpty(host) ? Visibility.Collapsed : Visibility.Visible;
-        ResumableBadge.Visibility = _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
+        ResumableBadge.Visibility = ShowResumableBadge(ProgressDisplayStateMapper.Map(_row)) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void InitializeDrawerControls()
@@ -470,6 +470,7 @@ public partial class DownloadProgressDialog : Window
             }
 
             UpdateSpeedSample(state);
+            var recentAverage = ProgressFormat.RecentAverageSpeed(_graphSamples);
 
             HeaderFileText.Text = _row.FileNameText;
             HeaderFileText.ToolTip = _row.FileNameText;
@@ -482,14 +483,19 @@ public partial class DownloadProgressDialog : Window
             ProgressBarControl.Value = ProgressFormat.BarPercent(_row);
             ProgressBarControl.Foreground = BrushForState(state);
 
-            var stableSpeed = _sampleCount >= 3;
+            var remainingBytes = unknown ? 0L : Math.Max(0L, _row.TotalSize - _row.Downloaded);
+            var (showCalculating, etaSeconds) = ProgressFormat.EtaDecision(
+                _sampleCount, _smoothedSpeed, recentAverage, remainingBytes);
+            // Never emit FormatSpeed(0) paired with Calculating: when showCalculating is true,
+            // speedPart is Calculating… and etaPart is empty.
+            var stableSpeed = !showCalculating;
             var sizePart = unknown
                 ? FormatLoc("progress-downloaded-format", "{0} downloaded", ProgressFormat.FormatBytes(_row.Downloaded))
                 : (ProgressFormat.SizePairText(_row) ?? string.Empty);
-            var speedPart = stableSpeed
-                ? ProgressFormat.FormatSpeed((long)Math.Round(_smoothedSpeed))
-                : Strings.GetOr("progress-calculating", "Calculating…");
-            var etaPart = GetEtaPart(state, unknown, stableSpeed);
+            var speedPart = showCalculating
+                ? Strings.GetOr("progress-calculating", "Calculating…")
+                : ProgressFormat.FormatSpeed((long)Math.Round(recentAverage));
+            var etaPart = GetEtaPart(state, unknown, showCalculating, etaSeconds);
 
             TelemetryText.Text = ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed);
 
@@ -533,9 +539,7 @@ public partial class DownloadProgressDialog : Window
                 HideCancelConfirm();
             }
 
-            Title = string.IsNullOrEmpty(percentText)
-                ? $"{Strings.GetOr("state-downloading", "Downloading")} · {_row.FileNameText}"
-                : $"{percentText} · {_row.FileNameText}";
+            Title = $"{StateTitleText(state)} · {_row.FileNameText}";
 
             UpdateProgressAutomationName(unknown, percentText, etaPart);
 
@@ -544,9 +548,9 @@ public partial class DownloadProgressDialog : Window
             _smokeTimeLeftText = state == ProgressDisplayState.Paused
                 ? Strings.GetOr("state-paused", "Paused")
                 : string.IsNullOrEmpty(etaPart)
-                    ? Strings.GetOr("progress-unknown-size", "Unknown size")
+                    ? Strings.GetOr("progress-unknown-size", "Unknown")
                     : etaPart;
-            ResumableBadge.Visibility = _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
+            ResumableBadge.Visibility = ShowResumableBadge(state) ? Visibility.Visible : Visibility.Collapsed;
 
             if (DetailsDrawer.Visibility == Visibility.Visible)
             {
@@ -597,16 +601,37 @@ public partial class DownloadProgressDialog : Window
         if (_smoothedSpeed > _peakSpeed) _peakSpeed = _smoothedSpeed;
     }
 
-    private string GetEtaPart(ProgressDisplayState state, bool unknown, bool stableSpeed)
+    private bool ShowResumableBadge(ProgressDisplayState state)
+        => _row.CanResume && state is not (ProgressDisplayState.Completed or ProgressDisplayState.Cancelled);
+
+    private static string StateTitleText(ProgressDisplayState state)
     {
-        if (unknown || state == ProgressDisplayState.Finalizing) return string.Empty;
-        if (stableSpeed && _smoothedSpeed > 1.0 && _row.TotalSize > _row.Downloaded)
+        var raw = state switch
         {
-            var remainingSeconds = (_row.TotalSize - _row.Downloaded) / _smoothedSpeed;
-            var duration = FormatDuration(TimeSpan.FromSeconds(remainingSeconds));
-            return $"{duration} {Strings.GetOr("progress-time-left-suffix", "left")}";
+            ProgressDisplayState.Downloading => Strings.GetOr("state-downloading", "Downloading"),
+            ProgressDisplayState.Paused => Strings.GetOr("state-paused", "Paused"),
+            ProgressDisplayState.Completed => Strings.GetOr("progress-completed-title", "Download complete"),
+            ProgressDisplayState.Failed => Strings.GetOr("progress-failed-title", "Download failed"),
+            ProgressDisplayState.Cancelled => Strings.GetOr("state-cancelled", "Cancelled"),
+            ProgressDisplayState.Queued => Strings.GetOr("state-queued", "Queued"),
+            ProgressDisplayState.Stalled => Strings.GetOr("state-stalled", "Stalled"),
+            ProgressDisplayState.Seeding => Strings.GetOr("state-seeding", "Seeding"),
+            ProgressDisplayState.Connecting => Strings.GetOr("progress-connecting", "Connecting…"),
+            ProgressDisplayState.Reconnecting => Strings.GetOr("state-retrying", "Reconnecting…"),
+            ProgressDisplayState.Finalizing => Strings.GetOr("progress-verifying", "Verifying…"),
+            _ => Strings.GetOr("state-downloading", "Downloading")
+        };
+        return raw.TrimEnd('…');
+    }
+
+    private string GetEtaPart(ProgressDisplayState state, bool unknown, bool showCalculating, double etaSeconds)
+    {
+        if (unknown || showCalculating || state != ProgressDisplayState.Downloading || etaSeconds <= 0)
+        {
+            return string.Empty;
         }
-        return Strings.GetOr("progress-calculating", "Calculating…");
+        var duration = FormatDuration(TimeSpan.FromSeconds(etaSeconds));
+        return $"{duration} {Strings.GetOr("progress-time-left-suffix", "left")}";
     }
 
     private string ComposeTelemetry(ProgressDisplayState state, string sizePart, string speedPart, string etaPart, bool stableSpeed)
@@ -678,7 +703,7 @@ public partial class DownloadProgressDialog : Window
             SourceLinkText.ToolTip = _row.Url;
 
             SizeValueText.Text = unknown
-                ? Strings.GetOr("progress-unknown-size", "Unknown size")
+                ? Strings.GetOr("progress-unknown-size", "Unknown")
                 : ProgressFormat.FormatBytes(_row.TotalSize);
             DownloadedValueText.Text = ProgressFormat.FormatBytes(_row.Downloaded);
             ElapsedValueText.Text = _row.ElapsedText;
@@ -750,11 +775,12 @@ public partial class DownloadProgressDialog : Window
             return;
         }
 
-        var peak = Math.Max(1.0, _graphSamples.Max());
+        var scaleBytes = ProgressFormat.NiceGraphScaleBytes(_graphSamples.Max(), _peakSpeed);
+        var scale = (double)scaleBytes;
         SpeedGraphMaxText.Text = FormatLoc(
             "progress-speed-max-format",
             "Max {0}",
-            ProgressFormat.FormatSpeed((long)Math.Round(peak)));
+            ProgressFormat.FormatSpeed(scaleBytes));
 
         var usableHeight = Math.Max(2.0, h - 4.0);
         foreach (var frac in new[] { 0.25, 0.50, 0.75 })
@@ -774,25 +800,18 @@ public partial class DownloadProgressDialog : Window
 
         var count = _graphSamples.Count;
         var spacing = w / 59.0;
-        var steppedPoints = new PointCollection(count * 2);
+        var graphPoints = new PointCollection(count);
         var firstX = w;
-        var prevY = 0.0;
         for (var i = 0; i < count; i++)
         {
             var x = w - (count - 1 - i) * spacing;
-            var ratio = Math.Clamp(_graphSamples[i] / peak, 0.0, 1.0);
+            var ratio = Math.Clamp(_graphSamples[i] / scale, 0.0, 1.0);
             var y = usableHeight * (1.0 - ratio) + 1.0;
             if (i == 0)
             {
                 firstX = x;
-                steppedPoints.Add(new Point(x, y));
             }
-            else
-            {
-                steppedPoints.Add(new Point(x, prevY));
-                steppedPoints.Add(new Point(x, y));
-            }
-            prevY = y;
+            graphPoints.Add(new Point(x, y));
         }
 
         var accent = (TryFindResource("AccentBrush") as Brush) ?? FallbackAccentBrush;
@@ -809,8 +828,8 @@ public partial class DownloadProgressDialog : Window
             areaFill = fallbackArea;
         }
 
-        var areaPoints = new PointCollection(steppedPoints.Count + 2);
-        foreach (var pt in steppedPoints)
+        var areaPoints = new PointCollection(graphPoints.Count + 2);
+        foreach (var pt in graphPoints)
         {
             areaPoints.Add(pt);
         }
@@ -824,7 +843,7 @@ public partial class DownloadProgressDialog : Window
 
         SpeedGraphCanvas.Children.Add(new Polyline
         {
-            Points = steppedPoints,
+            Points = graphPoints,
             Stroke = accent,
             StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round
@@ -845,9 +864,11 @@ public partial class DownloadProgressDialog : Window
         CompleteOpenButton.Visibility = state == ProgressDisplayState.Completed ? Visibility.Visible : Visibility.Collapsed;
         CompleteOpenFolderButton.Visibility = state == ProgressDisplayState.Completed ? Visibility.Visible : Visibility.Collapsed;
         RetryButton.Visibility = state == ProgressDisplayState.Failed ? Visibility.Visible : Visibility.Collapsed;
+        CopyErrorButton.Visibility = state == ProgressDisplayState.Failed ? Visibility.Visible : Visibility.Collapsed;
         RefreshLinkButton.Visibility = state == ProgressDisplayState.Failed && IsExpiredLink(_row) ? Visibility.Visible : Visibility.Collapsed;
         RestartButton.Visibility = state == ProgressDisplayState.Cancelled ? Visibility.Visible : Visibility.Collapsed;
         CloseButton.Visibility = Visibility.Visible;
+        ResumableBadge.Visibility = state == ProgressDisplayState.Failed && _row.CanResume ? Visibility.Visible : Visibility.Collapsed;
 
         if (state == ProgressDisplayState.Completed)
         {
@@ -864,18 +885,26 @@ public partial class DownloadProgressDialog : Window
                 : (facts.Count > 0 ? string.Join(" · ", facts) : pathLine);
             TerminalMessageText.ToolTip = _row.TargetPath;
             TerminalMessageText.Visibility = Visibility.Visible;
-            Title = _row.FileNameText;
+            Title = $"{StateTitleText(state)} · {_row.FileNameText}";
             CompleteOpenButton.Focus();
         }
         else if (state == ProgressDisplayState.Failed)
         {
             TerminalTitleText.Text = Strings.GetOr("progress-failed-title", "Download failed");
             var reason = _row.ErrorMessage?.Trim();
-            TerminalMessageText.Text = string.IsNullOrEmpty(reason)
+            var message = string.IsNullOrEmpty(reason)
                 ? Strings.GetOr("download-failed", "Download failed")
                 : reason;
+            if (_row.Downloaded > 0)
+            {
+                var keptLine = _row.CanResume
+                    ? FormatLoc("progress-failed-kept-resume-format", "{0} kept. Retry will resume.", ProgressFormat.FormatBytes(_row.Downloaded))
+                    : FormatLoc("progress-failed-kept-restart-format", "{0} kept. Retry will restart.", ProgressFormat.FormatBytes(_row.Downloaded));
+                message = $"{message}\n{keptLine}";
+            }
+            TerminalMessageText.Text = message;
             TerminalMessageText.Visibility = Visibility.Visible;
-            Title = $"{TerminalTitleText.Text} · {_row.FileNameText}";
+            Title = $"{StateTitleText(state)} · {_row.FileNameText}";
             RetryButton.Focus();
         }
         else
@@ -887,7 +916,7 @@ public partial class DownloadProgressDialog : Window
             TerminalMessageText.Visibility = string.IsNullOrEmpty(TerminalMessageText.Text)
                 ? Visibility.Collapsed
                 : Visibility.Visible;
-            Title = $"{TerminalTitleText.Text} · {_row.FileNameText}";
+            Title = $"{StateTitleText(state)} · {_row.FileNameText}";
             RestartButton.Focus();
         }
     }
@@ -1012,6 +1041,15 @@ public partial class DownloadProgressDialog : Window
         try
         {
             if (!string.IsNullOrEmpty(_row.Url)) Clipboard.SetText(_row.Url);
+        }
+        catch { }
+    }
+
+    private void OnCopyError(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(TerminalMessageText.Text)) Clipboard.SetText(TerminalMessageText.Text);
         }
         catch { }
     }

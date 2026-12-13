@@ -1895,7 +1895,7 @@
   "progress-connecting": "Conectando…",
   "progress-verifying": "Verificando…",
   "progress-downloaded-format": "{0} descargados",
-  "progress-unknown-size": "Tamaño desconocido",
+  "progress-unknown-size": "Desconocido",
   "progress-resumable": "Reanudable",
   "progress-copy-path": "Copiar ruta",
   "progress-copy-link": "Copiar enlace",
@@ -1936,5 +1936,8 @@
   "power-countdown-verb-sleep": "Suspendiendo",
   "power-countdown-verb-hibernate": "Hibernando",
   "power-countdown-reason-downloads": "Todas las descargas han terminado.",
-  "power-countdown-alert": "Hay una acción de energía programada que se ejecutará al terminar la cuenta atrás."
+  "power-countdown-alert": "Hay una acción de energía programada que se ejecutará al terminar la cuenta atrás.",
+  "progress-copy-error": "Copiar error",
+  "progress-failed-kept-resume-format": "{0} conservado. Reintentar continuará.",
+  "progress-failed-kept-restart-format": "{0} conservado. Reintentar empezará de nuevo."
 }
