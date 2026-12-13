@@ -409,7 +409,7 @@ public partial class DownloadProgressDialog : Window
                 : Strings.GetOr("progress-calculating", "Calculating…");
             var etaPart = GetEtaPart(state, unknown, stableSpeed);
 
-            TelemetryText.Text = ComposeTelemetry(state, sizePart, speedPart, etaPart);
+            TelemetryText.Text = ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed);
 
             if (_row.IsTorrentRow)
             {
@@ -516,14 +516,16 @@ public partial class DownloadProgressDialog : Window
         return Strings.GetOr("progress-calculating", "Calculating…");
     }
 
-    private string ComposeTelemetry(ProgressDisplayState state, string sizePart, string speedPart, string etaPart)
+    private string ComposeTelemetry(ProgressDisplayState state, string sizePart, string speedPart, string etaPart, bool stableSpeed)
     {
         static string JoinNonEmpty(params string[] parts)
             => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
 
         return state switch
         {
-            ProgressDisplayState.Downloading => JoinNonEmpty(sizePart, speedPart, etaPart),
+            ProgressDisplayState.Downloading => stableSpeed
+                ? JoinNonEmpty(sizePart, speedPart, etaPart)
+                : JoinNonEmpty(sizePart, speedPart),
             ProgressDisplayState.Connecting => JoinNonEmpty(Strings.GetOr("progress-connecting", "Connecting…"), sizePart),
             ProgressDisplayState.Reconnecting => JoinNonEmpty(
                 string.IsNullOrWhiteSpace(_row.PhaseText) ? Strings.GetOr("state-retrying", "Reconnecting…") : _row.PhaseText,
@@ -623,11 +625,16 @@ public partial class DownloadProgressDialog : Window
 
     private void RefreshSpeedGraph(string currentSpeedText)
     {
-        SpeedStatsText.Text = FormatLoc("progress-speed-stats-format",
-            "Current {0} · Average {1} · Peak {2}",
-            currentSpeedText,
-            AverageSpeedDisplay(),
-            ProgressFormat.FormatSpeed((long)Math.Round(_peakSpeed)));
+        var calculatingText = Strings.GetOr("progress-calculating", "Calculating…");
+        var avgSpeedText = AverageSpeedDisplay();
+        SpeedStatsText.Text = string.Equals(currentSpeedText, calculatingText, StringComparison.Ordinal)
+            && string.Equals(avgSpeedText, calculatingText, StringComparison.Ordinal)
+            ? calculatingText
+            : FormatLoc("progress-speed-stats-format",
+                "Current {0} · Average {1} · Peak {2}",
+                currentSpeedText,
+                avgSpeedText,
+                ProgressFormat.FormatSpeed((long)Math.Round(_peakSpeed)));
 
         var w = SpeedGraphCanvas.ActualWidth;
         var h = SpeedGraphCanvas.ActualHeight;

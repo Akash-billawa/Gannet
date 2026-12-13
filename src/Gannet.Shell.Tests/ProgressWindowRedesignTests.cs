@@ -163,4 +163,12 @@ public sealed class ProgressWindowRedesignTests
         Assert.Equal("shutdown", AppSettings.EffectiveWhenAllFinish(new AppSettings { ShutdownWhenAllComplete = true }));
         Assert.Equal("sleep", AppSettings.EffectiveWhenAllFinish(new AppSettings { WhenAllDownloadsFinish = "sleep", ShutdownWhenAllComplete = true }));
     }
+
+    [Fact]
+    public void SourceContracts_UnstableSpeedTelemetryOmitsDuplicateCalculating()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed)", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("JoinNonEmpty(sizePart, speedPart)", dialogCs, StringComparison.Ordinal);
+    }
 }
