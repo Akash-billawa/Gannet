@@ -11,7 +11,7 @@ using Xunit;
 namespace Gannet.Shell.Tests;
 
 [Collection("WpfApplication")]
-public sealed class QueueSchedulerRuntimeTests : IClassFixture<WpfApplicationFixture>
+public sealed class QueueSchedulerRuntimeTests
 {
     private readonly WpfApplicationFixture _wpf;
 
