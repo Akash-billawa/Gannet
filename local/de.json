@@ -1741,5 +1741,16 @@
   "clear-completed-confirm-format": "{0} abgeschlossene Dateien aus dieser Warteschlange entfernen?",
   "nothing-waiting": "Nichts wartet. Klicken Sie mit der rechten Maustaste auf einen Download und wählen Sie Zur Warteschlange hinzufügen.",
   "open-main-list": "Hauptliste öffnen",
-  "no-files-match-filter": "Keine Dateien entsprechen diesem Filter."
+  "no-files-match-filter": "Keine Dateien entsprechen diesem Filter.",
+  "create-schedule": "Zeitplan erstellen",
+  "how-scheduling-works": "So funktioniert die Planung",
+  "how-scheduling-step1": "1. Warteschlange auswählen.",
+  "how-scheduling-step2": "2. Tage und Uhrzeit festlegen.",
+  "how-scheduling-step3": "3. Downloads zur Warteschlange hinzufügen.",
+  "nothing-scheduled": "Nichts geplant",
+  "next-chip-format": "Nächste: {0} · {1} ({2})",
+  "next-chip-running-format": "{0} · läuft bis {1}",
+  "continues-next-day": "Wird am nächsten Tag fortgesetzt",
+  "continues-from-previous-day": "Am Vortag gestartet",
+  "painted-schedule": "Gezeichneter Zeitplan"
 }

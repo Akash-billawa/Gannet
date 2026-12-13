@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -13255,7 +13256,7 @@ public partial class MainWindow : Window
 
         _scheduleWeekStart = WeekStartFor(DateTime.Today);
         RefreshScheduleView();
-        var offset = Math.Max(0, (DateTime.Now.Hour - 2) * ScheduleGrid.HourHeight);
+        var offset = Math.Max(0, (DateTime.Now.Hour - 1) * ScheduleGrid.HourHeight);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
             new Action(() => ScheduleScroll.ScrollToVerticalOffset(offset)));
         StatusLine.Text = "Schedule matrix: queue and Grabber windows for the selected week.";
@@ -13277,8 +13278,14 @@ public partial class MainWindow : Window
     {
         _scheduleWeekStart = WeekStartFor(DateTime.Today);
         RefreshScheduleView();
-        var offset = Math.Max(0, (DateTime.Now.Hour - 2) * ScheduleGrid.HourHeight);
+        var offset = Math.Max(0, (DateTime.Now.Hour - 1) * ScheduleGrid.HourHeight);
         ScheduleScroll.ScrollToVerticalOffset(offset);
+    }
+
+    private void OnScheduleHowItWorks(object sender, RoutedEventArgs e)
+    {
+        if (HowItWorksPopup is null) return;
+        HowItWorksPopup.IsOpen = !HowItWorksPopup.IsOpen;
     }
 
     private void OnScheduleOpenDialog(object sender, RoutedEventArgs e)
@@ -13303,6 +13310,7 @@ public partial class MainWindow : Window
     private void RefreshScheduleView()
     {
         if (ScheduleGrid is null || ScheduleDayHeaders is null || ScheduleRangeText is null
+            || ScheduleZoneText is null || ScheduleNextText is null
             || ScheduleBandwidthText is null || ScheduleEmpty is null) return;
 
         var headers = new List<ScheduleDayHeader>();
@@ -13317,7 +13325,9 @@ public partial class MainWindow : Window
             });
         }
         ScheduleDayHeaders.ItemsSource = headers;
-        ScheduleRangeText.Text = FormatScheduleRange(_scheduleWeekStart);
+        ScheduleRangeText.Text = ScheduleFormat.FormatWeekRange(_scheduleWeekStart);
+        ScheduleZoneText.Text = ScheduleFormat.FormatZoneLabel(TimeZoneInfo.Local);
+        ScheduleNextText.Text = BuildNextRunChipText();
         ScheduleBandwidthText.Text = FormatBandwidthCap();
 
         var blocks = BuildScheduleBlocks();
@@ -13345,12 +13355,60 @@ public partial class MainWindow : Window
         _settings.Save();
     }
 
-    private static string FormatScheduleRange(DateTime weekStart)
+    private string BuildNextRunChipText()
     {
-        var end = weekStart.AddDays(6);
-        return weekStart.Month == end.Month
-            ? $"{weekStart:MMM d} \u2013 {end:d}"
-            : $"{weekStart:MMM d} \u2013 {end:MMM d}";
+        EnsureQueueDefinitions();
+        var tz = TimeZoneInfo.Local;
+        var nowUtc = DateTimeOffset.UtcNow;
+        var rangeEndUtc = nowUtc.AddDays(14);
+        (string DisplayName, DateTimeOffset StartUtc)? best = null;
+
+        foreach (var def in _settings.Queues)
+        {
+            if (def.SchedulePaused || string.IsNullOrWhiteSpace(def.Name)) continue;
+            if (!TryParseClock(def.StartTime, out var start)) continue;
+
+            var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
+            var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+            var windows = QueueWindowCalculator.GetWindows(
+                days,
+                TimeOnly.FromTimeSpan(start),
+                hasStop ? TimeOnly.FromTimeSpan(stop) : null,
+                nowUtc,
+                rangeEndUtc,
+                tz);
+            var displayName = QueueDisplayName(def.Name);
+
+            var running = windows.FirstOrDefault(occ => occ.StartUtc <= nowUtc && nowUtc < occ.EndUtc);
+            if (running is not null)
+            {
+                var endLocal = TimeZoneInfo.ConvertTime(running.EndUtc, tz).DateTime;
+                var endShort = ScheduleFormat.FormatClock(endLocal);
+                return Strings.IsReady
+                    ? Strings.Format("next-chip-running-format", displayName, endShort)
+                    : $"{displayName} \u00b7 running until {endShort}";
+            }
+
+            var future = windows.FirstOrDefault(occ => occ.StartUtc > nowUtc);
+            if (future is not null && (best is null || future.StartUtc < best.Value.StartUtc))
+            {
+                best = (displayName, future.StartUtc);
+            }
+        }
+
+        if (best is null)
+        {
+            return Strings.IsReady
+                ? Strings.GetOr("nothing-scheduled", "Nothing scheduled")
+                : "Nothing scheduled";
+        }
+
+        var bestStartLocal = TimeZoneInfo.ConvertTime(best.Value.StartUtc, tz).DateTime;
+        var whenText = bestStartLocal.ToString("ddd HH:mm", CultureInfo.CurrentCulture);
+        var relative = ScheduleFormat.FormatRelative(best.Value.StartUtc, nowUtc);
+        return Strings.IsReady
+            ? Strings.Format("next-chip-format", best.Value.DisplayName, whenText, relative)
+            : $"Next: {best.Value.DisplayName} \u00b7 {whenText} ({relative})";
     }
 
     private string FormatBandwidthCap()
@@ -13366,14 +13424,16 @@ public partial class MainWindow : Window
         EnsureQueueDefinitions();
         var customIndex = 0;
 
+        var tz = TimeZoneInfo.Local;
+        var rangeStartUtc = new DateTimeOffset(_scheduleWeekStart.Date, tz.GetUtcOffset(_scheduleWeekStart.Date));
+
         foreach (var def in _settings.Queues)
         {
             if (string.IsNullOrWhiteSpace(def.Name)) continue;
             var colors = ScheduleQueueColors(def.Name, customIndex++);
             if (!TryParseClock(def.StartTime, out var start)) continue;
 
-            var hasStop = TryParseClock(def.StopTime, out var stop)
-                          && stop > TimeSpan.Zero && stop != start;
+            var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
             var waiting = _manager.Rows.Count(row =>
                 string.Equals(row.Queue, def.Name, StringComparison.Ordinal)
                 && row.State == DownloadState.Queued);
@@ -13382,13 +13442,17 @@ public partial class MainWindow : Window
                 ? $"Every {Math.Max(1, def.PeriodMinutes)} min \u00b7 {waiting} waiting"
                 : $"{waiting} {(waiting == 1 ? "file" : "files")} waiting";
 
-            for (var day = 0; day < 7; day++)
+            var windows = QueueWindowCalculator.GetWindows(
+                (ScheduleDays)def.Days & ScheduleDays.EveryDay,
+                TimeOnly.FromTimeSpan(start),
+                hasStop ? TimeOnly.FromTimeSpan(stop) : null,
+                rangeStartUtc.AddDays(-1),
+                rangeStartUtc.AddDays(8),
+                tz);
+            foreach (var occ in windows)
             {
-                var dayStart = _scheduleWeekStart.AddDays(day);
-                var from = dayStart + start;
-                var to = hasStop ? dayStart + stop : from.AddHours(1);
-                if (to <= from) to = to.AddDays(1);
-                AddScheduleSegments(blocks, from, to, title, detail, colors, def, compact: false);
+                AddScheduleSegments(blocks, occ.StartUtc.LocalDateTime, occ.EndUtc.LocalDateTime,
+                    title, detail, colors, def, compact: false);
             }
         }
 
@@ -13445,6 +13509,7 @@ public partial class MainWindow : Window
         string title, string detail, (Brush Fill, Brush Stroke, Brush Text) colors,
         object payload, bool compact)
     {
+        var effectiveEnd = to <= from ? from.AddMinutes(30) : to;
         foreach (var (start, end) in ScheduleTimeline.SplitAndClip(from, to, _scheduleWeekStart))
         {
             blocks.Add(new ScheduleBlock
@@ -13457,7 +13522,9 @@ public partial class MainWindow : Window
                 Stroke = colors.Stroke,
                 Foreground = colors.Text,
                 Payload = payload,
-                IsCompact = compact
+                IsCompact = compact,
+                ContinuesFromPreviousDay = start > from,
+                ContinuesToNextDay = end < effectiveEnd
             });
         }
     }

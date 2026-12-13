@@ -1741,5 +1741,16 @@
   "clear-completed-confirm-format": "Remove {0} completed files from this queue?",
   "nothing-waiting": "Nothing waiting. Right-click a download and choose Add to queue.",
   "open-main-list": "Open main list",
-  "no-files-match-filter": "No files match this filter."
+  "no-files-match-filter": "No files match this filter.",
+  "create-schedule": "Create schedule",
+  "how-scheduling-works": "How scheduling works",
+  "how-scheduling-step1": "1. Pick a queue.",
+  "how-scheduling-step2": "2. Choose days and time.",
+  "how-scheduling-step3": "3. Add downloads to the queue.",
+  "nothing-scheduled": "Nothing scheduled",
+  "next-chip-format": "Next: {0} · {1} ({2})",
+  "next-chip-running-format": "{0} · running until {1}",
+  "continues-next-day": "Continues next day",
+  "continues-from-previous-day": "Started previous day",
+  "painted-schedule": "Painted schedule"
 }

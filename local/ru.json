@@ -1741,5 +1741,16 @@
   "clear-completed-confirm-format": "Удалить {0} завершённых файлов из этой очереди?",
   "nothing-waiting": "Нет ожидающих загрузок. Щёлкните правой кнопкой по загрузке и выберите «Добавить в очередь».",
   "open-main-list": "Открыть основной список",
-  "no-files-match-filter": "Нет файлов, соответствующих этому фильтру."
+  "no-files-match-filter": "Нет файлов, соответствующих этому фильтру.",
+  "create-schedule": "Создать расписание",
+  "how-scheduling-works": "Как работает расписание",
+  "how-scheduling-step1": "1. Выберите очередь.",
+  "how-scheduling-step2": "2. Выберите дни и время.",
+  "how-scheduling-step3": "3. Добавьте загрузки в очередь.",
+  "nothing-scheduled": "Ничего не запланировано",
+  "next-chip-format": "Далее: {0} · {1} ({2})",
+  "next-chip-running-format": "{0} · выполняется до {1}",
+  "continues-next-day": "Продолжается на следующий день",
+  "continues-from-previous-day": "Начато в предыдущий день",
+  "painted-schedule": "Нарисованное расписание"
 }

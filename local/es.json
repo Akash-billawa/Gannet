@@ -1741,5 +1741,16 @@
   "clear-completed-confirm-format": "¿Eliminar {0} archivos completados de esta cola?",
   "nothing-waiting": "No hay nada en espera. Haz clic derecho en una descarga y elige Añadir a la cola.",
   "open-main-list": "Abrir lista principal",
-  "no-files-match-filter": "Ningún archivo coincide con este filtro."
+  "no-files-match-filter": "Ningún archivo coincide con este filtro.",
+  "create-schedule": "Crear programación",
+  "how-scheduling-works": "Cómo funciona la programación",
+  "how-scheduling-step1": "1. Elige una cola.",
+  "how-scheduling-step2": "2. Elige días y hora.",
+  "how-scheduling-step3": "3. Añade descargas a la cola.",
+  "nothing-scheduled": "Nada programado",
+  "next-chip-format": "Siguiente: {0} · {1} ({2})",
+  "next-chip-running-format": "{0} · en ejecución hasta las {1}",
+  "continues-next-day": "Continúa al día siguiente",
+  "continues-from-previous-day": "Empezó el día anterior",
+  "painted-schedule": "Horario dibujado"
 }

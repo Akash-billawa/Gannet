@@ -1741,5 +1741,16 @@
   "clear-completed-confirm-format": "Supprimer {0} fichiers terminés de cette file d'attente ?",
   "nothing-waiting": "Rien en attente. Faites un clic droit sur un téléchargement et choisissez Ajouter à la file d'attente.",
   "open-main-list": "Ouvrir la liste principale",
-  "no-files-match-filter": "Aucun fichier ne correspond à ce filtre."
+  "no-files-match-filter": "Aucun fichier ne correspond à ce filtre.",
+  "create-schedule": "Créer un planning",
+  "how-scheduling-works": "Comment fonctionne la planification",
+  "how-scheduling-step1": "1. Choisissez une file d'attente.",
+  "how-scheduling-step2": "2. Choisissez les jours et l'heure.",
+  "how-scheduling-step3": "3. Ajoutez des téléchargements à la file d'attente.",
+  "nothing-scheduled": "Rien de planifié",
+  "next-chip-format": "Suivante : {0} · {1} ({2})",
+  "next-chip-running-format": "{0} · en cours jusqu'à {1}",
+  "continues-next-day": "Continue le lendemain",
+  "continues-from-previous-day": "Commencé la veille",
+  "painted-schedule": "Planning dessiné"
 }
