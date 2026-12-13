@@ -209,6 +209,8 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public double? SchedulerDialogWidth { get; set; }
+    public double? SchedulerDialogHeight { get; set; }
 
     // User-created named download queues; "General" is always implicit.
     public List<string> NamedQueues { get; set; } = new();
@@ -545,7 +547,7 @@ public sealed class QueueDefinition
     public string StartTime { get; set; } = "";
     public string StopTime { get; set; } = "";
     public int PeriodMinutes { get; set; } = 60;
-    // 0 = unlimited retries (the reference defaults to endless 30 s retries).
+    // 0 = retry until it works; >0 = that many retries; <0 = do not retry.
     public int RetryLimit { get; set; }
     // none | exit | shutdown | sleep | hibernate | open-file | hangup
     public string AfterAction { get; set; } = "none";

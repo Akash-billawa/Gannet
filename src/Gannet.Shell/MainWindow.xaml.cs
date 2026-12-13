@@ -13393,8 +13393,8 @@ public partial class MainWindow : Window
         }
 
         var blockText = ThemeManager.GetBrush("TextPrimaryBrush");
-        var grabberColors = (ScheduleBrush(0x34, 0xD3, 0x99, 0x24),
-            ScheduleBrush(0x34, 0xD3, 0x99, 0x80),
+        var grabberColors = (QueueColors.Brush(0x34, 0xD3, 0x99, 0x24),
+            QueueColors.Brush(0x34, 0xD3, 0x99, 0x80),
             blockText);
 
         foreach (var project in _settings.GrabberProjects)
@@ -13463,55 +13463,9 @@ public partial class MainWindow : Window
     }
 
     private static (Brush Fill, Brush Stroke, Brush Text) ScheduleQueueColors(string lane, int index)
-    {
-        var text = ThemeManager.GetBrush("TextPrimaryBrush");
-        if (QueueNames.IsMainQueue(lane))
-        {
-            var main = ScheduleLaneColor("ScheduleMainLaneBrush", 0x3B, 0x82, 0xF6);
-            return (ScheduleBrush(main, 0x2E),
-                ScheduleBrush(main, 0x80),
-                text);
-        }
-        if (QueueNames.IsSyncQueue(lane))
-        {
-            var sync = ScheduleLaneColor("ScheduleSyncLaneBrush", 0xA7, 0x8B, 0xFA);
-            return (ScheduleBrush(sync, 0x2A),
-                ScheduleBrush(sync, 0x80),
-                text);
-        }
-
-        var palette = new (byte R, byte G, byte B)[]
-        {
-            (0xF5, 0x9E, 0x0B), (0xF4, 0x72, 0xB6), (0x22, 0xD3, 0xEE),
-            (0xF9, 0x73, 0x16), (0x84, 0xCC, 0x16)
-        };
-        var color = palette[Math.Abs(index) % palette.Length];
-        return (ScheduleBrush(color.R, color.G, color.B, 0x24),
-            ScheduleBrush(color.R, color.G, color.B, 0x78),
-            text);
-    }
+        => QueueColors.ForQueue(lane, index);
 
     private static string ScheduleQueueLabel(string lane) => QueueDisplayName(lane);
-
-    // Lane hues live in the theme so the schedule canvas and its header legend
-    // cannot disagree about what Main and Sync look like.
-    private static Color ScheduleLaneColor(string resourceKey, byte r, byte g, byte b)
-        => (Application.Current?.TryFindResource(resourceKey) as SolidColorBrush)?.Color
-           ?? Color.FromRgb(r, g, b);
-
-    private static SolidColorBrush ScheduleBrush(Color color, byte a)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(a, color.R, color.G, color.B));
-        brush.Freeze();
-        return brush;
-    }
-
-    private static SolidColorBrush ScheduleBrush(byte r, byte g, byte b, byte a = 0xFF)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     // --- FF-0018 FTP listing smoke -----------------------------------------
     // Runs the real Site Grabber against an ftp:// directory served by the
