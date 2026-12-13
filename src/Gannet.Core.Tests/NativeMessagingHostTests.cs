@@ -208,4 +208,114 @@ public class NativeMessagingHostTests
             FirefoxExtensionIds = new[] { "first@id", "second@id" }
         }.PrimaryFirefoxExtensionId);
     }
+
+    [Fact]
+    public void RecordExtensionConnection_WritesSignalAndKeepsLatestPerOrigin()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "nm-signal-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var t1 = new DateTime(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
+            var t2 = new DateTime(2026, 12, 12, 10, 5, 0, DateTimeKind.Utc);
+            var tOlder = new DateTime(2026, 12, 12, 9, 55, 0, DateTimeKind.Utc);
+
+            Assert.True(NativeMessagingHost.RecordExtensionConnection(
+                dir, NativeMessagingHost.DefaultChromiumExtensionId, "1.0.0", t1));
+            Assert.True(NativeMessagingHost.RecordExtensionConnection(
+                dir, NativeMessagingHost.DefaultFirefoxExtensionId, "1.0.0", t1));
+            Assert.True(NativeMessagingHost.RecordExtensionConnection(
+                dir, NativeMessagingHost.DefaultChromiumExtensionId, "1.0.1", t2));
+            // Out-of-order older timestamp must not overwrite a newer record for the same origin.
+            Assert.True(NativeMessagingHost.RecordExtensionConnection(
+                dir, NativeMessagingHost.DefaultChromiumExtensionId, "0.9.9", tOlder));
+
+            var signalPath = Path.Combine(dir, NativeMessagingHost.ExtensionConnectionsFile);
+            Assert.True(File.Exists(signalPath));
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp.*"));
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(signalPath));
+            Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
+            var entries = doc.RootElement.EnumerateArray().ToList();
+            Assert.Equal(2, entries.Count);
+
+            var chromeEntry = entries.Single(e =>
+                e.GetProperty("originId").GetString() == NativeMessagingHost.DefaultChromiumExtensionId);
+            Assert.Equal("1.0.1", chromeEntry.GetProperty("version").GetString());
+            Assert.Equal(t2, chromeEntry.GetProperty("utc").GetDateTime().ToUniversalTime());
+
+            var firefoxEntry = entries.Single(e =>
+                e.GetProperty("originId").GetString() == NativeMessagingHost.DefaultFirefoxExtensionId);
+            Assert.Equal("1.0.0", firefoxEntry.GetProperty("version").GetString());
+            Assert.Equal(t1, firefoxEntry.GetProperty("utc").GetDateTime().ToUniversalTime());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RecordExtensionConnection_RecoversFromMalformedJsonAndRejectsEmptyInputs()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "nm-signal-corrupt-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Assert.False(NativeMessagingHost.RecordExtensionConnection("", "id", "1.0.0", DateTime.UtcNow));
+            Assert.False(NativeMessagingHost.RecordExtensionConnection(dir, "  ", "1.0.0", DateTime.UtcNow));
+
+            var signalPath = Path.Combine(dir, NativeMessagingHost.ExtensionConnectionsFile);
+            File.WriteAllText(signalPath, "{ not valid json");
+
+            var now = new DateTime(2026, 12, 12, 11, 0, 0, DateTimeKind.Utc);
+            Assert.True(NativeMessagingHost.RecordExtensionConnection(
+                dir, NativeMessagingHost.DefaultEdgeExtensionId, null, now));
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(signalPath));
+            var entry = Assert.Single(doc.RootElement.EnumerateArray());
+            Assert.Equal(NativeMessagingHost.DefaultEdgeExtensionId, entry.GetProperty("originId").GetString());
+            Assert.Equal(string.Empty, entry.GetProperty("version").GetString());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TryParseExtensionHello_ExtractsIdAndVersionFromValidHello()
+    {
+        var frame = Encoding.UTF8.GetBytes(
+            """{"type":"hello","extensionId":"haeddpbbkachpmpefgcpcpifedljcicm","version":"1.2.3","reqId":"nb_1_123"}""");
+
+        Assert.True(NativeMessagingHost.TryParseExtensionHello(frame, out var id, out var version));
+        Assert.Equal("haeddpbbkachpmpefgcpcpifedljcicm", id);
+        Assert.Equal("1.2.3", version);
+
+        var withoutVersion = Encoding.UTF8.GetBytes(
+            """{"type":"hello","extensionId":"gannet-connector@example.com"}""");
+        Assert.True(NativeMessagingHost.TryParseExtensionHello(withoutVersion, out var id2, out var version2));
+        Assert.Equal("gannet-connector@example.com", id2);
+        Assert.Equal(string.Empty, version2);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"hello"}""")]
+    [InlineData("""{"type":"hello","extensionId":""}""")]
+    [InlineData("""{"type":"hello","extensionId":"   "}""")]
+    [InlineData("""{"type":"hello","extensionId":123,"version":"1.0.0"}""")]
+    [InlineData("""{"type":"hello","extensionId":"haeddpbbkachpmpefgcpcpifedljcicm","version":123}""")]
+    [InlineData("""{"type":"gannet-status","extensionId":"haeddpbbkachpmpefgcpcpifedljcicm","version":"1.0.0"}""")]
+    [InlineData("""{"url":"https://example.com/file.zip"}""")]
+    [InlineData("""["hello"]""")]
+    [InlineData("""{not valid json""")]
+    [InlineData("")]
+    public void TryParseExtensionHello_RejectsInvalidFrames(string payload)
+    {
+        var frame = Encoding.UTF8.GetBytes(payload);
+
+        Assert.False(NativeMessagingHost.TryParseExtensionHello(frame, out var id, out var version));
+        Assert.Equal(string.Empty, id);
+        Assert.Equal(string.Empty, version);
+    }
 }

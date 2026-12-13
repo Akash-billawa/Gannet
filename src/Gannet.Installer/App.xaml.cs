@@ -91,7 +91,10 @@ namespace Gannet.Installer
             string toVersion = Opt("--to-version") ?? OptEq("--to-version");
             bool restart = Flag("--restart");
             string reportPath = Opt("--report");
-            if (smokeInstall || smokeUninstall)
+            string diagFinalPage = OptEq("--diag-final-page") ?? Opt("--diag-final-page");
+            string diagBrowsers = OptEq("--diag-browsers") ?? Opt("--diag-browsers");
+            bool hasDiagFinalPage = !string.IsNullOrWhiteSpace(diagFinalPage);
+            if (!hasDiagFinalPage && (smokeInstall || smokeUninstall))
             {
                 string report = Opt("--report")
                     ?? (smokeInstallDir is null
@@ -154,7 +157,7 @@ namespace Gannet.Installer
                 Shutdown(fail ? 1 : 0);
                 return;
             }
-            if (uninstall)
+            if (!hasDiagFinalPage && uninstall)
             {
                 var log = new List<string>();
                 try
@@ -167,7 +170,7 @@ namespace Gannet.Installer
                 Shutdown(0);
                 return;
             }
-            if (removeLegacy)
+            if (!hasDiagFinalPage && removeLegacy)
             {
                 var legacyLog = new List<string>();
                 try { LegacyCleanup.RemoveLegacy(legacyLog); }
@@ -187,7 +190,11 @@ namespace Gannet.Installer
             }
             w.SourceInitialized += (_, _) => ApplyGlassChrome(w);
             w.Show();
-            if (update)
+            if (hasDiagFinalPage)
+            {
+                w.ShowDiagFinalPage(diagFinalPage, diagBrowsers);
+            }
+            else if (update)
             {
                 w.RunUpdateInstallAsync(fromVersion, toVersion, restart, reportPath);
             }

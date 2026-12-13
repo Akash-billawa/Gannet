@@ -1735,18 +1735,64 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     public void TouchLastAttempt() => LastAttemptUtc = DateTime.UtcNow;
 
+    private string? _lastPercentText;
+    private string? _lastSizeText;
+    private string? _lastStatusText;
+    private string? _lastConnectionsText;
+    private string? _lastQueueText;
+    private string? _lastQueueDisplayShort;
+    private string? _lastAttemptText;
+    private long _lastRemaining = -1;
+    private string? _lastIdentityMetaText;
+    private string? _lastPhaseText;
+    private bool? _lastIsRunning;
+    private bool? _lastIsPaused;
+    private bool? _lastIsCompleted;
+    private bool? _lastIsError;
+    private bool? _lastShowPauseAction;
+    private bool? _lastShowResumeAction;
+    private string? _lastResumeActionTooltip;
+    private bool? _lastShowRetryAction;
+    private bool? _lastShowDeleteAction;
+    private bool? _lastShowTelemetryDetail;
+    private bool? _lastShowPercentDisplay;
+    private string? _lastTimelineText;
+    private bool? _lastShowInlinePercent;
+    private string? _lastErrorLogText;
+    private string? _lastStateLabel;
+    private Brush? _lastStateBrush;
+    private Brush? _lastStateTintBrush;
+    private Brush? _lastProgressBrush;
+    private double _lastProgressValue = double.NaN;
+    private string? _lastPercentDisplayText;
+    private string? _lastCompletedAgoText;
+    private string? _lastTelemetryPrimaryText;
+    private string? _lastTelemetrySecondaryText;
+    private string? _lastDescriptionText;
+    private string? _lastMediaTypeBadgeText;
+    private Brush? _lastMediaTypeBadgeBackground;
+    private Brush? _lastMediaTypeBadgeForeground;
+    private string? _lastFileTooltipText;
+    private string? _lastCategoryIconGeometry;
+    private string? _lastCategoryColorBrush;
+    private string? _lastCategoryLabel;
+
     public void RefreshUi()
     {
-        OnPropertyChanged(nameof(PercentText));
-        OnPropertyChanged(nameof(SizeText));
-        OnPropertyChanged(nameof(StatusText));
-        OnPropertyChanged(nameof(ConnectionsText));
-        OnPropertyChanged(nameof(QueueText));
-        OnPropertyChanged(nameof(QueueDisplayShort));
-        OnPropertyChanged(nameof(LastAttemptText));
-        OnPropertyChanged(nameof(Remaining));
+        Raise(ref _lastPercentText, PercentText, nameof(PercentText));
+        Raise(ref _lastSizeText, SizeText, nameof(SizeText));
+        Raise(ref _lastStatusText, StatusText, nameof(StatusText));
+        Raise(ref _lastConnectionsText, ConnectionsText, nameof(ConnectionsText));
+        Raise(ref _lastQueueText, QueueText, nameof(QueueText));
+        Raise(ref _lastQueueDisplayShort, QueueDisplayShort, nameof(QueueDisplayShort));
+        Raise(ref _lastAttemptText, LastAttemptText, nameof(LastAttemptText));
+        Raise(ref _lastRemaining, Remaining, nameof(Remaining));
+        var wasSpeed = SpeedText;
         SpeedText = ComputeSpeed();
-        OnPropertyChanged(nameof(SpeedText));
+        if (!string.Equals(wasSpeed, SpeedText, StringComparison.Ordinal))
+        {
+            OnPropertyChanged(nameof(SpeedText));
+        }
         var wasLeft = TimeLeftText;
         TimeLeftText = State is DownloadState.Running && TotalSize > 0 && _rateBytesPerSec > 0
             ? FormatLeft(Remaining / (double)_rateBytesPerSec)
@@ -1757,40 +1803,45 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
 
         // Composite-row projections.
-        OnPropertyChanged(nameof(IdentityMetaText));
-        OnPropertyChanged(nameof(PhaseText));
-        OnPropertyChanged(nameof(IsRunning));
-        OnPropertyChanged(nameof(IsPaused));
-        OnPropertyChanged(nameof(IsCompleted));
-        OnPropertyChanged(nameof(IsError));
-        OnPropertyChanged(nameof(ShowPauseAction));
-        OnPropertyChanged(nameof(ShowResumeAction));
-        OnPropertyChanged(nameof(ResumeActionTooltip));
-        OnPropertyChanged(nameof(ShowRetryAction));
-        OnPropertyChanged(nameof(ShowDeleteAction));
-        OnPropertyChanged(nameof(ShowTelemetryDetail));
-        OnPropertyChanged(nameof(ShowPercentDisplay));
-        OnPropertyChanged(nameof(TimelineText));
-        OnPropertyChanged(nameof(ShowInlinePercent));
-        OnPropertyChanged(nameof(ErrorLogText));
-        OnPropertyChanged(nameof(StateLabel));
-        OnPropertyChanged(nameof(StateBrush));
-        OnPropertyChanged(nameof(StateTintBrush));
-        OnPropertyChanged(nameof(ProgressBrush));
-        OnPropertyChanged(nameof(ProgressValue));
-        OnPropertyChanged(nameof(PercentDisplayText));
-        OnPropertyChanged(nameof(CompletedAgoText));
-        OnPropertyChanged(nameof(TelemetryPrimaryText));
-        OnPropertyChanged(nameof(TelemetrySecondaryText));
-        OnPropertyChanged(nameof(DescriptionText));
-        OnPropertyChanged(nameof(MediaTypeBadgeText));
-        OnPropertyChanged(nameof(MediaTypeBadgeBackground));
-        OnPropertyChanged(nameof(MediaTypeBadgeForeground));
-        OnPropertyChanged(nameof(FileTooltipText));
-        OnPropertyChanged(nameof(CategoryIconGeometry));
-        OnPropertyChanged(nameof(CategoryColorBrush));
-        OnPropertyChanged(nameof(CategoryTileBrush));
-        OnPropertyChanged(nameof(CategoryLabel));
+        Raise(ref _lastIdentityMetaText, IdentityMetaText, nameof(IdentityMetaText));
+        Raise(ref _lastPhaseText, PhaseText, nameof(PhaseText));
+        Raise(ref _lastIsRunning, IsRunning, nameof(IsRunning));
+        Raise(ref _lastIsPaused, IsPaused, nameof(IsPaused));
+        Raise(ref _lastIsCompleted, IsCompleted, nameof(IsCompleted));
+        Raise(ref _lastIsError, IsError, nameof(IsError));
+        Raise(ref _lastShowPauseAction, ShowPauseAction, nameof(ShowPauseAction));
+        Raise(ref _lastShowResumeAction, ShowResumeAction, nameof(ShowResumeAction));
+        Raise(ref _lastResumeActionTooltip, ResumeActionTooltip, nameof(ResumeActionTooltip));
+        Raise(ref _lastShowRetryAction, ShowRetryAction, nameof(ShowRetryAction));
+        Raise(ref _lastShowDeleteAction, ShowDeleteAction, nameof(ShowDeleteAction));
+        Raise(ref _lastShowTelemetryDetail, ShowTelemetryDetail, nameof(ShowTelemetryDetail));
+        Raise(ref _lastShowPercentDisplay, ShowPercentDisplay, nameof(ShowPercentDisplay));
+        Raise(ref _lastTimelineText, TimelineText, nameof(TimelineText));
+        Raise(ref _lastShowInlinePercent, ShowInlinePercent, nameof(ShowInlinePercent));
+        Raise(ref _lastErrorLogText, ErrorLogText, nameof(ErrorLogText));
+        Raise(ref _lastStateLabel, StateLabel, nameof(StateLabel));
+        Raise(ref _lastStateBrush, StateBrush, nameof(StateBrush));
+        Raise(ref _lastStateTintBrush, StateTintBrush, nameof(StateTintBrush));
+        Raise(ref _lastProgressBrush, ProgressBrush, nameof(ProgressBrush));
+        Raise(ref _lastProgressValue, ProgressValue, nameof(ProgressValue));
+        Raise(ref _lastPercentDisplayText, PercentDisplayText, nameof(PercentDisplayText));
+        Raise(ref _lastCompletedAgoText, CompletedAgoText, nameof(CompletedAgoText));
+        Raise(ref _lastTelemetryPrimaryText, TelemetryPrimaryText, nameof(TelemetryPrimaryText));
+        Raise(ref _lastTelemetrySecondaryText, TelemetrySecondaryText, nameof(TelemetrySecondaryText));
+        Raise(ref _lastDescriptionText, DescriptionText, nameof(DescriptionText));
+        Raise(ref _lastMediaTypeBadgeText, MediaTypeBadgeText, nameof(MediaTypeBadgeText));
+        Raise(ref _lastMediaTypeBadgeBackground, MediaTypeBadgeBackground, nameof(MediaTypeBadgeBackground));
+        Raise(ref _lastMediaTypeBadgeForeground, MediaTypeBadgeForeground, nameof(MediaTypeBadgeForeground));
+        Raise(ref _lastFileTooltipText, FileTooltipText, nameof(FileTooltipText));
+        Raise(ref _lastCategoryIconGeometry, CategoryIconGeometry, nameof(CategoryIconGeometry));
+        var categoryColorBrush = CategoryColorBrush;
+        if (!string.Equals(_lastCategoryColorBrush, categoryColorBrush, StringComparison.Ordinal))
+        {
+            _lastCategoryColorBrush = categoryColorBrush;
+            OnPropertyChanged(nameof(CategoryColorBrush));
+            OnPropertyChanged(nameof(CategoryTileBrush));
+        }
+        Raise(ref _lastCategoryLabel, CategoryLabel, nameof(CategoryLabel));
     }
 
     internal void SetTerminated(DownloadState state, string? error = null)

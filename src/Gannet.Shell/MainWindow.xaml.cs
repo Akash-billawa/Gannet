@@ -1109,7 +1109,10 @@ public partial class MainWindow : Window
         if (Downloads is null || ViewTitle is null || ViewCount is null || ViewCountBadge is null || HeaderCount is null) return;
 
         var total = _manager.Rows.Count;
-        var visible = _view.Cast<DownloadRow>().Count();
+        var visible = _view is System.Collections.ICollection viewCollection
+            ? viewCollection.Count
+            : _view.Cast<DownloadRow>().Count();
+        _cachedVisibleCount = visible;
         var label = CurrentNavLabel();
         ViewTitle.Text = string.Equals(_statusFilter, "All", StringComparison.Ordinal)
             ? label
@@ -4880,13 +4883,18 @@ public partial class MainWindow : Window
         }
         var running = new List<DownloadRow>();
         var completionShift = false;
+        var safetyRepaint = ++_refreshUiTickCounter >= 8;
+        if (safetyRepaint) _refreshUiTickCounter = 0;
         // TASK 0.84 / E-84-07: the watchdog is deliberately NOT driven here.
         // It is driven from DownloadManager.EnginePollHook (the real background
         // TellStatus poll loop, off the UI thread) so protection cannot lapse when
         // this UI DispatcherTimer throttles/stops (minimised/hidden/UI thread stall).
         foreach (var row in _manager.Rows)
         {
-            row.RefreshUi();
+            if (row.State is DownloadState.Running or DownloadState.Seeding || safetyRepaint)
+            {
+                row.RefreshUi();
+            }
             // Torrent payload completion is the completed-file action edge
             // (sound, dialog, after-download action). Execution is durable via
             // the completion outbox: HTTP rows keep synchronous behavior here,
@@ -4976,8 +4984,21 @@ public partial class MainWindow : Window
         ProcessPendingCancelCleanup();
         FlushGroupedNotices();
         _payloadNotifiedCycles.IntersectWith(_manager.Rows.Select(r => r.CycleId));
-        UpdateButtons();
-        UpdateViewState();
+        var rowCount = _manager.Rows.Count;
+        var filterOrNavChanged = !string.Equals(_lastRefreshSearchText, _searchText, StringComparison.Ordinal)
+            || !string.Equals(_lastRefreshStatusFilter, _statusFilter, StringComparison.Ordinal)
+            || !string.Equals(_lastRefreshCategoryFilter, _categoryFilter, StringComparison.Ordinal)
+            || _lastRefreshUiMode != _uiMode;
+        if (rowCount != _lastRefreshRowCount || completionShift || filterOrNavChanged || safetyRepaint)
+        {
+            _lastRefreshRowCount = rowCount;
+            _lastRefreshSearchText = _searchText;
+            _lastRefreshStatusFilter = _statusFilter;
+            _lastRefreshCategoryFilter = _categoryFilter;
+            _lastRefreshUiMode = _uiMode;
+            UpdateButtons();
+            UpdateViewState();
+        }
         UpdateTaskbarProgress();
     }
 
@@ -4989,7 +5010,8 @@ public partial class MainWindow : Window
         var started = false;
         var paused = false;
         var resumed = false;
-        var live = new HashSet<DownloadRow>();
+        var live = _soundLiveScratch;
+        live.Clear();
 
         foreach (var row in _manager.Rows)
         {
@@ -5030,11 +5052,18 @@ public partial class MainWindow : Window
 
         // Rows are removed by delete, overwrite and duplicate replacement;
         // do not retain their identities for the rest of the session.
-        foreach (var stale in _soundLastState.Keys.Where(key => !live.Contains(key)).ToList())
+        _soundStaleScratch.Clear();
+        foreach (var key in _soundLastState.Keys)
         {
-            _soundLastState.Remove(stale);
+            if (!live.Contains(key)) _soundStaleScratch.Add(key);
         }
+        for (var i = 0; i < _soundStaleScratch.Count; i++)
+        {
+            _soundLastState.Remove(_soundStaleScratch[i]);
+        }
+        _soundStaleScratch.Clear();
         _soundRunEdgeSeen.RemoveWhere(key => !live.Contains(key));
+        live.Clear();
 
         if (started)
         {
@@ -5457,6 +5486,15 @@ public partial class MainWindow : Window
     // start.
     private readonly Dictionary<DownloadRow, DownloadState> _soundLastState = new();
     private readonly HashSet<DownloadRow> _soundRunEdgeSeen = new();
+    private readonly HashSet<DownloadRow> _soundLiveScratch = new();
+    private readonly List<DownloadRow> _soundStaleScratch = new();
+    private int _refreshUiTickCounter;
+    private int _lastRefreshRowCount = -1;
+    private string _lastRefreshSearchText = "";
+    private string _lastRefreshStatusFilter = "";
+    private string _lastRefreshCategoryFilter = "";
+    private DownloadUiMode _lastRefreshUiMode = (DownloadUiMode)(-1);
+    private int _cachedVisibleCount = -1;
     private bool _shuttingDown;
 
     // Smoke seams for the completion-edge extras: the opener and the sound

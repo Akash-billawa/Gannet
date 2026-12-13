@@ -1353,10 +1353,37 @@ function ensureDownloadContextMenu() {
   } catch (_) {}
 }
 
+function getManifestVersion() {
+  try {
+    if (typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.getManifest === "function") {
+      const manifest = chrome.runtime.getManifest();
+      return manifest && typeof manifest.version === "string" ? manifest.version : "";
+    }
+  } catch (_) {}
+  return "";
+}
+
+function sendBridgeHello() {
+  try {
+    if (typeof chrome === "undefined" || !chrome.runtime) return;
+    const extensionId = typeof chrome.runtime.id === "string" ? chrome.runtime.id : "";
+    const version = getManifestVersion();
+    const pending = sendBridgeNative({
+      type: "hello",
+      extensionId,
+      version
+    });
+    if (pending && typeof pending.catch === "function") {
+      pending.catch(() => {});
+    }
+  } catch (_) {}
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   void isCapturePaused();
   ensureDownloadContextMenu();
   void injectConnectorsIntoOpenTabs();
+  sendBridgeHello();
 });
 
 if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onStartup) {
@@ -1364,6 +1391,7 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onStartup)
     void isCapturePaused();
     ensureDownloadContextMenu();
     void injectConnectorsIntoOpenTabs();
+    sendBridgeHello();
   });
 }
 
@@ -2212,9 +2240,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "gannet-popup-state") {
     const tabId = typeof message.tabId === "number" ? message.tabId : -1;
     const tabUrl = typeof message.url === "string" ? message.url : "";
-    const manifestVersion = chrome.runtime && typeof chrome.runtime.getManifest === "function"
-      ? (chrome.runtime.getManifest().version || "")
-      : "";
+    const manifestVersion = getManifestVersion();
     Promise.all([
       probeHostStatus(),
       isCapturePaused(),
