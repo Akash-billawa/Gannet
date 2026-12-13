@@ -12,16 +12,18 @@ internal sealed class WakeTimerService : IDisposable
 
     private IntPtr _handle;
 
-    public void Schedule(DateTime localWhen)
+    public bool Schedule(DateTime localWhen)
     {
         Cancel();
         _handle = CreateWaitableTimerEx(IntPtr.Zero, null, CreateWaitableTimerManualReset, TimerAllAccess);
-        if (_handle == IntPtr.Zero) return;
+        if (_handle == IntPtr.Zero) return false;
         var due = localWhen.ToUniversalTime().ToFileTimeUtc();
         if (!SetWaitableTimer(_handle, ref due, 0, IntPtr.Zero, IntPtr.Zero, true))
         {
             Cancel();
+            return false;
         }
+        return true;
     }
 
     public void Cancel()
