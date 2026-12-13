@@ -1049,7 +1049,7 @@
                                       Focusable="False"
                                       PreviewMouseWheel="OnRailPreviewMouseWheel">
                             <StackPanel>
-                                <controls:TrackingText Text="{DynamicResource loc.library}" Style="{StaticResource RailSectionLabel}" />
+                                <controls:TrackingText x:Name="LibrarySectionLabel" Text="{DynamicResource loc.library}" Style="{StaticResource RailSectionLabel}" />
                                 <ListBox x:Name="CategoryView"
                                          Style="{StaticResource NavListBoxStyle}"
                                          ItemTemplate="{StaticResource NavItemTemplate}"
@@ -1059,10 +1059,10 @@
                                          AutomationProperties.Name="Categories"
                                          AutomationProperties.AutomationId="CategoryView" />
 
-                                <Border Height="1" Background="{DynamicResource GlassHighlightBrush}"
+                                <Border x:Name="RailSectionDivider" Height="1" Background="{DynamicResource GlassHighlightBrush}"
                                         Margin="6,16,6,4" Opacity="0.25" SnapsToDevicePixels="True" />
 
-                                <controls:TrackingText Text="{DynamicResource loc.transfers}" Style="{StaticResource RailSectionLabel}"
+                                <controls:TrackingText x:Name="TransfersSectionLabel" Text="{DynamicResource loc.transfers}" Style="{StaticResource RailSectionLabel}"
                                                       Margin="10,10,0,8" />
                                 <ListBox x:Name="QueueView" Style="{StaticResource NavListBoxStyle}"
                                          ItemTemplate="{StaticResource NavItemTemplate}"
@@ -1070,6 +1070,70 @@
                                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                          AutomationProperties.Name="Queues"
                                          AutomationProperties.AutomationId="QueueView" />
+
+                                <controls:TrackingText x:Name="ScheduleQueuesLabel" Text="{DynamicResource loc.queues}"
+                                                       Style="{StaticResource RailSectionLabel}" Visibility="Collapsed" />
+                                <ListView x:Name="ScheduleQueueList"
+                                          Visibility="Collapsed"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          SelectionMode="Single"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                          SelectionChanged="OnScheduleQueueNavSelectionChanged"
+                                          PreviewMouseLeftButtonDown="OnScheduleQueueListPreviewMouseLeftButtonDown"
+                                          AutomationProperties.Name="Queues"
+                                          AutomationProperties.AutomationId="ScheduleQueueList">
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="{x:Type ListViewItem}">
+                                            <Setter Property="Margin" Value="3,2" />
+                                            <Setter Property="Padding" Value="8,7" />
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                                            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+                                            <Setter Property="Cursor" Value="Hand" />
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="{x:Type ListViewItem}">
+                                                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                                                BorderBrush="Transparent" BorderThickness="1"
+                                                                CornerRadius="10" SnapsToDevicePixels="True">
+                                                            <Grid>
+                                                                <Border x:Name="SpecularGlow" Height="1" VerticalAlignment="Top"
+                                                                        Margin="6,0,6,0" Background="{DynamicResource GlassHighlightBrush}"
+                                                                        Opacity="0" SnapsToDevicePixels="True" />
+                                                                <ContentPresenter VerticalAlignment="Center"
+                                                                                  Margin="{TemplateBinding Padding}" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GlassButtonHoverBrush}" />
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource GlassSubtleBorderBrush}" />
+                                                                <Setter TargetName="SpecularGlow" Property="Opacity" Value="0.25" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GlassNavSelectedBrush}" />
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+                                                                <Setter TargetName="SpecularGlow" Property="Opacity" Value="0.55" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <ContentPresenter Content="{Binding Content}" />
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
                             </StackPanel>
                         </ScrollViewer>
 
@@ -1523,6 +1587,7 @@
                             <RowDefinition Height="56" />
                             <RowDefinition Height="40" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -1702,8 +1767,44 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- First-time workflow hint bar; dismissible and persisted -->
+                        <Border x:Name="ScheduleHintBar" Grid.Row="3" Visibility="Collapsed"
+                                HorizontalAlignment="Stretch" Margin="16,8,16,0" Padding="10,6"
+                                CornerRadius="8" Background="{DynamicResource ElevatedSurfaceBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource loc.how-scheduling-step1}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.how-scheduling-step2}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.how-scheduling-step3}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button x:Name="ScheduleHintDismissButton" Grid.Column="1"
+                                        Content="×"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="24" Height="24" Padding="0" Margin="8,0,0,0"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        Click="OnDismissScheduleHint"
+                                        ToolTip="{DynamicResource loc.dismiss}"
+                                        AutomationProperties.Name="Dismiss hint" />
+                            </Grid>
+                        </Border>
+
                         <!-- 24-hour canvas; the control paints grid + blocks -->
-                        <Grid Grid.Row="3">
+                        <Grid Grid.Row="4">
                             <ScrollViewer x:Name="ScheduleScroll"
                                           VerticalScrollBarVisibility="Auto"
                                           HorizontalScrollBarVisibility="Disabled"

@@ -1762,5 +1762,6 @@
   "delete-schedule": "Zeitplan löschen",
   "delete-schedule-confirm-format": "Zeitplan für {0} löschen? Die Warteschlange wird manuell.",
   "overlaps-block-format": "Überschneidet sich mit {0}",
-  "drag-create-no-queue": "Wählen Sie eine Warteschlange."
+  "drag-create-no-queue": "Wählen Sie eine Warteschlange.",
+  "sidebar-next-format": "{0} ({1})"
 }

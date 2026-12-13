@@ -26,6 +26,7 @@ public sealed class ScheduleBlock
     public double MinHeight { get; init; } = 28;
     public bool ContinuesFromPreviousDay { get; init; }
     public bool ContinuesToNextDay { get; init; }
+    public bool IsHighlighted { get; init; }
 }
 
 public sealed class ScheduleBlockClickedEventArgs : EventArgs
@@ -129,6 +130,7 @@ public sealed class ScheduleGrid : Canvas
     private DateTime _dragOrigEnd;
     private DateTime _dragNewStart;
     private DateTime _dragNewEnd;
+    private readonly Dictionary<ScheduleBlock, Rect> _blockRects = new();
 
     public event EventHandler? PaintedSlotsChanged;
 
@@ -138,6 +140,7 @@ public sealed class ScheduleGrid : Canvas
         Background = Brushes.Transparent;
         ClipToBounds = true;
         SnapsToDevicePixels = true;
+        Focusable = true;
         SizeChanged += (_, _) => RebuildBlocks();
     }
 
@@ -145,6 +148,7 @@ public sealed class ScheduleGrid : Canvas
     public event EventHandler<ScheduleCreateRequestedEventArgs>? CreateRequested;
     public event EventHandler<ScheduleBlockMovedEventArgs>? BlockMoved;
     public event EventHandler<ScheduleBlockMenuActionEventArgs>? BlockMenuAction;
+    public event EventHandler<ScheduleBlockClickedEventArgs>? BlockDeleteRequested;
 
     public Brush GridLineBrush
     {
@@ -348,6 +352,59 @@ public sealed class ScheduleGrid : Canvas
         var minutes = Math.Clamp(y / HourHeight * 60d, 0, 1439.999);
         var quarterInDay = (int)Math.Floor(minutes / 15d);
         return Math.Clamp(day * 96 + quarterInDay, 0, 7 * 96 - 1);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Right:
+            case Key.Down:
+            case Key.Left:
+            case Key.Up:
+            {
+                var borders = Children.OfType<Border>()
+                    .Where(b => b.Tag is ScheduleBlock)
+                    .OrderBy(GetTop)
+                    .ThenBy(GetLeft)
+                    .ThenBy(b => ((ScheduleBlock)b.Tag).Start)
+                    .ToList();
+                if (borders.Count == 0) break;
+
+                var delta = (e.Key == Key.Right || e.Key == Key.Down) ? 1 : -1;
+                var current = Keyboard.FocusedElement as Border;
+                var idx = current is not null ? borders.IndexOf(current) : -1;
+                var nextIdx = idx < 0 ? 0 : Math.Clamp(idx + delta, 0, borders.Count - 1);
+                var target = borders[nextIdx];
+                Keyboard.Focus(target);
+                target.BringIntoView();
+                e.Handled = true;
+                return;
+            }
+            case Key.Enter:
+            {
+                if (Keyboard.FocusedElement is Border { Tag: ScheduleBlock block } focused
+                    && Children.Contains(focused))
+                {
+                    BlockClicked?.Invoke(this, new ScheduleBlockClickedEventArgs(block));
+                    e.Handled = true;
+                    return;
+                }
+                break;
+            }
+            case Key.Delete:
+            {
+                if (Keyboard.FocusedElement is Border { Tag: ScheduleBlock block } focused
+                    && Children.Contains(focused))
+                {
+                    BlockDeleteRequested?.Invoke(this, new ScheduleBlockClickedEventArgs(block));
+                    e.Handled = true;
+                    return;
+                }
+                break;
+            }
+        }
+        base.OnKeyDown(e);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -713,6 +770,17 @@ public sealed class ScheduleGrid : Canvas
             var labelY = y >= 14 ? y - 14 : y + 3;
             dc.DrawText(nowLabel, new Point(labelX, labelY));
         }
+
+        // Keyboard focus ring around the focused schedule block.
+        if (Keyboard.FocusedElement is Border { Tag: ScheduleBlock focusedBlock } focusedBorder
+            && Children.Contains(focusedBorder)
+            && _blockRects.TryGetValue(focusedBlock, out var focusedRect))
+        {
+            var focusBrush = ThemeManager.GetBrush("AccentBrush");
+            var focusPen = new Pen(focusBrush, 2);
+            focusPen.Freeze();
+            dc.DrawRoundedRectangle(null, focusPen, Rect.Inflate(focusedRect, 2, 2), 6, 6);
+        }
     }
 
     private sealed record BlockPlacement(
@@ -730,6 +798,7 @@ public sealed class ScheduleGrid : Canvas
         _dragBlockData = null;
         _draggingMoved = false;
         _resizeMode = false;
+        _blockRects.Clear();
         Children.Clear();
         var width = ActualWidth;
         if (width <= GutterWidth + 1) return;
@@ -831,6 +900,7 @@ public sealed class ScheduleGrid : Canvas
             }
         }
 
+        var anyHighlighted = _blocks.Any(b => b.IsHighlighted);
         foreach (var p in placements)
         {
             var block = p.Block;
@@ -944,6 +1014,7 @@ public sealed class ScheduleGrid : Canvas
                     StrokeThickness = 1.5,
                     StrokeDashArray = new DoubleCollection { 4, 2 },
                     Fill = Brushes.Transparent,
+                    Opacity = anyHighlighted && !block.IsHighlighted ? 0.45 : 1.0,
                     IsHitTestVisible = false,
                     Margin = new Thickness(0)
                 };
@@ -961,16 +1032,24 @@ public sealed class ScheduleGrid : Canvas
                 Child = panel,
                 ClipToBounds = true,
                 Cursor = Cursors.Hand,
+                Focusable = true,
+                Tag = block,
+                Opacity = anyHighlighted && !block.IsHighlighted ? 0.45 : 1.0,
                 ToolTip = string.Join("\n", tooltipLines),
                 ContextMenu = BuildBlockContextMenu(block)
             };
             ToolTipService.SetShowDuration(border, 30000);
+            var startLabel = block.Start.ToString("dddd HH:mm", CultureInfo.CurrentCulture);
+            var endLabel = block.End.ToString("dddd HH:mm", CultureInfo.CurrentCulture);
             AutomationProperties.SetName(border, overlapText is null
-                ? $"{block.Title} {timeRange}"
-                : $"{block.Title} {timeRange}, {overlapText}");
+                ? $"{block.Title}, {startLabel} to {endLabel}"
+                : $"{block.Title}, {startLabel} to {endLabel}, {overlapText}");
+            border.GotFocus += (_, _) => InvalidateVisual();
+            border.LostFocus += (_, _) => InvalidateVisual();
 
             border.MouseLeftButtonDown += (_, e) =>
             {
+                Keyboard.Focus(border);
                 _dragBlock = border;
                 _dragBlockData = block;
                 _dragOrigStart = block.Start;
@@ -1021,6 +1100,7 @@ public sealed class ScheduleGrid : Canvas
             SetTop(border, top);
             border.Width = blockWidth;
             border.Height = height;
+            _blockRects[block] = new Rect(left, top, blockWidth, height);
             Children.Add(border);
         }
     }

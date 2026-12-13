@@ -134,4 +134,30 @@ public sealed class SchedulePageRedesignTests
         var mainXaml = ReadShellFile("MainWindow.xaml");
         Assert.DoesNotContain("ScheduleBandwidthText", mainXaml, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ScheduleHintDismissed_DefaultFalse()
+    {
+        Assert.False(new AppSettings().ScheduleHintDismissed);
+    }
+
+    [Fact]
+    public void Source_P2SidebarHintKeyboardWiring()
+    {
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+
+        Assert.Contains("ScheduleQueueList", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("ScheduleHintBar", mainXaml, StringComparison.Ordinal);
+
+        Assert.Contains("BlockDeleteRequested", gridCs, StringComparison.Ordinal);
+        Assert.Contains("Key.Delete", gridCs, StringComparison.Ordinal);
+        Assert.Contains("dddd", gridCs, StringComparison.Ordinal);
+
+        Assert.Contains("ScheduleHintDismissed", mainCs, StringComparison.Ordinal);
+        Assert.Contains("ScheduleGrid.BlockDeleteRequested +=", mainCs, StringComparison.Ordinal);
+        Assert.Contains("OnScheduleBlockDeleteRequested", mainCs, StringComparison.Ordinal);
+        Assert.Contains("DeleteScheduleBlock", mainCs, StringComparison.Ordinal);
+    }
 }
