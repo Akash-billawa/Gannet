@@ -1886,5 +1886,9 @@
   "copy-item-id": "Копировать ID элемента",
   "file-not-found-short": "Файл не найден",
   "every-hour-disabled-tooltip": "Повтор каждый час доступен только для очереди синхронизации.",
-  "dont-save": "Не сохранять"
+  "dont-save": "Не сохранять",
+  "painted-slot-title": "Нарисованный интервал",
+  "painted-slot-inactive-status": "Неактивно",
+  "painted-slot-inactive-reason": "Нарисованные интервалы ничего не запускают. Преобразуйте его в расписание для автоматического запуска.",
+  "painted-slot-every-week": "Каждую неделю"
 }

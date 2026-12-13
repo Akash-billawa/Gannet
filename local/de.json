@@ -1886,5 +1886,9 @@
   "copy-item-id": "Element-ID kopieren",
   "file-not-found-short": "Datei nicht gefunden",
   "every-hour-disabled-tooltip": "Die stündliche Wiederholung ist nur für die Synchronisationswarteschlange verfügbar.",
-  "dont-save": "Nicht speichern"
+  "dont-save": "Nicht speichern",
+  "painted-slot-title": "Gezeichnetes Zeitfenster",
+  "painted-slot-inactive-status": "Inaktiv",
+  "painted-slot-inactive-reason": "Gezeichnete Zeitfenster führen nichts aus. Wandeln Sie dieses in einen Zeitplan um, um es automatisch auszuführen.",
+  "painted-slot-every-week": "Jede Woche"
 }

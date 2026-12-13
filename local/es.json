@@ -1886,5 +1886,9 @@
   "copy-item-id": "Copiar ID del elemento",
   "file-not-found-short": "Archivo no encontrado",
   "every-hour-disabled-tooltip": "La repetición cada hora solo está disponible para la cola de sincronización.",
-  "dont-save": "No guardar"
+  "dont-save": "No guardar",
+  "painted-slot-title": "Franja dibujada",
+  "painted-slot-inactive-status": "Inactivo",
+  "painted-slot-inactive-reason": "Las franjas dibujadas no ejecutan nada. Conviértela en una programación para ejecutarla automáticamente.",
+  "painted-slot-every-week": "Cada semana"
 }

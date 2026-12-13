@@ -73,6 +73,20 @@ public sealed class ScheduleBlockMenuActionEventArgs : EventArgs
     public string Action { get; }
 }
 
+public sealed class SchedulePaintedSlotClickedEventArgs : EventArgs
+{
+    public SchedulePaintedSlotClickedEventArgs(int dayIndex, DateTime start, DateTime end)
+    {
+        DayIndex = dayIndex;
+        Start = start;
+        End = end;
+    }
+
+    public int DayIndex { get; }
+    public DateTime Start { get; }
+    public DateTime End { get; }
+}
+
 public sealed class ScheduleDayHeader
 {
     public string DayLabel { get; init; } = "";
@@ -119,6 +133,9 @@ public sealed class ScheduleGrid : Canvas
     private int _draftAnchorAbsQ;
     private int _draftStartAbsQ;
     private int _draftEndAbsQ;
+    private bool _pendingWasPainted;
+    private int _pendingDay;
+    private int _pendingSlot;
 
     // Block drag-move / bottom-edge resize state.
     private Border? _dragBlock;
@@ -149,6 +166,7 @@ public sealed class ScheduleGrid : Canvas
     public event EventHandler<ScheduleBlockMovedEventArgs>? BlockMoved;
     public event EventHandler<ScheduleBlockMenuActionEventArgs>? BlockMenuAction;
     public event EventHandler<ScheduleBlockClickedEventArgs>? BlockDeleteRequested;
+    public event EventHandler<SchedulePaintedSlotClickedEventArgs>? PaintedSlotClicked;
 
     public Brush GridLineBrush
     {
@@ -298,6 +316,39 @@ public sealed class ScheduleGrid : Canvas
         PaintedSlotsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public void RemovePaintedRange(DateTime start, DateTime end)
+    {
+        if (end <= start || _paintedSlots.Count == 0) return;
+
+        var removed = false;
+        foreach (var dayIndex in _paintedSlots.Keys.ToList())
+        {
+            var slots = _paintedSlots[dayIndex];
+            if (slots.Count == 0) continue;
+
+            var dayDate = _weekStart.AddDays(dayIndex);
+            if (dayDate.AddDays(1) <= start || dayDate >= end) continue;
+
+            var countRemoved = slots.RemoveWhere(slot =>
+            {
+                var slotStart = dayDate + TimeSpan.FromMinutes(slot * 30);
+                var slotEnd = slotStart.AddMinutes(30);
+                return slotStart < end && start < slotEnd;
+            });
+            if (countRemoved > 0)
+            {
+                removed = true;
+                if (slots.Count == 0) _paintedSlots.Remove(dayIndex);
+            }
+        }
+
+        if (removed)
+        {
+            InvalidateVisual();
+            PaintedSlotsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     private bool IsPainted(int day, int slot) =>
         _paintedSlots.TryGetValue(day, out var slots) && slots.Contains(slot);
 
@@ -360,6 +411,7 @@ public sealed class ScheduleGrid : Canvas
         {
             _draftPending = false;
             _draftActive = false;
+            _pendingWasPainted = false;
             Cursor = null;
             ToolTipService.SetToolTip(this, null);
             if (IsMouseCaptured) ReleaseMouseCapture();
@@ -423,6 +475,10 @@ public sealed class ScheduleGrid : Canvas
         var position = e.GetPosition(this);
         if (position.X > GutterWidth && !HitTestBlock(e.OriginalSource as DependencyObject))
         {
+            var (pendingDay, pendingSlot) = HitSlot(position.X, position.Y);
+            _pendingDay = pendingDay;
+            _pendingSlot = pendingSlot;
+            _pendingWasPainted = IsPainted(pendingDay, pendingSlot);
             _draftAnchorAbsQ = SnapPointToQuarterAbs(position.X, position.Y);
             _draftStartAbsQ = _draftAnchorAbsQ;
             _draftEndAbsQ = _draftAnchorAbsQ + 1;
@@ -506,8 +562,12 @@ public sealed class ScheduleGrid : Canvas
             var wasDraft = _draftActive;
             var startQ = _draftStartAbsQ;
             var endQ = _draftEndAbsQ;
+            var wasPainted = _pendingWasPainted;
+            var pendingDay = _pendingDay;
+            var pendingSlot = _pendingSlot;
             _draftPending = false;
             _draftActive = false;
+            _pendingWasPainted = false;
             Cursor = null;
             ToolTipService.SetToolTip(this, null);
             if (IsMouseCaptured) ReleaseMouseCapture();
@@ -524,10 +584,27 @@ public sealed class ScheduleGrid : Canvas
 
             if (position.X > GutterWidth)
             {
-                var (day, slot) = HitSlot(position.X, position.Y);
-                SetPainted(day, slot, !IsPainted(day, slot));
-                PaintedSlotsChanged?.Invoke(this, EventArgs.Empty);
-                e.Handled = true;
+                if (wasPainted && _paintedSlots.TryGetValue(pendingDay, out var slots) && slots.Contains(pendingSlot))
+                {
+                    var runStart = pendingSlot;
+                    while (slots.Contains(runStart - 1)) runStart--;
+                    var runEnd = pendingSlot;
+                    while (slots.Contains(runEnd + 1)) runEnd++;
+
+                    var dayDate = _weekStart.AddDays(pendingDay);
+                    var runStartTime = dayDate + TimeSpan.FromMinutes(runStart * 30);
+                    var runEndTime = dayDate + TimeSpan.FromMinutes((runEnd + 1) * 30);
+                    PaintedSlotClicked?.Invoke(this, new SchedulePaintedSlotClickedEventArgs(
+                        pendingDay, runStartTime, runEndTime));
+                    e.Handled = true;
+                }
+                else if (!wasPainted)
+                {
+                    var (day, slot) = HitSlot(position.X, position.Y);
+                    SetPainted(day, slot, !IsPainted(day, slot));
+                    PaintedSlotsChanged?.Invoke(this, EventArgs.Empty);
+                    e.Handled = true;
+                }
             }
         }
         base.OnMouseLeftButtonUp(e);
@@ -539,6 +616,7 @@ public sealed class ScheduleGrid : Canvas
         {
             _draftPending = false;
             _draftActive = false;
+            _pendingWasPainted = false;
             Cursor = null;
             ToolTipService.SetToolTip(this, null);
             InvalidateVisual();
@@ -704,10 +782,16 @@ public sealed class ScheduleGrid : Canvas
             var slotStroke = new SolidColorBrush(Color.FromArgb(0xCC, accentColor.R, accentColor.G, accentColor.B));
             slotFill.Freeze();
             slotStroke.Freeze();
-            var slotPen = new Pen(slotStroke, 1);
+            var slotPen = new Pen(slotStroke, 1)
+            {
+                DashStyle = new DashStyle(new double[] { 4, 2 }, 0)
+            };
             slotPen.Freeze();
             var primaryBrush = ThemeManager.GetBrush("TextPrimaryBrush");
             var slotTextBrush = primaryBrush is SolidColorBrush textSolid ? textSolid : Brushes.White;
+            var inactiveShort = Strings.IsReady
+                ? Strings.GetOr("painted-slot-inactive-status", "Inactive")
+                : "Inactive";
             var slotHeight = HourHeight / 2d;
             foreach (var (dayIndex, slots) in _paintedSlots)
             {
@@ -727,15 +811,26 @@ public sealed class ScheduleGrid : Canvas
 
                     var runStartTime = _weekStart.AddDays(dayIndex).AddMinutes(runStart * 30);
                     var runEndTime = _weekStart.AddDays(dayIndex).AddMinutes((previous + 1) * 30);
-                    var runLabel = Gannet.Shell.ScheduleFormat.FormatTimeRange(runStartTime, runEndTime);
+                    var runRange = Gannet.Shell.ScheduleFormat.FormatTimeRange(runStartTime, runEndTime);
                     var formattedRunLabel = new FormattedText(
-                        runLabel,
+                        $"{runRange} \u00b7 {inactiveShort}",
                         CultureInfo.CurrentCulture,
                         FlowDirection.LeftToRight,
                         typeface,
                         10.5,
                         slotTextBrush,
                         dpi);
+                    if (formattedRunLabel.Width > blockWidth - 10)
+                    {
+                        formattedRunLabel = new FormattedText(
+                            runRange,
+                            CultureInfo.CurrentCulture,
+                            FlowDirection.LeftToRight,
+                            typeface,
+                            10.5,
+                            slotTextBrush,
+                            dpi);
+                    }
                     if (formattedRunLabel.Width <= blockWidth - 10)
                     {
                         var labelX = left + 6;

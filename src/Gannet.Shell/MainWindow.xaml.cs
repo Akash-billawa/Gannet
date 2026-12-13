@@ -124,6 +124,8 @@ public partial class MainWindow : Window
     private Visibility _queueViewWasVisible = Visibility.Visible;
     private DateTime _dragCreateStart;
     private DateTime _dragCreateEnd;
+    private DateTime _paintedSlotStart;
+    private DateTime _paintedSlotEnd;
     private bool _suppressSpeedEvent;
     // One modeless Grabber window per project, keyed by project id.
     private readonly Dictionary<string, GrabberDialog> _grabberWindows = new(StringComparer.OrdinalIgnoreCase);
@@ -256,6 +258,7 @@ public partial class MainWindow : Window
         ScheduleGrid.BlockMenuAction += OnScheduleBlockMenuAction;
         ScheduleGrid.BlockDeleteRequested += OnScheduleBlockDeleteRequested;
         ScheduleGrid.PaintedSlotsChanged += OnSchedulePaintedSlotsChanged;
+        ScheduleGrid.PaintedSlotClicked += OnPaintedSlotClicked;
         PreviewKeyDown += OnWindowKeyDown;
         SizeChanged += OnWindowSizeChanged;
         // TASK 0.95 (F17 / AD-95-01): the ONLY new adaptation trigger. The handler
@@ -14034,6 +14037,111 @@ public partial class MainWindow : Window
     private void OnDragCreateCancel(object sender, RoutedEventArgs e)
     {
         if (ScheduleCreatePopup is not null) ScheduleCreatePopup.IsOpen = false;
+    }
+
+    private void OnPaintedSlotClicked(object? sender, SchedulePaintedSlotClickedEventArgs e)
+    {
+        if (PaintedSlotPopup is null || PaintedSlotQueueBox is null
+            || PaintedSlotDaysText is null || PaintedSlotTimeText is null
+            || PaintedSlotStatusText is null || PaintedSlotReasonText is null) return;
+
+        _paintedSlotStart = e.Start;
+        _paintedSlotEnd = e.End;
+
+        EnsureQueueDefinitions();
+        PaintedSlotQueueBox.Items.Clear();
+        var mainIdx = -1;
+        var idx = 0;
+        foreach (var def in _settings.Queues)
+        {
+            if (string.IsNullOrWhiteSpace(def.Name)) continue;
+            var item = new ComboBoxItem
+            {
+                Content = QueueDisplayName(def.Name),
+                Tag = def.Name
+            };
+            PaintedSlotQueueBox.Items.Add(item);
+            if (mainIdx < 0 && QueueNames.IsMainQueue(def.Name)) mainIdx = idx;
+            idx++;
+        }
+
+        if (PaintedSlotQueueBox.Items.Count > 0)
+        {
+            PaintedSlotQueueBox.SelectedIndex = mainIdx >= 0 ? mainIdx : 0;
+        }
+
+        var recurring = ScheduledPainterMigration.HasRecurring(_settings.ScheduledPainters);
+        var everyWeekText = Strings.IsReady
+            ? Strings.GetOr("painted-slot-every-week", "Every week")
+            : "Every week";
+        var daysValue = recurring
+            ? $"{e.Start.ToString("dddd", CultureInfo.CurrentCulture)} \u00b7 {everyWeekText}"
+            : e.Start.ToString("dddd d MMM yyyy", CultureInfo.CurrentCulture);
+        var daysLabel = Strings.IsReady ? Strings.GetOr("days-label", "Days") : "Days";
+        var timeLabel = Strings.IsReady ? Strings.GetOr("start-time", "Start time") : "Start time";
+        var statusValue = Strings.IsReady
+            ? Strings.GetOr("painted-slot-inactive-status", "Inactive")
+            : "Inactive";
+        var reasonValue = Strings.IsReady
+            ? Strings.GetOr("painted-slot-inactive-reason",
+                "Painted slots don't run anything. Turn this into a schedule to run it automatically.")
+            : "Painted slots don't run anything. Turn this into a schedule to run it automatically.";
+
+        PaintedSlotDaysText.Text = $"{daysLabel}: {daysValue}";
+        PaintedSlotTimeText.Text = $"{timeLabel}: {ScheduleFormat.FormatTimeRange(e.Start, e.End)}";
+        PaintedSlotStatusText.Text = statusValue;
+        PaintedSlotReasonText.Text = reasonValue;
+        PaintedSlotPopup.IsOpen = true;
+    }
+
+    private void OnPaintedSlotDelete(object sender, RoutedEventArgs e)
+    {
+        ScheduleGrid?.RemovePaintedRange(_paintedSlotStart, _paintedSlotEnd);
+        if (PaintedSlotPopup is not null) PaintedSlotPopup.IsOpen = false;
+    }
+
+    private void OnPaintedSlotClose(object sender, RoutedEventArgs e)
+    {
+        if (PaintedSlotPopup is not null) PaintedSlotPopup.IsOpen = false;
+    }
+
+    private void OnPaintedSlotEdit(object sender, RoutedEventArgs e)
+    {
+        var key = (PaintedSlotQueueBox?.SelectedItem as ComboBoxItem)?.Tag as string;
+        var def = string.IsNullOrWhiteSpace(key) ? null : FindQueueDefinition(key);
+        if (def is null) return;
+
+        var startText = _paintedSlotStart.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var stopText = _paintedSlotEnd.ToString("HH:mm", CultureInfo.InvariantCulture);
+        if (string.Equals(startText, stopText, StringComparison.Ordinal))
+        {
+            stopText = _paintedSlotEnd.AddMinutes(-15).ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
+
+        def.StartTime = startText;
+        def.StopTime = stopText;
+
+        var dayMask = (ScheduleDays)_paintedSlotStart.DayOfWeek.ToMask();
+        if (ScheduledPainterMigration.HasRecurring(_settings.ScheduledPainters))
+        {
+            def.Days = def.Days == 0 ? (int)dayMask : (int)(((ScheduleDays)def.Days) | dayMask);
+            def.OneTimeDate = "";
+        }
+        else
+        {
+            def.Days = (int)dayMask;
+            def.OneTimeDate = _paintedSlotStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        def.SchedulePaused = false;
+        def.LastStartDay = "";
+        def.IsPeriodic = false;
+
+        _settings.Save();
+        ScheduleNextWake();
+        ScheduleGrid?.RemovePaintedRange(_paintedSlotStart, _paintedSlotEnd);
+        if (PaintedSlotPopup is not null) PaintedSlotPopup.IsOpen = false;
+        RefreshScheduleView();
     }
 
     private void OnScheduleBlockMoved(object? sender, ScheduleBlockMovedEventArgs e)
