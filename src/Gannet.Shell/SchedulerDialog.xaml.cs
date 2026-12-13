@@ -911,17 +911,12 @@ public partial class SchedulerDialog : Window
 
     private void UpdateRepeatVisibility()
     {
+        // Periodic repeats are engine-supported for every queue: EvaluateQueue's IsPeriodic branch has no queue restriction (repeats every PeriodMinutes while inside the window), so Repeat + Every hour are available on all scheduled queues, Main included.
         var scheduled = ScheduledModeRadio.IsChecked == true && Selected is not null;
-        var isMain = Selected is { } item && QueueNames.IsMainQueue(item.Def.Name);
-        var showRepeat = scheduled && !isMain;
+        var showRepeat = scheduled;
         RepeatRow.Visibility = showRepeat ? Visibility.Visible : Visibility.Collapsed;
         PresetEveryHourButton.IsEnabled = showRepeat;
-        EveryHourReasonText.Visibility = scheduled && isMain ? Visibility.Visible : Visibility.Collapsed;
-        PresetEveryHourButton.ToolTip = showRepeat
-            ? Strings.GetOr("every-hour-tooltip", "Repeat every 60 minutes")
-            : scheduled && isMain
-                ? Strings.GetOr("every-hour-main-unavailable", "Every hour repeat isn't available for Main Queue.")
-                : Strings.GetOr("every-hour-disabled-tooltip", "Every hour repeat is only available for the Synchronization queue.");
+        PresetEveryHourButton.ToolTip = showRepeat ? Strings.GetOr("every-hour-tooltip", "Repeat every 60 minutes") : null;
         PeriodBox.IsEnabled = showRepeat && RepeatBox.IsChecked == true;
     }
 

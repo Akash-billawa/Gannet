@@ -87,7 +87,6 @@ public sealed class SchedulerDialogRedesignTests
             "QueueTitleText",
             "QueueSummaryText",
             "StopOffText",
-            "EveryHourReasonText",
             "FooterUnsavedText",
             "QueueOverflowMenuButton",
             "StartStopButton",
@@ -460,5 +459,22 @@ public sealed class SchedulerDialogRedesignTests
         var xaml = ReadShellFile("Themes/Obsidian.xaml");
         Assert.Contains("PART_EditableTextBox", xaml, StringComparison.Ordinal);
         Assert.Contains("Property=\"IsEditable\"", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryHour_NotGatedByMainQueue()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        var start = source.IndexOf("private void UpdateRepeatVisibility()", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = source.IndexOf("private void UpdateRetryCountVisibility()", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        var region = source.Substring(start, end - start);
+
+        Assert.DoesNotContain("IsMainQueue", region, StringComparison.Ordinal);
+        Assert.DoesNotContain("every-hour-main-unavailable", source, StringComparison.Ordinal);
+
+        var mainWindow = ReadShellFile("MainWindow.xaml.cs");
+        Assert.DoesNotContain("def.IsPeriodic = def.IsPeriodic && QueueNames.IsSyncQueue", mainWindow, StringComparison.Ordinal);
     }
 }

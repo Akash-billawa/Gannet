@@ -14280,7 +14280,7 @@ public partial class MainWindow : Window
 
         def.SchedulePaused = false;
         def.LastStartDay = "";
-        def.IsPeriodic = def.IsPeriodic && QueueNames.IsSyncQueue(def.Name);
+        // Periodic repeats are supported for every queue (see QueueScheduler.EvaluateQueue); preserve the queue's existing setting.
 
         _settings.Save();
         ScheduleNextWake();
