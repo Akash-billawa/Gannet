@@ -620,4 +620,76 @@ public sealed class ProgressWindowRedesignTests
         var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
         Assert.Contains("GraphLineBrush", dialogCs, StringComparison.Ordinal);
     }
+
+    private static bool AllTokenOccurrencesInsideIfDebug(string source, string token)
+    {
+        var lines = source.Split('\n');
+        var stack = new Stack<string>();
+        var foundCount = 0;
+
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.StartsWith("#if ", StringComparison.Ordinal))
+            {
+                stack.Push(trimmed[4..].Trim());
+                continue;
+            }
+            if (trimmed.StartsWith("#endif", StringComparison.Ordinal))
+            {
+                if (stack.Count > 0) stack.Pop();
+                continue;
+            }
+            if (trimmed.Contains(token, StringComparison.Ordinal))
+            {
+                foundCount++;
+                if (!stack.Contains("DEBUG"))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return foundCount > 0;
+    }
+
+    [Fact]
+    public void DebugPreview_IsDebugOnly()
+    {
+        var previewCs = ReadShellFile("MainWindow.DebugPreview.cs");
+        var nonEmptyLines = previewCs
+            .Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+        Assert.Equal("#if DEBUG", nonEmptyLines[0]);
+        Assert.Equal("#endif", nonEmptyLines[^1]);
+        Assert.Contains("AutoSmokeStatePreview", previewCs, StringComparison.Ordinal);
+
+        var appCs = ReadShellFile("App.xaml.cs");
+        var ifDebugCount = Regex.Matches(appCs, @"^\s*#if\s+DEBUG\b", RegexOptions.Multiline).Count;
+        Assert.True(ifDebugCount >= 2, $"Expected >= 2 #if DEBUG blocks in App.xaml.cs, found {ifDebugCount}");
+        Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "smoke-state-preview"));
+        Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "AutoSmokeStatePreview"));
+    }
+
+    [Fact]
+    public void PowerLogger_IsDebugOnly()
+    {
+        var loggerCs = ReadShellFile(Path.Combine("Services", "TestPowerLogger.cs"));
+        var nonEmptyLines = loggerCs
+            .Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+        Assert.Equal("#if DEBUG", nonEmptyLines[0]);
+        Assert.Equal("#endif", nonEmptyLines[^1]);
+        Assert.Contains("TestPowerLoggerExecutor", loggerCs, StringComparison.Ordinal);
+        Assert.Contains("GANNET_TEST_POWER_LOG", loggerCs, StringComparison.Ordinal);
+
+        var appCs = ReadShellFile("App.xaml.cs");
+        Assert.Contains("#if DEBUG", appCs, StringComparison.Ordinal);
+        Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "GANNET_TEST_POWER_LOGGER"));
+        Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "TestPowerLoggerExecutor"));
+    }
 }
