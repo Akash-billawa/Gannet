@@ -34,7 +34,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Track" Property="Background"
-                                        Value="{DynamicResource GlassPrimaryBrush}" />
+                                        Value="{DynamicResource AccentBrush}" />
                                 <Setter TargetName="Track" Property="BorderBrush"
                                         Value="{DynamicResource GlassBorderBrush}" />
                                 <Setter TargetName="Thumb" Property="HorizontalAlignment"
@@ -111,6 +111,44 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="VerticalAlignment" Value="Top" />
             <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+
+        <!-- Underline tab style local to the progress drawer so Pause stays the sole primary CTA -->
+        <Style x:Key="ProgressTabRadioStyle" TargetType="{x:Type RadioButton}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RadioButton}">
+                        <Border x:Name="Bd" Background="Transparent"
+                                BorderBrush="Transparent" BorderThickness="0,0,0,2"
+                                Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GlassButtonHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
@@ -329,21 +367,23 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <RadioButton x:Name="DetailsTabRadio" GroupName="ProgressDetailsTabs"
-                                             Style="{StaticResource SegmentRadioStyle}"
+                                             Style="{StaticResource ProgressTabRadioStyle}"
                                              Content="{DynamicResource loc.details}" IsChecked="True"
                                              Checked="OnDetailsTabChecked" Margin="0,0,6,0" />
                                 <RadioButton x:Name="SpeedTabRadio" GroupName="ProgressDetailsTabs"
-                                             Style="{StaticResource SegmentRadioStyle}"
+                                             Style="{StaticResource ProgressTabRadioStyle}"
                                              Content="{DynamicResource loc.speed}"
                                              Checked="OnDetailsTabChecked" Margin="0,0,6,0" />
                                 <RadioButton x:Name="AfterTabRadio" GroupName="ProgressDetailsTabs"
-                                             Style="{StaticResource SegmentRadioStyle}"
+                                             Style="{StaticResource ProgressTabRadioStyle}"
                                              Content="{DynamicResource loc.after-download-label}"
                                              Checked="OnDetailsTabChecked" />
                             </StackPanel>
 
-                            <!-- Details Pane -->
-                            <StackPanel x:Name="DetailsPane">
+                            <Grid>
+                                <!-- Details Pane -->
+                                <StackPanel x:Name="DetailsPane" Grid.Row="0" Grid.Column="0"
+                                            VerticalAlignment="Top" MinHeight="172">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" MinWidth="104" />
@@ -483,12 +523,26 @@
                             </StackPanel>
 
                             <!-- Speed Pane -->
-                            <StackPanel x:Name="SpeedPane" Visibility="Collapsed">
+                            <StackPanel x:Name="SpeedPane" Grid.Row="0" Grid.Column="0"
+                                        VerticalAlignment="Top" MinHeight="172" Visibility="Collapsed">
                                 <Border Background="{DynamicResource Surface2Brush}"
                                         BorderBrush="{DynamicResource HairlineBrush}"
                                         BorderThickness="1" CornerRadius="8" Padding="6"
                                         ClipToBounds="True">
-                                    <Canvas x:Name="SpeedGraphCanvas" Height="64" ClipToBounds="True" />
+                                    <Grid Height="64">
+                                        <Canvas x:Name="SpeedGraphCanvas" Height="64" ClipToBounds="True" />
+                                        <TextBlock x:Name="SpeedGraphMaxText"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                   Margin="0,1,2,0" FontSize="10"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   IsHitTestVisible="False" />
+                                        <TextBlock Text="60 s"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                   Margin="0,0,2,2" FontSize="10"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   IsHitTestVisible="False" />
+                                    </Grid>
                                 </Border>
                                 <TextBlock x:Name="SpeedStatsText"
                                            Margin="0,6,0,12" FontSize="11.5"
@@ -511,12 +565,12 @@
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                         <ToggleButton x:Name="SpeedLimitSwitch"
                                                       Style="{StaticResource SwitchStyle}"
-                                                      AutomationProperties.Name="Unlimited speed"
+                                                      AutomationProperties.Name="Speed limit"
                                                       Checked="OnSpeedLimitChanged"
                                                       Unchecked="OnSpeedLimitChanged" />
                                         <TextBox x:Name="SpeedLimitBox" Width="90" Margin="10,0,0,0"
                                                  Style="{StaticResource DialogTextBoxStyle}"
-                                                 AutomationProperties.Name="Speed limit in kilobytes per second"
+                                                 AutomationProperties.Name="Speed limit value"
                                                  LostFocus="OnSpeedLimitBoxLostFocus"
                                                  KeyDown="OnSpeedLimitBoxKeyDown" />
                                         <TextBlock Text="{DynamicResource loc.kb-s}"
@@ -527,13 +581,14 @@
                             </StackPanel>
 
                             <!-- After Download Pane -->
-                            <StackPanel x:Name="AfterPane" Visibility="Collapsed">
+                            <StackPanel x:Name="AfterPane" Grid.Row="0" Grid.Column="0"
+                                        VerticalAlignment="Top" MinHeight="172" Visibility="Collapsed">
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="190" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.after-download-label}"
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.progress-when-this-download-finishes}"
                                                FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
                                                VerticalAlignment="Center" Margin="0,0,10,0" />
                                     <ComboBox x:Name="AfterDownloadBox" Grid.Column="1"
@@ -547,14 +602,20 @@
                                     </ComboBox>
                                 </Grid>
 
+                                <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,2,0,10" />
+
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="190" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.when-all-finish-label}"
-                                               FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
-                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock Text="{DynamicResource loc.when-all-finish-label}"
+                                                   FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{DynamicResource loc.progress-when-all-subtitle}"
+                                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
                                     <ComboBox x:Name="WhenAllFinishBox" Grid.Column="1"
                                               Style="{StaticResource DialogComboBoxStyle}"
                                               AutomationProperties.Name="When all downloads finish"
@@ -567,10 +628,13 @@
                                     </ComboBox>
                                 </Grid>
 
-                                <TextBlock Text="{DynamicResource loc.when-all-countdown-note}"
+                                <TextBlock x:Name="PowerWarningText"
+                                           Text="{DynamicResource loc.when-all-countdown-note}"
                                            FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
-                                           TextWrapping="Wrap" Margin="0,10,0,0" />
+                                           TextWrapping="Wrap" Margin="0,10,0,0"
+                                           Visibility="Collapsed" />
                             </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </Border>
                 </StackPanel>
