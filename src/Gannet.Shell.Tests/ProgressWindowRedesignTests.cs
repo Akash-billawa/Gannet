@@ -531,4 +531,93 @@ public sealed class ProgressWindowRedesignTests
                 $"Expected at least 2 references for {key}");
         }
     }
+
+    [Fact]
+    public void ClampPositionToArea_BottomEdge100Percent()
+    {
+        var clamped = DownloadProgressDialog.ClampPositionToArea(737, 900, 460, 411, new Rect(0, 0, 1920, 1080));
+        Assert.Equal(737, clamped.Left);
+        Assert.Equal(669, clamped.Top);
+    }
+
+    [Fact]
+    public void ClampPositionToArea_BottomRightEdge150Dip()
+    {
+        var area = new Rect(0, 0, 1280, 720);
+        var bottomEdge = DownloadProgressDialog.ClampPositionToArea(730, 449, 460, 411, area);
+        Assert.Equal(730, bottomEdge.Left);
+        Assert.Equal(309, bottomEdge.Top);
+
+        var bottomRight = DownloadProgressDialog.ClampPositionToArea(1000, 600, 460, 411, area);
+        Assert.Equal(820, bottomRight.Left);
+        Assert.Equal(309, bottomRight.Top);
+    }
+
+    [Fact]
+    public void ClampPositionToArea_WindowLargerThanAreaCenters()
+    {
+        var clamped = DownloadProgressDialog.ClampPositionToArea(100, 100, 900, 700, new Rect(0, 0, 800, 600));
+        Assert.Equal(-50, clamped.Left);
+        Assert.Equal(-50, clamped.Top);
+    }
+
+    [Fact]
+    public void PlacementClamp_WiredOnExpandTabAndDpi()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("DpiChanged", dialogCs, StringComparison.Ordinal);
+        var clampCount = Regex.Matches(dialogCs, Regex.Escape("ClampToVisibleWorkArea(this)")).Count;
+        Assert.True(clampCount >= 3, $"Expected >= 3 ClampToVisibleWorkArea(this) calls, found {clampCount}");
+    }
+
+    [Fact]
+    public void GraphLineBrush_ContrastAtLeast3To1BothThemes()
+    {
+        var themeCs = ReadShellFile("ThemeManager.cs");
+        static (string Dark, string Light) ParseEntry(string src, string key)
+        {
+            var match = Regex.Match(
+                src,
+                $@"\[""{Regex.Escape(key)}""\]\s*=\s*\(\s*""(#[0-9A-Fa-f]{{6,8}})""\s*,\s*""(#[0-9A-Fa-f]{{6,8}})""\s*\)");
+            Assert.True(match.Success, $"Missing Palette entry for {key}");
+            return (match.Groups[1].Value, match.Groups[2].Value);
+        }
+
+        static double RelativeLuminance(string hex)
+        {
+            var rgb = hex.Length == 9 ? hex[3..] : hex[1..];
+            static double Linear(byte channel)
+            {
+                var srgb = channel / 255.0;
+                return srgb <= 0.03928 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
+            }
+            var r = Convert.ToByte(rgb[0..2], 16);
+            var g = Convert.ToByte(rgb[2..4], 16);
+            var b = Convert.ToByte(rgb[4..6], 16);
+            return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
+        }
+
+        static double ContrastRatio(string fgHex, string bgHex)
+        {
+            var l1 = RelativeLuminance(fgHex);
+            var l2 = RelativeLuminance(bgHex);
+            return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+        }
+
+        var graphLine = ParseEntry(themeCs, "GraphLineBrush");
+        var surface2 = ParseEntry(themeCs, "Surface2Brush");
+
+        var darkRatio = ContrastRatio(graphLine.Dark, surface2.Dark);
+        var lightRatio = ContrastRatio(graphLine.Light, surface2.Light);
+
+        Assert.True(darkRatio >= 3.0, $"Dark contrast {darkRatio:F2} < 3.0");
+        Assert.True(lightRatio >= 3.0, $"Light contrast {lightRatio:F2} < 3.0");
+    }
+
+    [Fact]
+    public void GraphUsesGraphLineBrush()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("GraphLineBrush", dialogCs, StringComparison.Ordinal);
+    }
 }

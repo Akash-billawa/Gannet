@@ -75,6 +75,7 @@
     <SolidColorBrush x:Key="PressedBrush" Color="#24FFFFFF" />
     <SolidColorBrush x:Key="RowActionMutedBrush" Color="#FF828B98" />
     <SolidColorBrush x:Key="AccentBrush" Color="#FFF2F4F7" />
+    <SolidColorBrush x:Key="GraphLineBrush" Color="#FFF2F4F7" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#FFB9BFC8" />
     <SolidColorBrush x:Key="AccentButtonBrush" Color="#FF5A6068" />

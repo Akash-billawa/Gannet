@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
@@ -131,6 +132,16 @@ public partial class DownloadProgressDialog : Window
             ApplyInitialPlacement(onLoaded: true);
             Refresh();
             _timer.Start();
+        };
+        DpiChanged += (_, _) =>
+        {
+            try
+            {
+                if (!IsLoaded) return;
+                if (new WindowInteropHelper(this).Handle == IntPtr.Zero) return;
+                ClampToVisibleWorkArea(this);
+            }
+            catch { }
         };
         Closed += (_, _) =>
         {
@@ -400,20 +411,35 @@ public partial class DownloadProgressDialog : Window
         {
             Left += _cascadeIndex * 16;
             Top += _cascadeIndex * 16;
-            ClampToVisibleWorkArea(this);
         }
+        ClampToVisibleWorkArea(this);
     }
 
     private static void ClampToVisibleWorkArea(Window window)
     {
-        var virtualArea = new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
-        var area = virtualArea.Width > 0 && virtualArea.Height > 0
-            ? virtualArea
-            : SystemParameters.WorkArea;
+        Rect area = Rect.Empty;
+        try
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle != IntPtr.Zero)
+            {
+                area = WindowWorkArea.WorkAreaDips(handle);
+            }
+        }
+        catch { }
+
+        if (area.IsEmpty || area.Width <= 0 || area.Height <= 0)
+        {
+            var virtualArea = new Rect(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            area = virtualArea.Width > 0 && virtualArea.Height > 0
+                ? virtualArea
+                : SystemParameters.WorkArea;
+        }
+
         var w = double.IsNaN(window.Width) || window.Width <= 0 ? window.ActualWidth : window.Width;
         var h = double.IsNaN(window.Height) || window.Height <= 0 ? window.ActualHeight : window.Height;
         if (w <= 0) w = 460;
@@ -814,11 +840,13 @@ public partial class DownloadProgressDialog : Window
             graphPoints.Add(new Point(x, y));
         }
 
-        var accent = (TryFindResource("AccentBrush") as Brush) ?? FallbackAccentBrush;
+        var graphLine = (TryFindResource("GraphLineBrush") as Brush)
+            ?? (TryFindResource("AccentBrush") as Brush)
+            ?? FallbackAccentBrush;
         Brush areaFill;
-        if (accent is SolidColorBrush solidAccent)
+        if (graphLine is SolidColorBrush solidLine)
         {
-            var c = solidAccent.Color;
+            var c = solidLine.Color;
             areaFill = FrozenBrush(Color.FromArgb(38, c.R, c.G, c.B));
         }
         else
@@ -844,7 +872,7 @@ public partial class DownloadProgressDialog : Window
         SpeedGraphCanvas.Children.Add(new Polyline
         {
             Points = graphPoints,
-            Stroke = accent,
+            Stroke = graphLine,
             StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round
         });
@@ -919,6 +947,16 @@ public partial class DownloadProgressDialog : Window
             Title = $"{StateTitleText(state)} · {_row.FileNameText}";
             RestartButton.Focus();
         }
+
+        try
+        {
+            if (IsLoaded)
+            {
+                UpdateLayout();
+                ClampToVisibleWorkArea(this);
+            }
+        }
+        catch { }
     }
 
     private void CancelDetailsHeightAnimation()
@@ -955,6 +993,11 @@ public partial class DownloadProgressDialog : Window
             {
                 CancelDetailsHeightAnimation();
                 DetailsDrawer.Visibility = Visibility.Visible;
+                if (IsLoaded)
+                {
+                    UpdateLayout();
+                    ClampToVisibleWorkArea(this);
+                }
                 return;
             }
 
@@ -963,6 +1006,11 @@ public partial class DownloadProgressDialog : Window
             DetailsDrawer.UpdateLayout();
             var targetHeight = DetailsDrawer.ActualHeight;
             if (targetHeight <= 0) return;
+
+            if (IsLoaded)
+            {
+                ClampToVisibleWorkArea(this);
+            }
 
             DetailsDrawer.Height = 0;
             var anim = new DoubleAnimation(0, targetHeight, new Duration(duration))
@@ -984,6 +1032,11 @@ public partial class DownloadProgressDialog : Window
         {
             CancelDetailsHeightAnimation();
             DetailsDrawer.Visibility = Visibility.Collapsed;
+            if (IsLoaded)
+            {
+                UpdateLayout();
+                ClampToVisibleWorkArea(this);
+            }
             return;
         }
 
@@ -1000,6 +1053,11 @@ public partial class DownloadProgressDialog : Window
             if (!ReferenceEquals(_detailsHeightAnimation, collapseAnim)) return;
             DetailsDrawer.Visibility = Visibility.Collapsed;
             CancelDetailsHeightAnimation();
+            if (IsLoaded)
+            {
+                UpdateLayout();
+                ClampToVisibleWorkArea(this);
+            }
         };
         DetailsDrawer.BeginAnimation(HeightProperty, collapseAnim);
     }
@@ -1022,7 +1080,12 @@ public partial class DownloadProgressDialog : Window
         DetailsPane.Visibility = DetailsTabRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         SpeedPane.Visibility = SpeedTabRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         AfterPane.Visibility = AfterTabRadio.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        if (IsLoaded) Refresh();
+        if (IsLoaded)
+        {
+            Refresh();
+            UpdateLayout();
+            ClampToVisibleWorkArea(this);
+        }
     }
 
     private void OnOpenFolderDetail(object sender, RoutedEventArgs e) => _openFolder?.Invoke(_row);
