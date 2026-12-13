@@ -19,14 +19,45 @@ public sealed partial class PowerActionCountdownWindow : Window
 
     public void Begin(PostQueueActionKind action, int remainingSeconds)
     {
-        var verb = action switch
+        var (titleKey, fallbackTitle, verbKey, fallbackVerb) = action switch
         {
-            PostQueueActionKind.ShutdownSystem => "Shutting down",
-            PostQueueActionKind.SleepSystem => "Putting the PC to sleep",
-            PostQueueActionKind.HibernateSystem => "Hibernating",
-            _ => "Closing Gannet"
+            PostQueueActionKind.ShutdownSystem => (
+                "power-countdown-title-shutdown",
+                "Gannet will shut down your computer",
+                "power-countdown-verb-shutdown",
+                "Shutting down"),
+            PostQueueActionKind.SleepSystem => (
+                "power-countdown-title-sleep",
+                "Gannet will put your computer to sleep",
+                "power-countdown-verb-sleep",
+                "Going to sleep"),
+            PostQueueActionKind.HibernateSystem => (
+                "power-countdown-title-hibernate",
+                "Gannet will hibernate your computer",
+                "power-countdown-verb-hibernate",
+                "Hibernating"),
+            _ => ("gannet", "Gannet", string.Empty, "Closing Gannet")
         };
-        ActionText.Text = $"{verb} in {Math.Max(0, remainingSeconds)} seconds…";
+
+        var title = Strings.GetOr(titleKey, fallbackTitle);
+        CaptionText.Text = title;
+        Title = title;
+
+        var reason = _guard.ActiveReason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+        {
+            reason = Strings.GetOr("power-countdown-reason-downloads", "All downloads are finished.");
+        }
+        else if (!reason.EndsWith('.'))
+        {
+            reason += ".";
+        }
+
+        var verb = string.IsNullOrEmpty(verbKey)
+            ? fallbackVerb
+            : Strings.GetOr(verbKey, fallbackVerb);
+        var seconds = Math.Max(0, remainingSeconds);
+        ActionText.Text = $"{reason} {verb} in {seconds} s";
         CountdownBar.Value = Math.Clamp(remainingSeconds, 0, 60);
     }
 

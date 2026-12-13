@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Gannet" Width="420" SizeToContent="Height"
         WindowStartupLocation="CenterScreen"
+        Topmost="True" ShowActivated="False"
         Style="{DynamicResource DialogWindowStyle}">
 
     <Border Background="{DynamicResource GlassCanvasGradient}"
@@ -18,7 +19,7 @@
 
             <!-- Custom Liquid Glass Caption -->
             <Grid Grid.Row="0">
-                <TextBlock Text="Gannet" Style="{DynamicResource DialogTitleTextStyle}"
+                <TextBlock x:Name="CaptionText" Text="Gannet" Style="{DynamicResource DialogTitleTextStyle}"
                            Margin="16,0,44,0" TextTrimming="CharacterEllipsis" />
                 <Button Style="{DynamicResource ModalCloseButtonStyle}"
                         Width="28" Height="28" Margin="0,0,6,0"
@@ -40,7 +41,7 @@
                                AutomationProperties.Name="Power action countdown" />
                     <ProgressBar x:Name="CountdownBar" Height="10" Margin="0,14,0,0"
                                  Minimum="0" Maximum="60" Value="60"
-                                 Foreground="{DynamicResource AmberBrush}"
+                                 Foreground="{DynamicResource AccentBrush}"
                                  Background="{DynamicResource InvertedSectionBrush}" />
                 </StackPanel>
             </Border>

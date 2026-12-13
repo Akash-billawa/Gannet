@@ -1928,5 +1928,13 @@
   "progress-ratio": "Ratio",
   "progress-when-this-download-finishes": "Cuando termine esta descarga",
   "progress-when-all-subtitle": "Se aplica a todas las descargas",
-  "progress-speed-max-format": "Máx {0}"
+  "progress-speed-max-format": "Máx {0}",
+  "power-countdown-title-shutdown": "Gannet apagará el equipo",
+  "power-countdown-title-sleep": "Gannet suspenderá el equipo",
+  "power-countdown-title-hibernate": "Gannet hibernará el equipo",
+  "power-countdown-verb-shutdown": "Apagando",
+  "power-countdown-verb-sleep": "Suspendiendo",
+  "power-countdown-verb-hibernate": "Hibernando",
+  "power-countdown-reason-downloads": "Todas las descargas han terminado.",
+  "power-countdown-alert": "Hay una acción de energía programada que se ejecutará al terminar la cuenta atrás."
 }

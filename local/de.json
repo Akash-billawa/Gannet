@@ -1928,5 +1928,13 @@
   "progress-ratio": "Ratio",
   "progress-when-this-download-finishes": "Wenn dieser Download fertig ist",
   "progress-when-all-subtitle": "Gilt für jeden Download",
-  "progress-speed-max-format": "Max {0}"
+  "progress-speed-max-format": "Max {0}",
+  "power-countdown-title-shutdown": "Gannet wird den Computer herunterfahren",
+  "power-countdown-title-sleep": "Gannet wird den Computer in den Ruhezustand versetzen",
+  "power-countdown-title-hibernate": "Gannet wird den Computer in den Energiesparmodus versetzen",
+  "power-countdown-verb-shutdown": "Wird heruntergefahren",
+  "power-countdown-verb-sleep": "Energiesparmodus",
+  "power-countdown-verb-hibernate": "Ruhezustand",
+  "power-countdown-reason-downloads": "Alle Downloads sind fertig.",
+  "power-countdown-alert": "Eine Energieaktion ist geplant und wird nach Ablauf des Countdowns ausgeführt."
 }

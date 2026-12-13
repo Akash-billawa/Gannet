@@ -371,4 +371,92 @@ public sealed class ProgressWindowRedesignTests
         Assert.Contains("PowerWarningText", xaml, StringComparison.Ordinal);
         Assert.Contains("UpdatePowerWarning", cs, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void OneShotPowerAction_IsNeverSerialized()
+    {
+        var settings = new AppSettings
+        {
+            WhenAllFinishOneShot = "shutdown",
+            WhenAllDownloadsFinish = "none"
+        };
+
+        var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+        Assert.DoesNotContain("WhenAllFinishOneShot", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"WhenAllDownloadsFinish\": \"shutdown\"", json, StringComparison.Ordinal);
+
+        var rehydrated = JsonSerializer.Deserialize<AppSettings>(json);
+        Assert.NotNull(rehydrated);
+        Assert.Equal("none", rehydrated!.WhenAllDownloadsFinish);
+        Assert.Null(rehydrated.WhenAllFinishOneShot);
+        Assert.Equal("shutdown", AppSettings.EffectiveWhenAllFinish(settings));
+    }
+
+    [Fact]
+    public void EffectiveWhenAllFinish_PrefersOneShot()
+    {
+        var settings = new AppSettings
+        {
+            WhenAllFinishOneShot = "sleep",
+            WhenAllDownloadsFinish = "exit"
+        };
+        Assert.Equal("sleep", AppSettings.EffectiveWhenAllFinish(settings));
+    }
+
+    [Fact]
+    public void PowerCombo_UsesOneShotStorage()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("WhenAllFinishOneShot", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("_settings.ShutdownWhenAllComplete = false", dialogCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CountdownWindow_TopmostNoActivateAccent()
+    {
+        var xaml = ReadShellFile(Path.Combine("Views", "PowerActionCountdownWindow.xaml"));
+        var cs = ReadShellFile(Path.Combine("Views", "PowerActionCountdownWindow.xaml.cs"));
+        Assert.Contains("Topmost=\"True\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("ShowActivated=\"False\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("AccentBrush", xaml, StringComparison.Ordinal);
+        Assert.Contains("power-countdown-title-shutdown", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IsLiveForPowerAction_States()
+    {
+        static DownloadRow RowWithState(DownloadState state)
+        {
+            var r = new DownloadRow { Url = "https://example.com/file.bin" };
+            r.SetTerminated(state);
+            return r;
+        }
+
+        Assert.True(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Running)));
+        Assert.True(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Queued)));
+        Assert.True(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Probing)));
+        Assert.True(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Seeding)));
+
+        var verifyingRow = RowWithState(DownloadState.Running);
+        verifyingRow.NotePhase("Verifying checksum...");
+        Assert.True(AppSettings.IsLiveForPowerAction(verifyingRow));
+
+        Assert.False(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Paused)));
+        Assert.False(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Stalled)));
+        Assert.False(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Completed)));
+        Assert.False(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Cancelled)));
+        Assert.False(AppSettings.IsLiveForPowerAction(RowWithState(DownloadState.Error)));
+
+        Assert.True(AppSettings.HasLiveDownloads(new[]
+        {
+            RowWithState(DownloadState.Completed),
+            RowWithState(DownloadState.Queued)
+        }));
+        Assert.False(AppSettings.HasLiveDownloads(new[]
+        {
+            RowWithState(DownloadState.Completed),
+            RowWithState(DownloadState.Paused),
+            RowWithState(DownloadState.Error)
+        }));
+    }
 }
