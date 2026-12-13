@@ -39,12 +39,21 @@ public static class TorrentPublicTrackers
     /// it is returned unmodified.
     /// </summary>
     public static string EnsureTrackers(string magnetUri)
+        => EnsureTrackers(magnetUri, addPublicTrackers: true);
+
+    /// <summary>
+    /// Opt-out-aware overload. When <paramref name="addPublicTrackers"/> is
+    /// false the magnet is returned byte-for-byte unchanged, so a user who
+    /// disables discovery augmentation never has trackers injected.
+    /// </summary>
+    public static string EnsureTrackers(string magnetUri, bool addPublicTrackers)
     {
         if (string.IsNullOrWhiteSpace(magnetUri)) return magnetUri;
+        if (!addPublicTrackers) return magnetUri;
 
         // If it already carries tracker parameters, do not modify or inject public trackers
         // (preserves private tracker semantics and link authenticity).
-        if (magnetUri.Contains("tr=", StringComparison.OrdinalIgnoreCase))
+        if (HasTrackers(magnetUri))
         {
             return magnetUri;
         }
@@ -62,4 +71,9 @@ public static class TorrentPublicTrackers
 
         return sb.ToString();
     }
+
+    /// <summary>True when the magnet already carries at least one tr= value.</summary>
+    public static bool HasTrackers(string? magnetUri)
+        => !string.IsNullOrWhiteSpace(magnetUri)
+           && magnetUri.Contains("tr=", StringComparison.OrdinalIgnoreCase);
 }

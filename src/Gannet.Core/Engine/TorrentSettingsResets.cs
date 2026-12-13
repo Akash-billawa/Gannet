@@ -51,6 +51,7 @@ public static class TorrentSettingsResets
                 nameof(TorrentSettings.MaxPeersPerTorrent),
                 nameof(TorrentSettings.RequestPeerSpeedLimitKbps),
                 nameof(TorrentSettings.FallbackTrackers),
+                nameof(TorrentSettings.AutoAddPublicTrackers),
                 nameof(TorrentSettings.ExcludedTrackers),
                 nameof(TorrentSettings.TrackerConnectTimeoutSeconds),
                 nameof(TorrentSettings.TrackerTimeoutSeconds),

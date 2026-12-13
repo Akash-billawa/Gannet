@@ -39,6 +39,18 @@ public sealed class TorrentPublicTrackersTests
     }
 
     [Fact]
+    public void EnsureTrackers_WhenOptedOut_ReturnsBareMagnetUnchanged()
+    {
+        var bareMagnet = "magnet:?xt=urn:btih:a71db55f1d33e2d14b4fc0392ab224b6e8284cb9&dn=Torrentio_1080p";
+        var result = TorrentPublicTrackers.EnsureTrackers(bareMagnet, addPublicTrackers: false);
+
+        Assert.Equal(bareMagnet, result);
+        Assert.DoesNotContain("tr=", result);
+        Assert.False(TorrentPublicTrackers.HasTrackers(bareMagnet));
+        Assert.True(TorrentPublicTrackers.HasTrackers(result + "&tr=x"));
+    }
+
+    [Fact]
     public void DhtBootstrapNodes_ContainsStandardRouters()
     {
         Assert.Contains("router.bittorrent.com:6881", TorrentPublicTrackers.DhtBootstrapNodes);

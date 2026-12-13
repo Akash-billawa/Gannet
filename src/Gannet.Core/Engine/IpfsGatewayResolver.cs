@@ -177,9 +177,9 @@ public static class IpfsGatewayResolver
                         // Inspect body snippet for proxy errors (Burp Suite, Squid, Fiddler, etc.)
                         try
                         {
-                            await using var snippetStream = await res.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                            await using var snippetStream = await res.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
                             var snippetBuffer = new byte[2048];
-                            var snippetRead = await snippetStream.ReadAsync(snippetBuffer, 0, snippetBuffer.Length).ConfigureAwait(false);
+                            var snippetRead = await snippetStream.ReadAsync(snippetBuffer, cts.Token).ConfigureAwait(false);
                             if (snippetRead > 0)
                             {
                                 var snippetText = Encoding.UTF8.GetString(snippetBuffer, 0, snippetRead);

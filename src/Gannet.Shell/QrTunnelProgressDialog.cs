@@ -88,7 +88,7 @@ internal sealed class QrTunnelProgressDialog : Window
         root.Children.Add(statusBlock);
         root.Children.Add(progressBar);
         root.Children.Add(buttonRow);
-        Content = root;
+        CodeDialogFrame.Apply(this, root);
 
         Loaded += (_, _) =>
         {

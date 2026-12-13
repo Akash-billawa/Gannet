@@ -23,6 +23,17 @@ public sealed class CrashSessionState
     public int StartupCrashes { get; set; }
     public string AppVersion { get; set; } = "unavailable";
     public string? ReportDirectory { get; set; }
+    public DateTimeOffset? LastHeartbeatUtc { get; set; }
+    public DateTimeOffset? LastBreadcrumbAt { get; set; }
+    public string? LastBreadcrumbCategory { get; set; }
+    public string? LastBreadcrumbMessage { get; set; }
+    public string? StartupPhase { get; set; }
+    public int? ArgumentCount { get; set; }
+    public string? ArgumentSwitches { get; set; }
+    public bool? TestMode { get; set; }
+    public bool? SmokeMode { get; set; }
+    public int? ExitCode { get; set; }
+    public string? EnvironmentSummary { get; set; }
 }
 
 /// <summary>
@@ -77,50 +88,173 @@ public sealed class CrashSessionStore
         string? appVersion,
         int processId,
         DateTimeOffset startedUtc,
-        TimeSpan? startupWindow = null)
+        TimeSpan? startupWindow = null,
+        int? argumentCount = null,
+        string? argumentSwitches = null,
+        bool? testMode = null,
+        bool? smokeMode = null,
+        string? environmentSummary = null)
     {
         var window = startupWindow is { } w && w >= TimeSpan.Zero ? w : DefaultStartupWindow;
 
-        lock (_gate)
+        try
         {
-            var previous = ReadPreviousCore();
-            var startupCrashes = NextStartupCrashCount(previous, startedUtc, window);
+            lock (_gate)
+            {
+                var previous = ReadPreviousCore();
+                var startupCrashes = NextStartupCrashCount(previous, startedUtc, window);
 
-            var state = new CrashSessionState
+                var state = new CrashSessionState
+                {
+                    SchemaVersion = CrashSessionState.CurrentSchemaVersion,
+                    SessionId = Guid.NewGuid().ToString("N"),
+                    StartedUtc = startedUtc,
+                    EndedUtc = null,
+                    ReportWrittenUtc = null,
+                    CleanExit = false,
+                    ReportWritten = false,
+                    ProcessId = processId,
+                    StartupCrashes = startupCrashes,
+                    AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "unavailable" : appVersion,
+                    ReportDirectory = null,
+                    ArgumentCount = argumentCount,
+                    ArgumentSwitches = string.IsNullOrWhiteSpace(argumentSwitches) ? null : CrashRedactor.Redact(argumentSwitches),
+                    TestMode = testMode,
+                    SmokeMode = smokeMode,
+                    EnvironmentSummary = string.IsNullOrWhiteSpace(environmentSummary) ? null : CrashRedactor.Redact(environmentSummary)
+                };
+
+                _current = state;
+                WriteStateCore(state);
+                return state;
+            }
+        }
+        catch
+        {
+            return new CrashSessionState
             {
                 SchemaVersion = CrashSessionState.CurrentSchemaVersion,
                 SessionId = Guid.NewGuid().ToString("N"),
                 StartedUtc = startedUtc,
-                EndedUtc = null,
-                ReportWrittenUtc = null,
-                CleanExit = false,
-                ReportWritten = false,
                 ProcessId = processId,
-                StartupCrashes = startupCrashes,
-                AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "unavailable" : appVersion,
-                ReportDirectory = null
+                AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "unavailable" : appVersion
             };
+        }
+    }
 
-            _current = state;
-            WriteStateCore(state);
-            return state;
+    public void MarkHeartbeat(DateTimeOffset utc, string? phase = null)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null) return;
+
+                _current.LastHeartbeatUtc = utc;
+                if (!string.IsNullOrWhiteSpace(phase))
+                    _current.StartupPhase = CrashRedactor.Redact(phase.Trim());
+
+                WriteStateCore(_current);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    public void MarkPhase(string phase, DateTimeOffset utc)
+    {
+        if (string.IsNullOrWhiteSpace(phase)) return;
+
+        try
+        {
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null) return;
+
+                _current.StartupPhase = CrashRedactor.Redact(phase.Trim());
+                if (_current.LastHeartbeatUtc is null || utc > _current.LastHeartbeatUtc)
+                    _current.LastHeartbeatUtc = utc;
+
+                WriteStateCore(_current);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    public void SetExitCode(int code, DateTimeOffset utc)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null) return;
+
+                _current.ExitCode = code;
+                if (_current.LastHeartbeatUtc is null || utc > _current.LastHeartbeatUtc)
+                    _current.LastHeartbeatUtc = utc;
+
+                WriteStateCore(_current);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    public void MarkBreadcrumb(DateTimeOffset at, string category, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        try
+        {
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null) return;
+
+                var redactedCategory = CrashRedactor.Redact(category);
+                var redactedMessage = CrashRedactor.Redact(message);
+                _current.LastBreadcrumbAt = at;
+                _current.LastBreadcrumbCategory = string.IsNullOrWhiteSpace(redactedCategory)
+                    ? "app"
+                    : Truncate(redactedCategory, 64);
+                _current.LastBreadcrumbMessage = Truncate(redactedMessage, 240);
+
+                WriteStateCore(_current);
+            }
+        }
+        catch
+        {
         }
     }
 
     public void MarkReportWritten(string? reportDirectory, DateTimeOffset endedUtc)
     {
-        lock (_gate)
+        try
         {
-            _current ??= ReadPreviousCore();
-            if (_current is null) return;
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null) return;
 
-            _current.ReportWritten = true;
-            _current.ReportWrittenUtc ??= endedUtc;
-            _current.EndedUtc ??= endedUtc;
-            if (!string.IsNullOrWhiteSpace(reportDirectory))
-                _current.ReportDirectory = reportDirectory;
+                _current.ReportWritten = true;
+                _current.ReportWrittenUtc ??= endedUtc;
+                _current.EndedUtc ??= endedUtc;
+                _current.LastHeartbeatUtc = endedUtc;
+                if (!string.IsNullOrWhiteSpace(reportDirectory))
+                    _current.ReportDirectory = reportDirectory;
 
-            WriteStateCore(_current);
+                WriteStateCore(_current);
+            }
+        }
+        catch
+        {
         }
     }
 
@@ -130,27 +264,46 @@ public sealed class CrashSessionStore
     /// </summary>
     public void MarkMainWindowLoaded(DateTimeOffset loadedUtc)
     {
-        lock (_gate)
+        try
         {
-            _current ??= ReadPreviousCore();
-            if (_current is null || _current.MainWindowLoadedUtc is not null) return;
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null || _current.MainWindowLoadedUtc is not null) return;
 
-            _current.MainWindowLoadedUtc = loadedUtc;
-            WriteStateCore(_current);
+                _current.MainWindowLoadedUtc = loadedUtc;
+                WriteStateCore(_current);
+            }
+        }
+        catch
+        {
         }
     }
 
     public void MarkCleanExit(DateTimeOffset endedUtc)
     {
-        lock (_gate)
+        try
         {
-            _current ??= ReadPreviousCore();
-            if (_current is null) return;
+            lock (_gate)
+            {
+                _current ??= ReadPreviousCore();
+                if (_current is null) return;
 
-            _current.CleanExit = true;
-            _current.EndedUtc = endedUtc;
-            WriteStateCore(_current);
+                _current.CleanExit = true;
+                _current.EndedUtc = endedUtc;
+                _current.LastHeartbeatUtc = endedUtc;
+                WriteStateCore(_current);
+            }
         }
+        catch
+        {
+        }
+    }
+
+    private static string Truncate(string value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length <= maxLength) return value;
+        return maxLength <= 3 ? value[..maxLength] : value[..(maxLength - 3)] + "...";
     }
 
     public static bool IsAbnormalExit(CrashSessionState? previous) =>

@@ -78,7 +78,8 @@ public static class MagnetMetadataProbe
 
         try
         {
-            var effectiveMagnetUri = TorrentPublicTrackers.EnsureTrackers(magnetUri);
+            var addPublicTrackers = settings?.AutoAddPublicTrackers ?? true;
+            var effectiveMagnetUri = TorrentPublicTrackers.EnsureTrackers(magnetUri, addPublicTrackers);
             var (dhtPath4, dhtPath6) = TorrentStoragePathResolver.ResolveDhtFilePaths(
                 settings?.DhtRoutingTableFile, ProfileRoot.Root);
             var dhtArgs = $" --dht-file-path={QuoteArg(dhtPath4)} --dht-file-path6={QuoteArg(dhtPath6)}";
@@ -86,8 +87,11 @@ public static class MagnetMetadataProbe
             {
                 dhtArgs += $" --dht-entry-point={node}";
             }
-            var trackerList = string.Join(",", TorrentPublicTrackers.Trackers);
-            var trackerArg = $" --bt-tracker={QuoteArg(trackerList)}";
+            // The discovery-only bt-tracker injection is part of the same
+            // opt-out as the magnet augmentation; otherwise a "no public
+            // trackers" choice would still announce to all of them.
+            var trackerList = addPublicTrackers ? string.Join(",", TorrentPublicTrackers.Trackers) : "";
+            var trackerArg = addPublicTrackers ? $" --bt-tracker={QuoteArg(trackerList)}" : "";
 
             var cliExtra = settings is null
                 ? " --enable-dht=true --enable-dht6=true --enable-peer-exchange=true --bt-enable-lpd=true"
@@ -246,7 +250,8 @@ public static class MagnetMetadataProbe
         string gid = "";
         try
         {
-            var effectiveMagnetUri = TorrentPublicTrackers.EnsureTrackers(magnetUri);
+            var effectiveMagnetUri = TorrentPublicTrackers.EnsureTrackers(
+                magnetUri, settings?.AutoAddPublicTrackers ?? true);
             gid = await engine.AddUriAsync(new[] { effectiveMagnetUri },
                 BuildEngineProbeOptions(cache, settings)).ConfigureAwait(false);
         }

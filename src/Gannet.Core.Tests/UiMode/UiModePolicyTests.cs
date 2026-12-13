@@ -58,7 +58,7 @@ public sealed class UiModePolicyTests
     [Fact]
     public void Registry_HasNoBlankOrDuplicateKeys()
     {
-        Assert.Equal(25, UiModePolicy.Surfaces.Count);
+        Assert.Equal(26, UiModePolicy.Surfaces.Count);
         Assert.All(UiModePolicy.Surfaces.Keys, key => Assert.False(string.IsNullOrWhiteSpace(key)));
     }
 
@@ -68,6 +68,7 @@ public sealed class UiModePolicyTests
     [InlineData("menu.add-batch-download")]
     [InlineData("menu.stream-variant-picker")]
     [InlineData("menu.audio-extraction")]
+    [InlineData("menu.dvr")]
     [InlineData("menu.advanced-panels")]
     public void Registry_NormalMediaSurfaces_AreNormalOnly(string key)
     {

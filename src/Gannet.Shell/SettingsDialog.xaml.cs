@@ -1035,6 +1035,7 @@ public partial class SettingsDialog : Window
         BindAdapterBox.Text = s.BindInterface;
         MaxPeersBox.Text = s.MaxPeersPerTorrent.ToString();
         RequestPeersBox.Text = s.RequestPeerSpeedLimitKbps.ToString();
+        AutoAddPublicTrackersCheck.IsChecked = s.AutoAddPublicTrackers;
         FallbackTrackersBox.Text = string.Join(Environment.NewLine, s.FallbackTrackers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         ExcludedTrackersBox.Text = string.Join(Environment.NewLine, s.ExcludedTrackers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         UpdateEffectiveFallbackTiersPreview();
@@ -1997,6 +1998,7 @@ public partial class SettingsDialog : Window
             MaxPeersPerTorrent = ParseInt(MaxPeersBox.Text, 55),
             RequestPeerSpeedLimitKbps = ParseInt(RequestPeersBox.Text, 50),
             FallbackTrackers = string.Join(",", Gannet.Core.Engine.TorrentTrackers.NormalizeBlock(FallbackTrackersBox.Text).Normalized),
+            AutoAddPublicTrackers = AutoAddPublicTrackersCheck.IsChecked == true,
             // TASK 0.54 (Feature F13 / B7): '*' is a legal wildcard only in
             // the excluded trackers list (clears every native tracker).
             ExcludedTrackers = string.Join(",", NormalizeExcludedBlock(ExcludedTrackersBox.Text).Normalized),

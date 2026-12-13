@@ -26,6 +26,7 @@ public static class HttpProtocol
     public static SocketsHttpHandler Configure(SocketsHttpHandler handler)
     {
         handler.EnableMultipleHttp2Connections = true;
+        handler.MaxConnectionsPerServer = int.MaxValue;
         return handler;
     }
 }

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Gannet.Core.Networking;
 
 namespace Gannet.Core.Engine;
 
@@ -446,7 +447,8 @@ public static class MegaClient
 
         while (true)
         {
-            var read = await netStream.ReadAsync(buf.AsMemory(0, buf.Length), ct).ConfigureAwait(false);
+            var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(
+                netStream, buf.AsMemory(0, buf.Length), ct).ConfigureAwait(false);
             if (read <= 0) break;
 
             DecryptCtr(aes, file.Nonce8, totalWritten, buf.AsSpan(0, read), buf.AsSpan(0, read));

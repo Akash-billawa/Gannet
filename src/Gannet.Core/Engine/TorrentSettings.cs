@@ -164,6 +164,14 @@ public sealed class TorrentSettings
     public int ListenPortMax { get; set; } = 6999;
     public int FixedTcpPort { get; set; } = 6881;
     public int FixedUdpPort { get; set; } = 6881;
+
+    /// <summary>
+    /// Configured listener ports for the swarm glance card. This is the
+    /// requested configuration, not a probe of whether the port is reachable.
+    /// </summary>
+    public string ListenPortSummary() => PortMode == TorrentPortMode.Fixed
+        ? $"TCP {FixedTcpPort} · UDP {FixedUdpPort}"
+        : $"{ListenPortMin}–{ListenPortMax}";
     public bool EnableDht { get; set; } = true;
     public bool EnableDht6 { get; set; } = false;
     public bool EnablePeerExchange { get; set; } = true;
@@ -179,6 +187,10 @@ public sealed class TorrentSettings
     public int RequestPeerSpeedLimitKbps { get; set; } = 50;
     public string FallbackTrackers { get; set; } = "";
     public string ExcludedTrackers { get; set; } = "";
+    // Transparency control for the curated discovery list. Default keeps the
+    // long-standing behaviour; turning it off stops both the magnet tr=
+    // augmentation and the discovery probe's --bt-tracker injection.
+    public bool AutoAddPublicTrackers { get; set; } = true;
     public int TrackerConnectTimeoutSeconds { get; set; } = 60;
 
     // Encryption
@@ -322,6 +334,8 @@ public static class TorrentSettingsCatalog
             s => s.RequestPeerSpeedLimitKbps, (s, v) => s.RequestPeerSpeedLimitKbps = (int)v!, s => false),
         new(nameof(TorrentSettings.FallbackTrackers), TorrentApplyScope.NewTorrents, true,
             s => s.FallbackTrackers, (s, v) => s.FallbackTrackers = (string)v!, s => false),
+        new(nameof(TorrentSettings.AutoAddPublicTrackers), TorrentApplyScope.NewTorrents, true,
+            s => s.AutoAddPublicTrackers, (s, v) => s.AutoAddPublicTrackers = (bool)v!, s => s.AutoAddPublicTrackers),
         new(nameof(TorrentSettings.ExcludedTrackers), TorrentApplyScope.NewTorrents, true,
             s => s.ExcludedTrackers, (s, v) => s.ExcludedTrackers = (string)v!, s => false),
         new(nameof(TorrentSettings.TrackerConnectTimeoutSeconds), TorrentApplyScope.NewTorrents, true,

@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Gannet.Core.Diagnostics.CrashReporting;
 
@@ -59,12 +61,7 @@ public static class CrashReportFactory
         {
             if (!string.IsNullOrWhiteSpace(context.SyntheticErrorType))
             {
-                report.Error = new CrashError
-                {
-                    Type = CrashRedactor.Redact(context.SyntheticErrorType),
-                    Message = CrashRedactor.Redact(context.SyntheticErrorMessage ?? "unavailable"),
-                    CauseChain = "unavailable"
-                };
+                report.Error = BuildSyntheticError(kind, context.SyntheticErrorType, context.SyntheticErrorMessage);
             }
 
             report.StackTrace = BuildSampledFrames(context.SampledUiStack, threadName, context.StackUnavailableNote);
@@ -75,6 +72,8 @@ public static class CrashReportFactory
             report.Error.Message = NormalizeSingleLine(CrashRedactor.Redact(report.Error.Message), MaxErrorTextLength);
             var cause = NormalizeSingleLine(CrashRedactor.Redact(report.Error.CauseChain), MaxErrorTextLength);
             report.Error.CauseChain = string.IsNullOrEmpty(cause) ? "unavailable" : cause;
+            report.Error.Code = NormalizeOptionalErrorField(report.Error.Code);
+            report.Error.Source = NormalizeOptionalErrorField(report.Error.Source);
         }
 
         report.Summary = BuildSummary(kind, exception, context, report.StackTrace);
@@ -157,9 +156,27 @@ public static class CrashReportFactory
         }
         else
         {
-            raw = string.IsNullOrWhiteSpace(context.Summary)
-                ? DefaultSummary(kind)
-                : CrashRedactor.Redact(context.Summary);
+            if (!string.IsNullOrWhiteSpace(context.Summary))
+            {
+                raw = CrashRedactor.Redact(context.Summary);
+            }
+            else if (!string.IsNullOrWhiteSpace(context.SyntheticErrorType))
+            {
+                var type = NormalizeSingleLine(CrashRedactor.Redact(context.SyntheticErrorType), MaxErrorTextLength);
+                var message = NormalizeSingleLine(
+                    CrashRedactor.Redact(context.SyntheticErrorMessage ?? "unavailable"),
+                    MaxErrorTextLength);
+                if (string.IsNullOrEmpty(message)) message = "unavailable";
+                var head = $"{type}: {message}";
+                var firstApp = frames.FirstOrDefault(f => f.IsApp);
+                raw = firstApp is not null
+                    ? $"{head} ({FormatFrameLocation(firstApp)})"
+                    : head;
+            }
+            else
+            {
+                raw = DefaultSummary(kind);
+            }
         }
 
         var normalized = NormalizeSingleLine(raw, MaxSummaryLength);
@@ -393,14 +410,82 @@ public static class CrashReportFactory
             if (chain.Count >= 8) break;
         }
 
+        string? code = null;
+        string? source = null;
+
+        if (exception is Win32Exception win32)
+        {
+            code = string.Format(CultureInfo.InvariantCulture, "0x{0:X8}", win32.NativeErrorCode);
+            source = !string.IsNullOrWhiteSpace(win32.Message)
+                ? win32.Message
+                : win32.GetType().Name;
+        }
+        else if (exception is ExternalException external && external.ErrorCode != 0)
+        {
+            code = string.Format(CultureInfo.InvariantCulture, "0x{0:X8}", external.ErrorCode);
+            source = exception.GetType().Name;
+        }
+        else
+        {
+            if (exception.HResult != 0)
+                code = string.Format(CultureInfo.InvariantCulture, "0x{0:X8}", exception.HResult);
+            source = exception.GetType().Name;
+        }
+
         return new CrashError
         {
             Type = exception.GetType().FullName ?? exception.GetType().Name,
             Message = CrashRedactor.Redact(exception.Message),
             CauseChain = string.Join(" -> caused by: ", chain.Skip(1)) is { Length: > 0 } cause
                 ? cause
-                : "unavailable"
+                : "unavailable",
+            Code = code,
+            Source = source
         };
+    }
+
+    private static CrashError BuildSyntheticError(string kind, string errorType, string? errorMessage)
+    {
+        string? code = null;
+        string? source = null;
+
+        if (string.Equals(kind, CrashKinds.NativeCrash, StringComparison.Ordinal))
+        {
+            code = TryExtractHexCode(errorType);
+            source = "Native exception";
+        }
+        else if (!string.Equals(kind, CrashKinds.Freeze, StringComparison.Ordinal))
+        {
+            code = null;
+            source = !string.IsNullOrWhiteSpace(errorType) &&
+                     !string.Equals(errorType, "NonExceptionObject", StringComparison.Ordinal)
+                ? errorType
+                : null;
+        }
+
+        return new CrashError
+        {
+            Type = CrashRedactor.Redact(errorType),
+            Message = CrashRedactor.Redact(errorMessage ?? "unavailable"),
+            CauseChain = "unavailable",
+            Code = code,
+            Source = source
+        };
+    }
+
+    private static string? TryExtractHexCode(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var match = Regex.Match(text, @"0x([0-9A-Fa-f]{1,8})\b", RegexOptions.CultureInvariant);
+        if (!match.Success) return null;
+        return "0x" + match.Groups[1].Value.ToUpperInvariant();
+    }
+
+    private static string? NormalizeOptionalErrorField(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var normalized = NormalizeSingleLine(CrashRedactor.Redact(value), MaxErrorTextLength);
+        return string.IsNullOrEmpty(normalized) ? null : normalized;
     }
 
     private static List<CrashFrame> BuildFrames(Exception exception, string thread)

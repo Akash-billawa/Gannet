@@ -333,7 +333,8 @@ public sealed class HybridDownloadRouter : IHybridDownloadRouter
                     await _bandwidth.ThrottleReadAsync(request.DownloadId, null, buffer.Length, ct).ConfigureAwait(false);
                 if (_quota is not null && _quota.CheckAndConsume(buffer.Length).QuotaExceeded)
                     throw new OperationCanceledException("ERR_QUOTA_EXCEEDED");
-                var read = await stream.ReadAsync(buffer.AsMemory(0, allowed), ct).ConfigureAwait(false);
+                var read = await StreamReadTimeout.ReadWithInactivityTimeoutAsync(
+                    stream, buffer.AsMemory(0, allowed), ct).ConfigureAwait(false);
                 if (read == 0) break;
                 await writer.WriteSegmentAsync(request.DownloadId, segment.SegmentIndex, offset,
                     buffer.AsMemory(0, read), probe.ETag, false, ct).ConfigureAwait(false);

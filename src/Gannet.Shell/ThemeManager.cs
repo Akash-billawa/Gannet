@@ -154,7 +154,12 @@ internal static class ThemeManager
         ["CrimsonMutedBrush"] = "#22F17A82",
         ["ErrorTextBrush"] = "#FFF17A82",
         ["ErrorHoverBrush"] = "#1AF17A82",
-        ["ErrorTrackBrush"] = "#29F17A82"
+        ["ErrorTrackBrush"] = "#29F17A82",
+        ["ModeSwitchSurfaceBrush"] = "#FF12151A",
+        ["ModeSwitchBorderBrush"] = "#FF272C34",
+        ["ModeSwitchTextBrush"] = "#FFD3D8DF",
+        ["ModeSwitchTextHoverBrush"] = "#FFFFFFFF",
+        ["ModeSwitchCheckedTextBrush"] = "#FF12151A"
     };
 
     public static bool IsDark(string? theme)

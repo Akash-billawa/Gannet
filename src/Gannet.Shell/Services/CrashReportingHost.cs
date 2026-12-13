@@ -25,6 +25,7 @@ public sealed class CrashReportingHost
     private const uint SendMessageTimeoutMs = 800;
     private const long SleepResumeGapMs = 4000;
     private const long UiStackSampleIntervalMs = 3000;
+    private const long StoreHeartbeatIntervalMs = 5000;
     private const int MaxSampledUiStackFrames = 40;
     private const uint NativeTestExceptionCode = 0xE0000001;
     private const string DeferredReportMarkerFileName = "deferred-report.txt";
@@ -40,6 +41,11 @@ public sealed class CrashReportingHost
     private readonly CrashReportStore? _reportStore;
     private readonly object _launchGate = new();
     private readonly object _uiStackGate = new();
+    private readonly bool _hasStartupArgs;
+    private readonly int _argCount;
+    private readonly string _argSwitches = "";
+    private readonly bool _testMode;
+    private readonly bool _smokeMode;
 
     private Dispatcher? _dispatcher;
     private Thread? _uiThread;
@@ -49,6 +55,7 @@ public sealed class CrashReportingHost
     private CrashSessionState? _previousSession;
     private string _theme = "dark";
     private string _currentScreen = "unavailable";
+    private string _currentPhase = "unavailable";
     private string? _pendingAbnormalReportDir;
     private long _mainWindowHandle;
     private DispatcherTimer? _heartbeatTimer;
@@ -56,6 +63,7 @@ public sealed class CrashReportingHost
     private TimeSpan _freezeTimeout = CrashFreezeMonitor.DefaultThreshold;
     private int _freezeTimeoutSeconds;
     private long _lastHeartbeatTick64;
+    private long _lastStoreHeartbeatTick64;
     private long _lastWatchdogTick64;
     private List<string>? _lastUiStack;
     private long _lastUiStackTick64;
@@ -70,12 +78,31 @@ public sealed class CrashReportingHost
     private int _watchdogProbeRunning;
     private string? _lastLaunchedReportDir;
 
-    public CrashReportingHost(string profileRoot, string appVersion, TimeSpan startupWindow)
+    public CrashReportingHost(
+        string profileRoot,
+        string appVersion,
+        TimeSpan startupWindow,
+        IReadOnlyList<string>? startupArgs = null,
+        bool smokeMode = false)
     {
         _startupWindow = startupWindow >= TimeSpan.Zero ? startupWindow : CrashSessionStore.DefaultStartupWindow;
         _appVersion = string.IsNullOrWhiteSpace(appVersion) ? "unavailable" : appVersion.Trim();
         _uiThread = Thread.CurrentThread;
         _uiThreadId = Environment.CurrentManagedThreadId;
+
+        if (startupArgs is not null)
+        {
+            var sanitized = CrashDiagnostics.SanitizeArguments(startupArgs);
+            _hasStartupArgs = true;
+            _argCount = sanitized.Count;
+            _argSwitches = sanitized.Switches;
+            _testMode = sanitized.HasTestMode;
+            _smokeMode = smokeMode || sanitized.HasSmokeMode;
+        }
+        else
+        {
+            _smokeMode = smokeMode;
+        }
 
         try
         {
@@ -146,13 +173,28 @@ public sealed class CrashReportingHost
         {
             var previous = _sessionStore.ReadPrevious();
             var wasAbnormal = CrashSessionStore.IsAbnormalExit(previous);
-            var current = _sessionStore.Begin(_appVersion, processId, startedUtc, _startupWindow);
+            var envSummary = CrashDiagnostics.EnvironmentSummary();
+            var current = _sessionStore.Begin(
+                _appVersion,
+                processId,
+                startedUtc,
+                _startupWindow,
+                _hasStartupArgs ? _argCount : null,
+                _hasStartupArgs ? _argSwitches : null,
+                _hasStartupArgs ? _testMode : null,
+                (_hasStartupArgs || _smokeMode) ? _smokeMode : null,
+                envSummary);
 
             _sessionId = current.SessionId;
             _sessionStartedUtc = startedUtc;
             _previousSession = previous;
             StartupCrashes = current.StartupCrashes;
             Interlocked.Exchange(ref _sessionBegun, 1);
+
+            Volatile.Write(ref _currentPhase, "session-begin");
+            _sessionStore.MarkPhase("session-begin", startedUtc);
+            _sessionStore.MarkHeartbeat(startedUtc, "session-begin");
+            Volatile.Write(ref _lastStoreHeartbeatTick64, Environment.TickCount64);
 
             // Only an exit during startup is worth a window: once the main
             // window has been up, an abrupt end is almost always a deliberate
@@ -162,19 +204,66 @@ public sealed class CrashReportingHost
             {
                 var prevState = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 if (!string.IsNullOrWhiteSpace(previous?.SessionId))
-                    prevState["previous session id"] = previous.SessionId;
-                prevState["previous process id"] = previous is not null && previous.ProcessId > 0
+                    prevState[CrashStateKeys.PreviousSessionId] = previous.SessionId;
+                prevState[CrashStateKeys.PreviousProcessId] = previous is not null && previous.ProcessId > 0
                     ? previous.ProcessId.ToString(CultureInfo.InvariantCulture)
                     : "unavailable";
-                prevState["previous app version"] = !string.IsNullOrWhiteSpace(previous?.AppVersion)
+                prevState[CrashStateKeys.PreviousAppVersion] = !string.IsNullOrWhiteSpace(previous?.AppVersion)
                     ? previous.AppVersion
                     : "unavailable";
-                prevState["previous started utc"] = previous is not null && previous.StartedUtc != default
+                prevState[CrashStateKeys.PreviousStartedUtc] = previous is not null && previous.StartedUtc != default
                     ? previous.StartedUtc.ToString("O", CultureInfo.InvariantCulture)
                     : "unavailable";
-                prevState["previous ended utc"] = previous?.EndedUtc is { } endedUtc
+                prevState[CrashStateKeys.PreviousEndedUtc] = previous?.EndedUtc is { } endedUtc
                     ? endedUtc.ToString("O", CultureInfo.InvariantCulture)
                     : "unavailable";
+                prevState[CrashStateKeys.PreviousLastHeartbeatUtc] = previous?.LastHeartbeatUtc is { } hbUtc
+                    ? hbUtc.ToString("O", CultureInfo.InvariantCulture)
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousLastBreadcrumbAt] = previous?.LastBreadcrumbAt is { } bcAt
+                    ? bcAt.ToString("O", CultureInfo.InvariantCulture)
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousLastBreadcrumbCategory] = !string.IsNullOrWhiteSpace(previous?.LastBreadcrumbCategory)
+                    ? previous.LastBreadcrumbCategory
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousLastBreadcrumbMessage] = !string.IsNullOrWhiteSpace(previous?.LastBreadcrumbMessage)
+                    ? previous.LastBreadcrumbMessage
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousStartupPhase] = !string.IsNullOrWhiteSpace(previous?.StartupPhase)
+                    ? previous.StartupPhase
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousArgumentCount] = previous?.ArgumentCount is { } argCount
+                    ? argCount.ToString(CultureInfo.InvariantCulture)
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousArgumentSwitches] = !string.IsNullOrWhiteSpace(previous?.ArgumentSwitches)
+                    ? previous.ArgumentSwitches
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousTestMode] = previous?.TestMode is { } testMode
+                    ? (testMode ? "yes" : "no")
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousSmokeMode] = previous?.SmokeMode is { } smokeMode
+                    ? (smokeMode ? "yes" : "no")
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousExitCode] = previous?.ExitCode is { } exitCode
+                    ? exitCode.ToString(CultureInfo.InvariantCulture)
+                    : "unavailable";
+                prevState[CrashStateKeys.PreviousEnvironment] = !string.IsNullOrWhiteSpace(previous?.EnvironmentSummary)
+                    ? previous.EnvironmentSummary
+                    : "unavailable";
+
+                var winEvents = CrashDiagnostics.TryReadWindowsExitEvidence(
+                    previous?.StartedUtc ?? DateTimeOffset.MinValue,
+                    previous?.EndedUtc ?? previous?.ReportWrittenUtc,
+                    startedUtc,
+                    previous?.ProcessId ?? 0,
+                    previous?.AppVersion);
+                string[] eventKeys = [CrashStateKeys.WindowsEvent1, CrashStateKeys.WindowsEvent2, CrashStateKeys.WindowsEvent3];
+                for (var i = 0; i < winEvents.Count && i < eventKeys.Length; i++)
+                {
+                    var line = winEvents[i];
+                    if (line.Length > 500) line = line[..500];
+                    prevState[eventKeys[i]] = line;
+                }
 
                 // Only actions from before this launch belong to the session
                 // that ended; the entries added while starting up must not be
@@ -272,6 +361,7 @@ public sealed class CrashReportingHost
                         // Startup is over: an abrupt end from here on is an
                         // abnormal exit, not a repeated startup crash.
                         _sessionStore?.MarkMainWindowLoaded(DateTimeOffset.UtcNow);
+                        MarkPhase("main-window-loaded");
                     }
                 }
                 catch
@@ -304,12 +394,27 @@ public sealed class CrashReportingHost
         _theme = theme.Trim().ToLowerInvariant();
     }
 
+    public void MarkPhase(string phase)
+    {
+        if (!Enabled || string.IsNullOrWhiteSpace(phase)) return;
+        try
+        {
+            var normalized = phase.Trim();
+            Volatile.Write(ref _currentPhase, normalized);
+            _sessionStore?.MarkPhase(normalized, DateTimeOffset.UtcNow);
+        }
+        catch
+        {
+        }
+    }
+
     public void Breadcrumb(string category, string message)
     {
         if (!Enabled || _journal is null) return;
         try
         {
             _journal.Add(category, message);
+            _sessionStore?.MarkBreadcrumb(DateTimeOffset.UtcNow, category, message);
         }
         catch
         {
@@ -327,7 +432,7 @@ public sealed class CrashReportingHost
         }
     }
 
-    public void MarkCleanExit()
+    public void MarkCleanExit(int? exitCode = null)
     {
         if (!Enabled) return;
         if (Volatile.Read(ref _sessionBegun) == 0) return;
@@ -337,7 +442,12 @@ public sealed class CrashReportingHost
         {
             StopWatchdog();
             Breadcrumb("lifecycle", "shutdown requested");
-            _sessionStore?.MarkCleanExit(DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            var resolvedExitCode = exitCode ?? Environment.ExitCode;
+            _sessionStore?.SetExitCode(resolvedExitCode, now);
+            Volatile.Write(ref _currentPhase, "clean-exit");
+            _sessionStore?.MarkPhase("clean-exit", now);
+            _sessionStore?.MarkCleanExit(now);
         }
         catch
         {
@@ -609,6 +719,13 @@ public sealed class CrashReportingHost
         // instead of silently ignoring every stall after the first one.
         if (Volatile.Read(ref _freezeReported) != 0)
             Interlocked.Exchange(ref _freezeReported, 0);
+
+        var lastStoreTick = Volatile.Read(ref _lastStoreHeartbeatTick64);
+        if (now - lastStoreTick >= StoreHeartbeatIntervalMs &&
+            Interlocked.CompareExchange(ref _lastStoreHeartbeatTick64, now, lastStoreTick) == lastStoreTick)
+        {
+            _sessionStore?.MarkHeartbeat(DateTimeOffset.UtcNow, Volatile.Read(ref _currentPhase));
+        }
 
         try
         {
@@ -955,7 +1072,9 @@ public sealed class CrashReportingHost
             var dir = SaveReportWithOptionalDump(report, writeDump: true);
             if (string.IsNullOrWhiteSpace(dir)) return false;
 
-            _sessionStore?.MarkReportWritten(dir, DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            _sessionStore?.SetExitCode(1, now);
+            _sessionStore?.MarkReportWritten(dir, now);
             return LaunchReporter(dir);
         }
         catch
@@ -986,6 +1105,46 @@ public sealed class CrashReportingHost
 
         if (!string.IsNullOrWhiteSpace(_sessionId))
             state["session id"] = _sessionId;
+
+        if (includeRuntimeSnapshot)
+        {
+            try
+            {
+                state[CrashStateKeys.Environment] = CrashDiagnostics.EnvironmentSummary();
+            }
+            catch { }
+
+            try
+            {
+                var snapshot = CrashDiagnostics.ProcessSnapshot();
+                if (snapshot.WorkingSetBytes > 0)
+                {
+                    state[CrashStateKeys.ProcessMemoryMb] =
+                        (snapshot.WorkingSetBytes / (1024d * 1024d)).ToString("0.0", CultureInfo.InvariantCulture);
+                }
+                if (snapshot.HandleCount > 0)
+                    state[CrashStateKeys.HandleCount] = snapshot.HandleCount.ToString(CultureInfo.InvariantCulture);
+                if (snapshot.GcHeapBytes >= 0)
+                {
+                    state[CrashStateKeys.GcHeapMb] =
+                        (snapshot.GcHeapBytes / (1024d * 1024d)).ToString("0.0", CultureInfo.InvariantCulture);
+                }
+            }
+            catch { }
+
+            var phase = Volatile.Read(ref _currentPhase);
+            if (!string.IsNullOrWhiteSpace(phase) &&
+                !string.Equals(phase, "unavailable", StringComparison.OrdinalIgnoreCase))
+            {
+                state[CrashStateKeys.StartupPhase] = phase;
+            }
+
+            if (_hasStartupArgs)
+            {
+                state[CrashStateKeys.ArgumentSummary] =
+                    CrashDiagnostics.FormatArgumentSummary(_argCount, _argSwitches, _testMode, _smokeMode);
+            }
+        }
 
         if (extraState is not null)
         {

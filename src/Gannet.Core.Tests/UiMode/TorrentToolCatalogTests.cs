@@ -54,7 +54,10 @@ public sealed class TorrentToolCatalogTests
             else
             {
                 Assert.Contains(tool.SurfaceKey, UiModePolicy.Surfaces.Keys);
-                Assert.Equal(UiSurfaceScope.TorrentOnly, UiModePolicy.ScopeOf(tool.SurfaceKey));
+                // Torrent cards use torrent-only keys; the media utilities use
+                // their Normal-only keys so they disappear from this page in
+                // Torrent mode.
+                Assert.NotEqual(UiSurfaceScope.Shared, UiModePolicy.ScopeOf(tool.SurfaceKey));
             }
         }
     }
@@ -70,13 +73,33 @@ public sealed class TorrentToolCatalogTests
     }
 
     [Fact]
-    public void TorrentTools_AreHiddenOnlyInNormalMode()
+    public void ScopedTools_FollowTheirSurfaceScope()
     {
         foreach (var tool in TorrentToolCatalog.Tools.Where(t => !t.SurfaceKey.StartsWith("menu.tools.")))
         {
-            Assert.False(UiModePolicy.IsSurfaceVisible(DownloadUiMode.Normal, tool.SurfaceKey));
-            Assert.True(UiModePolicy.IsSurfaceVisible(DownloadUiMode.Torrent, tool.SurfaceKey));
+            var scope = UiModePolicy.ScopeOf(tool.SurfaceKey);
+            if (scope == UiSurfaceScope.NormalOnly)
+            {
+                Assert.True(UiModePolicy.IsSurfaceVisible(DownloadUiMode.Normal, tool.SurfaceKey));
+                Assert.False(UiModePolicy.IsSurfaceVisible(DownloadUiMode.Torrent, tool.SurfaceKey));
+            }
+            else
+            {
+                Assert.False(UiModePolicy.IsSurfaceVisible(DownloadUiMode.Normal, tool.SurfaceKey));
+                Assert.True(UiModePolicy.IsSurfaceVisible(DownloadUiMode.Torrent, tool.SurfaceKey));
+            }
         }
+    }
+
+    [Fact]
+    public void MediaUtilities_UseNormalOnlyKeys_AndDiagnosticsAreLast()
+    {
+        Assert.Equal("menu.stream-variant-picker", TorrentToolCatalog.Find("variant-picker")?.SurfaceKey);
+        Assert.Equal("menu.dvr", TorrentToolCatalog.Find("dvr")?.SurfaceKey);
+        Assert.Equal("menu.site-grabber", TorrentToolCatalog.Find("site-grabber")?.SurfaceKey);
+        Assert.Equal(TorrentToolCatalog.Diagnostics, TorrentToolCatalog.Find("soak")?.Group);
+        Assert.Equal(TorrentToolCatalog.Diagnostics, TorrentToolCatalog.Find("toolbar-responsive")?.Group);
+        Assert.Equal(TorrentToolCatalog.Diagnostics, TorrentToolCatalog.GroupOrder[^1]);
     }
 
     [Fact]

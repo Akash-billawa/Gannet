@@ -82,7 +82,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(bgSource, sandbox, { filename: "background.js" });
 
-const { downloadName, sanitizeFileName } = sandbox;
+const { downloadName, sanitizeFileName, extensionFromName } = sandbox;
 
 let checks = 0;
 function equal(actual, expected, desc) {
@@ -168,6 +168,12 @@ equal(
   "Installer_x64.exe",
   "Traverses backwards past generic 'download' segment"
 );
+
+// 8. Extension extraction requires at least one letter
+equal(extensionFromName("2405.17238"), "", "Rejects arXiv numeric suffix as extension");
+equal(extensionFromName("2405.17238v3.pdf"), "pdf", "Extracts pdf extension after versioned arXiv id");
+equal(extensionFromName("archive.tar.gz"), "gz", "Extracts final extension from multi-dot filename");
+equal(extensionFromName("file.123"), "", "Rejects all-numeric pseudo-extension");
 
 // --- Tests for media.js safeFileName & cleanTitle ---
 const mediaSource = readFileSync(join(here, "media.js"), "utf8");
