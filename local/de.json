@@ -1720,7 +1720,7 @@
   "queue-counts-format": "{0} wartend · {1} abgeschlossen · {2} laufend",
   "files-tab-format": "Dateien ({0})",
   "validation-time-format": "Geben Sie eine gültige Uhrzeit ein (z. B. 22:00).",
-  "validation-no-days": "Wählen Sie mindestens einen Tag aus.",
+  "validation-no-days": "Wählen Sie mindestens einen Tag.",
   "validation-stop-differ": "Die Stoppzeit muss sich von der Startzeit unterscheiden.",
   "validation-interval-minimum": "Das Wiederholungsintervall muss mindestens 1 Minute betragen.",
   "validation-period-range": "Das Wiederholungsintervall muss zwischen 1 und 1440 Minuten liegen.",
@@ -1884,5 +1884,7 @@
   "compare-with": "Vergleichen mit…",
   "copy-sha256": "SHA-256 kopieren",
   "copy-item-id": "Element-ID kopieren",
-  "file-not-found-short": "Datei nicht gefunden"
+  "file-not-found-short": "Datei nicht gefunden",
+  "every-hour-disabled-tooltip": "Die stündliche Wiederholung ist nur für die Synchronisationswarteschlange verfügbar.",
+  "dont-save": "Nicht speichern"
 }

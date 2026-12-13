@@ -134,7 +134,7 @@ public class QueueWindowCalculatorTests
     public void Validate_ReportsInvalidInputsAndAcceptsValidOvernight()
     {
         var noDays = QueueWindowCalculator.Validate(ScheduleDays.None, new TimeOnly(22, 0), new TimeOnly(6, 0));
-        Assert.Contains("Select at least one day.", noDays);
+        Assert.Contains("Pick at least one day.", noDays);
 
         var equalTimes = QueueWindowCalculator.Validate(ScheduleDays.Weekdays, new TimeOnly(9, 0), new TimeOnly(9, 0));
         Assert.Contains(equalTimes, m => m.Contains("Stop time must differ"));

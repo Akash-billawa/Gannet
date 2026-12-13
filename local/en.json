@@ -1720,7 +1720,7 @@
   "queue-counts-format": "{0} waiting · {1} completed · {2} running",
   "files-tab-format": "Files ({0})",
   "validation-time-format": "Enter a valid time (for example 22:00).",
-  "validation-no-days": "Select at least one day.",
+  "validation-no-days": "Pick at least one day.",
   "validation-stop-differ": "Stop time must differ from start time.",
   "validation-interval-minimum": "Repeat interval must be at least 1 minute.",
   "validation-period-range": "Repeat interval must be between 1 and 1440 minutes.",
@@ -1884,5 +1884,7 @@
   "compare-with": "Compare with…",
   "copy-sha256": "Copy SHA-256",
   "copy-item-id": "Copy item ID",
-  "file-not-found-short": "File not found"
+  "file-not-found-short": "File not found",
+  "every-hour-disabled-tooltip": "Every hour repeat is only available for the Synchronization queue.",
+  "dont-save": "Don't save"
 }

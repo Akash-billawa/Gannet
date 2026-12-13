@@ -1720,7 +1720,7 @@
   "queue-counts-format": "{0} en espera · {1} completados · {2} en curso",
   "files-tab-format": "Archivos ({0})",
   "validation-time-format": "Introduce una hora válida (por ejemplo, 22:00).",
-  "validation-no-days": "Selecciona al menos un día.",
+  "validation-no-days": "Elige al menos un día.",
   "validation-stop-differ": "La hora de fin debe ser distinta de la hora de inicio.",
   "validation-interval-minimum": "El intervalo de repetición debe ser de al menos 1 minuto.",
   "validation-period-range": "El intervalo de repetición debe estar entre 1 y 1440 minutos.",
@@ -1884,5 +1884,7 @@
   "compare-with": "Comparar con…",
   "copy-sha256": "Copiar SHA-256",
   "copy-item-id": "Copiar ID del elemento",
-  "file-not-found-short": "Archivo no encontrado"
+  "file-not-found-short": "Archivo no encontrado",
+  "every-hour-disabled-tooltip": "La repetición cada hora solo está disponible para la cola de sincronización.",
+  "dont-save": "No guardar"
 }

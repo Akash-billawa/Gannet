@@ -78,7 +78,7 @@
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource GlassPrimaryBrush}" />
                                 <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
@@ -121,7 +121,7 @@
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource GlassPrimaryBrush}" />
                                 <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource HairlineStrongBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
@@ -207,7 +207,7 @@
                                                      VerticalAlignment="Center" Margin="0,0,8,0" />
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding DisplayName}"
-                                                           FontWeight="SemiBold" FontSize="12.5"
+                                                           FontWeight="SemiBold" FontSize="12"
                                                            Foreground="{DynamicResource InvertedTextPrimaryBrush}"
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding DisplayName}" />
@@ -216,7 +216,7 @@
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding DetailText}" />
                                             </StackPanel>
-                                            <Border Grid.Column="2" CornerRadius="8" Padding="6,1"
+                                            <Border Grid.Column="2" CornerRadius="8" Padding="5,1"
                                                     Margin="6,0,0,0" VerticalAlignment="Center"
                                                     Background="{Binding ChipBackground}">
                                                 <TextBlock Text="{Binding ChipText}" FontSize="10.5"
@@ -398,7 +398,7 @@
                                         <!-- Start & Stop times -->
                                         <Grid Margin="0,6,0,0">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="Auto" MinWidth="150" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
@@ -411,6 +411,7 @@
                                             <TextBlock Grid.Row="0" Grid.Column="0"
                                                        Text="{DynamicResource loc.start-time}"
                                                        Style="{StaticResource DialogFieldLabelStyle}"
+                                                       TextTrimming="None"
                                                        Margin="0,0,12,0" VerticalAlignment="Center" />
                                             <ComboBox Grid.Row="0" Grid.Column="1" x:Name="StartTimeBox"
                                                       IsEditable="True"
@@ -476,11 +477,12 @@
                                         <!-- Missed run policy -->
                                         <Grid Margin="0,10,0,0">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="Auto" MinWidth="150" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="{DynamicResource loc.if-a-run-is-missed}"
                                                        Style="{StaticResource DialogFieldLabelStyle}"
+                                                       TextTrimming="None"
                                                        Margin="0,0,12,0" VerticalAlignment="Center" />
                                             <ComboBox Grid.Column="1" x:Name="MissedPolicyBox"
                                                       Style="{StaticResource DialogComboBoxStyle}"
@@ -608,16 +610,18 @@
                                 <StackPanel x:Name="PowerPanel">
                                     <TextBlock Text="{DynamicResource loc.power-and-network}"
                                                Style="{StaticResource DialogSubsectionTitleStyle}" />
-                                    <CheckBox x:Name="WakeBox"
-                                              Content="{DynamicResource loc.wake-computer-to-run}"
-                                              Margin="0,0,0,6"
-                                              Checked="OnWakeBoxChanged"
-                                              Unchecked="OnWakeBoxChanged" />
-                                    <TextBlock x:Name="WakeBlockedWarningText"
-                                               Text="{DynamicResource loc.wake-blocked-warning}"
-                                               Style="{StaticResource DialogHelperTextStyle}"
-                                               Foreground="{DynamicResource AmberBrush}"
-                                               Margin="24,0,0,8" Visibility="Collapsed" />
+                                    <StackPanel x:Name="WakeRow">
+                                        <CheckBox x:Name="WakeBox"
+                                                  Content="{DynamicResource loc.wake-computer-to-run}"
+                                                  Margin="0,0,0,6"
+                                                  Checked="OnWakeBoxChanged"
+                                                  Unchecked="OnWakeBoxChanged" />
+                                        <TextBlock x:Name="WakeBlockedWarningText"
+                                                   Text="{DynamicResource loc.wake-blocked-warning}"
+                                                   Style="{StaticResource DialogHelperTextStyle}"
+                                                   Foreground="{DynamicResource AmberBrush}"
+                                                   Margin="24,0,0,8" Visibility="Collapsed" />
+                                    </StackPanel>
                                     <CheckBox x:Name="KeepAwakeBox"
                                               Content="{DynamicResource loc.keep-awake-while-downloading}"
                                               Margin="0,0,0,6"
