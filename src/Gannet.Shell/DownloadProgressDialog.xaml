@@ -362,10 +362,10 @@
                 </StackPanel>
 
                 <!-- 7. Expandable Details Drawer -->
-                <StackPanel x:Name="DetailsDrawer" Visibility="Collapsed" Margin="16,0,16,16">
+                <StackPanel x:Name="DetailsDrawer" Visibility="Collapsed" Margin="16,0,16,8">
                     <Border BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                 <RadioButton x:Name="DetailsTabRadio" GroupName="ProgressDetailsTabs"
                                              Style="{StaticResource ProgressTabRadioStyle}"
                                              Content="{DynamicResource loc.details}" IsChecked="True"
@@ -383,7 +383,7 @@
                             <Grid>
                                 <!-- Details Pane -->
                                 <StackPanel x:Name="DetailsPane" Grid.Row="0" Grid.Column="0"
-                                            VerticalAlignment="Top" MinHeight="172">
+                                            VerticalAlignment="Top" MinHeight="168">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" MinWidth="104" />
@@ -524,7 +524,7 @@
 
                             <!-- Speed Pane -->
                             <StackPanel x:Name="SpeedPane" Grid.Row="0" Grid.Column="0"
-                                        VerticalAlignment="Top" MinHeight="172" Visibility="Collapsed">
+                                        VerticalAlignment="Top" MinHeight="168" Visibility="Collapsed">
                                 <Border Background="{DynamicResource Surface2Brush}"
                                         BorderBrush="{DynamicResource HairlineBrush}"
                                         BorderThickness="1" CornerRadius="8" Padding="6"
@@ -582,7 +582,7 @@
 
                             <!-- After Download Pane -->
                             <StackPanel x:Name="AfterPane" Grid.Row="0" Grid.Column="0"
-                                        VerticalAlignment="Top" MinHeight="172" Visibility="Collapsed">
+                                        VerticalAlignment="Top" MinHeight="168" Visibility="Collapsed">
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
