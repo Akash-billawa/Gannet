@@ -345,12 +345,15 @@ public partial class SchedulerDialog : Window
 
     private static void SetTimeComboText(ComboBox box, string text)
     {
+        if (string.IsNullOrEmpty(text))
+        {
+            box.SelectedItem = null;
+            box.Text = "";
+            return;
+        }
+        var match = box.Items.Cast<object>().FirstOrDefault(i => string.Equals(i.ToString(), text, StringComparison.Ordinal));
         box.Text = text;
-        var match = string.IsNullOrEmpty(text)
-            ? null
-            : box.Items.Cast<object>().FirstOrDefault(i => string.Equals(i.ToString(), text, StringComparison.Ordinal));
-        box.SelectedItem = match;
-        box.Text = text;
+        if (match is not null) box.SelectedItem = match;
     }
 
     private static string FormatTimeValue(TimeOnly time)
@@ -609,11 +612,7 @@ public partial class SchedulerDialog : Window
             _loading = true;
             try
             {
-                var text = FormatTimeValue(new TimeOnly(22, 0));
-                StartTimeBox.Text = text;
-                var match = StartTimeBox.Items.Cast<object>().FirstOrDefault(i => string.Equals(i.ToString(), text, StringComparison.Ordinal));
-                if (match is not null) StartTimeBox.SelectedItem = match;
-                StartTimeBox.Text = text; // re-assert after selection
+                SetTimeComboText(StartTimeBox, FormatTimeValue(new TimeOnly(22, 0)));
             }
             finally
             {

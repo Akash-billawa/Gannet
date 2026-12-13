@@ -256,7 +256,8 @@ public sealed class SchedulerDialogRedesignTests
     public void PrefillSelectsMatchingItem()
     {
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
-        Assert.Contains("StartTimeBox.SelectedItem = match", source, StringComparison.Ordinal);
+        Assert.Contains("SetTimeComboText(StartTimeBox, FormatTimeValue(new TimeOnly(22, 0)))", source, StringComparison.Ordinal);
+        Assert.Contains("box.SelectedItem = match", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -288,5 +289,42 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Contains("Foreground=\"{DynamicResource TextPrimaryBrush}\"", startSection, StringComparison.Ordinal);
         Assert.Contains("CaretBrush", startSection, StringComparison.Ordinal);
         Assert.Contains("CaretBrush", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TimeComboDisplay_SelectsItemWithoutResettingText()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        var start = source.IndexOf("private static void SetTimeComboText(ComboBox box, string text)", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = source.IndexOf("private static string FormatTimeValue", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        var region = source.Substring(start, end - start);
+
+        var selectedMatchIndex = region.IndexOf("SelectedItem = match", StringComparison.Ordinal);
+        Assert.True(selectedMatchIndex >= 0);
+        var firstTextIndex = region.IndexOf("box.Text", StringComparison.Ordinal);
+        Assert.True(firstTextIndex >= 0 && firstTextIndex < selectedMatchIndex);
+        var textAfterSelectIndex = region.IndexOf("box.Text", selectedMatchIndex, StringComparison.Ordinal);
+        Assert.Equal(-1, textAfterSelectIndex);
+    }
+
+    [Fact]
+    public void TimeCombosHaveExplicitFontAndForeground()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        var startTimeIndex = xaml.IndexOf("x:Name=\"StartTimeBox\"", StringComparison.Ordinal);
+        Assert.True(startTimeIndex >= 0);
+        var stopTimeIndex = xaml.IndexOf("x:Name=\"StopTimeBox\"", startTimeIndex, StringComparison.Ordinal);
+        Assert.True(stopTimeIndex > startTimeIndex);
+        var startSection = xaml.Substring(startTimeIndex, stopTimeIndex - startTimeIndex);
+        Assert.Contains("UiFontFamily", startSection, StringComparison.Ordinal);
+        Assert.Contains("Foreground=\"{DynamicResource TextPrimaryBrush}\"", startSection, StringComparison.Ordinal);
+
+        const string token = "FontFamily=\"{DynamicResource UiFontFamily}\"";
+        var firstFont = xaml.IndexOf(token, StringComparison.Ordinal);
+        Assert.True(firstFont >= 0);
+        var secondFont = xaml.IndexOf(token, firstFont + token.Length, StringComparison.Ordinal);
+        Assert.True(secondFont > firstFont);
     }
 }
