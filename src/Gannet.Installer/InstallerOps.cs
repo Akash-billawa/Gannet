@@ -26,6 +26,8 @@ namespace Gannet.Installer
         public static string ConnectorDir { get { return Path.Combine(InstallRoot, "connector"); } }
         public static string DataRoot { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gannet"); } }
         public static string ManifestPath { get { return Path.Combine(DataRoot, "com.gannet.host.json"); } }
+        public static string FirefoxManifestPath { get { return Path.Combine(DataRoot, NativeMessagingHost.FirefoxManifestFile); } }
+        public static string SettingsJsonPath { get { return Path.Combine(DataRoot, "settings.json"); } }
         public static string ShellExe { get { return Path.Combine(ShellDir, "Gannet.Shell.exe"); } }
         public static string HostExe { get { return Path.Combine(HostDir, "Gannet.Host.exe"); } }
         public static string InstallerExe { get { return Path.Combine(InstallRoot, "Gannet.Installer.exe"); } }
@@ -43,6 +45,7 @@ namespace Gannet.Installer
         public const string NmHostId = "com.gannet.host";
         public static string ChromeNmKey { get { return "Software\\Google\\Chrome\\NativeMessagingHosts\\" + NmHostId; } }
         public static string EdgeNmKey { get { return "Software\\Microsoft\\Edge\\NativeMessagingHosts\\" + NmHostId; } }
+        public static string FirefoxNmKey { get { return "Software\\Mozilla\\NativeMessagingHosts\\" + NmHostId; } }
         public const string ChromeExeA = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
         public const string ChromeExeB = "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe";
         public const string EdgeExeA = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
@@ -76,6 +79,36 @@ namespace Gannet.Installer
 
         internal static string BuildChromiumManifestJson(string hostExe, string idsFileText)
             => NativeMessagingHost.Load(hostExe, idsFileText).ChromiumManifestJson();
+
+        internal static bool EnsureFirefoxHostManifest(string manifestPath = null, string hostExePath = null)
+        {
+            var targetPath = string.IsNullOrWhiteSpace(manifestPath) ? FirefoxManifestPath : manifestPath;
+            if (File.Exists(targetPath))
+                return true;
+            var hostExe = string.IsNullOrWhiteSpace(hostExePath) ? HostExe : hostExePath;
+            var dir = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+            var json = NativeMessagingHost.Load(hostExe, null).FirefoxManifestJson();
+            return NativeMessagingHost.TryWriteManifestAtomic(targetPath, json);
+        }
+
+        internal static bool RegisterFirefoxHost(string manifestPath)
+        {
+            if (string.IsNullOrWhiteSpace(manifestPath))
+                return false;
+            var registry = new WindowsNativeMessagingRegistry();
+            var target = new NativeMessagingTarget("firefox", "Mozilla Firefox", FirefoxNmKey, manifestPath, Installed: true, Enabled: true);
+            return NativeMessagingRegistration.Apply(new[] { target }, registry).Success;
+        }
+
+        internal static bool VerifyNativeMessagingKey(string keyPath, string expectedManifestPath)
+        {
+            if (string.IsNullOrWhiteSpace(keyPath) || string.IsNullOrWhiteSpace(expectedManifestPath))
+                return false;
+            var actual = new WindowsNativeMessagingRegistry().GetDefaultValue(keyPath);
+            return NativeMessagingRegistration.IsOwnedRegistration(actual, expectedManifestPath);
+        }
 
         internal static NativeMessagingRegistrationResult RegisterBrowserHosts(
             string manifestPath,
@@ -939,12 +972,74 @@ namespace Gannet.Installer
             log.Add(message);
         }
 
+        internal static void SetAutoStartEnabled(bool enabled, string shellExePath)
+        {
+            if (enabled)
+            {
+                var target = string.IsNullOrWhiteSpace(shellExePath) ? ShellExe : shellExePath;
+                using var k = Registry.CurrentUser.CreateSubKey(RunKeyName);
+                k?.SetValue(RunValueName, BuildRunCommand(target));
+            }
+            else
+            {
+                ClearRunValue();
+            }
+        }
+
+        internal static bool ReadInitialAutoStart(string settingsPath, Func<bool> runValuePresent)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(settingsPath) && File.Exists(settingsPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object
+                        && doc.RootElement.TryGetProperty("AutoStartWithWindows", out var prop)
+                        && (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False))
+                    {
+                        return prop.GetBoolean();
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                return runValuePresent != null && runValuePresent();
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool TryUpdateSettingsAutoStart(string settingsPath, bool enabled)
+        {
+            if (string.IsNullOrWhiteSpace(settingsPath) || !File.Exists(settingsPath))
+                return false;
+            try
+            {
+                var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath)) as System.Text.Json.Nodes.JsonObject;
+                if (root == null)
+                    return false;
+                root["AutoStartWithWindows"] = enabled;
+                var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                var tmp = settingsPath + ".tmp." + Guid.NewGuid().ToString("N");
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, settingsPath, overwrite: true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         static void SetRunValue()
         {
-            using (var k = Registry.CurrentUser.CreateSubKey(RunKeyName))
-            {
-                k.SetValue(RunValueName, StartupRegistrationService.CommandFor(ShellExe));
-            }
+            SetAutoStartEnabled(true, ShellExe);
         }
 
         static void ClearRunValue()
@@ -966,7 +1061,7 @@ namespace Gannet.Installer
             }
         }
 
-        static bool RunValueExists()
+        internal static bool RunValueExists()
         {
             using (var k = Registry.CurrentUser.OpenSubKey(RunKeyName))
             {
@@ -1038,6 +1133,976 @@ namespace Gannet.Installer
             b.AppendLine("Your downloads/journal/settings under `%LOCALAPPDATA%\\Gannet` are kept.");
             return b.ToString();
         }
+
+#nullable enable
+        internal enum ConnectorStrategy
+        {
+            StoreInstall,
+            UnpackedGuided,
+            SignedXpi,
+            TemporaryAddon
+        }
+
+        internal enum BrowserRowState
+        {
+            Connected,
+            NotConnected,
+            UpdateReady,
+            Failed
+        }
+
+        internal sealed record HandshakeInfo(string OriginId, string? Version, DateTime Utc);
+
+        internal static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(90);
+        internal static readonly TimeSpan HandshakeRecentGrace = TimeSpan.FromHours(48);
+
+        internal static string ExtensionConnectionsPath =>
+            Path.Combine(DataRoot, NativeMessagingHost.ExtensionConnectionsFile);
+
+        internal static IReadOnlyDictionary<string, string> ReadLinkStrategies()
+            => ReadLinkStrategies(Path.Combine(ConnectorSetup.ConnectorRoot, "links.json"));
+
+        internal static IReadOnlyDictionary<string, string> ReadLinkStrategies(string linksJsonPath)
+        {
+            var strategies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (string.IsNullOrWhiteSpace(linksJsonPath) || !File.Exists(linksJsonPath))
+                    return strategies;
+
+                using var doc = JsonDocument.Parse(File.ReadAllText(linksJsonPath));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                    return strategies;
+
+                if (doc.RootElement.TryGetProperty("strategies", out var stratObj)
+                    && stratObj.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in stratObj.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind == JsonValueKind.String)
+                        {
+                            var val = prop.Value.GetString();
+                            if (!string.IsNullOrWhiteSpace(val))
+                                strategies[prop.Name.Trim()] = val.Trim();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return strategies;
+        }
+
+        internal static bool HasSignedFirefoxXpi(string? firefoxFolder = null)
+        {
+            try
+            {
+                var folder = string.IsNullOrWhiteSpace(firefoxFolder)
+                    ? ConnectorSetup.FirefoxFolder
+                    : firefoxFolder;
+                if (!Directory.Exists(folder))
+                    return false;
+                return Directory.EnumerateFiles(folder, "*.xpi", SearchOption.TopDirectoryOnly).Any();
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static ConnectorStrategy StrategyFromConfigValue(
+            string? raw,
+            string browserId,
+            bool signedXpiPresent)
+        {
+            var normalized = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            switch (normalized)
+            {
+                case "store":
+                    return ConnectorStrategy.StoreInstall;
+                case "unpacked":
+                    return ConnectorStrategy.UnpackedGuided;
+                case "signed-xpi":
+                    return ConnectorStrategy.SignedXpi;
+                case "temporary":
+                    return ConnectorStrategy.TemporaryAddon;
+            }
+
+            var id = (browserId ?? string.Empty).Trim().ToLowerInvariant();
+            return id switch
+            {
+                "edge" => ConnectorStrategy.StoreInstall,
+                "firefox" => signedXpiPresent ? ConnectorStrategy.SignedXpi : ConnectorStrategy.TemporaryAddon,
+                _ => ConnectorStrategy.UnpackedGuided
+            };
+        }
+
+        internal static ConnectorStrategy BrowserStrategyFor(string browserId)
+        {
+            var id = (browserId ?? string.Empty).Trim();
+            var strategies = ReadLinkStrategies();
+            strategies.TryGetValue(id, out var raw);
+
+            var entry = ConnectorSetup.FindCatalogEntry(id);
+            var isFirefoxFamily = entry is not null
+                ? entry.Family == ConnectorSetup.BrowserFamily.Firefox
+                : string.Equals(id, "firefox", StringComparison.OrdinalIgnoreCase)
+                    || ConnectorSetup.IsFirefoxFamilyName(id);
+            var signedXpiPresent = isFirefoxFamily && HasSignedFirefoxXpi(ConnectorSetup.FirefoxFolder);
+
+            if (!string.IsNullOrWhiteSpace(raw)
+                && raw.Trim().ToLowerInvariant() is "store" or "unpacked" or "signed-xpi" or "temporary")
+            {
+                return StrategyFromConfigValue(raw, id, signedXpiPresent);
+            }
+
+            if (entry is not null)
+            {
+                return entry.Family == ConnectorSetup.BrowserFamily.Firefox
+                    ? (signedXpiPresent ? ConnectorStrategy.SignedXpi : ConnectorStrategy.TemporaryAddon)
+                    : entry.DefaultStrategy;
+            }
+
+            if (isFirefoxFamily)
+                return signedXpiPresent ? ConnectorStrategy.SignedXpi : ConnectorStrategy.TemporaryAddon;
+
+            return StrategyFromConfigValue(raw, id, signedXpiPresent);
+        }
+
+        internal static HandshakeInfo? GetLastHandshake(string originId, string? signalPath = default)
+        {
+            if (string.IsNullOrWhiteSpace(originId))
+                return null;
+
+            var targetId = originId.Trim();
+            var path = string.IsNullOrWhiteSpace(signalPath) ? ExtensionConnectionsPath : signalPath;
+            try
+            {
+                if (!File.Exists(path))
+                    return null;
+
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                    return null;
+
+                HandshakeInfo? best = null;
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    if (!item.TryGetProperty("originId", out var idProp)
+                        || idProp.ValueKind != JsonValueKind.String)
+                        continue;
+
+                    var id = idProp.GetString()?.Trim();
+                    if (string.IsNullOrEmpty(id)
+                        || !string.Equals(id, targetId, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (!item.TryGetProperty("utc", out var utcProp)
+                        || utcProp.ValueKind != JsonValueKind.String
+                        || !DateTime.TryParse(
+                            utcProp.GetString(),
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.RoundtripKind,
+                            out var parsedUtc))
+                        continue;
+
+                    var utc = parsedUtc.Kind switch
+                    {
+                        DateTimeKind.Utc => parsedUtc,
+                        DateTimeKind.Local => parsedUtc.ToUniversalTime(),
+                        _ => DateTime.SpecifyKind(parsedUtc, DateTimeKind.Utc)
+                    };
+
+                    string? version = null;
+                    if (item.TryGetProperty("version", out var verProp)
+                        && verProp.ValueKind == JsonValueKind.String)
+                    {
+                        version = verProp.GetString()?.Trim();
+                    }
+
+                    if (best is null || utc > best.Utc)
+                        best = new HandshakeInfo(id, version, utc);
+                }
+
+                return best;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal static bool IsHandshakeFresh(HandshakeInfo? info, DateTime sinceUtc)
+            => info is not null && info.Utc > sinceUtc;
+
+        internal static bool IsHandshakeTimedOut(DateTime waitStartedUtc, DateTime nowUtc)
+            => nowUtc - waitStartedUtc >= HandshakeTimeout;
+
+        // Unpacked/temporary loads rely on a 48h handshake grace window so a browser
+        // whose profile scan misses an unpacked dev folder still reads Connected.
+        internal static bool IsHandshakeRecent(HandshakeInfo? info, DateTime nowUtc)
+            => info is not null && nowUtc - info.Utc <= HandshakeRecentGrace;
+
+        internal static string? ReadPayloadConnectorVersion(string browserId)
+        {
+            var id = (browserId ?? string.Empty).Trim();
+            string? folder = null;
+            if (ConnectorSetup.TryGetCatalogFamily(id, out var family))
+            {
+                folder = family == ConnectorSetup.BrowserFamily.Firefox
+                    ? ConnectorSetup.FirefoxFolder
+                    : ConnectorSetup.ChromiumFolder;
+            }
+            if (string.IsNullOrWhiteSpace(folder))
+                return null;
+
+            return ReadManifestVersion(Path.Combine(folder, "manifest.json"));
+        }
+
+        private static string? ReadManifestVersion(string manifestPath)
+            => ReadManifestInfo(manifestPath).Version;
+
+        private static (string? Version, string? Key) ReadManifestInfo(string manifestPath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(manifestPath) || !File.Exists(manifestPath))
+                    return (null, null);
+
+                using var stream = new FileStream(
+                    manifestPath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions
+                {
+                    AllowTrailingCommas = true,
+                    CommentHandling = JsonCommentHandling.Skip
+                });
+
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                    return (null, null);
+
+                string? version = null;
+                if (doc.RootElement.TryGetProperty("version", out var versionProp)
+                    && versionProp.ValueKind == JsonValueKind.String)
+                {
+                    var val = versionProp.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(val))
+                        version = val;
+                }
+
+                string? key = null;
+                if (doc.RootElement.TryGetProperty("key", out var keyProp)
+                    && keyProp.ValueKind == JsonValueKind.String)
+                {
+                    var val = keyProp.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(val))
+                        key = val;
+                }
+
+                return (version, key);
+            }
+            catch
+            {
+                return (null, null);
+            }
+        }
+
+        internal static BrowserRowState RowStateFor(
+            bool nmVerified,
+            bool extensionPresent,
+            bool handshakeRecent,
+            string? loadedVersion,
+            string? payloadVersion,
+            bool registrationFailed)
+        {
+            if (registrationFailed)
+                return BrowserRowState.Failed;
+            if (!nmVerified)
+                return BrowserRowState.NotConnected;
+
+            var connectedish = extensionPresent || handshakeRecent;
+            if (!connectedish)
+                return BrowserRowState.NotConnected;
+
+            var loaded = loadedVersion?.Trim();
+            var payload = payloadVersion?.Trim();
+            if (!string.IsNullOrEmpty(loaded)
+                && !string.IsNullOrEmpty(payload)
+                && !string.Equals(loaded, payload, StringComparison.OrdinalIgnoreCase))
+            {
+                return BrowserRowState.UpdateReady;
+            }
+
+            return BrowserRowState.Connected;
+        }
+
+        // Duplicated from MainWindow.ParseExtensionIdFromOrigin for R1 so MainWindow stays untouched;
+        // R2 will consolidate MainWindow's profile/origin helpers onto InstallerOps.
+        internal static string ParseExtensionIdFromOrigin(string? origin)
+        {
+            if (string.IsNullOrWhiteSpace(origin))
+                return string.Empty;
+            const string prefix = "chrome-extension://";
+            var trimmed = origin.Trim();
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                trimmed = trimmed.Substring(prefix.Length);
+            return trimmed.TrimEnd('/');
+        }
+
+        internal static IReadOnlyList<string> ConnectedProfileNames(string browserId)
+            => ConnectedProfileNames(
+                browserId,
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                ConnectorSetup.FirefoxFolder,
+                ConnectorSetup.ChromiumFolder);
+
+        internal static IReadOnlyList<string> ConnectedProfileNames(
+            string browserId,
+            string localAppData,
+            string appData,
+            string? firefoxConnectorFolder = null,
+            string? chromiumConnectorFolder = null)
+        {
+            var id = (browserId ?? string.Empty).Trim().ToLowerInvariant();
+            var chromeId = DefaultExtensionId();
+            var edgeId = ParseExtensionIdFromOrigin(NativeMessagingHost.DefaultEdgeOrigin);
+            var chromiumFolder = string.IsNullOrWhiteSpace(chromiumConnectorFolder)
+                ? ConnectorSetup.ChromiumFolder
+                : chromiumConnectorFolder;
+
+            return id switch
+            {
+                "chrome" => ScanChromiumProfiles(
+                    new[] { Path.Combine(localAppData ?? string.Empty, "Google", "Chrome", "User Data") },
+                    new[] { chromeId },
+                    chromiumFolder),
+                "edge" => ScanChromiumProfiles(
+                    new[] { Path.Combine(localAppData ?? string.Empty, "Microsoft", "Edge", "User Data") },
+                    new[] { edgeId, chromeId },
+                    chromiumFolder),
+                "brave" => ScanChromiumProfiles(
+                    new[] { Path.Combine(localAppData ?? string.Empty, "BraveSoftware", "Brave-Browser", "User Data") },
+                    new[] { chromeId },
+                    chromiumFolder),
+                "vivaldi" => ScanChromiumProfiles(
+                    new[] { Path.Combine(localAppData ?? string.Empty, "Vivaldi", "User Data") },
+                    new[] { chromeId },
+                    chromiumFolder),
+                "opera" => ScanChromiumProfiles(
+                    new[]
+                    {
+                        Path.Combine(appData ?? string.Empty, "Opera Software"),
+                        Path.Combine(localAppData ?? string.Empty, "Opera Software")
+                    },
+                    new[] { chromeId },
+                    chromiumFolder),
+                "firefox" => ScanFirefoxProfiles(
+                    Path.Combine(appData ?? string.Empty, "Mozilla", "Firefox"),
+                    ReadFirefoxGeckoId(firefoxConnectorFolder ?? ConnectorSetup.FirefoxFolder)),
+                _ => Array.Empty<string>()
+            };
+        }
+
+        internal static IReadOnlyList<string> ScanChromiumProfiles(IEnumerable<string> userDataRoots, string extensionId)
+        {
+            if (string.IsNullOrWhiteSpace(extensionId))
+                return Array.Empty<string>();
+
+            var edgeId = ParseExtensionIdFromOrigin(NativeMessagingHost.DefaultEdgeOrigin);
+            var chromeId = DefaultExtensionId();
+            var expectedIds = string.Equals(extensionId, edgeId, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(chromeId)
+                && !string.Equals(extensionId, chromeId, StringComparison.OrdinalIgnoreCase)
+                ? new[] { extensionId, chromeId }
+                : new[] { extensionId };
+
+            return ScanChromiumProfiles(userDataRoots, expectedIds, ConnectorSetup.ChromiumFolder);
+        }
+
+        internal static IReadOnlyList<string> ScanChromiumProfiles(
+            IEnumerable<string> userDataRoots,
+            IReadOnlyList<string> expectedIds,
+            string? chromiumConnectorFolder = null)
+        {
+            if (userDataRoots is null || expectedIds is null || expectedIds.Count == 0)
+                return Array.Empty<string>();
+
+            var stableFolder = string.IsNullOrWhiteSpace(chromiumConnectorFolder)
+                ? ConnectorSetup.ChromiumFolder
+                : chromiumConnectorFolder;
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in userDataRoots)
+            {
+                if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+                    continue;
+                try
+                {
+                    foreach (var profileDir in Directory.EnumerateDirectories(root))
+                    {
+                        var matched = HasStoreFolderEvidence(profileDir, expectedIds)
+                            || HasUnpackedExtensionEvidence(profileDir, "Preferences", expectedIds, stableFolder)
+                            || HasUnpackedExtensionEvidence(profileDir, "Secure Preferences", expectedIds, stableFolder);
+                        if (matched)
+                        {
+                            var leaf = Path.GetFileName(profileDir);
+                            if (!string.IsNullOrWhiteSpace(leaf))
+                                names.Add(leaf);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            var list = names.ToList();
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
+        private static bool HasStoreFolderEvidence(string profileDir, IReadOnlyList<string> expectedIds)
+        {
+            foreach (var id in expectedIds)
+            {
+                if (!string.IsNullOrWhiteSpace(id)
+                    && Directory.Exists(Path.Combine(profileDir, "Extensions", id.Trim())))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        internal static string? ExtensionIdFromManifestKey(string? base64Key)
+        {
+            if (string.IsNullOrWhiteSpace(base64Key))
+                return null;
+
+            byte[] keyBytes;
+            try
+            {
+                keyBytes = Convert.FromBase64String(base64Key.Trim());
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+
+            if (keyBytes.Length == 0)
+                return null;
+
+            var hash = SHA256.HashData(keyBytes);
+            return string.Create(32, hash, static (chars, digest) =>
+            {
+                for (var i = 0; i < 16; i++)
+                {
+                    var b = digest[i];
+                    chars[i * 2] = (char)('a' + ((b >> 4) & 0xF));
+                    chars[i * 2 + 1] = (char)('a' + (b & 0xF));
+                }
+            });
+        }
+
+        internal static IReadOnlyList<string> ExtractEnabledUnpackedProfileIds(
+            JsonElement extensionsSettings,
+            IReadOnlyList<string> expectedIds,
+            string stableFolderPath)
+            => ExtractEnabledProfileMatches(extensionsSettings, expectedIds, stableFolderPath).MatchedIds;
+
+        internal static bool HasUnpackedExtensionEvidence(
+            string profileDir,
+            string fileName,
+            IReadOnlyList<string> expectedIds,
+            string stableFolderPath)
+            => ReadProfilePrefsEvidence(profileDir, fileName, expectedIds, stableFolderPath).HasEvidence;
+
+        internal static string? ReadUnpackedLoadedExtensionVersion(
+            IEnumerable<string> userDataRoots,
+            IReadOnlyList<string> expectedIds,
+            string? chromiumConnectorFolder = null)
+        {
+            if (userDataRoots is null || expectedIds is null || expectedIds.Count == 0)
+                return null;
+
+            var stableFolder = string.IsNullOrWhiteSpace(chromiumConnectorFolder)
+                ? ConnectorSetup.ChromiumFolder
+                : chromiumConnectorFolder;
+
+            foreach (var root in userDataRoots)
+            {
+                if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+                    continue;
+                try
+                {
+                    foreach (var profileDir in Directory.EnumerateDirectories(root))
+                    {
+                        var prefs = ReadProfilePrefsEvidence(
+                            profileDir,
+                            "Preferences",
+                            expectedIds,
+                            stableFolder,
+                            includeUnpackedVersion: true);
+                        if (!string.IsNullOrWhiteSpace(prefs.UnpackedVersion))
+                            return prefs.UnpackedVersion;
+
+                        var securePrefs = ReadProfilePrefsEvidence(
+                            profileDir,
+                            "Secure Preferences",
+                            expectedIds,
+                            stableFolder,
+                            includeUnpackedVersion: true);
+                        if (!string.IsNullOrWhiteSpace(securePrefs.UnpackedVersion))
+                            return securePrefs.UnpackedVersion;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            return null;
+        }
+
+        private static (bool HasEvidence, string? UnpackedVersion) ReadProfilePrefsEvidence(
+            string profileDir,
+            string fileName,
+            IReadOnlyList<string> expectedIds,
+            string stableFolderPath,
+            bool includeUnpackedVersion = false)
+        {
+            if (string.IsNullOrWhiteSpace(profileDir)
+                || string.IsNullOrWhiteSpace(fileName)
+                || expectedIds is null
+                || expectedIds.Count == 0)
+            {
+                return (false, null);
+            }
+
+            var filePath = Path.Combine(profileDir, fileName);
+            if (!File.Exists(filePath))
+                return (false, null);
+
+            const int maxRetries = 3;
+            for (var attempt = 0; attempt <= maxRetries; attempt++)
+            {
+                try
+                {
+                    using var stream = new FileStream(
+                        filePath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete);
+                    using var doc = JsonDocument.Parse(stream);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        return (false, null);
+                    if (!doc.RootElement.TryGetProperty("extensions", out var extensionsProp)
+                        || extensionsProp.ValueKind != JsonValueKind.Object)
+                        return (false, null);
+                    if (!extensionsProp.TryGetProperty("settings", out var settingsProp)
+                        || settingsProp.ValueKind != JsonValueKind.Object)
+                        return (false, null);
+
+                    var (matchedIds, unpackedVersion) = ExtractEnabledProfileMatches(
+                        settingsProp,
+                        expectedIds,
+                        stableFolderPath,
+                        includeUnpackedVersion);
+                    return (matchedIds.Count > 0, unpackedVersion);
+                }
+                catch (FileNotFoundException)
+                {
+                    return (false, null);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    return (false, null);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return (false, null);
+                }
+                catch (IOException) when (attempt < maxRetries)
+                {
+                    System.Threading.Thread.Sleep(200);
+                }
+                catch
+                {
+                    return (false, null);
+                }
+            }
+
+            return (false, null);
+        }
+
+        private static (IReadOnlyList<string> MatchedIds, string? UnpackedVersion) ExtractEnabledProfileMatches(
+            JsonElement extensionsSettings,
+            IReadOnlyList<string> expectedIds,
+            string stableFolderPath,
+            bool includeUnpackedVersion = false)
+        {
+            if (extensionsSettings.ValueKind != JsonValueKind.Object
+                || expectedIds is null
+                || expectedIds.Count == 0)
+            {
+                return (Array.Empty<string>(), null);
+            }
+
+            var normalizedStable = NormalizeFullPath(stableFolderPath);
+            var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string? unpackedVersion = null;
+
+            foreach (var rawId in expectedIds)
+            {
+                if (string.IsNullOrWhiteSpace(rawId))
+                    continue;
+                var expectedId = rawId.Trim();
+
+                if (!TryGetExpectedSettingEntry(extensionsSettings, expectedId, out var entry)
+                    || entry.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (entry.TryGetProperty("state", out var stateProp))
+                {
+                    if (stateProp.ValueKind != JsonValueKind.Number
+                        || !stateProp.TryGetInt32(out var state)
+                        || state != 1)
+                    {
+                        continue;
+                    }
+                }
+
+                var fromWebstore = entry.TryGetProperty("from_webstore", out var webstoreProp)
+                    && webstoreProp.ValueKind == JsonValueKind.True;
+
+                if (fromWebstore)
+                {
+                    matched.Add(expectedId);
+                    continue;
+                }
+
+                var path = entry.TryGetProperty("path", out var pathProp)
+                    && pathProp.ValueKind == JsonValueKind.String
+                    ? pathProp.GetString()
+                    : null;
+
+                var normalizedEntryPath = NormalizeFullPath(path);
+                if (normalizedEntryPath is null)
+                    continue;
+
+                var matchesStablePath = normalizedStable is not null
+                    && string.Equals(normalizedEntryPath, normalizedStable, StringComparison.OrdinalIgnoreCase);
+
+                if (matchesStablePath)
+                {
+                    matched.Add(expectedId);
+                    if (includeUnpackedVersion && unpackedVersion is null)
+                    {
+                        var (version, _) = ReadManifestInfo(Path.Combine(normalizedEntryPath, "manifest.json"));
+                        if (!string.IsNullOrWhiteSpace(version))
+                            unpackedVersion = version;
+                    }
+                    continue;
+                }
+
+                if (Directory.Exists(normalizedEntryPath))
+                {
+                    var (version, key) = ReadManifestInfo(Path.Combine(normalizedEntryPath, "manifest.json"));
+                    var derivedId = ExtensionIdFromManifestKey(key);
+                    if (derivedId is not null
+                        && string.Equals(derivedId, expectedId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched.Add(expectedId);
+                        if (includeUnpackedVersion && unpackedVersion is null && !string.IsNullOrWhiteSpace(version))
+                            unpackedVersion = version;
+                    }
+                }
+            }
+
+            if (matched.Count == 0)
+                return (Array.Empty<string>(), null);
+
+            var list = matched.ToList();
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return (list, unpackedVersion);
+        }
+
+        private static bool TryGetExpectedSettingEntry(
+            JsonElement extensionsSettings,
+            string expectedId,
+            out JsonElement entry)
+        {
+            if (extensionsSettings.TryGetProperty(expectedId, out entry))
+                return true;
+
+            var lower = expectedId.ToLowerInvariant();
+            if (!string.Equals(lower, expectedId, StringComparison.Ordinal)
+                && extensionsSettings.TryGetProperty(lower, out entry))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static string? NormalizeFullPath(string? rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath))
+                return null;
+            try
+            {
+                var trimmed = rawPath.Trim();
+                if (!Path.IsPathFullyQualified(trimmed))
+                    return null;
+                return Path.GetFullPath(trimmed)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal static string ReadFirefoxGeckoId(string firefoxFolder)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(firefoxFolder))
+                {
+                    var manifestPath = Path.Combine(firefoxFolder, "manifest.json");
+                    if (File.Exists(manifestPath))
+                    {
+                        using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                        if (doc.RootElement.TryGetProperty("browser_specific_settings", out var bss)
+                            && bss.TryGetProperty("gecko", out var gecko)
+                            && gecko.TryGetProperty("id", out var idProp)
+                            && idProp.ValueKind == JsonValueKind.String)
+                        {
+                            var val = idProp.GetString();
+                            if (!string.IsNullOrWhiteSpace(val))
+                                return val.Trim();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return NativeMessagingHost.DefaultFirefoxExtensionId;
+        }
+
+        internal static IReadOnlyList<string> ScanFirefoxProfiles(string firefoxRoot, string geckoId)
+        {
+            if (string.IsNullOrWhiteSpace(firefoxRoot) || string.IsNullOrWhiteSpace(geckoId))
+                return Array.Empty<string>();
+
+            var profilesIni = Path.Combine(firefoxRoot, "profiles.ini");
+            if (!File.Exists(profilesIni))
+                return Array.Empty<string>();
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                bool isRelative = true;
+                string? currentPath = null;
+
+                void CheckProfile()
+                {
+                    if (string.IsNullOrWhiteSpace(currentPath))
+                        return;
+                    var resolved = isRelative
+                        ? Path.Combine(firefoxRoot, currentPath.Replace('/', Path.DirectorySeparatorChar))
+                        : currentPath;
+                    var extDir = Path.Combine(resolved, "extensions");
+                    if (File.Exists(Path.Combine(extDir, geckoId + ".xpi"))
+                        || File.Exists(Path.Combine(extDir, geckoId))
+                        || Directory.Exists(Path.Combine(extDir, geckoId)))
+                    {
+                        var leaf = Path.GetFileName(resolved.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                        if (!string.IsNullOrWhiteSpace(leaf))
+                            names.Add(leaf);
+                    }
+                }
+
+                foreach (var rawLine in File.ReadAllLines(profilesIni))
+                {
+                    var line = rawLine.Trim();
+                    if (line.Length == 0 || line.StartsWith(';') || line.StartsWith('#'))
+                        continue;
+
+                    if (line.StartsWith('[') && line.EndsWith(']'))
+                    {
+                        CheckProfile();
+                        isRelative = true;
+                        currentPath = null;
+                        continue;
+                    }
+
+                    var eq = line.IndexOf('=');
+                    if (eq <= 0)
+                        continue;
+
+                    var key = line.Substring(0, eq).Trim();
+                    var val = line.Substring(eq + 1).Trim();
+                    if (string.Equals(key, "IsRelative", StringComparison.OrdinalIgnoreCase))
+                        isRelative = val == "1";
+                    else if (string.Equals(key, "Path", StringComparison.OrdinalIgnoreCase))
+                        currentPath = val;
+                }
+
+                CheckProfile();
+            }
+            catch
+            {
+            }
+
+            var list = names.ToList();
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
+        // Ported from Gannet.Shell PropertiesDialog.ElidePathSegments + FileInfoDialog.MiddleElideByWidth.
+        internal static string ElidePathSegments(string? path, double availWidth, Func<string, double> measure)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            if (availWidth > 0 && measure(path) <= availWidth) return path;
+
+            string root;
+            string[] remaining;
+            if (path.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                var parts = path[2..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 3)
+                    return MiddleElideByWidth(path, availWidth, measure);
+
+                root = $@"\\{parts[0]}\{parts[1]}";
+                remaining = parts[2..];
+            }
+            else if (path.StartsWith('\\'))
+            {
+                var parts = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2)
+                    return MiddleElideByWidth(path, availWidth, measure);
+
+                root = $@"\{parts[0]}";
+                remaining = parts[1..];
+            }
+            else
+            {
+                var parts = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2)
+                    return MiddleElideByWidth(path, availWidth, measure);
+
+                root = parts[0];
+                remaining = parts[1..];
+            }
+
+            var filename = remaining[^1];
+            var middle = remaining.Length > 1 ? remaining[..^1] : Array.Empty<string>();
+            if (middle.Length == 0)
+                return MiddleElideByWidth(path, availWidth, measure);
+
+            var minimal = $"{root}\\…\\{filename}";
+            if (availWidth <= 0)
+                return minimal;
+
+            if (measure(minimal) > availWidth)
+                return MiddleElideByWidth(path, availWidth, measure);
+
+            var tailCount = 0;
+            var headCount = 0;
+
+            string BuildCandidate(int head, int tail)
+            {
+                var omit = head + tail < middle.Length;
+                var count = 1 + head + (omit ? 1 : 0) + tail + 1;
+                var segments = new string[count];
+                var idx = 0;
+                segments[idx++] = root;
+                for (var i = 0; i < head; i++)
+                    segments[idx++] = middle[i];
+                if (omit)
+                    segments[idx++] = "…";
+                for (var i = middle.Length - tail; i < middle.Length; i++)
+                    segments[idx++] = middle[i];
+                segments[idx] = filename;
+                return string.Join('\\', segments);
+            }
+
+            while (tailCount < middle.Length)
+            {
+                var candidate = BuildCandidate(headCount, tailCount + 1);
+                if (measure(candidate) <= availWidth)
+                    tailCount++;
+                else
+                    break;
+            }
+
+            while (headCount + tailCount < middle.Length)
+            {
+                var candidate = BuildCandidate(headCount + 1, tailCount);
+                if (measure(candidate) <= availWidth)
+                    headCount++;
+                else
+                    break;
+            }
+
+            return BuildCandidate(headCount, tailCount);
+        }
+
+        private static string MiddleElideByWidth(string? path, double availWidth, Func<string, double> measure)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            if (availWidth <= 0) return "…";
+            if (measure(path) <= availWidth) return path;
+
+            var lo = 0;
+            var hi = path.Length - 1;
+            var best = "…";
+            while (lo <= hi)
+            {
+                var k = lo + (hi - lo) / 2;
+                var head = (k + 1) / 2;
+                var tail = k - head;
+                var candidate = string.Concat(path.AsSpan(0, head), "…", path.AsSpan(path.Length - tail, tail));
+                if (measure(candidate) <= availWidth)
+                {
+                    best = candidate;
+                    lo = k + 1;
+                }
+                else
+                {
+                    hi = k - 1;
+                }
+            }
+            return best;
+        }
+
+        internal static (bool Copied, string? FallbackText) TryCopyPath(string path, Action<string> setClipboard)
+        {
+            if (string.IsNullOrWhiteSpace(path) || setClipboard is null)
+                return (false, path);
+
+            try
+            {
+                setClipboard(path);
+                return (true, null);
+            }
+            catch
+            {
+                return (false, path);
+            }
+        }
+#nullable restore
     }
 }
 

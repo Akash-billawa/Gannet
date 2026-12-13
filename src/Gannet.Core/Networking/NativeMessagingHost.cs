@@ -20,6 +20,7 @@ public sealed class NativeMessagingHost
     public const string HostId = "com.gannet.host";
     public const string ChromiumManifestFile = HostId + ".json";
     public const string FirefoxManifestFile = HostId + ".firefox.json";
+    public const string ExtensionConnectionsFile = "extension-connections.json";
 
     // The key-derived id of the unpacked connector in a developer Chromium
     // profile (the "key" value in extension/manifest.json).
@@ -174,6 +175,143 @@ public sealed class NativeMessagingHost
                     File.Delete(tempPath);
             }
             catch { }
+            return false;
+        }
+    }
+
+    public sealed record ExtensionConnectionRecord(
+        [property: JsonPropertyName("originId")] string OriginId,
+        [property: JsonPropertyName("version")] string Version,
+        [property: JsonPropertyName("utc")] DateTime Utc);
+
+    public static string DefaultDataRoot => Gannet.Core.Engine.ProfileRoot.ProductionRoot;
+
+    // Parses an inbound native-messaging frame for an extension "hello" handshake
+    // ({"type":"hello","extensionId":"...","version":"..."}). Requires a non-empty
+    // string extensionId; version is optional (empty when omitted or null, rejected
+    // if present with a non-string JSON type). Never throws on malformed frames.
+    public static bool TryParseExtensionHello(
+        ReadOnlyMemory<byte> frame,
+        out string extensionId,
+        out string version)
+    {
+        extensionId = string.Empty;
+        version = string.Empty;
+        if (frame.IsEmpty)
+            return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(frame, new JsonDocumentOptions { MaxDepth = 64 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return false;
+
+            if (!root.TryGetProperty("type", out var typeProp)
+                || typeProp.ValueKind != JsonValueKind.String
+                || !string.Equals(typeProp.GetString(), "hello", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!root.TryGetProperty("extensionId", out var idProp)
+                || idProp.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            var rawId = idProp.GetString();
+            if (string.IsNullOrWhiteSpace(rawId))
+                return false;
+
+            var parsedVersion = string.Empty;
+            if (root.TryGetProperty("version", out var versionProp))
+            {
+                if (versionProp.ValueKind == JsonValueKind.String)
+                {
+                    parsedVersion = versionProp.GetString()?.Trim() ?? string.Empty;
+                }
+                else if (versionProp.ValueKind != JsonValueKind.Null)
+                {
+                    return false;
+                }
+            }
+
+            extensionId = rawId.Trim();
+            version = parsedVersion;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // Appends or updates the latest handshake signal record per originId in
+    // <dataDir>\extension-connections.json using the same atomic temp+replace write.
+    // Never throws so signal-write failures cannot disrupt native messaging.
+    public static bool RecordExtensionConnection(string? dataDir, string? originId, string? version, DateTime utc)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(dataDir) || string.IsNullOrWhiteSpace(originId))
+                return false;
+
+            var cleanOrigin = originId.Trim();
+            var cleanVersion = version?.Trim() ?? string.Empty;
+            var normalizedUtc = utc.Kind switch
+            {
+                DateTimeKind.Utc => utc,
+                DateTimeKind.Local => utc.ToUniversalTime(),
+                _ => DateTime.SpecifyKind(utc, DateTimeKind.Utc)
+            };
+
+            var signalPath = Path.Combine(dataDir, ExtensionConnectionsFile);
+            var recordsByOrigin = new Dictionary<string, ExtensionConnectionRecord>(StringComparer.OrdinalIgnoreCase);
+
+            if (File.Exists(signalPath))
+            {
+                try
+                {
+                    var existingText = File.ReadAllText(signalPath);
+                    var existing = JsonSerializer.Deserialize<List<ExtensionConnectionRecord>>(existingText);
+                    if (existing is not null)
+                    {
+                        foreach (var item in existing)
+                        {
+                            if (item is null || string.IsNullOrWhiteSpace(item.OriginId))
+                                continue;
+                            var id = item.OriginId.Trim();
+                            var itemUtc = item.Utc.Kind switch
+                            {
+                                DateTimeKind.Utc => item.Utc,
+                                DateTimeKind.Local => item.Utc.ToUniversalTime(),
+                                _ => DateTime.SpecifyKind(item.Utc, DateTimeKind.Utc)
+                            };
+                            var normalized = new ExtensionConnectionRecord(id, item.Version?.Trim() ?? string.Empty, itemUtc);
+                            if (!recordsByOrigin.TryGetValue(id, out var prev) || normalized.Utc >= prev.Utc)
+                                recordsByOrigin[id] = normalized;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Corrupt signal file is replaced cleanly with the new record.
+                    recordsByOrigin.Clear();
+                }
+            }
+
+            if (!recordsByOrigin.TryGetValue(cleanOrigin, out var current) || normalizedUtc >= current.Utc)
+                recordsByOrigin[cleanOrigin] = new ExtensionConnectionRecord(cleanOrigin, cleanVersion, normalizedUtc);
+
+            var payload = recordsByOrigin.Values
+                .OrderBy(r => r.OriginId, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+            return TryWriteManifestAtomic(signalPath, json);
+        }
+        catch
+        {
             return false;
         }
     }

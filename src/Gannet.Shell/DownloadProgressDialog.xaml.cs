@@ -51,9 +51,17 @@ public partial class DownloadProgressDialog : Window
     // the unified bar glides between ticks instead of snapping. The commanded
     // width is tracked separately because the local Width property does not
     // reflect a held animation's current value.
+    private readonly record struct SnapshotSignature(int Count, ulong Hash);
+
     private Rectangle? _aggregateFill;
     private double _aggregateCanvasWidth;
     private double _aggregateFillWidth;
+    private SnapshotSignature? _lastSegmentSignature;
+    private double _lastSegmentCanvasWidth;
+    private double _lastSegmentCanvasHeight;
+    private long _lastSegmentTotal;
+    private Brush? _lastSegmentBrush;
+    private SnapshotSignature? _lastChipSignature;
 
     public DownloadProgressDialog(DownloadRow row,
         Func<IReadOnlyList<ConnectionSnapshot>> snapshots,
@@ -148,8 +156,9 @@ public partial class DownloadProgressDialog : Window
             CancelButton.IsEnabled = running || paused || queued;
 
             var snapshots = _snapshots();
-            DrawSegments(snapshots);
-            UpdateChips(snapshots);
+            var signature = ComputeSnapshotSignature(snapshots);
+            DrawSegments(snapshots, signature);
+            UpdateChips(snapshots, signature);
         }
         catch
         {
@@ -166,7 +175,26 @@ public partial class DownloadProgressDialog : Window
         _ => RunningGradient
     };
 
-    private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots)
+    private static SnapshotSignature ComputeSnapshotSignature(IReadOnlyList<ConnectionSnapshot> snapshots)
+    {
+        unchecked
+        {
+            ulong hash = 14695981039346656037UL;
+            for (var i = 0; i < snapshots.Count; i++)
+            {
+                var s = snapshots[i];
+                hash = (hash ^ (ulong)(uint)s.Connection) * 1099511628211UL;
+                hash = (hash ^ (ulong)(uint)s.Segment) * 1099511628211UL;
+                hash = (hash ^ (ulong)(uint)s.Status) * 1099511628211UL;
+                hash = (hash ^ (ulong)s.Downloaded) * 1099511628211UL;
+                hash = (hash ^ (ulong)s.Start) * 1099511628211UL;
+                hash = (hash ^ (ulong)s.End) * 1099511628211UL;
+            }
+            return new SnapshotSignature(snapshots.Count, hash);
+        }
+    }
+
+    private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots, SnapshotSignature signature)
     {
         var width = SegmentCanvas.ActualWidth;
         if (double.IsNaN(width) || width < 2) width = 560;
@@ -181,6 +209,7 @@ public partial class DownloadProgressDialog : Window
 
         if (snapshots.Count == 0)
         {
+            _lastSegmentSignature = null;
             // Stream rows (HLS/DASH/yt-dlp) have no per-segment snapshots, so
             // the chart used to mirror the old thin bar exactly. It is now the
             // single unified bar: one background, one animated aggregate fill.
@@ -209,6 +238,20 @@ public partial class DownloadProgressDialog : Window
             AnimateAggregateFill(Math.Clamp(width * _row.Percent / 100d, 0, width));
             return;
         }
+
+        if (_lastSegmentSignature == signature
+            && Math.Abs(_lastSegmentCanvasWidth - width) < 0.5
+            && Math.Abs(_lastSegmentCanvasHeight - height) < 0.5
+            && _lastSegmentTotal == total
+            && ReferenceEquals(_lastSegmentBrush, barBrush))
+        {
+            return;
+        }
+        _lastSegmentSignature = signature;
+        _lastSegmentCanvasWidth = width;
+        _lastSegmentCanvasHeight = height;
+        _lastSegmentTotal = total;
+        _lastSegmentBrush = barBrush;
 
         _aggregateFill = null;
         SegmentCanvas.Children.Clear();
@@ -262,8 +305,14 @@ public partial class DownloadProgressDialog : Window
         _ => "done"
     };
 
-    private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots)
+    private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots, SnapshotSignature signature)
     {
+        if (_lastChipSignature == signature)
+        {
+            return;
+        }
+        _lastChipSignature = signature;
+
         if (snapshots.Count == 0)
         {
             ConnectionStates.ItemsSource = new[]
