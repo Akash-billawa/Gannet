@@ -367,6 +367,7 @@ public sealed class SchedulerDialogRedesignTests
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
         Assert.Contains("Strings.GetOr(\"manual\"", region, StringComparison.Ordinal);
+        Assert.DoesNotContain("\\u2192", region, StringComparison.Ordinal);
         Assert.Contains("chipText = \"\"", source, StringComparison.Ordinal);
 
         var xaml = ReadShellFile("SchedulerDialog.xaml");
