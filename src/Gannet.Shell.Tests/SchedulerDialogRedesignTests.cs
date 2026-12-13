@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using Gannet.Core.Schedules;
 using Xunit;
@@ -83,8 +84,13 @@ public sealed class SchedulerDialogRedesignTests
             "KeepAwakeBox",
             "MeteredBox",
             "QueueNameBox",
+            "QueueTitleText",
+            "QueueSummaryText",
+            "StopOffText",
+            "EveryHourReasonText",
+            "FooterUnsavedText",
+            "QueueOverflowMenuButton",
             "StartStopButton",
-            "PauseScheduleButton",
             "SaveButton",
             "FooterCountsText"
         ];
@@ -94,7 +100,9 @@ public sealed class SchedulerDialogRedesignTests
             Assert.Contains(id, xaml, StringComparison.Ordinal);
         }
 
-        Assert.Contains("Width=\"760\" Height=\"560\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("Width=\"880\" Height=\"620\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("MinWidth=\"800\" MinHeight=\"500\"", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("PauseScheduleButton", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("gs-ok-button", xaml, StringComparison.Ordinal);
         Assert.Contains("loc.browse", xaml, StringComparison.Ordinal);
 
@@ -215,16 +223,84 @@ public sealed class SchedulerDialogRedesignTests
     }
 
     [Fact]
-    public void DayChips_TwoLetterLabels()
+    public void DayChips_LocalizedAbbreviatedOrderedByFirstDay()
     {
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
-        var start = source.IndexOf("private void BuildDayButtons()", StringComparison.Ordinal);
+        var start = source.IndexOf("internal static IReadOnlyList<(DayOfWeek Day, ScheduleDays Mask)> OrderedDaysForCulture", StringComparison.Ordinal);
         Assert.True(start >= 0);
         var end = source.IndexOf("private static void PopulateTimeCombo", start, StringComparison.Ordinal);
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
+        Assert.Contains("OrderedDaysForCulture", region, StringComparison.Ordinal);
+        Assert.Contains("FirstDayOfWeek", region, StringComparison.Ordinal);
         Assert.Contains("GetAbbreviatedDayName", region, StringComparison.Ordinal);
-        Assert.Contains("[..2]", region, StringComparison.Ordinal);
+        Assert.DoesNotContain("[..2]", region, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Xaml_HasNoLiteralFontSize()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.DoesNotContain("FontSize=\"", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Summary_ManualWeekdaysPausedNoStop()
+    {
+        var en = CultureInfo.GetCultureInfo("en-US");
+        var tz = TimeZoneInfo.Utc;
+        var now = new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero);
+
+        var manual = SchedulerDialog.BuildScheduleSummary(
+            scheduled: false, ScheduleDays.EveryDay, null, null, "start", paused: false,
+            isPeriodic: false, periodMinutes: 60, now, tz, en);
+        Assert.Contains("You start this queue yourself", manual, StringComparison.Ordinal);
+
+        var weekdays = SchedulerDialog.BuildScheduleSummary(
+            scheduled: true, ScheduleDays.Weekdays, new TimeOnly(22, 0), new TimeOnly(6, 0), "start", paused: false,
+            isPeriodic: false, periodMinutes: 60, now, tz, en);
+        Assert.Contains("Runs Weekdays at 10:00 PM, stops the next day at 6:00 AM", weekdays, StringComparison.Ordinal);
+        Assert.Contains("Next run: Mon 14 Dec, 10:00 PM (in 21 hr)", weekdays, StringComparison.Ordinal);
+        Assert.Contains("starts when Gannet opens", weekdays, StringComparison.Ordinal);
+
+        var paused = SchedulerDialog.BuildScheduleSummary(
+            scheduled: true, ScheduleDays.Weekdays, new TimeOnly(22, 0), new TimeOnly(6, 0), "start", paused: true,
+            isPeriodic: false, periodMinutes: 60, now, tz, en);
+        Assert.Contains("Schedule paused.", paused, StringComparison.Ordinal);
+        Assert.DoesNotContain("Next run:", paused, StringComparison.Ordinal);
+
+        var noStopSkip = SchedulerDialog.BuildScheduleSummary(
+            scheduled: true, ScheduleDays.Weekdays, new TimeOnly(22, 0), null, "skip", paused: false,
+            isPeriodic: false, periodMinutes: 60, now, tz, en);
+        Assert.Contains("runs until finished", noStopSkip, StringComparison.Ordinal);
+        Assert.Contains("skipped until the next run", noStopSkip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PresetMatching_AndDayOrder()
+    {
+        Assert.Equal("overnight", SchedulerDialog.MatchPresetName(
+            ScheduleDays.EveryDay, new TimeOnly(22, 0), new TimeOnly(6, 0), isPeriodic: false, 60));
+        Assert.Equal("weekdays", SchedulerDialog.MatchPresetName(
+            ScheduleDays.Weekdays, new TimeOnly(9, 0), new TimeOnly(17, 0), isPeriodic: false, 60));
+        Assert.Equal("weekends", SchedulerDialog.MatchPresetName(
+            ScheduleDays.Weekends, new TimeOnly(10, 0), new TimeOnly(18, 0), isPeriodic: false, 60));
+        Assert.Equal("everyhour", SchedulerDialog.MatchPresetName(
+            ScheduleDays.EveryDay, new TimeOnly(8, 0), null, isPeriodic: true, 60));
+        Assert.Null(SchedulerDialog.MatchPresetName(
+            ScheduleDays.EveryDay, new TimeOnly(22, 0), new TimeOnly(5, 0), isPeriodic: false, 60));
+        Assert.Null(SchedulerDialog.MatchPresetName(
+            ScheduleDays.EveryDay, new TimeOnly(8, 0), null, isPeriodic: true, 30));
+        Assert.Null(SchedulerDialog.MatchPresetName(
+            ScheduleDays.Monday | ScheduleDays.Wednesday, new TimeOnly(22, 0), new TimeOnly(6, 0), isPeriodic: false, 60));
+
+        var usDays = SchedulerDialog.OrderedDaysForCulture(CultureInfo.GetCultureInfo("en-US"));
+        Assert.Equal(7, usDays.Count);
+        Assert.Equal(DayOfWeek.Sunday, usDays[0].Day);
+
+        var deDays = SchedulerDialog.OrderedDaysForCulture(CultureInfo.GetCultureInfo("de-DE"));
+        Assert.Equal(7, deDays.Count);
+        Assert.Equal(DayOfWeek.Monday, deDays[0].Day);
     }
 
     [Fact]
@@ -239,7 +315,7 @@ public sealed class SchedulerDialogRedesignTests
         var end = source.IndexOf("private bool ApplyPaneToWorking()", start, StringComparison.Ordinal);
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
-        Assert.Contains("PauseScheduleButton.Visibility", region, StringComparison.Ordinal);
+        Assert.Contains("PauseScheduleMenuItem.Visibility", region, StringComparison.Ordinal);
         Assert.Contains("ManualModeRadio", region, StringComparison.Ordinal);
     }
 

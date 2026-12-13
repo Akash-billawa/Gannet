@@ -86,10 +86,10 @@ public sealed class UnsavedChangesDialog : Window
             Margin = new Thickness(0, 18, 0, 0)
         };
 
-        var cancel = MakeButton(Strings.GetOr("cancel", "Cancel"), "DialogSecondaryButtonStyle");
+        var cancel = MakeButton(Strings.GetOr("unsaved-keep-editing", "Keep editing"), "DialogSecondaryButtonStyle");
         cancel.IsCancel = true;
         cancel.Margin = new Thickness(0, 0, 10, 0);
-        AutomationProperties.SetName(cancel, "Cancel");
+        AutomationProperties.SetName(cancel, "Keep editing");
         cancel.Click += (_, _) =>
         {
             Choice = UnsavedChangesChoice.Cancel;
@@ -97,9 +97,9 @@ public sealed class UnsavedChangesDialog : Window
         };
         buttons.Children.Add(cancel);
 
-        var dontSave = MakeButton(Strings.GetOr("dont-save", "Don't save"), "DialogSecondaryButtonStyle");
+        var dontSave = MakeButton(Strings.GetOr("unsaved-discard", "Discard"), "DialogSecondaryButtonStyle");
         dontSave.Margin = new Thickness(0, 0, 10, 0);
-        AutomationProperties.SetName(dontSave, "Don't save");
+        AutomationProperties.SetName(dontSave, "Discard");
         dontSave.Click += (_, _) =>
         {
             Choice = UnsavedChangesChoice.DontSave;

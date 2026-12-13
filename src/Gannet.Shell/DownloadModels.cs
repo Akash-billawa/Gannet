@@ -230,6 +230,8 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public double? SchedulerDialogLeft { get; set; }
+    public double? SchedulerDialogTop { get; set; }
     public double? SchedulerDialogWidth { get; set; }
     public double? SchedulerDialogHeight { get; set; }
     // Dismisses the one-time scheduling workflow hint bar above the timeline.
