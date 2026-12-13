@@ -54,6 +54,20 @@ public sealed class PowerActionGuard : IPowerActionGuard
         TimeSpan? countdownDuration = null, CancellationToken ct = default)
     {
         if (action == PostQueueActionKind.None) return Task.FromResult(false);
+        // Single-active gate: reject while a request is already counting down or executing.
+        if (State is PowerCountdownState.CountingDown or PowerCountdownState.Executing)
+            return Task.FromResult(false);
+
+        // Reset state from any finished previous request (Idle/Canceled/Completed/Failed).
+        Interlocked.Exchange(ref _commitState, 0);
+        if (_timerCts is { } staleCts)
+        {
+            try { staleCts.Cancel(); } catch { }
+            try { staleCts.Dispose(); } catch { }
+            _timerCts = null;
+        }
+        _timerTask = null;
+
         // Dedup: no overlapping countdowns.
         if (Interlocked.CompareExchange(ref _commitState, 0, 0) != 0) return Task.FromResult(false);
 
