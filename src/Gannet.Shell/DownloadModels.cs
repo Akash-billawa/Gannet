@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Media;
 using Gannet.Core.Engine;
 using Gannet.Core.Grabber;
@@ -357,17 +358,45 @@ public sealed class AppSettings
     // Progress dialog placement remembered per key ("progress"), and drawer/post-queue preferences.
     public bool ProgressDetailsExpanded { get; set; }
     public string WhenAllDownloadsFinish { get; set; } = "none";
+    [JsonIgnore]
+    public string? WhenAllFinishOneShot { get; set; }
     public Dictionary<string, ProgressWindowPlacement>? ProgressWindowPlacements { get; set; }
 
     internal static string EffectiveWhenAllFinish(AppSettings? settings)
     {
         if (settings is null) return "none";
+        if (!string.IsNullOrWhiteSpace(settings.WhenAllFinishOneShot))
+        {
+            return settings.WhenAllFinishOneShot;
+        }
         if (!string.IsNullOrWhiteSpace(settings.WhenAllDownloadsFinish)
             && !string.Equals(settings.WhenAllDownloadsFinish, "none", StringComparison.OrdinalIgnoreCase))
         {
             return settings.WhenAllDownloadsFinish;
         }
         return settings.ShutdownWhenAllComplete ? "shutdown" : "none";
+    }
+
+    internal static bool IsPowerActionTag(string? tag) =>
+        string.Equals(tag, "sleep", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tag, "hibernate", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsLiveForPowerAction(DownloadRow? row)
+    {
+        if (row is null) return false;
+        return row.State is DownloadState.Probing or DownloadState.Running or DownloadState.Queued or DownloadState.Seeding
+            || ProgressDisplayStateMapper.Map(row) == ProgressDisplayState.Finalizing;
+    }
+
+    internal static bool HasLiveDownloads(IEnumerable<DownloadRow>? rows)
+    {
+        if (rows is null) return false;
+        foreach (var row in rows)
+        {
+            if (IsLiveForPowerAction(row)) return true;
+        }
+        return false;
     }
 
     // "Shutdown System When All Downloads Complete" arm (AB DM semantics,

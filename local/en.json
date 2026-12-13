@@ -1928,5 +1928,13 @@
   "progress-ratio": "Ratio",
   "progress-when-this-download-finishes": "When this download finishes",
   "progress-when-all-subtitle": "Applies to every download",
-  "progress-speed-max-format": "Max {0}"
+  "progress-speed-max-format": "Max {0}",
+  "power-countdown-title-shutdown": "Gannet will shut down your computer",
+  "power-countdown-title-sleep": "Gannet will put your computer to sleep",
+  "power-countdown-title-hibernate": "Gannet will hibernate your computer",
+  "power-countdown-verb-shutdown": "Shutting down",
+  "power-countdown-verb-sleep": "Going to sleep",
+  "power-countdown-verb-hibernate": "Hibernating",
+  "power-countdown-reason-downloads": "All downloads are finished.",
+  "power-countdown-alert": "A power action is scheduled and will run when the countdown ends."
 }

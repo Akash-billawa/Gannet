@@ -21,6 +21,7 @@ public sealed class PowerActionGuard : IPowerActionGuard
     private string? _activeReason;
     private DateTimeOffset _deadlineUtc;
     private int _commitState; // 0 = counting down, 1 = canceled, 2 = committed
+    private Func<bool>? _preExecuteCheck;
 
     public PowerActionGuard(TimeProvider? timeProvider = null, ISystemPowerExecutor? executor = null)
     {
@@ -31,6 +32,11 @@ public sealed class PowerActionGuard : IPowerActionGuard
     public PowerCountdownState State { get; private set; } = PowerCountdownState.Idle;
     public PostQueueActionKind PendingAction => State == PowerCountdownState.Idle ? PostQueueActionKind.None : _pendingAction;
     public string? ActiveReason => State == PowerCountdownState.Idle ? null : _activeReason;
+    public Func<bool>? PreExecuteCheck
+    {
+        get => _preExecuteCheck;
+        set => _preExecuteCheck = value;
+    }
 
     public int RemainingSeconds
     {
@@ -133,6 +139,26 @@ public sealed class PowerActionGuard : IPowerActionGuard
     private async Task<PowerActionResult?> CommitAndExecuteAsync(CancellationToken ct)
     {
         State = PowerCountdownState.Executing;
+        if (_preExecuteCheck is { } check)
+        {
+            bool canExecute;
+            try
+            {
+                canExecute = check();
+            }
+            catch
+            {
+                canExecute = false;
+            }
+            if (!canExecute)
+            {
+                var blocked = new PowerActionResult(_requestId, _pendingAction, false,
+                    "Downloads became active", _time.GetUtcNow());
+                State = PowerCountdownState.Failed;
+                ActionCompleted?.Invoke(this, blocked);
+                return blocked;
+            }
+        }
         try
         {
             var result = await _executor.ExecuteAsync(_pendingAction, _activeReason ?? "Queue completed", _requestId, ct)

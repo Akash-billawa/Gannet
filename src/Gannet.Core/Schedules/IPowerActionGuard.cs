@@ -8,6 +8,7 @@ public interface IPowerActionGuard : IAsyncDisposable
     PostQueueActionKind PendingAction { get; }
     int RemainingSeconds { get; }
     string? ActiveReason { get; }
+    Func<bool>? PreExecuteCheck { get => null; set { } }
 
     event EventHandler<PowerCountdownTickEventArgs>? CountdownTick;
     event EventHandler<PowerActionResult>? ActionCompleted;

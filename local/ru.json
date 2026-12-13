@@ -1928,5 +1928,13 @@
   "progress-ratio": "Рейтинг",
   "progress-when-this-download-finishes": "Когда эта загрузка завершится",
   "progress-when-all-subtitle": "Применяется к каждой загрузке",
-  "progress-speed-max-format": "Макс {0}"
+  "progress-speed-max-format": "Макс {0}",
+  "power-countdown-title-shutdown": "Gannet выключит компьютер",
+  "power-countdown-title-sleep": "Gannet переведёт компьютер в сон",
+  "power-countdown-title-hibernate": "Gannet переведёт компьютер в спящий режим",
+  "power-countdown-verb-shutdown": "Выключение",
+  "power-countdown-verb-sleep": "Сон",
+  "power-countdown-verb-hibernate": "Спящий режим",
+  "power-countdown-reason-downloads": "Все загрузки завершены.",
+  "power-countdown-alert": "Запланировано действие с питанием; оно выполнится по окончании обратного отсчёта."
 }

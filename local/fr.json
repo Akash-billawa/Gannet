@@ -1928,5 +1928,13 @@
   "progress-ratio": "Ratio",
   "progress-when-this-download-finishes": "Quand ce téléchargement se termine",
   "progress-when-all-subtitle": "S'applique à tous les téléchargements",
-  "progress-speed-max-format": "Max {0}"
+  "progress-speed-max-format": "Max {0}",
+  "power-countdown-title-shutdown": "Gannet va éteindre l'ordinateur",
+  "power-countdown-title-sleep": "Gannet va mettre l'ordinateur en veille",
+  "power-countdown-title-hibernate": "Gannet va mettre l'ordinateur en veille prolongée",
+  "power-countdown-verb-shutdown": "Extinction",
+  "power-countdown-verb-sleep": "Mise en veille",
+  "power-countdown-verb-hibernate": "Veille prolongée",
+  "power-countdown-reason-downloads": "Tous les téléchargements sont terminés.",
+  "power-countdown-alert": "Une action d'alimentation est programmée et s'exécutera à la fin du compte à rebours."
 }

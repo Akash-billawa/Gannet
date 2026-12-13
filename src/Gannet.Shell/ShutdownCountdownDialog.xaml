@@ -54,7 +54,7 @@
                     </Border>
 
                     <ProgressBar x:Name="CountdownBar" Height="6" Minimum="0" Maximum="120" Value="120"
-                                 Foreground="{DynamicResource AmberBrush}"
+                                 Foreground="{DynamicResource AccentBrush}"
                                  Background="{DynamicResource InvertedSectionBrush}" BorderThickness="0" />
                 </StackPanel>
             </Border>

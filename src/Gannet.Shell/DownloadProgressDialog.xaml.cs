@@ -1190,18 +1190,41 @@ public partial class DownloadProgressDialog : Window
 
     private void UpdatePowerWarning(string? tag)
     {
-        var showWarning = string.Equals(tag, "sleep", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(tag, "hibernate", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
+        var showWarning = AppSettings.IsPowerActionTag(tag);
         PowerWarningText.Visibility = showWarning ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void RefreshWhenAllFinishCombo()
+    {
+        _loadingControls = true;
+        try
+        {
+            var effective = AppSettings.EffectiveWhenAllFinish(_settings);
+            SelectComboByTag(WhenAllFinishBox, effective, "none");
+            UpdatePowerWarning(effective);
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
     }
 
     private void OnWhenAllFinishChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingControls || _settings is null) return;
         if (WhenAllFinishBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
-        _settings.WhenAllDownloadsFinish = tag;
-        _settings.ShutdownWhenAllComplete = string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
+        if (AppSettings.IsPowerActionTag(tag))
+        {
+            _settings.WhenAllFinishOneShot = tag;
+            _settings.WhenAllDownloadsFinish = "none";
+            _settings.ShutdownWhenAllComplete = false;
+        }
+        else
+        {
+            _settings.WhenAllFinishOneShot = null;
+            _settings.WhenAllDownloadsFinish = tag;
+            _settings.ShutdownWhenAllComplete = false;
+        }
         UpdatePowerWarning(tag);
         _persist?.Invoke();
     }

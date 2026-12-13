@@ -133,4 +133,46 @@ public class PowerActionGuardTests
             Assert.Equal(DllImportSearchPath.System32, pin!.Paths);
         }
     }
+
+    [Fact]
+    public async Task PreExecuteCheck_False_DoesNotExecute()
+    {
+        var clock = new FakeTimeProvider();
+        var executor = new FakeSystemPowerExecutor();
+        await using var guard = new PowerActionGuard(clock, executor);
+        guard.PreExecuteCheck = () => false;
+
+        PowerActionResult? completed = null;
+        guard.ActionCompleted += (_, r) => completed = r;
+
+        await guard.RequestPowerActionAsync(PostQueueActionKind.ShutdownSystem, "test");
+        var result = await guard.ExecuteImmediatelyAsync();
+
+        Assert.NotNull(result);
+        Assert.False(result!.Succeeded);
+        Assert.Equal(0, executor.Calls);
+        Assert.Equal(PowerCountdownState.Failed, guard.State);
+        Assert.Equal(result, completed);
+    }
+
+    [Fact]
+    public async Task PreExecuteCheck_False_TickPastDeadline_DoesNotExecute()
+    {
+        var clock = new FakeTimeProvider();
+        var executor = new FakeSystemPowerExecutor();
+        await using var guard = new PowerActionGuard(clock, executor);
+        guard.PreExecuteCheck = () => false;
+
+        PowerActionResult? completed = null;
+        guard.ActionCompleted += (_, r) => completed = r;
+
+        await guard.RequestPowerActionAsync(PostQueueActionKind.SleepSystem, "test");
+        clock.Advance(TimeSpan.FromSeconds(61));
+        await guard.TickAsync();
+
+        Assert.Equal(0, executor.Calls);
+        Assert.Equal(PowerCountdownState.Failed, guard.State);
+        Assert.NotNull(completed);
+        Assert.False(completed!.Succeeded);
+    }
 }

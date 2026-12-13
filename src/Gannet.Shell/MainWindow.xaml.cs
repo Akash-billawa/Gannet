@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -133,6 +134,7 @@ public partial class MainWindow : Window
     // 60 s cancellable countdown overlay and calm startup/missed-run banners.
     private HwndSource? _powerHwndSource;
     private Views.PowerActionCountdownWindow? _powerCountdownWindow;
+    private bool _powerCountdownAlertShown;
     private QrFileShareServer? _qrFileShareServer;
     private bool DialogUiEnabled => !_backgroundStartupHidden && (!App.SmokeMode || App.DialogSmoke);
 
@@ -2140,7 +2142,18 @@ public partial class MainWindow : Window
     {
         var core = App.Core;
         if (core is null) return;
-        if (core.PowerGuard is not null) core.PowerGuard.CountdownTick += OnCorePowerCountdownTick;
+        if (core.PowerGuard is not null)
+        {
+            core.PowerGuard.PreExecuteCheck = () =>
+            {
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return false;
+                return Dispatcher.CheckAccess()
+                    ? !AppSettings.HasLiveDownloads(_manager.Rows)
+                    : Dispatcher.Invoke(() => !AppSettings.HasLiveDownloads(_manager.Rows));
+            };
+            core.PowerGuard.CountdownTick += OnCorePowerCountdownTick;
+            core.PowerGuard.ActionCompleted += OnCorePowerActionCompleted;
+        }
         if (core.Schedules is not null) core.Schedules.MissedRunDetected += OnCoreMissedRunDetected;
         if (!string.IsNullOrWhiteSpace(App.StartupRecoveryNotice))
             ShowNotice(App.StartupRecoveryNotice!, "✓");
@@ -2157,16 +2170,106 @@ public partial class MainWindow : Window
         if (core is null) return;
         if (e.State == Gannet.Core.Schedules.PowerCountdownState.CountingDown)
         {
+            if (AppSettings.HasLiveDownloads(_manager.Rows))
+            {
+                core.PowerGuard.CancelCountdown("DownloadsActive");
+                ResetWhenAllOneShot();
+                return;
+            }
+
+            var isNewWindow = _powerCountdownWindow is null;
             _powerCountdownWindow ??= new Views.PowerActionCountdownWindow(core.PowerGuard, core.Localization);
             _powerCountdownWindow.Begin(core.PowerGuard.PendingAction, e.RemainingSeconds);
             if (!_powerCountdownWindow.IsVisible) _powerCountdownWindow.Show();
+
+            if (isNewWindow && !_powerCountdownAlertShown)
+            {
+                _powerCountdownAlertShown = true;
+                var alert = WindowState == WindowState.Minimized || !IsVisible || IsWorkstationLocked();
+                if (alert)
+                {
+                    try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+                    ShowToast(Strings.GetOr("power-countdown-alert",
+                        "A power action is scheduled and will run when the countdown ends."), "!");
+                }
+            }
         }
-        else if (_powerCountdownWindow is not null)
+        else
+        {
+            if (_powerCountdownWindow is not null)
+            {
+                _powerCountdownWindow.Close();
+                _powerCountdownWindow = null;
+            }
+            _powerCountdownAlertShown = false;
+            ResetWhenAllOneShot();
+        }
+    }
+
+    private void OnCorePowerActionCompleted(object? sender, Gannet.Core.Schedules.PowerActionResult e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnCorePowerActionCompleted(sender, e)));
+            return;
+        }
+        if (_powerCountdownWindow is not null)
         {
             _powerCountdownWindow.Close();
             _powerCountdownWindow = null;
         }
+        _powerCountdownAlertShown = false;
+        ResetWhenAllOneShot();
     }
+
+    private void ResetWhenAllOneShot()
+    {
+        var hadPowerStored = AppSettings.IsPowerActionTag(_settings.WhenAllDownloadsFinish);
+        if (_settings.WhenAllFinishOneShot is null && !_shutdownArmed && !hadPowerStored)
+            return;
+
+        _settings.WhenAllFinishOneShot = null;
+        if (hadPowerStored)
+        {
+            _settings.WhenAllDownloadsFinish = "none";
+        }
+        _shutdownArmed = false;
+        try
+        {
+            _settings.Save();
+            Persist();
+        }
+        catch { }
+
+        foreach (var dialog in _windows.ProgressDialogs.Values)
+        {
+            dialog.RefreshWhenAllFinishCombo();
+        }
+    }
+
+    private static bool IsWorkstationLocked()
+    {
+        try
+        {
+            var desktop = OpenInputDesktop(0, false, 0x0100);
+            if (desktop == IntPtr.Zero) return true;
+            CloseDesktop(desktop);
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr OpenInputDesktop(uint dwFlags, [MarshalAs(UnmanagedType.Bool)] bool fInherit, uint dwDesiredAccess);
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseDesktop(IntPtr hDesktop);
 
     private void OnCoreMissedRunDetected(object? sender, Gannet.Core.Schedules.MissedRunNotice notice)
     {
@@ -2206,7 +2309,12 @@ public partial class MainWindow : Window
             _powerCountdownWindow = null;
         }
         var core = App.Core;
-        if (core?.PowerGuard is not null) core.PowerGuard.CountdownTick -= OnCorePowerCountdownTick;
+        if (core?.PowerGuard is not null)
+        {
+            core.PowerGuard.CountdownTick -= OnCorePowerCountdownTick;
+            core.PowerGuard.ActionCompleted -= OnCorePowerActionCompleted;
+            core.PowerGuard.PreExecuteCheck = null;
+        }
         if (core?.Schedules is not null) core.Schedules.MissedRunDetected -= OnCoreMissedRunDetected;
         base.OnClosed(e);
     }

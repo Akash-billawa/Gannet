@@ -27,7 +27,7 @@ public partial class ShutdownCountdownDialog : Window
         var dialog = new ShutdownCountdownDialog { Owner = owner };
         dialog.HeaderText.Text = scope == ShutdownArmScope.PerDownload
             ? "Shutdown after this download"
-            : "Shutdown after all downloads";
+            : Strings.GetOr("power-countdown-title-shutdown", "Gannet will shut down your computer");
         dialog.BodyText.Text = scope == ShutdownArmScope.PerDownload
             ? "The download is finished. The computer will shut down in 120 seconds unless you stop it."
             : "Every download is finished. The computer will shut down in 120 seconds unless you stop it.";
