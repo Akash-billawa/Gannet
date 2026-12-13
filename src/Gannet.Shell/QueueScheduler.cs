@@ -173,6 +173,7 @@ public partial class MainWindow
         if (window is null) return;
 
         var slotKey = window.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (!string.IsNullOrEmpty(def.OneTimeDate) && !string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal)) return;
         if (string.Equals(def.MissedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
             && window.StartUtc < new DateTimeOffset(_runStartedUtc, TimeSpan.Zero).AddSeconds(1))
         {
@@ -200,6 +201,11 @@ public partial class MainWindow
             if (StartQueueInternal(def, now, includeErrors: false, includeHeld: false))
             {
                 rt.LastPeriodicStart = now;
+                if (string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal))
+                {
+                    def.OneTimeDate = "";
+                    _settings.Save();
+                }
                 LogQueueScheduler($"START periodic queue={def.Name} rows={rt.Tracked.Count}");
             }
             return;
@@ -209,6 +215,8 @@ public partial class MainWindow
         if (StartQueueInternal(def, now, includeErrors: false, includeHeld: false))
         {
             def.LastStartDay = slotKey;
+            if (string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal))
+                def.OneTimeDate = "";
             _settings.Save();
             LogQueueScheduler($"START daily queue={def.Name} rows={rt.Tracked.Count}");
         }

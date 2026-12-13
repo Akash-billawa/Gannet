@@ -1752,5 +1752,15 @@
   "next-chip-running-format": "{0} · running until {1}",
   "continues-next-day": "Continues next day",
   "continues-from-previous-day": "Started previous day",
-  "painted-schedule": "Painted schedule"
+  "painted-schedule": "Painted schedule",
+  "speed-limit-label": "Speed limit",
+  "speed-unlimited": "Unlimited",
+  "new-schedule": "New schedule",
+  "repeat-this-week": "This week only",
+  "repeat-every-week": "Every week",
+  "skip-next-run": "Skip next run",
+  "delete-schedule": "Delete schedule",
+  "delete-schedule-confirm-format": "Delete the schedule for {0}? The queue becomes manual.",
+  "overlaps-block-format": "Overlaps {0}",
+  "drag-create-no-queue": "Choose a queue."
 }

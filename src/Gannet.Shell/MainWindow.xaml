@@ -1579,30 +1579,16 @@
                                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                                    VerticalAlignment="Center" />
                                     </Border>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleMainLaneBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ScheduleMainQueueLegend" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleSyncLaneBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ScheduleSyncQueueLegend" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource EmeraldBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{DynamicResource loc.grabber}" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    <StackPanel x:Name="ScheduleLegendChips" Orientation="Horizontal"
+                                                VerticalAlignment="Center" Margin="0,0,12,0" />
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AmberBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{DynamicResource loc.bandwidth}" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ScheduleBandwidthText" Text="{DynamicResource loc.unlimited}"
-                                                   Margin="5,0,0,0" FontFamily="{DynamicResource MonoFontFamily}"
-                                                   FontSize="10.5" Typography.NumeralAlignment="Tabular"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource loc.speed-limit-label}" FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox x:Name="ScheduleSpeedBox" Width="132" Height="28"
+                                                  Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Speed limit"
+                                                  SelectionChanged="OnScheduleSpeedChanged" />
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
@@ -1730,6 +1716,52 @@
                                                        CurrentTimeBrush="{DynamicResource CrimsonBrush}"
                                                        AutomationProperties.Name="Schedule timeline" />
                             </ScrollViewer>
+                            <Popup x:Name="ScheduleCreatePopup"
+                                   PlacementTarget="{Binding ElementName=ScheduleGrid}"
+                                   Placement="Mouse"
+                                   AllowsTransparency="True"
+                                   StaysOpen="False">
+                                <Border Background="{DynamicResource ElevatedSurfaceBrush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                                        CornerRadius="10" Padding="14" MinWidth="270">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource loc.new-schedule}"
+                                                   FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock x:Name="DragCreateRangeText" Margin="0,4,0,0"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock Text="{DynamicResource loc.queue}" Margin="0,10,0,0"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <ComboBox x:Name="DragCreateQueueBox" Margin="0,4,0,0" Height="30"
+                                                  Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Queue" />
+                                        <RadioButton x:Name="DragCreateThisWeekRadio"
+                                                     Content="{DynamicResource loc.repeat-this-week}"
+                                                     Margin="0,8,0,0" GroupName="DragCreateRepeat" />
+                                        <RadioButton x:Name="DragCreateEveryWeekRadio"
+                                                     Content="{DynamicResource loc.repeat-every-week}"
+                                                     Margin="0,4,0,0" GroupName="DragCreateRepeat"
+                                                     IsChecked="True" />
+                                        <TextBlock x:Name="DragCreateErrorText"
+                                                   Foreground="{DynamicResource CrimsonBrush}"
+                                                   FontSize="11.5" Visibility="Collapsed"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                                            <Button Content="{DynamicResource loc.cancel}"
+                                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                                    Height="28" Margin="0,0,8,0"
+                                                    Click="OnDragCreateCancel" />
+                                            <Button x:Name="DragCreateConfirmButton"
+                                                    Content="{DynamicResource loc.create}"
+                                                    Style="{StaticResource DialogPrimaryButtonStyle}"
+                                                    Height="28" IsDefault="True"
+                                                    Click="OnDragCreateConfirm" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
                         </Grid>
                     </Grid>
                 </Grid>

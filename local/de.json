@@ -1752,5 +1752,15 @@
   "next-chip-running-format": "{0} · läuft bis {1}",
   "continues-next-day": "Wird am nächsten Tag fortgesetzt",
   "continues-from-previous-day": "Am Vortag gestartet",
-  "painted-schedule": "Gezeichneter Zeitplan"
+  "painted-schedule": "Gezeichneter Zeitplan",
+  "speed-limit-label": "Tempolimit",
+  "speed-unlimited": "Unbegrenzt",
+  "new-schedule": "Neuer Zeitplan",
+  "repeat-this-week": "Nur diese Woche",
+  "repeat-every-week": "Jede Woche",
+  "skip-next-run": "Nächste Ausführung überspringen",
+  "delete-schedule": "Zeitplan löschen",
+  "delete-schedule-confirm-format": "Zeitplan für {0} löschen? Die Warteschlange wird manuell.",
+  "overlaps-block-format": "Überschneidet sich mit {0}",
+  "drag-create-no-queue": "Wählen Sie eine Warteschlange."
 }
