@@ -1951,7 +1951,7 @@
   "unsaved-changes": "Modifications non enregistrées",
   "unsaved-discard": "Ignorer",
   "unsaved-keep-editing": "Continuer la modification",
-  "every-hour-main-unavailable": "La répétition toutes les heures n'est pas disponible pour la file Générale.",
+  "every-hour-main-unavailable": "La répétition toutes les heures n'est pas disponible pour la file principale.",
   "every-hour-tooltip": "Répéter toutes les 60 minutes",
   "queue-counts-with-name-format": "{0} : {1} en attente · {2} terminés · {3} en cours",
   "schedule-summary-manual": "Vous démarrez cette file vous-même.",

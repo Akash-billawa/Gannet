@@ -1951,7 +1951,7 @@
   "unsaved-changes": "Unsaved changes",
   "unsaved-discard": "Discard",
   "unsaved-keep-editing": "Keep editing",
-  "every-hour-main-unavailable": "Every hour repeat isn't available for the General queue.",
+  "every-hour-main-unavailable": "Every hour repeat isn't available for Main Queue.",
   "every-hour-tooltip": "Repeat every 60 minutes",
   "queue-counts-with-name-format": "{0}: {1} waiting · {2} completed · {3} running",
   "schedule-summary-manual": "You start this queue yourself.",

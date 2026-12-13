@@ -203,13 +203,24 @@ public sealed class SchedulerDialogRedesignTests
     }
 
     [Fact]
-    public void UnsavedDialog_ExistsWithThreeButtonsAndDefaults()
+    public void InlineUnsavedPrompt_HasThreeButtonsAndBlocksContent()
     {
-        var dialogSource = ReadShellFile("UnsavedChangesDialog.cs");
-        Assert.Contains("IsDefault", dialogSource, StringComparison.Ordinal);
-        Assert.Contains("DialogResult", dialogSource, StringComparison.Ordinal);
-        Assert.Contains("DontSave", dialogSource, StringComparison.Ordinal);
-        Assert.Contains("IsCancel", dialogSource, StringComparison.Ordinal);
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        string[] expectedIds =
+        [
+            "UnsavedPromptOverlay",
+            "UnsavedPromptPanel",
+            "UnsavedPromptMessage",
+            "UnsavedSaveButton",
+            "UnsavedDiscardButton",
+            "UnsavedKeepEditingButton",
+            "loc.unsaved-discard",
+            "loc.unsaved-keep-editing"
+        ];
+        foreach (var id in expectedIds)
+        {
+            Assert.Contains(id, xaml, StringComparison.Ordinal);
+        }
 
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
         Assert.DoesNotContain("MessageBoxButton.YesNoCancel", source, StringComparison.Ordinal);
@@ -218,8 +229,10 @@ public sealed class SchedulerDialogRedesignTests
         var promptEnd = source.IndexOf("private static QueueDefinition NormalizeForCompare", promptStart, StringComparison.Ordinal);
         Assert.True(promptEnd > promptStart);
         var promptRegion = source.Substring(promptStart, promptEnd - promptStart);
+        Assert.Contains("UnsavedPromptOverlay", promptRegion, StringComparison.Ordinal);
+        Assert.Contains("PushFrame", promptRegion, StringComparison.Ordinal);
+        Assert.DoesNotContain("UnsavedChangesDialog", promptRegion, StringComparison.Ordinal);
         Assert.DoesNotContain("MessageBox.Show", promptRegion, StringComparison.Ordinal);
-        Assert.Contains("UnsavedChangesDialog", promptRegion, StringComparison.Ordinal);
     }
 
     [Fact]

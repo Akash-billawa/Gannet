@@ -1951,7 +1951,7 @@
   "unsaved-changes": "Cambios sin guardar",
   "unsaved-discard": "Descartar",
   "unsaved-keep-editing": "Seguir editando",
-  "every-hour-main-unavailable": "La repetición cada hora no está disponible para la cola General.",
+  "every-hour-main-unavailable": "La repetición cada hora no está disponible para la Cola principal.",
   "every-hour-tooltip": "Repetir cada 60 minutos",
   "queue-counts-with-name-format": "{0}: {1} en espera · {2} completados · {3} en curso",
   "schedule-summary-manual": "Tú inicias esta cola manualmente.",

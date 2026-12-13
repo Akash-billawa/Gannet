@@ -244,6 +244,7 @@
             BorderThickness="1" CornerRadius="18"
             SnapsToDevicePixels="True">
         <Grid>
+        <Grid x:Name="RootGrid">
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
                 <RowDefinition Height="*" />
@@ -1078,6 +1079,39 @@
                     </StackPanel>
                 </Grid>
             </Border>
+        </Grid>
+        <Grid x:Name="UnsavedPromptOverlay" Grid.RowSpan="3" Panel.ZIndex="10" Visibility="Collapsed"
+              Background="Transparent">
+            <Border Background="{DynamicResource ModalCanvasBrush}" Opacity="0.45" CornerRadius="18" />
+            <Border x:Name="UnsavedPromptPanel" Style="{StaticResource DialogCardStyle}"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="16,16,16,80" Padding="18" MaxWidth="520">
+                <StackPanel>
+                    <TextBlock x:Name="UnsavedPromptMessage" Style="{StaticResource DialogSubsectionTitleStyle}"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                        <Button x:Name="UnsavedKeepEditingButton"
+                                Content="{DynamicResource loc.unsaved-keep-editing}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                MinWidth="110" Margin="0,0,8,0" IsCancel="True"
+                                Click="OnUnsavedPromptKeepEditing"
+                                AutomationProperties.Name="{DynamicResource loc.unsaved-keep-editing}" />
+                        <Button x:Name="UnsavedDiscardButton"
+                                Content="{DynamicResource loc.unsaved-discard}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                MinWidth="90" Margin="0,0,8,0"
+                                Click="OnUnsavedPromptDiscard"
+                                AutomationProperties.Name="{DynamicResource loc.unsaved-discard}" />
+                        <Button x:Name="UnsavedSaveButton"
+                                Content="{DynamicResource loc.save}"
+                                Style="{StaticResource DialogPrimaryButtonStyle}"
+                                MinWidth="90"
+                                Click="OnUnsavedPromptSave"
+                                AutomationProperties.Name="{DynamicResource loc.save}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
         </Grid>
     </Border>
 </Window>
