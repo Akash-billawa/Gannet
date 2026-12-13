@@ -426,6 +426,7 @@
                                             <ComboBox Grid.Row="0" Grid.Column="1" x:Name="StartTimeBox"
                                                       IsEditable="True"
                                                       Style="{StaticResource DialogComboBoxStyle}"
+                                                      FontFamily="{DynamicResource UiFontFamily}"
                                                       Foreground="{DynamicResource TextPrimaryBrush}"
                                                       Height="32" Width="150" HorizontalAlignment="Left">
                                                 <ComboBox.Resources>
@@ -448,6 +449,7 @@
                                             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
                                                 <ComboBox x:Name="StopTimeBox" IsEditable="True"
                                                           Style="{StaticResource DialogComboBoxStyle}"
+                                                          FontFamily="{DynamicResource UiFontFamily}"
                                                           Foreground="{DynamicResource TextPrimaryBrush}"
                                                           Height="32" Width="150">
                                                     <ComboBox.Resources>
