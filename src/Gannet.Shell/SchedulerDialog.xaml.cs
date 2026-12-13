@@ -151,6 +151,8 @@ public partial class SchedulerDialog : Window
     private bool _forceClose;
     private bool _suppressNextCancelClose;
     private bool? _wakeTimerSupported;
+    private DispatcherFrame? _unsavedPromptFrame;
+    private UnsavedChoice? _unsavedPromptChoice;
 
     public SchedulerDialog(
         AppSettings settings,
@@ -521,6 +523,11 @@ public partial class SchedulerDialog : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        if (_unsavedPromptFrame is not null)
+        {
+            _unsavedPromptFrame.Continue = false;
+            _unsavedPromptFrame = null;
+        }
         _timer.Stop();
         foreach (var vm in _fileVms) vm.Detach();
         try
@@ -556,6 +563,12 @@ public partial class SchedulerDialog : Window
             e.Cancel = true;
             return;
         }
+        if (_unsavedPromptFrame is not null)
+        {
+            e.Cancel = true;
+            CompleteUnsavedPrompt(UnsavedChoice.Cancel);
+            return;
+        }
         if (HasUnsavedChanges())
         {
             e.Cancel = true;
@@ -567,6 +580,7 @@ public partial class SchedulerDialog : Window
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (_unsavedPromptFrame is not null) return;
         if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
             e.Handled = true;
@@ -906,7 +920,7 @@ public partial class SchedulerDialog : Window
         PresetEveryHourButton.ToolTip = showRepeat
             ? Strings.GetOr("every-hour-tooltip", "Repeat every 60 minutes")
             : scheduled && isMain
-                ? Strings.GetOr("every-hour-main-unavailable", "Every hour repeat isn't available for the General queue.")
+                ? Strings.GetOr("every-hour-main-unavailable", "Every hour repeat isn't available for Main Queue.")
                 : Strings.GetOr("every-hour-disabled-tooltip", "Every hour repeat is only available for the Synchronization queue.");
         PeriodBox.IsEnabled = showRepeat && RepeatBox.IsChecked == true;
     }
@@ -2524,19 +2538,37 @@ public partial class SchedulerDialog : Window
     private UnsavedChoice PromptUnsaved()
     {
         var displayName = Selected?.DisplayName ?? "";
-        var message = Strings.IsReady
+        UnsavedPromptMessage.Text = Strings.IsReady
             ? Strings.Format("unsaved-changes-question", displayName)
             : $"Save changes to \"{displayName}\"?";
-        var title = Strings.GetOr("scheduler", "Scheduler");
-        var dialog = new UnsavedChangesDialog(title, message) { Owner = this };
-        dialog.ShowDialog();
-        return dialog.Choice switch
-        {
-            UnsavedChangesChoice.Save => UnsavedChoice.Save,
-            UnsavedChangesChoice.DontSave => UnsavedChoice.Discard,
-            _ => UnsavedChoice.Cancel
-        };
+        _unsavedPromptChoice = null;
+        _timer.Stop();
+        RootGrid.IsEnabled = false;
+        UnsavedPromptOverlay.Visibility = Visibility.Visible;
+        UnsavedKeepEditingButton.Focus();
+        _unsavedPromptFrame = new DispatcherFrame(true);
+        Dispatcher.PushFrame(_unsavedPromptFrame);
+        UnsavedPromptOverlay.Visibility = Visibility.Collapsed;
+        RootGrid.IsEnabled = true;
+        _unsavedPromptFrame = null;
+        _timer.Start();
+        return _unsavedPromptChoice ?? UnsavedChoice.Cancel;
     }
+
+    private void CompleteUnsavedPrompt(UnsavedChoice choice)
+    {
+        _unsavedPromptChoice = choice;
+        if (_unsavedPromptFrame is not null)
+        {
+            _unsavedPromptFrame.Continue = false;
+        }
+    }
+
+    private void OnUnsavedPromptSave(object sender, RoutedEventArgs e) => CompleteUnsavedPrompt(UnsavedChoice.Save);
+
+    private void OnUnsavedPromptDiscard(object sender, RoutedEventArgs e) => CompleteUnsavedPrompt(UnsavedChoice.Discard);
+
+    private void OnUnsavedPromptKeepEditing(object sender, RoutedEventArgs e) => CompleteUnsavedPrompt(UnsavedChoice.Cancel);
 
     private static QueueDefinition NormalizeForCompare(QueueDefinition def)
     {
