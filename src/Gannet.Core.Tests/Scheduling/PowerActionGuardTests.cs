@@ -175,4 +175,58 @@ public class PowerActionGuardTests
         Assert.NotNull(completed);
         Assert.False(completed!.Succeeded);
     }
+
+    [Fact]
+    public async Task RequestAfterCancel_Works()
+    {
+        var clock = new FakeTimeProvider();
+        var executor = new FakeSystemPowerExecutor();
+        await using var guard = new PowerActionGuard(clock, executor);
+
+        Assert.True(await guard.RequestPowerActionAsync(PostQueueActionKind.SleepSystem, "first"));
+        Assert.True(guard.CancelCountdown());
+        Assert.Equal(PowerCountdownState.Canceled, guard.State);
+
+        Assert.True(await guard.RequestPowerActionAsync(PostQueueActionKind.ShutdownSystem, "second"));
+        Assert.Equal(PowerCountdownState.CountingDown, guard.State);
+
+        var result = await guard.ExecuteImmediatelyAsync();
+        Assert.NotNull(result);
+        Assert.True(result!.Succeeded);
+        Assert.Equal(1, executor.Calls);
+        Assert.Equal(new[] { PostQueueActionKind.ShutdownSystem }, executor.Actions.ToArray());
+        Assert.Equal(PowerCountdownState.Completed, guard.State);
+    }
+
+    [Fact]
+    public async Task RequestAfterComplete_Works()
+    {
+        var clock = new FakeTimeProvider();
+        var executor = new FakeSystemPowerExecutor();
+        await using var guard = new PowerActionGuard(clock, executor);
+
+        Assert.True(await guard.RequestPowerActionAsync(PostQueueActionKind.SleepSystem, "first"));
+        var first = await guard.ExecuteImmediatelyAsync();
+        Assert.NotNull(first);
+        Assert.True(first!.Succeeded);
+        Assert.Equal(1, executor.Calls);
+        Assert.Equal(PowerCountdownState.Completed, guard.State);
+
+        Assert.True(await guard.RequestPowerActionAsync(PostQueueActionKind.HibernateSystem, "second"));
+        Assert.Equal(PowerCountdownState.CountingDown, guard.State);
+        Assert.Equal(PostQueueActionKind.HibernateSystem, guard.PendingAction);
+    }
+
+    [Fact]
+    public async Task RequestWhileCountingDown_StillRejected()
+    {
+        var clock = new FakeTimeProvider();
+        var executor = new FakeSystemPowerExecutor();
+        await using var guard = new PowerActionGuard(clock, executor);
+
+        Assert.True(await guard.RequestPowerActionAsync(PostQueueActionKind.SleepSystem, "first"));
+        Assert.False(await guard.RequestPowerActionAsync(PostQueueActionKind.ShutdownSystem, "second"));
+        Assert.Equal(PowerCountdownState.CountingDown, guard.State);
+        Assert.Equal(PostQueueActionKind.SleepSystem, guard.PendingAction);
+    }
 }
