@@ -1884,5 +1884,7 @@
   "compare-with": "Сравнить с…",
   "copy-sha256": "Копировать SHA-256",
   "copy-item-id": "Копировать ID элемента",
-  "file-not-found-short": "Файл не найден"
+  "file-not-found-short": "Файл не найден",
+  "every-hour-disabled-tooltip": "Повтор каждый час доступен только для очереди синхронизации.",
+  "dont-save": "Не сохранять"
 }

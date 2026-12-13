@@ -58,7 +58,7 @@ public static class QueueWindowCalculator
     }
 
     // Stable English validation messages (empty = valid):
-    // - days == None -> "Select at least one day."
+    // - days == None -> "Pick at least one day."
     // - stop.HasValue && stop.Value == start -> "Stop time must differ from start time."
     // - intervalMinutes.HasValue && intervalMinutes.Value < 1 -> "Repeat interval must be at least 1 minute."
     public static IReadOnlyList<string> Validate(
@@ -66,7 +66,7 @@ public static class QueueWindowCalculator
     {
         var errors = new List<string>();
         if (days == ScheduleDays.None)
-            errors.Add("Select at least one day.");
+            errors.Add("Pick at least one day.");
         if (stop.HasValue && stop.Value == start)
             errors.Add("Stop time must differ from start time.");
         if (intervalMinutes.HasValue && intervalMinutes.Value < 1)

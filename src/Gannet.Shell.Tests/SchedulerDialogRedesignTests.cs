@@ -185,4 +185,73 @@ public sealed class SchedulerDialogRedesignTests
             source.Contains("DoDragDrop", StringComparison.Ordinal)
             || source.Contains("OnFilesDrop", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void UnsavedDialog_ExistsWithThreeButtonsAndDefaults()
+    {
+        var dialogSource = ReadShellFile("UnsavedChangesDialog.cs");
+        Assert.Contains("IsDefault", dialogSource, StringComparison.Ordinal);
+        Assert.Contains("DialogResult", dialogSource, StringComparison.Ordinal);
+        Assert.Contains("DontSave", dialogSource, StringComparison.Ordinal);
+        Assert.Contains("IsCancel", dialogSource, StringComparison.Ordinal);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.DoesNotContain("MessageBoxButton.YesNoCancel", source, StringComparison.Ordinal);
+        var promptStart = source.IndexOf("private UnsavedChoice PromptUnsaved()", StringComparison.Ordinal);
+        Assert.True(promptStart >= 0);
+        var promptEnd = source.IndexOf("private static QueueDefinition NormalizeForCompare", promptStart, StringComparison.Ordinal);
+        Assert.True(promptEnd > promptStart);
+        var promptRegion = source.Substring(promptStart, promptEnd - promptStart);
+        Assert.DoesNotContain("MessageBox.Show", promptRegion, StringComparison.Ordinal);
+        Assert.Contains("UnsavedChangesDialog", promptRegion, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DayChips_TwoLetterLabels()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        var start = source.IndexOf("private void BuildDayButtons()", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = source.IndexOf("private static void PopulateTimeCombo", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        var region = source.Substring(start, end - start);
+        Assert.Contains("GetAbbreviatedDayName", region, StringComparison.Ordinal);
+        Assert.Contains("[..2]", region, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ManualMode_HidesPauseAndWake()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("WakeRow", xaml, StringComparison.Ordinal);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        var start = source.IndexOf("private void RefreshRuntimeButtons()", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = source.IndexOf("private bool ApplyPaneToWorking()", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        var region = source.Substring(start, end - start);
+        Assert.Contains("PauseScheduleButton.Visibility", region, StringComparison.Ordinal);
+        Assert.Contains("ManualModeRadio", region, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PrefillAndTouched()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.Contains("new TimeOnly(22, 0)", source, StringComparison.Ordinal);
+        Assert.Contains("_startTimeTouched", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NoManualDuplication()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        var start = source.IndexOf("private string BuildDetailText(QueueDefinition def)", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = source.IndexOf("private static string FormatDaysPart", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        var region = source.Substring(start, end - start);
+        Assert.DoesNotContain("return Strings.GetOr(\"manual\"", region, StringComparison.Ordinal);
+    }
 }
