@@ -23,6 +23,8 @@ public sealed class ScheduleBlock
     public object? Payload { get; init; }
     public bool IsCompact { get; init; }
     public double MinHeight { get; init; } = 28;
+    public bool ContinuesFromPreviousDay { get; init; }
+    public bool ContinuesToNextDay { get; init; }
 }
 
 public sealed class ScheduleBlockClickedEventArgs : EventArgs
@@ -304,10 +306,32 @@ public sealed class ScheduleGrid : Canvas
         var position = e.GetPosition(this);
         if (!_painting)
         {
-            Cursor = position.X > GutterWidth && position.X <= ActualWidth &&
-                     !HitTestBlock(e.OriginalSource as DependencyObject)
-                ? Cursors.Pen
-                : null;
+            var overGrid = position.X > GutterWidth && position.X <= ActualWidth &&
+                           !HitTestBlock(e.OriginalSource as DependencyObject);
+            Cursor = overGrid ? Cursors.Pen : null;
+            if (overGrid)
+            {
+                var (day, slot) = HitSlot(position.X, position.Y);
+                if (IsPainted(day, slot))
+                {
+                    var date = _weekStart.AddDays(day);
+                    var slotStart = date + TimeSpan.FromMinutes(slot * 30);
+                    var slotEnd = slotStart.AddMinutes(30);
+                    var prefix = Strings.IsReady
+                        ? Strings.GetOr("painted-schedule", "Painted schedule")
+                        : "Painted schedule";
+                    var paintedText = $"{prefix} \u00b7 {date.ToString("ddd d MMM", CultureInfo.CurrentCulture)} {Gannet.Shell.ScheduleFormat.FormatTimeRange(slotStart, slotEnd)}";
+                    ToolTipService.SetToolTip(this, paintedText);
+                }
+                else
+                {
+                    ToolTipService.SetToolTip(this, null);
+                }
+            }
+            else
+            {
+                ToolTipService.SetToolTip(this, null);
+            }
         }
         else if (position.X > GutterWidth)
         {
@@ -343,6 +367,10 @@ public sealed class ScheduleGrid : Canvas
         base.OnMouseLeftButtonUp(e);
     }
 
+    private static FontFamily ResolveUiFontFamily() =>
+        Application.Current?.TryFindResource("UiFontFamily") as FontFamily
+        ?? new FontFamily("Segoe UI Variable, Segoe UI");
+
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
@@ -351,13 +379,27 @@ public sealed class ScheduleGrid : Canvas
         if (width <= GutterWidth + 1) return;
 
         var dayWidth = (width - GutterWidth) / 7d;
+        var hasToday = _now.Date >= _weekStart && _now.Date < _weekStart.AddDays(7);
+        var todayIndex = hasToday ? (_now.Date - _weekStart).Days : -1;
+        if (hasToday)
+        {
+            var todayAccent = ThemeManager.GetBrush("AccentBrush");
+            var todayColor = todayAccent is SolidColorBrush todaySolid
+                ? todaySolid.Color
+                : Color.FromRgb(0xDD, 0xE1, 0xE7);
+            var todayFill = new SolidColorBrush(Color.FromArgb(0x14, todayColor.R, todayColor.G, todayColor.B));
+            todayFill.Freeze();
+            dc.DrawRectangle(todayFill, null,
+                new Rect(GutterWidth + todayIndex * dayWidth, 0, dayWidth, HourHeight * HourCount));
+        }
+
         var hourPen = new Pen(GridLineBrush, 1);
         var dividerPen = new Pen(DayDividerBrush, 1);
         hourPen.Freeze();
         dividerPen.Freeze();
 
         // Hour rows and gutter labels.
-        var typeface = new Typeface(new FontFamily("Cascadia Mono, Consolas"),
+        var typeface = new Typeface(ResolveUiFontFamily(),
             FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         for (var hour = 0; hour <= HourCount; hour++)
@@ -416,17 +458,27 @@ public sealed class ScheduleGrid : Canvas
             }
         }
 
-        // Current-time laser line on today's column only.
-        if (_now.Date >= _weekStart && _now.Date < _weekStart.AddDays(7))
+        // Current-time laser line across the full grid width when today is in view.
+        if (hasToday)
         {
-            var day = (_now.Date - _weekStart).Days;
             var y = _now.TimeOfDay.TotalMinutes / 60d * HourHeight;
-            var x1 = GutterWidth + day * dayWidth + 2;
-            var x2 = GutterWidth + (day + 1) * dayWidth - 2;
+            var x1 = GutterWidth + todayIndex * dayWidth + 2;
             var pen = new Pen(CurrentTimeBrush, 1.5);
             pen.Freeze();
-            dc.DrawLine(pen, new Point(x1, y), new Point(x2, y));
+            dc.DrawLine(pen, new Point(GutterWidth, y), new Point(width, y));
             dc.DrawEllipse(CurrentTimeBrush, null, new Point(x1, y), 3, 3);
+
+            var nowLabel = new FormattedText(
+                _now.ToString("t", CultureInfo.CurrentCulture),
+                CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight,
+                typeface,
+                10.5,
+                CurrentTimeBrush,
+                dpi);
+            var labelX = x1 + 8 + nowLabel.Width <= width ? x1 + 8 : x1 - 48;
+            var labelY = y >= 14 ? y - 14 : y + 3;
+            dc.DrawText(nowLabel, new Point(labelX, labelY));
         }
     }
 
@@ -453,6 +505,17 @@ public sealed class ScheduleGrid : Canvas
             var blockWidth = Math.Max(24, dayWidth - 8);
 
             var panel = new StackPanel { Margin = new Thickness(7, 3, 7, 3) };
+            if (block.ContinuesFromPreviousDay && height >= 36)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "\u2192",
+                    FontSize = 10,
+                    Foreground = block.Foreground,
+                    Opacity = 0.78,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                });
+            }
             panel.Children.Add(new TextBlock
             {
                 Text = block.Title,
@@ -461,7 +524,20 @@ public sealed class ScheduleGrid : Canvas
                 Foreground = block.Foreground,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
-            if (!block.IsCompact && !string.IsNullOrWhiteSpace(block.Detail))
+            var timeRange = Gannet.Shell.ScheduleFormat.FormatTimeRange(block.Start, block.End);
+            if (height >= 42)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = timeRange,
+                    Margin = new Thickness(0, 1, 0, 0),
+                    FontSize = 10.5,
+                    Foreground = block.Foreground,
+                    Opacity = 0.78,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
+            if (!block.IsCompact && height >= 64 && !string.IsNullOrWhiteSpace(block.Detail))
             {
                 panel.Children.Add(new TextBlock
                 {
@@ -473,6 +549,33 @@ public sealed class ScheduleGrid : Canvas
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
             }
+            if (block.ContinuesToNextDay && height >= 36)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "\u2192",
+                    FontSize = 10,
+                    Foreground = block.Foreground,
+                    Opacity = 0.78,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                });
+            }
+
+            var tooltipLines = new List<string> { block.Title, timeRange };
+            if (!string.IsNullOrWhiteSpace(block.Detail))
+                tooltipLines.Add(block.Detail);
+            if (block.ContinuesFromPreviousDay)
+            {
+                tooltipLines.Add(Strings.IsReady
+                    ? Strings.GetOr("continues-from-previous-day", "Started previous day")
+                    : "Started previous day");
+            }
+            if (block.ContinuesToNextDay)
+            {
+                tooltipLines.Add(Strings.IsReady
+                    ? Strings.GetOr("continues-next-day", "Continues next day")
+                    : "Continues next day");
+            }
 
             var border = new Border
             {
@@ -483,11 +586,10 @@ public sealed class ScheduleGrid : Canvas
                 Child = panel,
                 ClipToBounds = true,
                 Cursor = Cursors.Hand,
-                ToolTip = $"{block.Title}\n{block.Start:HH:mm} - {block.End:HH:mm}\n{block.Detail}".Trim()
+                ToolTip = string.Join("\n", tooltipLines)
             };
             ToolTipService.SetShowDuration(border, 30000);
-            AutomationProperties.SetName(border,
-                $"{block.Title} {block.Start:HH:mm} to {block.End:HH:mm}");
+            AutomationProperties.SetName(border, $"{block.Title} {timeRange}");
             border.MouseLeftButtonUp += (_, e) =>
             {
                 BlockClicked?.Invoke(this, new ScheduleBlockClickedEventArgs(block));

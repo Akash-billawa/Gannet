@@ -1,0 +1,99 @@
+using System;
+using System.Globalization;
+using System.IO;
+using Xunit;
+
+namespace Gannet.Shell.Tests;
+
+public sealed class SchedulePageRedesignTests
+{
+    private static string ShellRootDir =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Gannet.Shell"));
+
+    private static string ReadShellFile(string relative) =>
+        File.ReadAllText(Path.Combine(ShellRootDir, relative));
+
+    [Fact]
+    public void FormatWeekRange_SameMonth()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var formatted = ScheduleFormat.FormatWeekRange(new DateTime(2026, 12, 7));
+            Assert.Contains("7\u201313 Dec 2026", formatted, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public void FormatWeekRange_CrossMonth()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var formatted = ScheduleFormat.FormatWeekRange(new DateTime(2026, 12, 28));
+            Assert.Contains("28 Dec", formatted, StringComparison.Ordinal);
+            Assert.Contains("3 Jan 2027", formatted, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public void FormatZoneLabel_ContainsUtcOffsetAndLocalPrefix()
+    {
+        var localLabel = ScheduleFormat.FormatZoneLabel(TimeZoneInfo.Local);
+        Assert.StartsWith("Local \u00b7", localLabel, StringComparison.Ordinal);
+        Assert.Contains("UTC", localLabel, StringComparison.Ordinal);
+
+        var utcLabel = ScheduleFormat.FormatZoneLabel(TimeZoneInfo.Utc);
+        Assert.StartsWith("Local \u00b7", utcLabel, StringComparison.Ordinal);
+        Assert.Contains("UTC+00:00", utcLabel, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FormatRelative_Various()
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var now = new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+            Assert.Contains("now", ScheduleFormat.FormatRelative(now.AddSeconds(30), now), StringComparison.Ordinal);
+            Assert.Contains("min", ScheduleFormat.FormatRelative(now.AddMinutes(5), now), StringComparison.Ordinal);
+            Assert.Contains("3 h", ScheduleFormat.FormatRelative(now.AddHours(3), now), StringComparison.Ordinal);
+            Assert.Contains("2 d", ScheduleFormat.FormatRelative(now.AddDays(2), now), StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [Fact]
+    public void Source_PageUsesCalculatorAndNewHeaderElements()
+    {
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+
+        Assert.Contains("QueueWindowCalculator.GetWindows", mainCs, StringComparison.Ordinal);
+        Assert.Contains("ScheduleFormat.FormatWeekRange", mainCs, StringComparison.Ordinal);
+        Assert.Contains("(DateTime.Now.Hour - 1)", mainCs, StringComparison.Ordinal);
+
+        Assert.Contains("ContinuesToNextDay", gridCs, StringComparison.Ordinal);
+
+        Assert.Contains("ScheduleNextText", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("ScheduleZoneText", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("HowItWorksPopup", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("CreateScheduleButton", mainXaml, StringComparison.Ordinal);
+    }
+}

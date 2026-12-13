@@ -445,7 +445,7 @@
                 <RowDefinition Height="66" />
                 <RowDefinition Height="62" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="36" />
+                <RowDefinition Height="Auto" MinHeight="36" />
             </Grid.RowDefinitions>
 
             <!-- Ambient light deck: a specular bloom in the upper-left and an
@@ -1522,6 +1522,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="56" />
                             <RowDefinition Height="40" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -1541,7 +1542,7 @@
                                     <Border Background="{DynamicResource Surface2Brush}" CornerRadius="8"
                                             Padding="8,2" Margin="10,0,0,0">
                                         <TextBlock x:Name="ScheduleRangeText" Text="{DynamicResource loc.this-week}"
-                                                   FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                                                   FontSize="10.5"
                                                    Typography.NumeralAlignment="Tabular"
                                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                                     </Border>
@@ -1572,6 +1573,12 @@
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Background="{DynamicResource Surface2Brush}" CornerRadius="8"
+                                            Padding="8,2" Margin="0,0,14,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ScheduleNextText" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                                         <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleMainLaneBrush}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="ScheduleMainQueueLegend" Margin="6,0,0,0" FontSize="11"
@@ -1609,9 +1616,11 @@
                                     <ColumnDefinition Width="64" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{DynamicResource loc.local}" FontSize="9.5" FontWeight="SemiBold"
+                                <TextBlock x:Name="ScheduleZoneText" Grid.Column="0" FontSize="9" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextMutedBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                           TextWrapping="Wrap" TextAlignment="Center"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           AutomationProperties.Name="Time zone" />
                                 <ItemsControl x:Name="ScheduleDayHeaders" Grid.Column="1">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -1637,7 +1646,6 @@
                                                                    Foreground="{DynamicResource TextMutedBrush}" />
                                                         <TextBlock x:Name="DateText" Text="{Binding DateLabel}"
                                                                    Margin="7,0,0,0"
-                                                                   FontFamily="{DynamicResource MonoFontFamily}"
                                                                    FontSize="11"
                                                                    Typography.NumeralAlignment="Tabular"
                                                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -1659,8 +1667,57 @@
                             </Grid>
                         </Border>
 
+                        <!-- Empty week banner: stays slim above the timeline so empty weeks remain paintable -->
+                        <Border x:Name="ScheduleEmpty" Grid.Row="2" Visibility="Collapsed"
+                                HorizontalAlignment="Stretch" Margin="16,8,16,0" Padding="12,8"
+                                CornerRadius="8" Background="{DynamicResource ElevatedSurfaceBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource loc.no-scheduled-runs-this-week}"
+                                           FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="CreateScheduleButton"
+                                        Content="{DynamicResource loc.create-schedule}"
+                                        Style="{StaticResource DialogPrimaryButtonStyle}"
+                                        Height="28" Margin="12,0,0,0"
+                                        Click="OnScheduleOpenDialog"
+                                        AutomationProperties.Name="Create schedule" />
+                                <Button x:Name="HowItWorksButton"
+                                        Content="{DynamicResource loc.how-scheduling-works}"
+                                        Style="{StaticResource DialogGhostButtonStyle}"
+                                        Height="28" Margin="8,0,0,0"
+                                        Click="OnScheduleHowItWorks"
+                                        AutomationProperties.Name="How scheduling works" />
+                                <Popup x:Name="HowItWorksPopup"
+                                       Placement="Bottom"
+                                       PlacementTarget="{Binding ElementName=HowItWorksButton}"
+                                       StaysOpen="False"
+                                       AllowsTransparency="True">
+                                    <Border Background="{DynamicResource ElevatedSurfaceBrush}"
+                                            BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                                            CornerRadius="10" Padding="14" MaxWidth="340">
+                                        <StackPanel>
+                                            <TextBlock Text="{DynamicResource loc.how-scheduling-step1}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       AutomationProperties.Name="Step 1" />
+                                            <TextBlock Text="{DynamicResource loc.how-scheduling-step2}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       AutomationProperties.Name="Step 2" />
+                                            <TextBlock Text="{DynamicResource loc.how-scheduling-step3}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,0"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       AutomationProperties.Name="Step 3" />
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+                        </Border>
+
                         <!-- 24-hour canvas; the control paints grid + blocks -->
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="3">
                             <ScrollViewer x:Name="ScheduleScroll"
                                           VerticalScrollBarVisibility="Auto"
                                           HorizontalScrollBarVisibility="Disabled"
@@ -1673,30 +1730,6 @@
                                                        CurrentTimeBrush="{DynamicResource CrimsonBrush}"
                                                        AutomationProperties.Name="Schedule timeline" />
                             </ScrollViewer>
-
-                            <!-- No background on the overlay host: clicks outside the
-                                 card must reach the ScheduleGrid so empty weeks stay
-                                 paintable. The inner card keeps hit testing. -->
-                            <Border x:Name="ScheduleEmpty" Visibility="Collapsed">
-                                <Border Background="{DynamicResource ElevatedSurfaceBrush}"
-                                        BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
-                                        CornerRadius="10" Padding="24,20"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        MaxWidth="400">
-                                    <StackPanel>
-                                        <TextBlock Text="{DynamicResource loc.no-scheduled-runs-this-week}" FontSize="15"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
-                                        <TextBlock Text="{DynamicResource loc.set-a-start-window-for-a-queue-or-a-grabber-project-and-it-will}"
-                                                   Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
-                                        <Button Content="{DynamicResource loc.open-queue-scheduler}" Style="{StaticResource PrimaryButtonStyle}"
-                                                HorizontalAlignment="Left" Margin="0,16,0,0" Padding="14,0"
-                                                Click="OnScheduleOpenDialog"
-                                                AutomationProperties.Name="Open queue scheduler" />
-                                    </StackPanel>
-                                </Border>
-                            </Border>
                         </Grid>
                     </Grid>
                 </Grid>
@@ -1722,7 +1755,8 @@
                     </Grid>
                     <TextBlock x:Name="StatusLine" Grid.Column="1" Text="{DynamicResource loc.ready}" Margin="8,0,14,0"
                                FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="44"
+                               TextTrimming="CharacterEllipsis"
                                AutomationProperties.LiveSetting="Polite" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- Only-visible-when-needed mode switch: with the rail
