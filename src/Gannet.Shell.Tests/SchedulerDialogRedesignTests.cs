@@ -118,6 +118,7 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Contains("RequestClose", source, StringComparison.Ordinal);
         Assert.Contains("PromptUnsaved", source, StringComparison.Ordinal);
         Assert.Contains("Enter", source, StringComparison.Ordinal);
+        Assert.Contains("Key.S", source, StringComparison.Ordinal);
         Assert.Contains("ModifierKeys.Control", source, StringComparison.Ordinal);
         Assert.Contains("IsWorkingDirty", source, StringComparison.Ordinal);
     }
