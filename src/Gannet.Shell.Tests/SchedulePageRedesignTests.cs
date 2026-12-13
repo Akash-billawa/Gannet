@@ -160,4 +160,23 @@ public sealed class SchedulePageRedesignTests
         Assert.Contains("OnScheduleBlockDeleteRequested", mainCs, StringComparison.Ordinal);
         Assert.Contains("DeleteScheduleBlock", mainCs, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void DayHeadersWidthBindsToScrollViewport()
+    {
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+
+        Assert.Contains("ViewportWidth", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("ElementName=ScheduleScroll", mainXaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NowLineDrawsFaintOutsideTodayColumn()
+    {
+        var gridCs = ReadShellFile(Path.Combine("Controls", "ScheduleGrid.cs"));
+
+        Assert.Contains("0x33", gridCs, StringComparison.Ordinal);
+        Assert.Contains("x1", gridCs, StringComparison.Ordinal);
+        Assert.Contains("x2", gridCs, StringComparison.Ordinal);
+    }
 }
