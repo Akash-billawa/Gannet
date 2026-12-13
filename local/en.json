@@ -1895,7 +1895,7 @@
   "progress-connecting": "Connecting…",
   "progress-verifying": "Verifying…",
   "progress-downloaded-format": "{0} downloaded",
-  "progress-unknown-size": "Unknown size",
+  "progress-unknown-size": "Unknown",
   "progress-resumable": "Resumable",
   "progress-copy-path": "Copy path",
   "progress-copy-link": "Copy link",
@@ -1936,5 +1936,8 @@
   "power-countdown-verb-sleep": "Going to sleep",
   "power-countdown-verb-hibernate": "Hibernating",
   "power-countdown-reason-downloads": "All downloads are finished.",
-  "power-countdown-alert": "A power action is scheduled and will run when the countdown ends."
+  "power-countdown-alert": "A power action is scheduled and will run when the countdown ends.",
+  "progress-copy-error": "Copy error",
+  "progress-failed-kept-resume-format": "{0} kept. Retry will resume.",
+  "progress-failed-kept-restart-format": "{0} kept. Retry will restart."
 }
