@@ -113,4 +113,76 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Contains("ModifierKeys.Control", source, StringComparison.Ordinal);
         Assert.Contains("IsWorkingDirty", source, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void FileCategory_MapsAllStates()
+    {
+        Assert.Equal("active", SchedulerDialog.FileCategory(DownloadState.Running));
+        Assert.Equal("active", SchedulerDialog.FileCategory(DownloadState.Probing));
+        Assert.Equal("active", SchedulerDialog.FileCategory(DownloadState.Seeding));
+        Assert.Equal("failed", SchedulerDialog.FileCategory(DownloadState.Error));
+        Assert.Equal("failed", SchedulerDialog.FileCategory(DownloadState.Stalled));
+        Assert.Equal("completed", SchedulerDialog.FileCategory(DownloadState.Completed));
+        Assert.Equal("waiting", SchedulerDialog.FileCategory(DownloadState.Queued));
+        Assert.Equal("waiting", SchedulerDialog.FileCategory(DownloadState.Paused));
+        Assert.Equal("waiting", SchedulerDialog.FileCategory(DownloadState.Cancelled));
+    }
+
+    [Fact]
+    public void MiddleEllipsis_ShortUnchangedLongKeepsEnds()
+    {
+        Assert.Equal("", SchedulerDialog.MiddleEllipsis(null, 42));
+        Assert.Equal("", SchedulerDialog.MiddleEllipsis("", 42));
+        Assert.Equal("archive.zip", SchedulerDialog.MiddleEllipsis("archive.zip", 42));
+
+        var input = "alpha_beta_gamma_delta_epsilon_zeta_eta_theta_iota_kappa.tar";
+        Assert.Equal(60, input.Length);
+        var truncated = SchedulerDialog.MiddleEllipsis(input, 42);
+        Assert.Equal(42, truncated.Length);
+        Assert.Contains("…", truncated, StringComparison.Ordinal);
+        Assert.StartsWith(input[..21], truncated, StringComparison.Ordinal);
+        Assert.EndsWith(input[^20..], truncated, StringComparison.Ordinal);
+
+        Assert.Equal("abc", SchedulerDialog.MiddleEllipsis("abcdef", 3));
+    }
+
+    [Fact]
+    public void FilesXaml_HasToolbarSelectionAndEmptyState()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        string[] expectedTokens =
+        [
+            "FilesSearchBox",
+            "FilesWaitingChip",
+            "FilesActiveChip",
+            "FilesFailedChip",
+            "FilesCompletedChip",
+            "ShowCompletedToggle",
+            "ClearCompletedButton",
+            "SelectionMode=\"Extended\"",
+            "MoveTopButton",
+            "MoveBottomButton",
+            "RemoveFromQueueButton",
+            "FilesEmptyText"
+        ];
+
+        foreach (var token in expectedTokens)
+        {
+            Assert.Contains(token, xaml, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void FilesSource_FiltersAndReorderWiring()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+
+        Assert.Contains("FileCategory(", source, StringComparison.Ordinal);
+        Assert.Contains("ShowCompletedToggle", source, StringComparison.Ordinal);
+        Assert.Contains("MiddleEllipsis(", source, StringComparison.Ordinal);
+        Assert.Contains("ClearCompleted", source, StringComparison.Ordinal);
+        Assert.True(
+            source.Contains("DoDragDrop", StringComparison.Ordinal)
+            || source.Contains("OnFilesDrop", StringComparison.Ordinal));
+    }
 }

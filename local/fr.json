@@ -1730,5 +1730,16 @@
   "validation-queue-name-duplicate": "Une file d'attente portant ce nom existe déjà.",
   "unsaved-changes-question": "Enregistrer les modifications pour \"{0}\" ?",
   "delete-builtin-queue-tooltip": "Les files d'attente intégrées ne peuvent pas être supprimées.",
-  "countdown-note": "Affiche un compte à rebours de 2 minutes avant l'exécution pour pouvoir annuler."
+  "countdown-note": "Affiche un compte à rebours de 2 minutes avant l'exécution pour pouvoir annuler.",
+  "search-files-placeholder": "Rechercher des fichiers",
+  "filter-waiting": "En attente",
+  "filter-chip-format": "{0} ({1})",
+  "show-completed": "Afficher les terminés",
+  "move-to-top": "Tout en haut",
+  "move-to-bottom": "Tout en bas",
+  "remove-from-queue-confirm-format": "Retirer {0} fichiers de cette file d'attente ? Ils seront déplacés vers la file principale.",
+  "clear-completed-confirm-format": "Supprimer {0} fichiers terminés de cette file d'attente ?",
+  "nothing-waiting": "Rien en attente. Faites un clic droit sur un téléchargement et choisissez Ajouter à la file d'attente.",
+  "open-main-list": "Ouvrir la liste principale",
+  "no-files-match-filter": "Aucun fichier ne correspond à ce filtre."
 }
