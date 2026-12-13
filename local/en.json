@@ -1762,5 +1762,6 @@
   "delete-schedule": "Delete schedule",
   "delete-schedule-confirm-format": "Delete the schedule for {0}? The queue becomes manual.",
   "overlaps-block-format": "Overlaps {0}",
-  "drag-create-no-queue": "Choose a queue."
+  "drag-create-no-queue": "Choose a queue.",
+  "sidebar-next-format": "{0} ({1})"
 }

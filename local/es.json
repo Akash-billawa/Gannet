@@ -1762,5 +1762,6 @@
   "delete-schedule": "Eliminar programación",
   "delete-schedule-confirm-format": "¿Eliminar la programación de {0}? La cola pasará a ser manual.",
   "overlaps-block-format": "Se solapa con {0}",
-  "drag-create-no-queue": "Elige una cola."
+  "drag-create-no-queue": "Elige una cola.",
+  "sidebar-next-format": "{0} ({1})"
 }

@@ -1762,5 +1762,6 @@
   "delete-schedule": "Удалить расписание",
   "delete-schedule-confirm-format": "Удалить расписание для {0}? Очередь станет ручной.",
   "overlaps-block-format": "Пересекается с {0}",
-  "drag-create-no-queue": "Выберите очередь."
+  "drag-create-no-queue": "Выберите очередь.",
+  "sidebar-next-format": "{0} ({1})"
 }

@@ -211,6 +211,8 @@ public sealed class AppSettings
     public bool WindowMaximized { get; set; }
     public double? SchedulerDialogWidth { get; set; }
     public double? SchedulerDialogHeight { get; set; }
+    // Dismisses the one-time scheduling workflow hint bar above the timeline.
+    public bool ScheduleHintDismissed { get; set; }
 
     // User-created named download queues; "General" is always implicit.
     public List<string> NamedQueues { get; set; } = new();

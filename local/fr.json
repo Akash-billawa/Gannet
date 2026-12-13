@@ -1762,5 +1762,6 @@
   "delete-schedule": "Supprimer le planning",
   "delete-schedule-confirm-format": "Supprimer le planning de {0} ? La file d'attente deviendra manuelle.",
   "overlaps-block-format": "Chevauche {0}",
-  "drag-create-no-queue": "Choisissez une file d'attente."
+  "drag-create-no-queue": "Choisissez une file d'attente.",
+  "sidebar-next-format": "{0} ({1})"
 }
