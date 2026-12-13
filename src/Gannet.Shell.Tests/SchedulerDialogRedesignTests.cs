@@ -327,4 +327,12 @@ public sealed class SchedulerDialogRedesignTests
         var secondFont = xaml.IndexOf(token, firstFont + token.Length, StringComparison.Ordinal);
         Assert.True(secondFont > firstFont);
     }
+
+    [Fact]
+    public void ObsidianComboTemplate_HasEditableTextPart()
+    {
+        var xaml = ReadShellFile("Themes/Obsidian.xaml");
+        Assert.Contains("PART_EditableTextBox", xaml, StringComparison.Ordinal);
+        Assert.Contains("Property=\"IsEditable\"", xaml, StringComparison.Ordinal);
+    }
 }
