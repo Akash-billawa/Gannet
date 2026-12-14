@@ -1976,7 +1976,7 @@
   "clear-completed-empty": "Пока нет завершённых",
   "files-tab-tooltip": "Файлы, которые ещё не завершены",
   "summary-line-next-run": "Следующий запуск {0} {1}",
-  "disk-space-warning-format": "Очереди нужно ещё около {0}, свободно {1} на {2}:",
+  "disk-space-warning-format": "Очереди нужно ещё около {0}, свободно {1} на {2}",
   "disk-space-unknown-one": "плюс 1 файл неизвестного размера",
   "disk-space-unknown-many": "плюс {0} файлов неизвестного размера",
   "rail-repeat-hourly": "ежечасно",
