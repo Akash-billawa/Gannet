@@ -259,7 +259,7 @@ namespace Gannet.Installer.Tests
         [Fact]
         public void ElidePathSegments_PreservesSegmentsAndHandlesTinyWidth()
         {
-            const string path = @"C:\Users\Akash\AppData\Local\Programs\Gannet\connector\chromium";
+            const string path = @"C:\Users\user\AppData\Local\Programs\Gannet\connector\chromium";
             Assert.Equal(path, InstallerOps.ElidePathSegments(path, 200, s => s.Length));
 
             var elided = InstallerOps.ElidePathSegments(path, 38, s => s.Length);
