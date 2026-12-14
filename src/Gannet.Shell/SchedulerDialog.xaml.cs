@@ -701,7 +701,7 @@ public partial class SchedulerDialog : Window
 
         var baseText = LocFmt(
             "disk-space-warning-format",
-            "Queue needs about {0} more, {1} free on {2}:",
+            "Queue needs about {0} more, {1} free on {2}",
             CultureInfo.InvariantCulture,
             DownloadRow.HumanSize(neededBytes),
             DownloadRow.HumanSize(freeBytes.Value),

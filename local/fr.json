@@ -1976,7 +1976,7 @@
   "clear-completed-empty": "Rien n'est encore terminé",
   "files-tab-tooltip": "Fichiers qui ne sont pas terminés",
   "summary-line-next-run": "Prochaine exécution {0} {1}",
-  "disk-space-warning-format": "La file a besoin d'environ {0} de plus, {1} libres sur {2} :",
+  "disk-space-warning-format": "La file a besoin d'environ {0} de plus, {1} libres sur {2}",
   "disk-space-unknown-one": "plus 1 fichier de taille inconnue",
   "disk-space-unknown-many": "plus {0} fichiers de taille inconnue",
   "rail-repeat-hourly": "toutes les heures",
