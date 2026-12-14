@@ -1966,5 +1966,7 @@
   "summary-paused": "Programación pausada.",
   "summary-running-now": "En ejecución hasta las {0}.",
   "summary-next-run": "Próxima ejecución: {0} ({1}).",
-  "eta-starts-format": "Empieza {0} {1}"
+  "eta-starts-format": "Empieza {0} {1}",
+  "remove-from-queue-tooltip": "Mueve los archivos seleccionados a la cola principal de inmediato. Los archivos no se eliminan. Cancelar y Guardar solo afectan la configuración de programación.",
+  "undo-restored-format": "Restaurado en {0}"
 }

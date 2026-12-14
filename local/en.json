@@ -1966,5 +1966,7 @@
   "summary-paused": "Schedule paused.",
   "summary-running-now": "Running now until {0}.",
   "summary-next-run": "Next run: {0} ({1}).",
-  "eta-starts-format": "Starts {0} {1}"
+  "eta-starts-format": "Starts {0} {1}",
+  "remove-from-queue-tooltip": "Moves the selected files to Main Queue right away. Files are not deleted. Cancel and Save only affect schedule settings.",
+  "undo-restored-format": "Restored to {0}"
 }
