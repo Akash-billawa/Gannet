@@ -1943,5 +1943,15 @@
   "progress-queued-position-format": "En cola · posición {0} · empieza cuando haya un hueco",
   "progress-queued-scheduled-format": "En cola · posición {0} · empieza {1}",
   "progress-queued-starts-free": "empieza cuando haya un hueco",
-  "progress-reconnecting-status-format": "Reconectando… intento {0} de {1} · próximo intento en {2} s"
+  "progress-reconnecting-status-format": "Reconectando… intento {0} de {1} · próximo intento en {2} s",
+  "stop-seeding": "Detener siembra",
+  "resume-seeding": "Reanudar siembra",
+  "remove-ellipsis": "Quitar…",
+  "keep-seeding": "Seguir sembrando",
+  "progress-seeding-status-format": "Siembra · subido {0} · ratio {1}",
+  "progress-connected-peers": "Pares conectados",
+  "progress-magnet-label": "Magnet",
+  "progress-tracker-label": "Tracker",
+  "progress-copy-magnet": "Copiar enlace magnet",
+  "progress-copy-tracker": "Copiar enlace del tracker"
 }

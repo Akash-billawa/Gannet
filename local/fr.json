@@ -1943,5 +1943,15 @@
   "progress-queued-position-format": "En attente · position {0} · démarre dès qu'une place se libère",
   "progress-queued-scheduled-format": "En attente · position {0} · démarre {1}",
   "progress-queued-starts-free": "démarre dès qu'une place se libère",
-  "progress-reconnecting-status-format": "Reconnexion… tentative {0} sur {1} · prochain essai dans {2} s"
+  "progress-reconnecting-status-format": "Reconnexion… tentative {0} sur {1} · prochain essai dans {2} s",
+  "stop-seeding": "Arrêter le seeding",
+  "resume-seeding": "Reprendre le seeding",
+  "remove-ellipsis": "Retirer…",
+  "keep-seeding": "Continuer le seeding",
+  "progress-seeding-status-format": "Seeding · envoyé {0} · ratio {1}",
+  "progress-connected-peers": "Pairs connectés",
+  "progress-magnet-label": "Magnet",
+  "progress-tracker-label": "Tracker",
+  "progress-copy-magnet": "Copier le lien magnet",
+  "progress-copy-tracker": "Copier le lien du tracker"
 }

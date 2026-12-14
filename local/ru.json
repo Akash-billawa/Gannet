@@ -1943,5 +1943,15 @@
   "progress-queued-position-format": "В очереди · позиция {0} · начнётся, когда освободится место",
   "progress-queued-scheduled-format": "В очереди · позиция {0} · начнётся {1}",
   "progress-queued-starts-free": "начнётся, когда освободится место",
-  "progress-reconnecting-status-format": "Переподключение… попытка {0} из {1} · следующая попытка через {2} с"
+  "progress-reconnecting-status-format": "Переподключение… попытка {0} из {1} · следующая попытка через {2} с",
+  "stop-seeding": "Остановить раздачу",
+  "resume-seeding": "Возобновить раздачу",
+  "remove-ellipsis": "Удалить…",
+  "keep-seeding": "Продолжить раздачу",
+  "progress-seeding-status-format": "Раздача · отдано {0} · рейтинг {1}",
+  "progress-connected-peers": "Подключённые пиры",
+  "progress-magnet-label": "Magnet",
+  "progress-tracker-label": "Трекер",
+  "progress-copy-magnet": "Копировать magnet-ссылку",
+  "progress-copy-tracker": "Копировать ссылку трекера"
 }

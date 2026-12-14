@@ -84,6 +84,8 @@ public partial class DownloadProgressDialog : Window
     private string _smokeTimeLeftText = string.Empty;
     private string? _reconnectFrozenElapsedText;
     private ProgressDisplayState _lastDisplayState;
+    private bool _cancelConfirmSeedMode;
+    private string _magnetTrackerCopyValue = string.Empty;
 
     public DownloadProgressDialog(
         DownloadRow row,
@@ -504,7 +506,9 @@ public partial class DownloadProgressDialog : Window
             HeaderFileText.ToolTip = _row.FileNameText;
             var percentText = ProgressFormat.PercentText(_row);
             PercentText.Text = percentText;
-            PercentText.Visibility = string.IsNullOrEmpty(percentText) ? Visibility.Collapsed : Visibility.Visible;
+            PercentText.Visibility = state == ProgressDisplayState.Finalizing || string.IsNullOrEmpty(percentText)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
 
             var unknown = ProgressFormat.IsUnknownSize(_row);
             ProgressBarControl.IsIndeterminate = state is ProgressDisplayState.Connecting or ProgressDisplayState.Finalizing || unknown;
@@ -530,24 +534,11 @@ public partial class DownloadProgressDialog : Window
                 ? ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed, queuedStatus)
                 : ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed);
 
-            if (_row.IsTorrentRow)
-            {
-                TorrentLineText.Visibility = Visibility.Visible;
-                var ratio = _row.TorrentRatioText == "--" ? "0.00" : _row.TorrentRatioText;
-                TorrentLineText.Text = FormatLoc("progress-torrent-line-format",
-                    "Peers {0} · Seeds {1} · Up {2} · Ratio {3}",
-                    _row.TorrentConnections,
-                    _row.TorrentSeeders,
-                    ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes),
-                    ratio);
-            }
-            else
-            {
-                TorrentLineText.Visibility = Visibility.Collapsed;
-            }
-
             PauseButton.Content = state switch
             {
+                ProgressDisplayState.Seeding => Strings.GetOr("stop-seeding", "Stop seeding"),
+                ProgressDisplayState.Paused when _row.IsTorrentRow && _row.TotalSize > 0 && _row.Downloaded >= _row.TotalSize
+                    => Strings.GetOr("resume-seeding", "Resume seeding"),
                 ProgressDisplayState.Paused => Strings.GetOr("resume-download", "Resume download"),
                 ProgressDisplayState.Queued => Strings.GetOr("start-now", "Start now"),
                 _ => Strings.GetOr("pause-download", "Pause download")
@@ -558,6 +549,14 @@ public partial class DownloadProgressDialog : Window
                 or ProgressDisplayState.Reconnecting
                 or ProgressDisplayState.Finalizing
                 or ProgressDisplayState.Seeding;
+            if (state == ProgressDisplayState.Seeding)
+            {
+                CancelDownloadButton.Content = Strings.GetOr("remove-ellipsis", "Remove…");
+            }
+            else
+            {
+                CancelDownloadButton.SetResourceReference(ContentProperty, "loc.cancel-download");
+            }
             CancelDownloadButton.IsEnabled = state is ProgressDisplayState.Connecting
                 or ProgressDisplayState.Downloading
                 or ProgressDisplayState.Paused
@@ -568,7 +567,8 @@ public partial class DownloadProgressDialog : Window
                 or ProgressDisplayState.Stalled;
 
             if (CancelConfirmPanel.Visibility == Visibility.Visible
-                && _row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error or DownloadState.Seeding)
+                && (_row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error
+                    || (_row.State == DownloadState.Seeding && !_cancelConfirmSeedMode)))
             {
                 HideCancelConfirm();
             }
@@ -637,7 +637,7 @@ public partial class DownloadProgressDialog : Window
     }
 
     private bool ShowResumableBadge(ProgressDisplayState state)
-        => _row.CanResume && state is not (ProgressDisplayState.Completed or ProgressDisplayState.Cancelled);
+        => _row.CanResume && state is not (ProgressDisplayState.Completed or ProgressDisplayState.Cancelled or ProgressDisplayState.Seeding);
 
     private static string StateTitleText(ProgressDisplayState state)
     {
@@ -709,18 +709,17 @@ public partial class DownloadProgressDialog : Window
                         _row.ReconnectAttempt,
                         _row.ReconnectMaxAttempts,
                         ProgressFormat.ReconnectSecondsLeft(_row.ReconnectNextRetryUtc, DateTime.UtcNow))
-                    : (string.IsNullOrWhiteSpace(_row.PhaseText) ? Strings.GetOr("state-retrying", "Reconnecting…") : _row.PhaseText),
-                sizePart),
-            ProgressDisplayState.Finalizing => JoinNonEmpty(Strings.GetOr("progress-verifying", "Verifying…"), sizePart),
+                    : (string.IsNullOrWhiteSpace(_row.PhaseText) ? Strings.GetOr("state-retrying", "Reconnecting…") : _row.PhaseText)),
+            ProgressDisplayState.Finalizing => Strings.GetOr("progress-verifying", "Verifying…"),
             ProgressDisplayState.Paused => JoinNonEmpty(Strings.GetOr("state-paused", "Paused"), sizePart),
             ProgressDisplayState.Queued => JoinNonEmpty(
-                string.IsNullOrWhiteSpace(queuedStatus) ? Strings.GetOr("state-queued", "Queued") : queuedStatus,
-                sizePart),
+                string.IsNullOrWhiteSpace(queuedStatus) ? Strings.GetOr("state-queued", "Queued") : queuedStatus),
             ProgressDisplayState.Stalled => JoinNonEmpty(Strings.GetOr("state-stalled", "Stalled"), sizePart),
-            ProgressDisplayState.Seeding => JoinNonEmpty(
-                Strings.GetOr("state-seeding", "Seeding"),
-                sizePart,
-                ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes)),
+            ProgressDisplayState.Seeding => FormatLoc(
+                "progress-seeding-status-format",
+                "Seeding · uploaded {0} · {1} ratio",
+                ProgressFormat.FormatBytes(Math.Max(0, _row.PriorSessionUploadedBytes) + Math.Max(0, _row.TorrentUploadedBytes)),
+                _row.TorrentRatioText == "--" ? "0.00" : _row.TorrentRatioText),
             _ => sizePart
         };
     }
@@ -797,14 +796,29 @@ public partial class DownloadProgressDialog : Window
 
             if (_row.IsTorrentRow)
             {
+                SourceLinkLabel.Visibility = Visibility.Collapsed;
+                SourceLinkRow.Visibility = Visibility.Collapsed;
+                ConnectionsLabel.Visibility = Visibility.Collapsed;
+                ConnectionsValueText.Visibility = Visibility.Collapsed;
+
                 TorrentRows.Visibility = Visibility.Visible;
                 TorrentPeersText.Text = _row.TorrentConnections.ToString(CultureInfo.CurrentCulture);
                 TorrentSeedsText.Text = _row.TorrentSeeders.ToString(CultureInfo.CurrentCulture);
                 TorrentUploadText.Text = ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes);
                 TorrentRatioValueText.Text = _row.TorrentRatioText == "--" ? "0.00" : _row.TorrentRatioText;
+
+                RefreshTorrentMagnetOrTrackerRow();
             }
             else
             {
+                SourceLinkLabel.Visibility = Visibility.Visible;
+                SourceLinkRow.Visibility = Visibility.Visible;
+                ConnectionsLabel.Visibility = Visibility.Visible;
+                ConnectionsValueText.Visibility = Visibility.Visible;
+
+                MagnetTrackerRow.Visibility = Visibility.Collapsed;
+                _magnetTrackerCopyValue = string.Empty;
+
                 TorrentRows.Visibility = Visibility.Collapsed;
             }
         }
@@ -813,6 +827,67 @@ public partial class DownloadProgressDialog : Window
         {
             RefreshSpeedGraph(speedPart);
         }
+    }
+
+    private void RefreshTorrentMagnetOrTrackerRow()
+    {
+        if (MagnetLink.IsMagnet(_row.Url))
+        {
+            MagnetTrackerLabelText.Text = Strings.GetOr("progress-magnet-label", "Magnet");
+            MagnetTrackerValueText.Text = MiddleEllipsis(_row.Url, 44);
+            MagnetTrackerValueText.ToolTip = _row.Url;
+            _magnetTrackerCopyValue = _row.Url;
+            var copyText = Strings.GetOr("progress-copy-magnet", "Copy magnet link");
+            CopyMagnetTrackerButton.ToolTip = copyText;
+            AutomationProperties.SetName(CopyMagnetTrackerButton, copyText);
+            MagnetTrackerRow.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var tracker = _row.TorrentTrackers?
+            .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))?.Trim();
+        if (string.IsNullOrEmpty(tracker))
+        {
+            tracker = TryExtractFirstTrackerFromUrl(_row.Url);
+        }
+
+        if (!string.IsNullOrEmpty(tracker))
+        {
+            var redacted = TorrentPeerInspector.RedactUrlForDisplay(tracker);
+            MagnetTrackerLabelText.Text = Strings.GetOr("progress-tracker-label", "Tracker");
+            MagnetTrackerValueText.Text = MiddleEllipsis(redacted, 44);
+            MagnetTrackerValueText.ToolTip = redacted;
+            _magnetTrackerCopyValue = tracker;
+            var copyText = Strings.GetOr("progress-copy-tracker", "Copy tracker link");
+            CopyMagnetTrackerButton.ToolTip = copyText;
+            AutomationProperties.SetName(CopyMagnetTrackerButton, copyText);
+            MagnetTrackerRow.Visibility = Visibility.Visible;
+            return;
+        }
+
+        MagnetTrackerRow.Visibility = Visibility.Collapsed;
+        _magnetTrackerCopyValue = string.Empty;
+    }
+
+    private static string? TryExtractFirstTrackerFromUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        var qIdx = url.IndexOf('?');
+        if (qIdx < 0 || qIdx + 1 >= url.Length) return null;
+        var query = url[(qIdx + 1)..];
+        foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!part.StartsWith("tr=", StringComparison.OrdinalIgnoreCase)) continue;
+            var raw = part[3..];
+            if (raw.Length == 0) continue;
+            try
+            {
+                var unescaped = Uri.UnescapeDataString(raw).Trim();
+                if (!string.IsNullOrEmpty(unescaped)) return unescaped;
+            }
+            catch { }
+        }
+        return null;
     }
 
     private void RefreshSpeedGraph(string currentSpeedText)
@@ -1193,6 +1268,15 @@ public partial class DownloadProgressDialog : Window
         catch { }
     }
 
+    private void OnCopyMagnetTracker(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(_magnetTrackerCopyValue)) Clipboard.SetText(_magnetTrackerCopyValue);
+        }
+        catch { }
+    }
+
     private void OnCopyError(object sender, RoutedEventArgs e)
     {
         try
@@ -1484,6 +1568,12 @@ public partial class DownloadProgressDialog : Window
         if (_terminal || _terminalShown) return;
         if (_row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error) return;
 
+        if (_row.State == DownloadState.Seeding)
+        {
+            ShowCancelConfirm(torrent: true, seedMode: true);
+            return;
+        }
+
         if (!CancelConfirmationPolicy.RequiresInlineConfirmation(_settings, _row))
         {
             _cancelWithUndo(_row);
@@ -1494,14 +1584,31 @@ public partial class DownloadProgressDialog : Window
         ShowCancelConfirm(CancelConfirmationPolicy.IsTorrent(_row));
     }
 
-    private void ShowCancelConfirm(bool torrent)
+    private void ShowCancelConfirm(bool torrent, bool seedMode = false)
     {
+        _cancelConfirmSeedMode = seedMode;
         CancelConfirmPanel.Visibility = Visibility.Visible;
-        if (torrent)
+        if (seedMode)
         {
             CancelConfirmMessage.Text = Strings.GetOr("cancel-torrent-question",
                 "Remove this torrent? Files you already downloaded can be kept.");
             KeepDownloadingButton.Visibility = Visibility.Visible;
+            KeepDownloadingButton.Content = Strings.GetOr("keep-seeding", "Keep seeding");
+            KeepDownloadingButton.IsDefault = false;
+            KeepDownloadingButton.IsCancel = true;
+            PauseFromConfirmButton.Visibility = Visibility.Collapsed;
+            ConfirmCancelButton.Visibility = Visibility.Collapsed;
+            ConfirmDeletePartialCheck.Visibility = Visibility.Collapsed;
+            TorrentRemoveKeepButton.Visibility = Visibility.Visible;
+            TorrentRemoveKeepButton.IsDefault = true;
+            TorrentRemoveDeleteButton.Visibility = Visibility.Visible;
+        }
+        else if (torrent)
+        {
+            CancelConfirmMessage.Text = Strings.GetOr("cancel-torrent-question",
+                "Remove this torrent? Files you already downloaded can be kept.");
+            KeepDownloadingButton.Visibility = Visibility.Visible;
+            KeepDownloadingButton.Content = Strings.GetOr("keep-downloading", "Keep downloading");
             KeepDownloadingButton.IsDefault = false;
             KeepDownloadingButton.IsCancel = true;
             PauseFromConfirmButton.Visibility = Visibility.Visible;
@@ -1516,6 +1623,7 @@ public partial class DownloadProgressDialog : Window
             CancelConfirmMessage.Text = Strings.GetOr("cancel-download-question",
                 "Cancel this download? Downloaded data is kept so the download can be resumed.");
             KeepDownloadingButton.Visibility = Visibility.Visible;
+            KeepDownloadingButton.Content = Strings.GetOr("keep-downloading", "Keep downloading");
             KeepDownloadingButton.IsDefault = true;
             KeepDownloadingButton.IsCancel = true;
             PauseFromConfirmButton.Visibility = Visibility.Visible;
@@ -1524,12 +1632,14 @@ public partial class DownloadProgressDialog : Window
             ConfirmDeletePartialCheck.IsChecked = false;
             TorrentRemoveKeepButton.Visibility = Visibility.Collapsed;
             TorrentRemoveDeleteButton.Visibility = Visibility.Collapsed;
+            TorrentRemoveKeepButton.IsDefault = false;
         }
         KeepDownloadingButton.Focus();
     }
 
     private void HideCancelConfirm()
     {
+        _cancelConfirmSeedMode = false;
         CancelConfirmPanel.Visibility = Visibility.Collapsed;
         KeepDownloadingButton.IsDefault = false;
         TorrentRemoveKeepButton.IsDefault = false;
