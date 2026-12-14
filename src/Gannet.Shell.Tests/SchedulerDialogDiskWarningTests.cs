@@ -109,7 +109,7 @@ public sealed class SchedulerDialogDiskWarningTests
     }
 
     [Fact]
-    public void DiskWarning_UsesTotalSizeWhenRemainingIsZero()
+    public void DiskWarning_RestoredRowWithoutFile_StillNeedsFullTotal()
     {
         _wpf.Run(() =>
         {
@@ -133,5 +133,94 @@ public sealed class SchedulerDialogDiskWarningTests
 
             return Task.CompletedTask;
         });
+    }
+
+    [Fact]
+    public void SumQueueDiskNeeds_RestoredRowWithoutFile_NeedsFullTotal()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-diskneed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const long total = 5000;
+            var row = new DownloadRow
+            {
+                Url = "https://example.invalid/missing.bin",
+                TargetPath = Path.Combine(tempDir, "missing.bin"),
+                State = DownloadState.Paused
+            };
+            row.NoteProgress(total, total);
+
+            var (needed, unknown) = SchedulerDialog.SumQueueDiskNeeds(new[] { row });
+            Assert.Equal(total, needed);
+            Assert.Equal(0, unknown);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SumQueueDiskNeeds_RestoredRowWithPartialFile_SubtractsDiskSize()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-diskneed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const long total = 5000;
+            var target = Path.Combine(tempDir, "partial.bin");
+            File.WriteAllBytes(target, new byte[1000]);
+
+            var row = new DownloadRow
+            {
+                Url = "https://example.invalid/partial.bin",
+                TargetPath = target,
+                State = DownloadState.Paused
+            };
+            row.NoteProgress(total, total);
+
+            var (needed, unknown) = SchedulerDialog.SumQueueDiskNeeds(new[] { row });
+            Assert.Equal(4000, needed);
+            Assert.Equal(0, unknown);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SumQueueDiskNeeds_CompletedRow_ContributesZero()
+    {
+        var row = new DownloadRow
+        {
+            Url = "https://example.invalid/done.bin",
+            TargetPath = Path.Combine(Path.GetTempPath(), "gannet-diskneed-none", "done.bin"),
+            State = DownloadState.Completed
+        };
+        row.NoteProgress(0, 5000);
+
+        var (needed, unknown) = SchedulerDialog.SumQueueDiskNeeds(new[] { row });
+        Assert.Equal(0, needed);
+        Assert.Equal(0, unknown);
+    }
+
+    [Fact]
+    public void SumQueueDiskNeeds_UnknownTotalSize_CountsUnknownAndContributesZero()
+    {
+        var row = new DownloadRow
+        {
+            Url = "https://example.invalid/unknown.bin",
+            TargetPath = Path.Combine(Path.GetTempPath(), "gannet-diskneed-none", "unknown.bin"),
+            State = DownloadState.Paused
+        };
+        row.NoteProgress(0, 0);
+
+        var (needed, unknown) = SchedulerDialog.SumQueueDiskNeeds(new[] { row });
+        Assert.Equal(0, needed);
+        Assert.Equal(1, unknown);
     }
 }
