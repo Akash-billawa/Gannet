@@ -968,4 +968,50 @@ public sealed class ProgressWindowRedesignTests
         Assert.True(pauseMatch.Success, "Missing PauseButton");
         Assert.Contains("ToolTipService.ShowOnDisabled=\"True\"", pauseMatch.Value, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void TorrentSpeedGraph_UploadLineLegendScaleAndBorderSpikeLabel_Wired()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("_uploadSamples", cs, StringComparison.Ordinal);
+        Assert.Contains("ProgressUploadBrush", cs, StringComparison.Ordinal);
+        Assert.Contains("SpeedGraphLegend", cs, StringComparison.Ordinal);
+        Assert.Contains("progress-speed-scale-format", cs, StringComparison.Ordinal);
+
+        var spikeStart = cs.IndexOf("if (spikeClipped)", StringComparison.Ordinal);
+        var spikeEnd = cs.IndexOf("private void ShowTerminal(", spikeStart, StringComparison.Ordinal);
+        Assert.True(spikeStart >= 0 && spikeEnd > spikeStart);
+        var spikeRegion = cs[spikeStart..spikeEnd];
+        Assert.Contains("new Border", spikeRegion, StringComparison.Ordinal);
+        Assert.Contains("Surface2Brush", spikeRegion, StringComparison.Ordinal);
+
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.Contains("UploadLimitRow", xaml, StringComparison.Ordinal);
+        Assert.Contains("loc.upload-limit-label", xaml, StringComparison.Ordinal);
+        Assert.Contains("SpeedGraphLegend", xaml, StringComparison.Ordinal);
+        Assert.Contains("UploadLegendSwatch", xaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TorrentLiveUploadLimit_AndUploadToken_Wired()
+    {
+        var managerCs = ReadShellFile("DownloadManager.cs");
+        var methodStart = managerCs.IndexOf("public void SetRowUploadLimit(", StringComparison.Ordinal);
+        var methodEnd = managerCs.IndexOf("internal async Task<string> ApplyLiveTorrentSettingsAsync(", methodStart, StringComparison.Ordinal);
+        Assert.True(methodStart >= 0 && methodEnd > methodStart);
+        var methodRegion = managerCs[methodStart..methodEnd];
+        Assert.Contains("SetRowUploadLimit", methodRegion, StringComparison.Ordinal);
+        Assert.Contains("ApplyPerTorrentLivePushAsync", methodRegion, StringComparison.Ordinal);
+
+        var mainCs = ReadShellFile("MainWindow.xaml.cs");
+        Assert.Contains("setUploadLimit", mainCs, StringComparison.Ordinal);
+
+        var themeCs = ReadShellFile("ThemeManager.cs");
+        var uploadBrush = ParsePaletteEntry(themeCs, "ProgressUploadBrush");
+        Assert.Equal("#FF6FD9B4", uploadBrush.Dark);
+        Assert.Equal("#FF047857", uploadBrush.Light);
+
+        var obsidianXaml = ReadShellFile(Path.Combine("Themes", "Obsidian.xaml"));
+        Assert.Contains("x:Key=\"ProgressUploadBrush\"", obsidianXaml, StringComparison.Ordinal);
+    }
 }

@@ -48,6 +48,7 @@ internal static class ThemeManager
         ["ProgressFailedBrush"] = ("#FFF17A82", "#FFC42131"),
         ["ProgressCompleteBrush"] = ("#FF34D399", "#FF047857"),
         ["ProgressStalledBrush"] = ("#FFF2A93A", "#FF8F5400"),
+        ["ProgressUploadBrush"] = ("#FF6FD9B4", "#FF047857"),
         ["MutedStateBrush"] = ("#FF8A93A0", "#FF5E6774"),
         ["MutedTintBrush"] = ("#188A93A0", "#145E6774"),
         ["MetaDomainBrush"] = ("#FF828B98", "#FF5F6874"),

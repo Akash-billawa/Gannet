@@ -4230,6 +4230,16 @@ public sealed class DownloadManager
         }
     }
 
+    public void SetRowUploadLimit(DownloadRow row, int? kbPerSec)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (row.StreamType != "torrent") return;
+        row.TorrentOverrides ??= new TorrentPerTorrentOverrides();
+        row.TorrentOverrides.UploadLimitBytes = kbPerSec is > 0 ? (long)kbPerSec.Value * 1024L : null;
+        _persist();
+        _ = ApplyPerTorrentLivePushAsync(row);
+    }
+
     // TASK 0.38 (AT-11 / D-044): push the Live apply-scope torrent settings
     // into the running engine so a settings save takes effect immediately.
     // Called by MainWindow after every settings save. Never starts the

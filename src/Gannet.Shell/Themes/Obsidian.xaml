@@ -120,6 +120,7 @@
     <SolidColorBrush x:Key="ProgressFailedBrush" Color="#FFF17A82" />
     <SolidColorBrush x:Key="ProgressCompleteBrush" Color="#FF34D399" />
     <SolidColorBrush x:Key="ProgressStalledBrush" Color="#FFF2A93A" />
+    <SolidColorBrush x:Key="ProgressUploadBrush" Color="#FF6FD9B4" />
     <SolidColorBrush x:Key="MutedStateBrush" Color="#FF8A93A0" />
     <SolidColorBrush x:Key="MutedTintBrush" Color="#188A93A0" />
     <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#FA000000" />

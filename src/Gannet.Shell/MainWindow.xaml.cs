@@ -5107,6 +5107,7 @@ public partial class MainWindow : Window
                 CancelAndDeleteRow,       // torrent remove and delete files
                 _settings, () => { _settings.Save(); Persist(); },
                 setSpeedLimit: (r, kb) => _manager.SetRowSpeedLimit(r, kb),
+                setUploadLimit: (r, kb) => _manager.SetRowUploadLimit(r, kb),
                 supportsLiveSpeedLimit: r => _manager.SupportsLiveSpeedLimit(r),
                 retry: r => _manager.RetryRow(r),
                 refreshLink: RefreshAddressForRow,
