@@ -8,7 +8,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>1.0.8</Version>
-    <BuildNumber>8</BuildNumber>
+    <BuildNumber>9</BuildNumber>
     <AssemblyVersion>$(Version).$(BuildNumber)</AssemblyVersion>
     <FileVersion>$(Version).$(BuildNumber)</FileVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
