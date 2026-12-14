@@ -24,11 +24,11 @@ public sealed class DashDownloader
     private readonly int _connections;
     private readonly RateLimiter? _limiter;
     private readonly IntegrityVerifier _verifier;
-    private readonly Action<int>? _reconnectAttempt;
+    private readonly Action<int, int, TimeSpan>? _reconnectAttempt;
     private volatile bool _preferCleanUrls;
 
     public DashDownloader(HttpClient http, int connections = 8, RateLimiter? limiter = null,
-        IntegrityVerifier? verifier = null, Action<int>? reconnectAttempt = null)
+        IntegrityVerifier? verifier = null, Action<int, int, TimeSpan>? reconnectAttempt = null)
     {
         _http = http;
         _connections = Math.Clamp(connections, 1, 16);
@@ -294,14 +294,15 @@ public sealed class DashDownloader
     private async Task DownloadPartWithRetryAsync(Uri uri, long? rangeStart, long? rangeLength,
         string path, Action<long> add, Action report, CancellationToken ct)
     {
+        const int maxAttempts = 8;
         Exception? last = null;
-        for (var attempt = 0; attempt < 8; attempt++)
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
                 await DownloadPartAsync(uri, rangeStart, rangeLength, path, add, report, ct);
-                _reconnectAttempt?.Invoke(0);
+                _reconnectAttempt?.Invoke(0, maxAttempts, TimeSpan.Zero);
                 return;
             }
             catch (OperationCanceledException)
@@ -317,16 +318,17 @@ public sealed class DashDownloader
                 last = ex;
                 StreamWorkStore.DeleteFile(path);
                 StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
-                if (attempt + 1 < 8)
-                {
-                    _reconnectAttempt?.Invoke(attempt + 2);
-                }
                 var isTransientRateLimit = ex is HttpRequestException hre &&
                     (hre.Message.Contains("503") || hre.Message.Contains("429") || hre.Message.Contains("500") || hre.Message.Contains("502") || hre.Message.Contains("504"));
                 var delayMs = isTransientRateLimit
                     ? (int)Math.Min(16000, 1000 * Math.Pow(2, attempt) + Random.Shared.Next(100, 500))
                     : 250 * (attempt + 1);
-                await Task.Delay(delayMs, ct);
+                var delay = TimeSpan.FromMilliseconds(delayMs);
+                if (attempt + 1 < maxAttempts)
+                {
+                    _reconnectAttempt?.Invoke(attempt + 2, maxAttempts, delay);
+                }
+                await Task.Delay(delay, ct);
             }
         }
         throw last ?? new IOException("DASH segment download failed");

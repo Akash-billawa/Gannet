@@ -1939,5 +1939,9 @@
   "power-countdown-alert": "Запланировано действие с питанием; оно выполнится по окончании обратного отсчёта.",
   "progress-copy-error": "Копировать ошибку",
   "progress-failed-kept-resume-format": "{0} сохранено. Повтор продолжит.",
-  "progress-failed-kept-restart-format": "{0} сохранено. Повтор начнёт сначала."
+  "progress-failed-kept-restart-format": "{0} сохранено. Повтор начнёт сначала.",
+  "progress-queued-position-format": "В очереди · позиция {0} · начнётся, когда освободится место",
+  "progress-queued-scheduled-format": "В очереди · позиция {0} · начнётся {1}",
+  "progress-queued-starts-free": "начнётся, когда освободится место",
+  "progress-reconnecting-status-format": "Переподключение… попытка {0} из {1} · следующая попытка через {2} с"
 }

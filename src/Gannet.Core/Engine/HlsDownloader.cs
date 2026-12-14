@@ -23,11 +23,11 @@ public sealed class HlsDownloader
     private readonly int _connections;
     private readonly RateLimiter? _limiter;
     private readonly IntegrityVerifier _verifier;
-    private readonly Action<int>? _reconnectAttempt;
+    private readonly Action<int, int, TimeSpan>? _reconnectAttempt;
     private readonly ConcurrentDictionary<string, Task<byte[]>> _keys = new(StringComparer.OrdinalIgnoreCase);
 
     public HlsDownloader(HttpClient http, int connections = 8, RateLimiter? limiter = null,
-        IntegrityVerifier? verifier = null, Action<int>? reconnectAttempt = null)
+        IntegrityVerifier? verifier = null, Action<int, int, TimeSpan>? reconnectAttempt = null)
     {
         _http = http;
         _connections = Math.Clamp(connections, 1, 16);
@@ -507,15 +507,16 @@ public sealed class HlsDownloader
 
     private async Task DownloadPartWithRetryAsync(HlsSegment segment, string path, Action<long> add, CancellationToken ct)
     {
+        const int maxAttempts = 6;
         Exception? last = null;
-        for (var attempt = 0; attempt < 6; attempt++)
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
                 await DownloadPartAsync(segment.Uri, path, segment.RangeStart, segment.RangeLength, segment.Key,
                     segment.Sequence, add, ct);
-                _reconnectAttempt?.Invoke(0);
+                _reconnectAttempt?.Invoke(0, maxAttempts, TimeSpan.Zero);
                 return;
             }
             catch (OperationCanceledException) { throw; }
@@ -525,16 +526,17 @@ public sealed class HlsDownloader
                 last = ex;
                 StreamWorkStore.DeleteFile(path);
                 StreamWorkStore.DeleteFile(StreamWorkStore.TempPath(path));
-                if (attempt + 1 < 6)
-                {
-                    _reconnectAttempt?.Invoke(attempt + 2);
-                }
                 var isTransientRateLimit = ex is HttpRequestException hre &&
                     (hre.Message.Contains("503") || hre.Message.Contains("429") || hre.Message.Contains("500") || hre.Message.Contains("502") || hre.Message.Contains("504"));
                 var delayMs = isTransientRateLimit
                     ? (int)Math.Min(16000, 1000 * Math.Pow(2, attempt) + Random.Shared.Next(100, 500))
                     : 250 * (attempt + 1);
-                await Task.Delay(delayMs, ct);
+                var delay = TimeSpan.FromMilliseconds(delayMs);
+                if (attempt + 1 < maxAttempts)
+                {
+                    _reconnectAttempt?.Invoke(attempt + 2, maxAttempts, delay);
+                }
+                await Task.Delay(delay, ct);
             }
         }
         throw last ?? new IOException("HLS segment download failed");

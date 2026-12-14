@@ -1939,5 +1939,9 @@
   "power-countdown-alert": "Hay una acción de energía programada que se ejecutará al terminar la cuenta atrás.",
   "progress-copy-error": "Copiar error",
   "progress-failed-kept-resume-format": "{0} conservado. Reintentar continuará.",
-  "progress-failed-kept-restart-format": "{0} conservado. Reintentar empezará de nuevo."
+  "progress-failed-kept-restart-format": "{0} conservado. Reintentar empezará de nuevo.",
+  "progress-queued-position-format": "En cola · posición {0} · empieza cuando haya un hueco",
+  "progress-queued-scheduled-format": "En cola · posición {0} · empieza {1}",
+  "progress-queued-starts-free": "empieza cuando haya un hueco",
+  "progress-reconnecting-status-format": "Reconectando… intento {0} de {1} · próximo intento en {2} s"
 }

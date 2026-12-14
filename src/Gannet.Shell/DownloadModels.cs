@@ -958,6 +958,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
         set { lock (_lock) _unknownSize = value; }
     }
     public bool IsPauseRequested { get; internal set; }
+    public int ReconnectAttempt { get; internal set; }
+    public int ReconnectMaxAttempts { get; internal set; }
+    public DateTime? ReconnectNextRetryUtc { get; internal set; }
     // True when the user paused this row by hand (row menu / toolbar / shortcut)
     // rather than the queue scheduler or the quota limiter. A manual pause is a
     // decision that stays out of the queue's reach: the lane can drain, but the
@@ -1721,10 +1724,8 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     private static string FormatLeft(double seconds)
     {
-        if (seconds < 0) return "--";
-        if (seconds < 10) return "<10s";
-        if (seconds < 3600) return $"{(int)seconds / 60}:{(int)seconds % 60:00}";
-        return $"{(int)seconds / 3600}:{(int)seconds % 3600 / 60:00}:{(int)seconds % 60:00}";
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) return "--";
+        return ProgressFormat.FormatDurationShort(TimeSpan.FromSeconds(seconds));
     }
 
     public void TouchLastAttempt() => LastAttemptUtc = DateTime.UtcNow;
@@ -1798,6 +1799,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
             // message, so it is safe in the UI, in the store and in reports.
             _errorMessage = error is null ? null : Gannet.Core.Models.TrackerSecret.RedactUrl(error);
             _ticks.Clear();
+            if (state != DownloadState.Running)
+            {
+                ReconnectAttempt = 0;
+                ReconnectMaxAttempts = 0;
+                ReconnectNextRetryUtc = null;
+            }
             if (state is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled
                 or DownloadState.Seeding or DownloadState.Stalled)
             {

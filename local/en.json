@@ -1939,5 +1939,9 @@
   "power-countdown-alert": "A power action is scheduled and will run when the countdown ends.",
   "progress-copy-error": "Copy error",
   "progress-failed-kept-resume-format": "{0} kept. Retry will resume.",
-  "progress-failed-kept-restart-format": "{0} kept. Retry will restart."
+  "progress-failed-kept-restart-format": "{0} kept. Retry will restart.",
+  "progress-queued-position-format": "Queued · position {0} · starts when a slot is free",
+  "progress-queued-scheduled-format": "Queued · position {0} · starts {1}",
+  "progress-queued-starts-free": "starts when a slot is free",
+  "progress-reconnecting-status-format": "Reconnecting… attempt {0} of {1} · next try in {2} s"
 }

@@ -1814,11 +1814,7 @@ public sealed class DownloadManager
                 _persist();
 
                 var dashDownloader = new DashDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer,
-                    reconnectAttempt: n =>
-                    {
-                        if (n <= 0) row.NotePhase(null);
-                        else row.NotePhase($"Reconnecting (attempt {n})...");
-                    });
+                    reconnectAttempt: (n, max, delay) => NoteReconnectAttempt(row, n, max, delay));
                 var draft = await dashDownloader.RunAsync(dashPlan, row.TargetPath,
                     (done, total) => row.NoteProgress(done, total), work, token);
                 if (row.RunGeneration != generation) return;
@@ -1848,11 +1844,7 @@ public sealed class DownloadManager
             _persist();
 
             var downloader = new HlsDownloader(ClientFor(row), row.Connections, ResolveLimiter(_settings()), CompletedFileFinalizer,
-                reconnectAttempt: n =>
-                {
-                    if (n <= 0) row.NotePhase(null);
-                    else row.NotePhase($"Reconnecting (attempt {n})...");
-                });
+                reconnectAttempt: (n, max, delay) => NoteReconnectAttempt(row, n, max, delay));
             var written = await downloader.RunAsync(plan, row.TargetPath,
                 (done, total) => row.NoteProgress(done, total), work, token);
             if (row.RunGeneration != generation) return;
@@ -5221,6 +5213,24 @@ public sealed class DownloadManager
     // Quota day-roll / settings change: let the existing FIFO continue.
     public void PumpQueued() => Pump();
 
+    private static void NoteReconnectAttempt(DownloadRow row, int n, int max, TimeSpan delay)
+    {
+        if (n <= 0)
+        {
+            row.ReconnectAttempt = 0;
+            row.ReconnectMaxAttempts = 0;
+            row.ReconnectNextRetryUtc = null;
+            row.NotePhase(null);
+        }
+        else
+        {
+            row.ReconnectAttempt = n;
+            row.ReconnectMaxAttempts = max;
+            row.ReconnectNextRetryUtc = delay > TimeSpan.Zero ? DateTime.UtcNow + delay : null;
+            row.NotePhase($"Reconnecting (attempt {n})...");
+        }
+    }
+
     // D-031 (TASK 0.36): re-register a row restored from the store as Queued into
     // the limiter's FIFO without pumping the limiter. Restored rows never
     // auto-start from this registration: deferred (Add Later) rows stay out of
@@ -5231,6 +5241,23 @@ public sealed class DownloadManager
         lock (_gate)
         {
             if (!_queue.Contains(row)) _queue.Add(row);
+        }
+    }
+
+    internal int QueuePositionOf(DownloadRow row)
+    {
+        if (row is null) return -1;
+        lock (_gate)
+        {
+            if (row.State != DownloadState.Queued) return -1;
+            var pos = 0;
+            foreach (var item in _queue)
+            {
+                if (item.State != DownloadState.Queued) continue;
+                pos++;
+                if (ReferenceEquals(item, row)) return pos;
+            }
+            return -1;
         }
     }
 

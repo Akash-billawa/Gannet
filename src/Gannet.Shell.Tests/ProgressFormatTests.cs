@@ -265,6 +265,17 @@ public class ProgressFormatTests
     }
 
     [Fact]
+    public void ReconnectSecondsLeft_Cases()
+    {
+        var now = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(0, ProgressFormat.ReconnectSecondsLeft(null, now));
+        Assert.Equal(0, ProgressFormat.ReconnectSecondsLeft(now.AddSeconds(-5), now));
+        Assert.Equal(0, ProgressFormat.ReconnectSecondsLeft(now, now));
+        Assert.Equal(9, ProgressFormat.ReconnectSecondsLeft(now.AddSeconds(8.2), now));
+        Assert.Equal(8, ProgressFormat.ReconnectSecondsLeft(now.AddSeconds(8.0), now));
+    }
+
+    [Fact]
     public void GraphScaleDecision_OutlierClipped()
     {
         var samples = Enumerable.Repeat(102400.0, 59).Append(1_572_864.0).ToList();
