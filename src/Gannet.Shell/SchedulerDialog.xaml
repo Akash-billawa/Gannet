@@ -328,8 +328,8 @@
                                                 </Grid>
                                                 <TextBlock Text="{Binding DetailText}"
                                                            Style="{StaticResource SchedulerInvertedMetaTextStyle}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding DetailText}" />
+                                                           TextWrapping="Wrap"
+                                                           ToolTip="{Binding DetailToolTip}" />
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>
@@ -497,6 +497,7 @@
                                              Style="{StaticResource SegmentRadioStyle}"
                                              IsChecked="True" Checked="OnPaneChanged" />
                                 <RadioButton x:Name="FilesTab" Content="{DynamicResource loc.files-in-queue}"
+                                             ToolTip="{DynamicResource loc.files-tab-tooltip}"
                                              GroupName="SchedulerPanes"
                                              Style="{StaticResource SegmentRadioStyle}"
                                              Checked="OnPaneChanged" />
@@ -828,7 +829,7 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <!-- Toolbar: Row 0 Search + Completed toggle, Row 1 Filter chips + Clear completed -->
+                        <!-- Toolbar: Row 0 Search, Row 1 Filter chips + Clear completed -->
                         <Grid Grid.Row="0" Margin="0,0,0,4">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -858,11 +859,6 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Grid>
-
-                                <CheckBox x:Name="ShowCompletedToggle"
-                                          Content="{DynamicResource loc.show-completed}"
-                                          IsChecked="False" Margin="2,0,8,6" VerticalAlignment="Center"
-                                          Checked="OnFilesFilterChanged" Unchecked="OnFilesFilterChanged" />
                             </WrapPanel>
 
                             <WrapPanel Grid.Row="1" Orientation="Horizontal">
@@ -964,6 +960,7 @@
                                                 <GridViewColumn.CellTemplate>
                                                     <DataTemplate>
                                                         <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right"
+                                                                   Typography.NumeralAlignment="Tabular"
                                                                    TextTrimming="CharacterEllipsis"
                                                                    ToolTip="{Binding SizeText}" />
                                                     </DataTemplate>

@@ -26,6 +26,7 @@ public partial class SchedulerDialog : Window
         public string DisplayName => MainWindow.QueueDisplayName(Def.Name);
         public Brush DotBrush { get; private set; } = Brushes.Gray;
         public string DetailText { get; private set; } = "";
+        public string DetailToolTip { get; private set; } = "";
         public string ChipText { get; private set; } = "";
         public Brush ChipBackground { get; private set; } = Brushes.Transparent;
         public Brush ChipForeground { get; private set; } = Brushes.Gray;
@@ -36,10 +37,11 @@ public partial class SchedulerDialog : Window
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        public void Update(Brush dotBrush, string detailText, string chipText, Brush chipBackground, Brush chipForeground, bool showUnsavedDot)
+        public void Update(Brush dotBrush, string detailText, string detailToolTip, string chipText, Brush chipBackground, Brush chipForeground, bool showUnsavedDot)
         {
             DotBrush = dotBrush;
             DetailText = detailText;
+            DetailToolTip = detailToolTip;
             ChipText = chipText;
             ChipBackground = chipBackground;
             ChipForeground = chipForeground;
@@ -52,6 +54,7 @@ public partial class SchedulerDialog : Window
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DotBrush)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DetailText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DetailToolTip)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChipText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChipBackground)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChipForeground)));
@@ -332,9 +335,6 @@ public partial class SchedulerDialog : Window
                 }
                 break;
             case "everyhour":
-                def.Days = (int)ScheduleDays.EveryDay;
-                def.StartTime = "22:00";
-                def.StopTime = "06:00";
                 def.IsPeriodic = true;
                 def.PeriodMinutes = 60;
                 break;
@@ -962,7 +962,7 @@ public partial class SchedulerDialog : Window
         var showRepeat = scheduled;
         RepeatRow.Visibility = showRepeat ? Visibility.Visible : Visibility.Collapsed;
         PresetEveryHourButton.IsEnabled = showRepeat;
-        PresetEveryHourButton.ToolTip = showRepeat ? Strings.GetOr("every-hour-tooltip", "Repeat every 60 minutes") : null;
+        PresetEveryHourButton.ToolTip = showRepeat ? Strings.GetOr("every-hour-tooltip", "Check for new waiting files every hour") : null;
         PeriodBox.IsEnabled = showRepeat && RepeatBox.IsChecked == true;
         UpdateRepeatLabel();
     }
@@ -1071,35 +1071,43 @@ public partial class SchedulerDialog : Window
             ScheduledModeRadio.IsChecked = true;
             ManualModeRadio.IsChecked = false;
 
-            var days = (ScheduleDays)scratch.Days & ScheduleDays.EveryDay;
-            foreach (var btn in _dayButtons)
+            if (string.Equals(preset, "everyhour", StringComparison.Ordinal))
             {
-                var mask = (ScheduleDays)btn.Tag;
-                btn.IsChecked = days.HasFlag(mask);
-            }
-
-            if (TryParseTimeValue(scratch.StartTime, out var st))
-            {
-                SetTimeComboText(StartTimeBox, FormatTimeValue(st));
-            }
-
-            if (TryParseTimeValue(scratch.StopTime, out var et))
-            {
-                StopAtToggle.IsChecked = true;
-                SetTimeComboText(StopTimeBox, FormatTimeValue(et));
-                UpdateStopTimeVisibility(true);
+                RepeatBox.IsChecked = true;
+                PeriodBox.Text = "60";
             }
             else
             {
-                StopAtToggle.IsChecked = false;
-                SetTimeComboText(StopTimeBox, "");
-                UpdateStopTimeVisibility(false);
-            }
+                var days = (ScheduleDays)scratch.Days & ScheduleDays.EveryDay;
+                foreach (var btn in _dayButtons)
+                {
+                    var mask = (ScheduleDays)btn.Tag;
+                    btn.IsChecked = days.HasFlag(mask);
+                }
 
-            RepeatBox.IsChecked = scratch.IsPeriodic;
-            PeriodBox.Text = Math.Max(1, scratch.PeriodMinutes).ToString(CultureInfo.InvariantCulture);
-            _startTimeTouched = false;
-            _stopTimeTouched = false;
+                if (TryParseTimeValue(scratch.StartTime, out var st))
+                {
+                    SetTimeComboText(StartTimeBox, FormatTimeValue(st));
+                }
+
+                if (TryParseTimeValue(scratch.StopTime, out var et))
+                {
+                    StopAtToggle.IsChecked = true;
+                    SetTimeComboText(StopTimeBox, FormatTimeValue(et));
+                    UpdateStopTimeVisibility(true);
+                }
+                else
+                {
+                    StopAtToggle.IsChecked = false;
+                    SetTimeComboText(StopTimeBox, "");
+                    UpdateStopTimeVisibility(false);
+                }
+
+                RepeatBox.IsChecked = scratch.IsPeriodic;
+                PeriodBox.Text = Math.Max(1, scratch.PeriodMinutes).ToString(CultureInfo.InvariantCulture);
+                _startTimeTouched = false;
+                _stopTimeTouched = false;
+            }
         }
         finally
         {
@@ -1241,13 +1249,14 @@ public partial class SchedulerDialog : Window
             int? intervalMinutes = null;
             if (RepeatRow.Visibility == Visibility.Visible && RepeatBox.IsChecked == true)
             {
-                if (!int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var period))
+                if (!int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var period)
+                    || period < 5)
                 {
-                    errors["period"] = Strings.GetOr("validation-interval-minimum", "Repeat interval must be at least 1 minute.");
+                    errors["period"] = Strings.GetOr("validation-interval-minimum", "Repeat interval must be at least 5 minutes.");
                 }
                 else if (period > 1440)
                 {
-                    errors["period"] = Strings.GetOr("validation-period-range", "Repeat interval must be between 1 and 1440 minutes.");
+                    errors["period"] = Strings.GetOr("validation-period-range", "Repeat interval must be between 5 and 1440 minutes.");
                 }
                 else
                 {
@@ -1587,6 +1596,7 @@ public partial class SchedulerDialog : Window
             var isLoaded = ReferenceEquals(item, loadedItem);
             var effectiveDef = isLoaded && loadedEffective is not null ? loadedEffective : def;
             var detail = BuildDetailText(effectiveDef);
+            var detailToolTip = BuildDetailToolTip(effectiveDef);
             var showUnsaved = isLoaded && loadedDiffers;
 
             string chipText;
@@ -1617,7 +1627,7 @@ public partial class SchedulerDialog : Window
                 chipFg = secondaryFg;
             }
 
-            item.Update(dotBrush, detail, chipText, chipBg, chipFg, showUnsaved);
+            item.Update(dotBrush, detail, detailToolTip, chipText, chipBg, chipFg, showUnsaved);
         }
     }
 
@@ -1628,14 +1638,17 @@ public partial class SchedulerDialog : Window
             return Strings.GetOr("manual", "Manual");
         }
 
-        var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
-        var startStr = FormatTimeValue(start);
         if (def.IsPeriodic)
         {
-            return $"{Strings.GetOr("every-min-short", "Every")} {Math.Max(1, def.PeriodMinutes)} min \u00b7 {daysPart} \u00b7 {startStr}";
+            var period = Math.Max(1, def.PeriodMinutes);
+            return period == 60
+                ? Strings.GetOr("hourly", "Hourly")
+                : $"{Strings.GetOr("every-min-short", "Every")} {period} min";
         }
 
-        return $"{daysPart} \u00b7 {startStr}";
+        var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
+        var startStr = FormatTimeValue(start);
+        return $"{daysPart} {startStr}";
     }
 
     private static string FormatDaysPart(ScheduleDays days)
@@ -1664,6 +1677,27 @@ public partial class SchedulerDialog : Window
         }
 
         return LocFmt("days-count-format", "{0} days", culture, count);
+    }
+
+    private string BuildDetailToolTip(QueueDefinition def)
+    {
+        if (!TryParseTimeValue(def.StartTime, out var start))
+        {
+            return Strings.GetOr("manual", "Manual");
+        }
+
+        var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
+        var startStr = FormatTimeValue(start);
+        var stopSuffix = TryParseTimeValue(def.StopTime, out var stop)
+            ? $" \u2192 {FormatTimeValue(stop)}"
+            : "";
+
+        if (def.IsPeriodic)
+        {
+            return $"{Strings.GetOr("repeat-every", "Repeat every")} {Math.Max(1, def.PeriodMinutes)} min \u00b7 {daysPart} \u00b7 {startStr}{stopSuffix}";
+        }
+
+        return $"{daysPart} \u00b7 {startStr}{stopSuffix}";
     }
 
     private void RefreshRuntimeButtons()
@@ -1884,7 +1918,6 @@ public partial class SchedulerDialog : Window
         && FilesActiveChip is not null
         && FilesFailedChip is not null
         && FilesCompletedChip is not null
-        && ShowCompletedToggle is not null
         && ClearCompletedButton is not null
         && FilesEmptyPanel is not null
         && FilesEmptyText is not null
@@ -1965,8 +1998,8 @@ public partial class SchedulerDialog : Window
             FilesActiveChip.Content = FormatFilterChip("active", "Active", 0);
             FilesFailedChip.Content = FormatFilterChip("failed", "Failed", 0);
             FilesCompletedChip.Content = FormatFilterChip("completed", "Completed", 0);
-            ShowCompletedToggle.IsEnabled = false;
             ClearCompletedButton.IsEnabled = false;
+            ClearCompletedButton.ToolTip = Strings.GetOr("clear-completed-empty", "Nothing completed yet");
             FilesEmptyPanel.Visibility = Visibility.Collapsed;
             FilesEmptyText.Visibility = Visibility.Collapsed;
             OpenMainListButton.Visibility = Visibility.Collapsed;
@@ -2004,13 +2037,15 @@ public partial class SchedulerDialog : Window
         FilesFailedChip.Content = FormatFilterChip("failed", "Failed", failedCount);
         FilesCompletedChip.Content = FormatFilterChip("completed", "Completed", completedCount);
 
-        ShowCompletedToggle.IsEnabled = completedCount > 0;
         ClearCompletedButton.IsEnabled = completedCount > 0;
+        ClearCompletedButton.ToolTip = completedCount > 0
+            ? null
+            : Strings.GetOr("clear-completed-empty", "Nothing completed yet");
 
         var showWaiting = FilesWaitingChip.IsChecked == true;
         var showActive = FilesActiveChip.IsChecked == true;
         var showFailed = FilesFailedChip.IsChecked == true;
-        var showCompleted = ShowCompletedToggle.IsChecked == true && FilesCompletedChip.IsChecked == true;
+        var showCompleted = FilesCompletedChip.IsChecked == true;
         var query = FilesSearchBox.Text?.Trim() ?? "";
 
         var filtered = new List<DownloadRow>();
@@ -2105,9 +2140,10 @@ public partial class SchedulerDialog : Window
 
         UpdateFilesToolbarState();
 
+        var nonCompletedCount = queueRows.Count(r => r.State != DownloadState.Completed);
         FilesTab.Content = Strings.IsReady
-            ? Strings.Format("files-tab-format", queueRows.Count)
-            : $"Files in queue ({queueRows.Count})";
+            ? Strings.Format("files-tab-format", nonCompletedCount)
+            : $"Files in queue ({nonCompletedCount})";
 
         FooterCountsText.Text = LocFmt(
             "queue-counts-with-name-format",

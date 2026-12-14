@@ -1722,8 +1722,8 @@
   "validation-time-format": "Geben Sie eine gültige Uhrzeit ein (z. B. 22:00).",
   "validation-no-days": "Wählen Sie mindestens einen Tag.",
   "validation-stop-differ": "Die Stoppzeit muss sich von der Startzeit unterscheiden.",
-  "validation-interval-minimum": "Das Wiederholungsintervall muss mindestens 1 Minute betragen.",
-  "validation-period-range": "Das Wiederholungsintervall muss zwischen 1 und 1440 Minuten liegen.",
+  "validation-interval-minimum": "Das Wiederholungsintervall muss mindestens 5 Minuten betragen.",
+  "validation-period-range": "Das Wiederholungsintervall muss zwischen 5 und 1440 Minuten liegen.",
   "validation-retry-delay": "Die Wartezeit muss zwischen 1 und 3600 Sekunden liegen.",
   "validation-retry-count-range": "Die Anzahl der Wiederholungen muss zwischen 1 und 10 liegen.",
   "validation-queue-name-empty": "Geben Sie einen Warteschlangennamen ein.",
@@ -1952,7 +1952,7 @@
   "unsaved-discard": "Verwerfen",
   "unsaved-keep-editing": "Weiter bearbeiten",
   "every-hour-main-unavailable": "Stündliche Wiederholung ist für die Hauptwarteschlange nicht verfügbar.",
-  "every-hour-tooltip": "Alle 60 Minuten wiederholen",
+  "every-hour-tooltip": "Jede Stunde auf neue wartende Dateien prüfen",
   "queue-counts-with-name-format": "{0}: {1} wartend · {2} abgeschlossen · {3} laufend",
   "schedule-summary-manual": "Sie starten diese Warteschlange selbst.",
   "schedule-summary-incomplete": "Wählen Sie Tage und eine Startzeit.",
@@ -1971,5 +1971,8 @@
   "undo-restored-format": "Wiederhergestellt in {0}",
   "repeat-checkbox-format": "Alle {0} Minuten wiederholen",
   "every-min-short": "Alle",
-  "start-now-unsaved-tooltip": "Bei ungespeicherten Änderungen fragt Gannet zuerst, ob gespeichert werden soll, und startet dann mit den gespeicherten Einstellungen."
+  "start-now-unsaved-tooltip": "Bei ungespeicherten Änderungen fragt Gannet zuerst, ob gespeichert werden soll, und startet dann mit den gespeicherten Einstellungen.",
+  "hourly": "Stündlich",
+  "clear-completed-empty": "Noch nichts abgeschlossen",
+  "files-tab-tooltip": "Dateien, die noch nicht abgeschlossen sind"
 }
