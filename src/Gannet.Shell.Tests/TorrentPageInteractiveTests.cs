@@ -279,7 +279,7 @@ public sealed class TorrentPageInteractiveTests : IClassFixture<WpfApplicationFi
         Assert.Contains("Tag=\"Seeding\"", main);
         Assert.Contains("MouseLeftButtonDown=\"OnHealthBadgeClick\"", main);
         Assert.Contains("MouseLeftButtonDown=\"OnPieceBadgeClick\"", main);
-        Assert.Contains("loc.health-badge-tooltip", main);
+        Assert.DoesNotContain("loc.health-badge-tooltip", main);
         Assert.Contains("loc.piece-badge-tooltip", main);
 
         var magnet = File.ReadAllText(ShellSourcePath("FileInfoDialog.xaml"));

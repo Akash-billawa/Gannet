@@ -248,4 +248,54 @@ public class ProgressFormatTests
         Assert.False(knownHttp.UnknownSize);
         Assert.True(knownHttp.CanResume);
     }
+
+    [Theory]
+    [InlineData(0, "0 s")]
+    [InlineData(28, "28 s")]
+    [InlineData(59, "59 s")]
+    [InlineData(60, "1 min 00 s")]
+    [InlineData(185, "3 min 05 s")]
+    [InlineData(3599, "59 min 59 s")]
+    [InlineData(3600, "1 h 00 min")]
+    [InlineData(3905, "1 h 05 min")]
+    [InlineData(90061, "25 h 01 min")]
+    public void FormatDurationShort_Cases(double seconds, string expected)
+    {
+        Assert.Equal(expected, ProgressFormat.FormatDurationShort(TimeSpan.FromSeconds(seconds)));
+    }
+
+    [Fact]
+    public void GraphScaleDecision_OutlierClipped()
+    {
+        var samples = Enumerable.Repeat(102400.0, 59).Append(1_572_864.0).ToList();
+        var (scaleBytes, spikeClipped, spikeValue) = ProgressFormat.GraphScaleDecision(samples);
+        Assert.True(spikeClipped);
+        Assert.Equal(102400L, scaleBytes);
+        Assert.Equal(1_572_864.0, spikeValue);
+    }
+
+    [Fact]
+    public void GraphScaleDecision_NoOutlier()
+    {
+        var samples = new double[] { 700000, 800000, 100000 };
+        var (scaleBytes, spikeClipped, _) = ProgressFormat.GraphScaleDecision(samples);
+        Assert.False(spikeClipped);
+        Assert.Equal(1048576L, scaleBytes);
+    }
+
+    [Fact]
+    public void PeakSpeed_EqualsSampleMax()
+    {
+        Assert.Equal(900000.0, ProgressFormat.PeakSpeed(new double[] { 100, 900000, 500 }));
+        Assert.Equal(0.0, ProgressFormat.PeakSpeed(Array.Empty<double>()));
+    }
+
+    [Fact]
+    public void NiceGraphScale_DecadeSeries()
+    {
+        Assert.Equal(1048576L, ProgressFormat.NiceGraphScaleBytes(600000, 600000));
+        Assert.Equal(102400L, ProgressFormat.NiceGraphScaleBytes(102400, 102400));
+        Assert.Equal(204800L, ProgressFormat.NiceGraphScaleBytes(102401, 0));
+        Assert.Equal(2097152L, ProgressFormat.NiceGraphScaleBytes(1700000, 600000));
+    }
 }

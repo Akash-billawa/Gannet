@@ -1963,10 +1963,11 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     private static string FormatSpan(double seconds)
     {
-        if (seconds < 1) return "0s";
-        if (seconds < 60) return $"{(int)seconds}s";
-        if (seconds < 3600) return $"{(int)seconds / 60}:{(int)seconds % 60:00}";
-        return $"{(int)seconds / 3600}:{(int)seconds % 3600 / 60:00}:{(int)seconds % 60:00}";
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds <= 0)
+        {
+            return ProgressFormat.FormatDurationShort(TimeSpan.Zero);
+        }
+        return ProgressFormat.FormatDurationShort(TimeSpan.FromSeconds(seconds));
     }
 
     private void Raise<T>(ref T field, T value, [CallerMemberName] string? name = null)

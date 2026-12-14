@@ -146,9 +146,9 @@ public sealed class ProgressWindowRedesignTests
     {
         Assert.Equal("C:\\very\\l\u2026file.zip", DownloadProgressDialog.MiddleEllipsis("C:\\very\\long\\nested\\path\\file.zip", 18));
         Assert.Equal("45 s", DownloadProgressDialog.FormatDuration(TimeSpan.FromSeconds(45)));
-        Assert.Equal("3 min", DownloadProgressDialog.FormatDuration(TimeSpan.FromMinutes(3)));
-        Assert.Equal("5 h", DownloadProgressDialog.FormatDuration(TimeSpan.FromHours(5)));
-        Assert.Equal("3 d", DownloadProgressDialog.FormatDuration(TimeSpan.FromDays(3)));
+        Assert.Equal("3 min 00 s", DownloadProgressDialog.FormatDuration(TimeSpan.FromMinutes(3)));
+        Assert.Equal("5 h 00 min", DownloadProgressDialog.FormatDuration(TimeSpan.FromHours(5)));
+        Assert.Equal("72 h 00 min", DownloadProgressDialog.FormatDuration(TimeSpan.FromDays(3)));
 
         var expiredRow = new DownloadRow { Url = "https://example.com/file" };
         expiredRow.SetTerminated(DownloadState.Error, "HTTP 403 Forbidden - link expired");
@@ -466,7 +466,7 @@ public sealed class ProgressWindowRedesignTests
         var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
         var xaml = ReadShellFile("DownloadProgressDialog.xaml");
 
-        Assert.Contains("NiceGraphScaleBytes", cs, StringComparison.Ordinal);
+        Assert.Contains("GraphScaleDecision", cs, StringComparison.Ordinal);
         var maxMatch = Regex.Match(xaml, @"<TextBlock\b[^>]*x:Name=""SpeedGraphMaxText""[^>]*>");
         Assert.True(maxMatch.Success, "Missing SpeedGraphMaxText");
         Assert.Contains("HorizontalAlignment=\"Left\"", maxMatch.Value, StringComparison.Ordinal);
@@ -691,5 +691,38 @@ public sealed class ProgressWindowRedesignTests
         Assert.Contains("#if DEBUG", appCs, StringComparison.Ordinal);
         Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "GANNET_TEST_POWER_LOGGER"));
         Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "TestPowerLoggerExecutor"));
+    }
+
+    [Fact]
+    public void GraphStats_SingleSource()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("PeakSpeed(_graphSamples)", cs, StringComparison.Ordinal);
+        Assert.Contains("MeanSpeed(_graphSamples)", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("_peakSpeed", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Graph_AverageDottedLineAndSpikeLabel()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("StrokeDashArray", cs, StringComparison.Ordinal);
+        Assert.Contains("spikeClipped", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DurationFormat_Unified()
+    {
+        var modelsCs = ReadShellFile("DownloadModels.cs");
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("FormatDurationShort", modelsCs, StringComparison.Ordinal);
+        Assert.Contains("FormatDurationShort", dialogCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HealthBadgeTooltip_Removed()
+    {
+        var mainXaml = ReadShellFile("MainWindow.xaml");
+        Assert.DoesNotContain("health-badge-tooltip", mainXaml, StringComparison.Ordinal);
     }
 }

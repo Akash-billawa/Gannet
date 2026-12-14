@@ -149,7 +149,6 @@
                         <TextBlock x:Name="HealthBadge" Text="{Binding HealthBadgeText}"
                                    FontSize="10" Margin="0,3,0,0" Cursor="Hand"
                                    Foreground="{DynamicResource TextMutedBrush}"
-                                   ToolTip="{DynamicResource loc.health-badge-tooltip}"
                                    MouseLeftButtonDown="OnHealthBadgeClick"
                                    Visibility="{DynamicResource OptionalRowBadgeVisibility}"
                                    AutomationProperties.AutomationId="HealthBadge" />

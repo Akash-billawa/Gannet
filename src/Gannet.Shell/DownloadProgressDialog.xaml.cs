@@ -75,7 +75,6 @@ public partial class DownloadProgressDialog : Window
     private DateTime _lastSampleAtUtc;
     private long _lastSampleDownloaded;
     private double _smoothedSpeed;
-    private double _peakSpeed;
     private int _sampleCount;
     private string _lastProgressAutomationName = string.Empty;
     private string _smokeSpeedText = string.Empty;
@@ -184,27 +183,7 @@ public partial class DownloadProgressDialog : Window
         return string.Concat(text.AsSpan(0, headLen), "\u2026", text.AsSpan(text.Length - tailLen));
     }
 
-    internal static string FormatDuration(TimeSpan span)
-    {
-        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
-        if (span.TotalSeconds < 60)
-        {
-            var secs = Math.Max(1, (int)Math.Round(span.TotalSeconds, MidpointRounding.AwayFromZero));
-            return FormatLoc("duration-seconds", "{0} s", secs);
-        }
-        if (span.TotalMinutes < 60)
-        {
-            var mins = Math.Max(1, (int)Math.Round(span.TotalMinutes, MidpointRounding.AwayFromZero));
-            return FormatLoc("duration-minutes", "{0} min", mins);
-        }
-        if (span.TotalHours < 48)
-        {
-            var hours = Math.Max(1, (int)Math.Round(span.TotalHours, MidpointRounding.AwayFromZero));
-            return FormatLoc("duration-hours", "{0} h", hours);
-        }
-        var days = Math.Max(1, (int)Math.Round(span.TotalDays, MidpointRounding.AwayFromZero));
-        return FormatLoc("duration-days", "{0} d", days);
-    }
+    internal static string FormatDuration(TimeSpan span) => ProgressFormat.FormatDurationShort(span);
 
     internal static string FormatStartedLabel(
         DateTime? startedUtc,
@@ -570,7 +549,9 @@ public partial class DownloadProgressDialog : Window
             UpdateProgressAutomationName(unknown, percentText, etaPart);
 
             _smokeSpeedText = speedPart;
-            _smokeAverageSpeedText = AverageSpeedDisplay();
+            _smokeAverageSpeedText = _graphSamples.Count == 0
+                ? Strings.GetOr("progress-calculating", "Calculating…")
+                : ProgressFormat.FormatSpeed((long)Math.Round(ProgressFormat.MeanSpeed(_graphSamples)));
             _smokeTimeLeftText = state == ProgressDisplayState.Paused
                 ? Strings.GetOr("state-paused", "Paused")
                 : string.IsNullOrEmpty(etaPart)
@@ -624,7 +605,6 @@ public partial class DownloadProgressDialog : Window
         if (_speedSamples.Count > 60) _speedSamples.RemoveAt(0);
         _graphSamples.Add(instSpeed);
         if (_graphSamples.Count > 60) _graphSamples.RemoveAt(0);
-        if (_smoothedSpeed > _peakSpeed) _peakSpeed = _smoothedSpeed;
     }
 
     private bool ShowResumableBadge(ProgressDisplayState state)
@@ -769,7 +749,10 @@ public partial class DownloadProgressDialog : Window
     private void RefreshSpeedGraph(string currentSpeedText)
     {
         var calculatingText = Strings.GetOr("progress-calculating", "Calculating…");
-        var avgSpeedText = AverageSpeedDisplay();
+        var meanSpeed = ProgressFormat.MeanSpeed(_graphSamples);
+        var avgSpeedText = _graphSamples.Count == 0
+            ? calculatingText
+            : ProgressFormat.FormatSpeed((long)Math.Round(meanSpeed));
         SpeedStatsText.Text = string.Equals(currentSpeedText, calculatingText, StringComparison.Ordinal)
             && string.Equals(avgSpeedText, calculatingText, StringComparison.Ordinal)
             ? calculatingText
@@ -777,7 +760,7 @@ public partial class DownloadProgressDialog : Window
                 "Current {0} · Average {1} · Peak {2}",
                 currentSpeedText,
                 avgSpeedText,
-                ProgressFormat.FormatSpeed((long)Math.Round(_peakSpeed)));
+                ProgressFormat.FormatSpeed((long)Math.Round(ProgressFormat.PeakSpeed(_graphSamples))));
 
         var w = SpeedGraphCanvas.ActualWidth;
         var h = SpeedGraphCanvas.ActualHeight;
@@ -801,7 +784,7 @@ public partial class DownloadProgressDialog : Window
             return;
         }
 
-        var scaleBytes = ProgressFormat.NiceGraphScaleBytes(_graphSamples.Max(), _peakSpeed);
+        var (scaleBytes, spikeClipped, spikeValue) = ProgressFormat.GraphScaleDecision(_graphSamples);
         var scale = (double)scaleBytes;
         SpeedGraphMaxText.Text = FormatLoc(
             "progress-speed-max-format",
@@ -869,6 +852,21 @@ public partial class DownloadProgressDialog : Window
             Fill = areaFill
         });
 
+        var meanRatio = Math.Clamp(meanSpeed / scale, 0.0, 1.0);
+        var meanY = usableHeight * (1.0 - meanRatio) + 1.0;
+        var averageBrush = (TryFindResource("HairlineStrongBrush") as Brush) ?? FallbackHairlineBrush;
+        SpeedGraphCanvas.Children.Add(new Line
+        {
+            X1 = 0,
+            X2 = w,
+            Y1 = meanY,
+            Y2 = meanY,
+            Stroke = averageBrush,
+            StrokeThickness = 1,
+            Opacity = 0.7,
+            StrokeDashArray = new DoubleCollection { 2, 3 }
+        });
+
         SpeedGraphCanvas.Children.Add(new Polyline
         {
             Points = graphPoints,
@@ -876,6 +874,24 @@ public partial class DownloadProgressDialog : Window
             StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round
         });
+
+        if (spikeClipped)
+        {
+            var idx = _graphSamples.IndexOf(spikeValue);
+            if (idx >= 0)
+            {
+                var x = w - (count - 1 - idx) * spacing;
+                var spikeLabel = new TextBlock
+                {
+                    Text = ProgressFormat.FormatSpeed((long)Math.Round(spikeValue)),
+                    FontSize = 10,
+                    Foreground = graphLine
+                };
+                Canvas.SetLeft(spikeLabel, Math.Clamp(x - 24, 2, Math.Max(2, w - 64)));
+                Canvas.SetTop(spikeLabel, 2);
+                SpeedGraphCanvas.Children.Add(spikeLabel);
+            }
+        }
     }
 
     private void ShowTerminal(ProgressDisplayState state)
@@ -1529,14 +1545,6 @@ public partial class DownloadProgressDialog : Window
                 return;
             }
         }
-    }
-
-    private string AverageSpeedDisplay()
-    {
-        var avg = _row.AverageSpeedText;
-        return string.IsNullOrWhiteSpace(avg) || avg == "--"
-            ? Strings.GetOr("progress-calculating", "Calculating…")
-            : avg;
     }
 
     private static string FormatLoc(string key, string fallbackFormat, params object?[] args)
