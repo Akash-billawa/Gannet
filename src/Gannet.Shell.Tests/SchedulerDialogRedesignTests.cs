@@ -584,7 +584,7 @@ public sealed class SchedulerDialogRedesignTests
     }
 
     [Fact]
-    public void RailDetail_WrapsAndUsesDetailToolTip()
+    public void RailDetail_OneLineUsesDetailToolTip()
     {
         var xaml = ReadShellFile("SchedulerDialog.xaml");
         var detailIdx = xaml.IndexOf("Text=\"{Binding DetailText}\"", StringComparison.Ordinal);
@@ -592,9 +592,10 @@ public sealed class SchedulerDialogRedesignTests
         var detailEnd = xaml.IndexOf("/>", detailIdx, StringComparison.Ordinal);
         Assert.True(detailEnd > detailIdx);
         var detailBlock = xaml.Substring(detailIdx, detailEnd - detailIdx + 2);
-        Assert.Contains("TextWrapping=\"Wrap\"", detailBlock, StringComparison.Ordinal);
+        Assert.Contains("TextWrapping=\"NoWrap\"", detailBlock, StringComparison.Ordinal);
+        Assert.Contains("TextTrimming=\"CharacterEllipsis\"", detailBlock, StringComparison.Ordinal);
         Assert.Contains("ToolTip=\"{Binding DetailToolTip}\"", detailBlock, StringComparison.Ordinal);
-        Assert.DoesNotContain("TextTrimming", detailBlock, StringComparison.Ordinal);
+        Assert.Contains("<Setter Property=\"Height\" Value=\"46\" />", xaml, StringComparison.Ordinal);
 
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
         var start = source.IndexOf("internal static string FormatRailLabel(", StringComparison.Ordinal);
@@ -742,6 +743,15 @@ public sealed class SchedulerDialogRedesignTests
             var full = SchedulerDialog.FormatFullSentence(parts, en);
             var supplement = SchedulerDialog.FormatSupplement(parts, en);
 
+            if (c.IsPeriodic && c.Start.HasValue)
+            {
+                Assert.DoesNotContain(c.Start.Value.ToString("t", en), rail, StringComparison.Ordinal);
+            }
+            else if (!c.IsPeriodic && c.Start.HasValue)
+            {
+                Assert.Contains(c.Start.Value.ToString("t", en), rail, StringComparison.Ordinal);
+            }
+
             if (!c.Scheduled || !c.Start.HasValue)
             {
                 Assert.Equal("Manual", rail);
@@ -814,5 +824,28 @@ public sealed class SchedulerDialogRedesignTests
         var toastTextElement = xaml.Substring(toastTextStart, toastTextEnd - toastTextStart);
         Assert.Contains("TextWrapping=\"NoWrap\"", toastTextElement, StringComparison.Ordinal);
         Assert.Contains("TextTrimming=\"CharacterEllipsis\"", toastTextElement, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RailLabel_ShortForms()
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var tz = TimeZoneInfo.Utc;
+        var now = new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero);
+
+        var weekdaysHourly = SchedulerDialog.DescribeSchedule(
+            scheduled: true, ScheduleDays.Weekdays, new TimeOnly(22, 0), null, "start", paused: false,
+            isPeriodic: true, periodMinutes: 60, now, tz);
+        Assert.Equal("Weekdays \u00b7 hourly", SchedulerDialog.FormatRailLabel(weekdaysHourly, inv));
+
+        var everyDayMorning = SchedulerDialog.DescribeSchedule(
+            scheduled: true, ScheduleDays.EveryDay, new TimeOnly(9, 0), null, "start", paused: false,
+            isPeriodic: false, periodMinutes: 60, now, tz);
+        Assert.Equal("Every day \u00b7 09:00", SchedulerDialog.FormatRailLabel(everyDayMorning, inv));
+
+        var manual = SchedulerDialog.DescribeSchedule(
+            scheduled: false, ScheduleDays.EveryDay, null, null, "start", paused: false,
+            isPeriodic: false, periodMinutes: 60, now, tz);
+        Assert.Equal("Manual", SchedulerDialog.FormatRailLabel(manual, inv));
     }
 }
