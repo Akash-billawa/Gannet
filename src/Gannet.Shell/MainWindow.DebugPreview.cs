@@ -1,16 +1,18 @@
 #if DEBUG
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Gannet.Core.Engine;
 
 namespace Gannet.Shell;
 
 public partial class MainWindow
 {
-    internal async void AutoSmokeStatePreview(string state, int dpi, string pngPath, bool expanded)
+    internal async void AutoSmokeStatePreview(string state, int dpi, string pngPath, bool expanded, bool hold = false)
     {
         var previousStartView = _settings.ProgressStartView;
         var previousExpanded = _settings.ProgressDetailsExpanded;
@@ -48,6 +50,9 @@ public partial class MainWindow
                 case "seeding":
                     targetState = DownloadState.Seeding;
                     break;
+                case "after":
+                    targetState = DownloadState.Running;
+                    break;
                 default:
                     var unknownDir = Path.GetDirectoryName(pngPath);
                     if (!string.IsNullOrWhiteSpace(unknownDir))
@@ -75,7 +80,7 @@ public partial class MainWindow
             }
             graphDownloadSamples[44] = 1_720_000;
 
-            var torrentPreview = normalizedState is "seeding" or "graph";
+            var torrentPreview = normalizedState is "seeding" or "graph" or "after";
             row = new DownloadRow
             {
                 Url = torrentPreview
@@ -89,12 +94,26 @@ public partial class MainWindow
                 State = DownloadState.Running
             };
             row.RestoreTiming(DateTime.UtcNow.AddMinutes(-3), null, 180_000);
+            if (torrentPreview)
+            {
+                row.TorrentJobOptionsSnapshotJson = JsonSerializer.Serialize(new TorrentJobOptionsSnapshot
+                {
+                    SeedGoal = TorrentSeedGoalMode.UntilRatio,
+                    SeedRatio = 2.0,
+                    SeedTimeMinutes = 60
+                });
+            }
 
             if (normalizedState == "queued")
             {
                 row.NoteProgress(twoMib, totalBytes);
             }
             else if (normalizedState == "seeding")
+            {
+                row.NoteProgress(totalBytes, totalBytes);
+                row.NoteTorrentSwarm(48_200, 0, 4_404_019, 12, 3);
+            }
+            else if (normalizedState == "after")
             {
                 row.NoteProgress(totalBytes, totalBytes);
                 row.NoteTorrentSwarm(48_200, 0, 4_404_019, 12, 3);
@@ -180,6 +199,12 @@ public partial class MainWindow
                 dialog.UpdateLayout();
                 dialog.SeedPreviewGraphSamples(graphDownloadSamples, graphUploadSamples);
             }
+            if (normalizedState == "after")
+            {
+                dialog.AfterTabRadio.IsChecked = true;
+                dialog.Refresh();
+                dialog.UpdateLayout();
+            }
 
             await Task.Delay(3500);
             dialog.Refresh();
@@ -230,22 +255,25 @@ public partial class MainWindow
         finally
         {
             try { ticker?.Stop(); } catch { }
-            try
-            {
-                if (row is not null)
-                {
-                    _manager.Rows.Remove(row);
-                }
-            }
-            catch { }
-            try { dialog?.Close(); } catch { }
             _settings.ProgressStartView = previousStartView;
             _settings.ProgressDetailsExpanded = previousExpanded;
-            try
+            if (!hold)
             {
-                _ = Dispatcher.BeginInvoke(new Action(() => Application.Current?.Shutdown()));
+                try
+                {
+                    if (row is not null)
+                    {
+                        _manager.Rows.Remove(row);
+                    }
+                }
+                catch { }
+                try { dialog?.Close(); } catch { }
+                try
+                {
+                    _ = Dispatcher.BeginInvoke(new Action(() => Application.Current?.Shutdown()));
+                }
+                catch { }
             }
-            catch { }
         }
     }
 }

@@ -1095,4 +1095,25 @@ public sealed class ProgressWindowRedesignTests
         Assert.Contains("TorrentSeedGoalText", afterRegion, StringComparison.Ordinal);
         Assert.Contains("SeedGoalReadOnlyRow.Visibility", afterRegion, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SourceContracts_DebugPreviewHoldAndAfterStateWired()
+    {
+        var appCs = ReadShellFile("App.xaml.cs");
+        Assert.Contains("smoke-state-preview-hold", appCs, StringComparison.Ordinal);
+        Assert.Contains("previewHold", appCs, StringComparison.Ordinal);
+        Assert.Contains(
+            "AutoSmokeStatePreview(previewState ?? \"downloading\", previewDpi, previewPng!, previewExpanded, previewHold)",
+            appCs,
+            StringComparison.Ordinal);
+        Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "smoke-state-preview-hold"));
+        Assert.True(AllTokenOccurrencesInsideIfDebug(appCs, "previewHold"));
+
+        var previewCs = ReadShellFile("MainWindow.DebugPreview.cs");
+        Assert.Contains("bool hold = false", previewCs, StringComparison.Ordinal);
+        Assert.Contains("AfterTabRadio.IsChecked = true", previewCs, StringComparison.Ordinal);
+        Assert.Contains("if (!hold)", previewCs, StringComparison.Ordinal);
+        Assert.Contains("case \"after\"", previewCs, StringComparison.Ordinal);
+        Assert.Contains("TorrentJobOptionsSnapshot", previewCs, StringComparison.Ordinal);
+    }
 }

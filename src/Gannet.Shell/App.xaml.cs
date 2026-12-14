@@ -434,6 +434,7 @@ public partial class App : Application
         string? previewState = null, previewPng = null;
         int previewDpi = 96;
         bool previewExpanded = false;
+        bool previewHold = false;
 #endif
         for (var i = 0; i < e.Args.Length; i++)
         {
@@ -701,6 +702,9 @@ public partial class App : Application
                     }
                     previewPng = e.Args[++i];
                     previewExpanded = e.Args[++i] == "1";
+                    break;
+                case "--smoke-state-preview-hold":
+                    previewHold = true;
                     break;
 #endif
             }
@@ -1287,7 +1291,7 @@ public partial class App : Application
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 if (MainWindow is MainWindow window)
-                    window.AutoSmokeStatePreview(previewState ?? "downloading", previewDpi, previewPng!, previewExpanded);
+                    window.AutoSmokeStatePreview(previewState ?? "downloading", previewDpi, previewPng!, previewExpanded, previewHold);
             }));
         }
 #endif
