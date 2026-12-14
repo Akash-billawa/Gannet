@@ -1818,7 +1818,7 @@
   "always-use-folder": "Diesen Ordner immer für {0} verwenden",
   "free-space-format": "{0} frei",
   "not-enough-space": "nicht genug Platz für diese Datei",
-  "size-unknown": "Größe unbekannt",
+  "size-unknown": "Unbekannt",
   "fetching-info": "Informationen werden geladen...",
   "non-resumable": "Nicht fortsetzbar",
   "final-url": "Endgültige URL",

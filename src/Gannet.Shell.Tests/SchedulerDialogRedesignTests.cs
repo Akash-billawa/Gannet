@@ -675,6 +675,24 @@ public sealed class SchedulerDialogRedesignTests
     }
 
     [Fact]
+    public void DiskWarning_NeverContainsDoubleColon()
+    {
+        foreach (var drive in new[] { "C:", "D:", "C:\\", "", "NAS:" })
+        {
+            foreach (var unknown in new[] { 0, 1, 2 })
+            {
+                var warn = SchedulerDialog.BuildDiskSpaceWarning(2L << 40, 120L << 30, drive, unknown);
+                Assert.NotNull(warn);
+                Assert.DoesNotContain("::", warn, StringComparison.Ordinal);
+                if (unknown == 0)
+                {
+                    Assert.EndsWith(drive, warn, StringComparison.Ordinal);
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void SummaryLineAndDiskWarning_SourceContracts()
     {
         var xaml = ReadShellFile("SchedulerDialog.xaml");

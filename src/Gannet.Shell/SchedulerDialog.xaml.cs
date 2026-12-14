@@ -658,7 +658,7 @@ public partial class SchedulerDialog : Window
         {
             if (row.State == DownloadState.Completed) continue;
 
-            if (row.TotalSize <= 0)
+            if (row.UnknownSize || row.TotalSize <= 0)
             {
                 unknown++;
                 continue;
