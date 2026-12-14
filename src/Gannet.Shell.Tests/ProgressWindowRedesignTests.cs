@@ -570,42 +570,42 @@ public sealed class ProgressWindowRedesignTests
         Assert.True(clampCount >= 3, $"Expected >= 3 ClampToVisibleWorkArea(this) calls, found {clampCount}");
     }
 
+    private static (string Dark, string Light) ParsePaletteEntry(string src, string key)
+    {
+        var match = Regex.Match(
+            src,
+            $@"\[""{Regex.Escape(key)}""\]\s*=\s*\(\s*""(#[0-9A-Fa-f]{{6,8}})""\s*,\s*""(#[0-9A-Fa-f]{{6,8}})""\s*\)");
+        Assert.True(match.Success, $"Missing Palette entry for {key}");
+        return (match.Groups[1].Value, match.Groups[2].Value);
+    }
+
+    private static double RelativeLuminance(string hex)
+    {
+        var rgb = hex.Length == 9 ? hex[3..] : hex[1..];
+        static double Linear(byte channel)
+        {
+            var srgb = channel / 255.0;
+            return srgb <= 0.03928 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
+        }
+        var r = Convert.ToByte(rgb[0..2], 16);
+        var g = Convert.ToByte(rgb[2..4], 16);
+        var b = Convert.ToByte(rgb[4..6], 16);
+        return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
+    }
+
+    private static double ContrastRatio(string fgHex, string bgHex)
+    {
+        var l1 = RelativeLuminance(fgHex);
+        var l2 = RelativeLuminance(bgHex);
+        return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+    }
+
     [Fact]
     public void GraphLineBrush_ContrastAtLeast3To1BothThemes()
     {
         var themeCs = ReadShellFile("ThemeManager.cs");
-        static (string Dark, string Light) ParseEntry(string src, string key)
-        {
-            var match = Regex.Match(
-                src,
-                $@"\[""{Regex.Escape(key)}""\]\s*=\s*\(\s*""(#[0-9A-Fa-f]{{6,8}})""\s*,\s*""(#[0-9A-Fa-f]{{6,8}})""\s*\)");
-            Assert.True(match.Success, $"Missing Palette entry for {key}");
-            return (match.Groups[1].Value, match.Groups[2].Value);
-        }
-
-        static double RelativeLuminance(string hex)
-        {
-            var rgb = hex.Length == 9 ? hex[3..] : hex[1..];
-            static double Linear(byte channel)
-            {
-                var srgb = channel / 255.0;
-                return srgb <= 0.03928 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
-            }
-            var r = Convert.ToByte(rgb[0..2], 16);
-            var g = Convert.ToByte(rgb[2..4], 16);
-            var b = Convert.ToByte(rgb[4..6], 16);
-            return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
-        }
-
-        static double ContrastRatio(string fgHex, string bgHex)
-        {
-            var l1 = RelativeLuminance(fgHex);
-            var l2 = RelativeLuminance(bgHex);
-            return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
-        }
-
-        var graphLine = ParseEntry(themeCs, "GraphLineBrush");
-        var surface2 = ParseEntry(themeCs, "Surface2Brush");
+        var graphLine = ParsePaletteEntry(themeCs, "GraphLineBrush");
+        var surface2 = ParsePaletteEntry(themeCs, "Surface2Brush");
 
         var darkRatio = ContrastRatio(graphLine.Dark, surface2.Dark);
         var lightRatio = ContrastRatio(graphLine.Light, surface2.Light);
@@ -875,5 +875,97 @@ public sealed class ProgressWindowRedesignTests
         Assert.Contains("MagnetLink.IsMagnet", cs, StringComparison.Ordinal);
         Assert.Contains("TorrentPeerInspector.RedactUrlForDisplay", cs, StringComparison.Ordinal);
         Assert.Contains("OnCopyMagnetTracker", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ProgressStateTokens_PresentInThemeManagerAndObsidian()
+    {
+        var themeCs = ReadShellFile("ThemeManager.cs");
+        var obsidianXaml = ReadShellFile(Path.Combine("Themes", "Obsidian.xaml"));
+
+        var expected = new (string Key, string Dark, string Light)[]
+        {
+            ("ProgressPausedBrush", "#FFE7B45C", "#FF8A5A00"),
+            ("ProgressReconnectingBrush", "#FFE7B45C", "#FF8A5A00"),
+            ("ProgressVerifyingBrush", "#FFF2F4F7", "#FF1D4ED8"),
+            ("ProgressFailedBrush", "#FFF17A82", "#FFC42131"),
+            ("ProgressCompleteBrush", "#FF34D399", "#FF047857"),
+            ("ProgressStalledBrush", "#FFF2A93A", "#FF8F5400")
+        };
+
+        foreach (var (key, dark, light) in expected)
+        {
+            var (actualDark, actualLight) = ParsePaletteEntry(themeCs, key);
+            Assert.Equal(dark, actualDark);
+            Assert.Equal(light, actualLight);
+            Assert.Contains($"x:Key=\"{key}\"", obsidianXaml, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ProgressStateBrushes_ContrastAtLeast3To1BothThemes()
+    {
+        var themeCs = ReadShellFile("ThemeManager.cs");
+        var surface2 = ParsePaletteEntry(themeCs, "Surface2Brush");
+        string[] keys =
+        [
+            "ProgressPausedBrush",
+            "ProgressReconnectingBrush",
+            "ProgressVerifyingBrush",
+            "ProgressFailedBrush",
+            "ProgressCompleteBrush"
+        ];
+
+        foreach (var key in keys)
+        {
+            var entry = ParsePaletteEntry(themeCs, key);
+            var darkRatio = ContrastRatio(entry.Dark, surface2.Dark);
+            var lightRatio = ContrastRatio(entry.Light, surface2.Light);
+            Assert.True(darkRatio >= 3.0, $"{key} dark contrast {darkRatio:F2} < 3.0");
+            Assert.True(lightRatio >= 3.0, $"{key} light contrast {lightRatio:F2} < 3.0");
+        }
+    }
+
+    [Fact]
+    public void VerifyingState_UsesAccentBrushAndLocksPauseButton()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+
+        var brushStart = cs.IndexOf("private Brush BrushForState(", StringComparison.Ordinal);
+        var brushEnd = cs.IndexOf("private Brush ResolveMutedBrush(", StringComparison.Ordinal);
+        Assert.True(brushStart >= 0 && brushEnd > brushStart);
+        var brushMethod = cs[brushStart..brushEnd];
+
+        var finalizingIdx = brushMethod.IndexOf("ProgressDisplayState.Finalizing =>", StringComparison.Ordinal);
+        var stalledIdx = brushMethod.IndexOf("ProgressDisplayState.Stalled =>", StringComparison.Ordinal);
+        Assert.True(finalizingIdx >= 0 && stalledIdx > finalizingIdx);
+        var finalizingArm = brushMethod[finalizingIdx..stalledIdx];
+        Assert.Contains("ProgressVerifyingBrush", finalizingArm, StringComparison.Ordinal);
+        Assert.DoesNotContain("PausedGradient", finalizingArm, StringComparison.Ordinal);
+
+        var pauseStart = cs.IndexOf("PauseButton.IsEnabled =", StringComparison.Ordinal);
+        var cancelStart = cs.IndexOf("if (state == ProgressDisplayState.Seeding)", pauseStart, StringComparison.Ordinal);
+        Assert.True(pauseStart >= 0 && cancelStart > pauseStart);
+        var pauseBlock = cs[pauseStart..cancelStart];
+        var pauseEnd = pauseBlock.IndexOf(';') + 1;
+        Assert.True(pauseEnd > 0);
+        var pauseEnabledExpr = pauseBlock[..pauseEnd];
+        Assert.DoesNotContain("Finalizing", pauseEnabledExpr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReconnectPulse_AndPauseButtonShowOnDisabled_Present()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("UpdateReconnectPulse", cs, StringComparison.Ordinal);
+        Assert.Contains("DoubleAnimation", cs, StringComparison.Ordinal);
+        Assert.Contains("AutoReverse = true", cs, StringComparison.Ordinal);
+        Assert.Contains("RepeatBehavior.Forever", cs, StringComparison.Ordinal);
+        Assert.Contains("SineEase", cs, StringComparison.Ordinal);
+
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var pauseMatch = Regex.Match(xaml, @"<Button\b[^>]*x:Name=""PauseButton""[^>]*>");
+        Assert.True(pauseMatch.Success, "Missing PauseButton");
+        Assert.Contains("ToolTipService.ShowOnDisabled=\"True\"", pauseMatch.Value, StringComparison.Ordinal);
     }
 }

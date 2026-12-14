@@ -237,6 +237,22 @@ All keys live in `Obsidian.xaml`.
 - Disabled: `Opacity=0.45` on buttons; `ModalDisabled*` tokens on fields.
 - Destructive: `DangerButtonStyle` for filled destructive actions; `DangerRowActionButtonStyle` for row trash; `DestructiveTextBrush` for menu items.
 
+### Progress window states
+
+| State | Token | Dark | Light | Presentation |
+|---|---|---|---|---|
+| Downloading / Connecting | `RunningGradient` | `#FF38BDF8` → `#FF2563EB` | `#FF38BDF8` → `#FF2563EB` | Determinate (`Connecting` indeterminate) |
+| Paused | `ProgressPausedBrush` | `#FFE7B45C` | `#FF8A5A00` | Solid amber |
+| Reconnecting | `ProgressReconnectingBrush` | `#FFE7B45C` | `#FF8A5A00` | Solid amber with 1.8 s opacity pulse (`1.0` → `0.55`) |
+| Verifying | `ProgressVerifyingBrush` | `#FFF2F4F7` | `#FF1D4ED8` | Indeterminate accent |
+| Failed | `ProgressFailedBrush` | `#FFF17A82` | `#FFC42131` | Solid red |
+| Completed / Seeding | `ProgressCompleteBrush` | `#FF34D399` | `#FF047857` | Solid green |
+| Queued | `MutedStateBrush` | `#FF8A93A0` | `#FF5E6774` | Solid muted neutral |
+| Stalled | `ProgressStalledBrush` | `#FFF2A93A` | `#FF8F5400` | Solid amber |
+
+- Verifying uses the graph/accent line color (19.06:1 dark, 5.87:1 light against `Surface2Brush`).
+- Pause is disabled during Verifying with an explanatory tooltip while Cancel stays available.
+
 ## 8. Motion
 
 - Quick: 90 ms; Fast: 120 ms; Menu: 180 ms.

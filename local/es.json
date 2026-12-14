@@ -900,6 +900,7 @@
   "pause-download": "Pausar descarga",
   "pause-resume-selected-download": "Pausar / Reanudar la descarga seleccionada",
   "pause-seed": "Pausar siembra",
+  "pause-unavailable-verifying": "La pausa no está disponible mientras se verifican los archivos.",
   "paused": "En pausa",
   "payload": "Contenido",
   "payload-behaviour": "Comportamiento del contenido",

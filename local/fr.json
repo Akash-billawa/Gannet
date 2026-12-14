@@ -900,6 +900,7 @@
   "pause-download": "Mettre le téléchargement en pause",
   "pause-resume-selected-download": "Mettre en pause / Reprendre le téléchargement sélectionné",
   "pause-seed": "Mettre l'ensemencement en pause",
+  "pause-unavailable-verifying": "La mise en pause n'est pas disponible pendant la vérification des fichiers.",
   "paused": "En pause",
   "payload": "Charge utile",
   "payload-behaviour": "Comportement de la charge utile",

@@ -71,6 +71,8 @@ public partial class DownloadProgressDialog : Window
     private bool _detailsExpanded;
     private bool _detailsAnimating;
     private DoubleAnimation? _detailsHeightAnimation;
+    private Storyboard? _reconnectPulse;
+    private bool _reconnectPulseRunning;
     private bool _loadingControls;
     private bool _applyingSpeedLimit;
     private bool _hasSavedPlacement;
@@ -157,6 +159,7 @@ public partial class DownloadProgressDialog : Window
         Closed += (_, _) =>
         {
             _timer.Stop();
+            StopReconnectPulse();
             SavePlacement();
         };
     }
@@ -514,6 +517,7 @@ public partial class DownloadProgressDialog : Window
             ProgressBarControl.IsIndeterminate = state is ProgressDisplayState.Connecting or ProgressDisplayState.Finalizing || unknown;
             ProgressBarControl.Value = ProgressFormat.BarPercent(_row);
             ProgressBarControl.Foreground = BrushForState(state);
+            UpdateReconnectPulse(state);
 
             var remainingBytes = unknown ? 0L : Math.Max(0L, _row.TotalSize - _row.Downloaded);
             var (showCalculating, etaSeconds) = ProgressFormat.EtaDecision(
@@ -547,8 +551,20 @@ public partial class DownloadProgressDialog : Window
                 or ProgressDisplayState.Paused
                 or ProgressDisplayState.Queued
                 or ProgressDisplayState.Reconnecting
-                or ProgressDisplayState.Finalizing
                 or ProgressDisplayState.Seeding;
+            if (state == ProgressDisplayState.Finalizing)
+            {
+                var pauseBlockedTip = Strings.GetOr(
+                    "pause-unavailable-verifying",
+                    "Pausing is not available while files are being verified.");
+                PauseButton.ToolTip = pauseBlockedTip;
+                AutomationProperties.SetHelpText(PauseButton, pauseBlockedTip);
+            }
+            else
+            {
+                PauseButton.ToolTip = null;
+                AutomationProperties.SetHelpText(PauseButton, string.Empty);
+            }
             if (state == ProgressDisplayState.Seeding)
             {
                 CancelDownloadButton.Content = Strings.GetOr("remove-ellipsis", "Remove…");
@@ -727,19 +743,65 @@ public partial class DownloadProgressDialog : Window
     private Brush BrushForState(ProgressDisplayState state) => state switch
     {
         ProgressDisplayState.Connecting or ProgressDisplayState.Downloading => RunningGradient,
-        ProgressDisplayState.Paused or ProgressDisplayState.Reconnecting or ProgressDisplayState.Finalizing or ProgressDisplayState.Stalled => PausedGradient,
-        ProgressDisplayState.Completed or ProgressDisplayState.Seeding => CompleteGradient,
-        ProgressDisplayState.Failed => ErrorGradient,
+        ProgressDisplayState.Paused => ResolveStateBrush("ProgressPausedBrush", PausedGradient),
+        ProgressDisplayState.Reconnecting => ResolveStateBrush("ProgressReconnectingBrush", PausedGradient),
+        ProgressDisplayState.Finalizing => ResolveStateBrush("ProgressVerifyingBrush", ResolveStateBrush("GraphLineBrush", FallbackAccentBrush)),
+        ProgressDisplayState.Stalled => ResolveStateBrush("ProgressStalledBrush", PausedGradient),
+        ProgressDisplayState.Completed or ProgressDisplayState.Seeding => ResolveStateBrush("ProgressCompleteBrush", CompleteGradient),
+        ProgressDisplayState.Failed => ResolveStateBrush("ProgressFailedBrush", ErrorGradient),
         _ => ResolveMutedBrush()
     };
 
-    private Brush ResolveMutedBrush()
+    private Brush ResolveMutedBrush() => ResolveStateBrush("MutedStateBrush", FallbackMutedBrush);
+
+    private Brush ResolveStateBrush(string key, Brush fallback)
     {
-        if (TryFindResource("MutedStateBrush") is SolidColorBrush b)
+        if (TryFindResource(key) is SolidColorBrush b)
         {
             return b.IsFrozen ? b : FrozenBrush(b.Color);
         }
-        return FallbackMutedBrush;
+        return fallback;
+    }
+
+    private void UpdateReconnectPulse(ProgressDisplayState state)
+    {
+        if (state == ProgressDisplayState.Reconnecting && SystemParameters.ClientAreaAnimation)
+        {
+            if (_reconnectPulse is null)
+            {
+                var animation = new DoubleAnimation(1.0, 0.55, new Duration(TimeSpan.FromSeconds(1.8)))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever,
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                };
+                Storyboard.SetTarget(animation, ProgressBarControl);
+                Storyboard.SetTargetProperty(animation, new PropertyPath(UIElement.OpacityProperty));
+                var storyboard = new Storyboard();
+                storyboard.Children.Add(animation);
+                _reconnectPulse = storyboard;
+            }
+
+            if (!_reconnectPulseRunning)
+            {
+                _reconnectPulse.Begin(this, true);
+                _reconnectPulseRunning = true;
+            }
+            return;
+        }
+
+        StopReconnectPulse();
+    }
+
+    private void StopReconnectPulse()
+    {
+        if (_reconnectPulse is not null && _reconnectPulseRunning)
+        {
+            _reconnectPulse.Stop(this);
+        }
+        _reconnectPulseRunning = false;
+        ProgressBarControl.BeginAnimation(UIElement.OpacityProperty, null);
+        ProgressBarControl.Opacity = 1.0;
     }
 
     private void UpdateProgressAutomationName(bool unknown, string percentText, string etaPart)
@@ -1041,6 +1103,7 @@ public partial class DownloadProgressDialog : Window
     private void ShowTerminal(ProgressDisplayState state)
     {
         _terminalShown = true;
+        StopReconnectPulse();
         LivePanel.Visibility = Visibility.Collapsed;
         CancelDetailsHeightAnimation();
         DetailsDrawer.Visibility = Visibility.Collapsed;
