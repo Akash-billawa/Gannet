@@ -773,4 +773,28 @@ public sealed class SchedulerDialogRedesignTests
             }
         }
     }
+
+    [Fact]
+    public void ToastStrip_ReservedBetweenBodyAndFooter()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("<RowDefinition Height=\"34\" />", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"ToastBorder\" Grid.Row=\"2\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("<Border Grid.Row=\"3\" Background=\"{DynamicResource ModalFooterBrush}\"", xaml, StringComparison.Ordinal);
+
+        var listBoxCloseIdx = xaml.IndexOf("</ListBox>", StringComparison.Ordinal);
+        var toastIdx = xaml.IndexOf("x:Name=\"ToastBorder\"", StringComparison.Ordinal);
+        var footerCommentIdx = xaml.IndexOf("<!-- Actions Footer -->", StringComparison.Ordinal);
+        Assert.True(listBoxCloseIdx >= 0);
+        Assert.True(toastIdx > listBoxCloseIdx);
+        Assert.True(footerCommentIdx > toastIdx);
+
+        var toastTextStart = xaml.IndexOf("x:Name=\"ToastText\"", StringComparison.Ordinal);
+        Assert.True(toastTextStart >= 0);
+        var toastTextEnd = xaml.IndexOf("/>", toastTextStart, StringComparison.Ordinal);
+        Assert.True(toastTextEnd > toastTextStart);
+        var toastTextElement = xaml.Substring(toastTextStart, toastTextEnd - toastTextStart);
+        Assert.Contains("TextWrapping=\"NoWrap\"", toastTextElement, StringComparison.Ordinal);
+        Assert.Contains("TextTrimming=\"CharacterEllipsis\"", toastTextElement, StringComparison.Ordinal);
+    }
 }

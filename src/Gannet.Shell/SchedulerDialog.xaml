@@ -248,6 +248,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="34" />
                 <RowDefinition Height="64" />
             </Grid.RowDefinitions>
 
@@ -1057,25 +1058,29 @@
                         </WrapPanel>
                     </Grid>
                 </Grid>
-
-                <Border x:Name="ToastBorder" Grid.ColumnSpan="2" Panel.ZIndex="5"
-                        HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                        Margin="16,0,16,10" Padding="12,8" CornerRadius="10" Visibility="Collapsed"
-                        Background="{DynamicResource ModalSurface1Brush}" BorderBrush="{DynamicResource ModalCardBorderBrush}"
-                        BorderThickness="1" SnapsToDevicePixels="True">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="ToastText" Style="{StaticResource SchedulerLabelTextStyle}"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                        <Button x:Name="ToastUndoButton" Content="{DynamicResource loc.undo}"
-                                Style="{StaticResource DialogGhostButtonStyle}" Height="26" MinWidth="56"
-                                Margin="10,0,0,0" Visibility="Collapsed" Click="OnUndoRemoveClick"
-                                AutomationProperties.Name="{DynamicResource loc.undo}" />
-                    </StackPanel>
-                </Border>
             </Grid>
 
+            <Border x:Name="ToastBorder" Grid.Row="2" Margin="16,0" Padding="10,4" CornerRadius="8"
+                    MinHeight="28" MaxHeight="30" Visibility="Collapsed"
+                    Background="{DynamicResource ModalSurface1Brush}" BorderBrush="{DynamicResource ModalCardBorderBrush}"
+                    BorderThickness="1" SnapsToDevicePixels="True" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ToastText" Grid.Column="0" Style="{StaticResource SchedulerLabelTextStyle}"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="ToastUndoButton" Grid.Column="1" Content="{DynamicResource loc.undo}"
+                            Style="{StaticResource DialogGhostButtonStyle}" Height="24" MinWidth="56"
+                            Margin="10,0,0,0" Visibility="Collapsed" Click="OnUndoRemoveClick"
+                            AutomationProperties.Name="{DynamicResource loc.undo}" />
+                </Grid>
+            </Border>
+
             <!-- Actions Footer -->
-            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+            <Border Grid.Row="3" Background="{DynamicResource ModalFooterBrush}"
                     BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
                     Padding="16,12" CornerRadius="0,0,18,18">
                 <Grid>
