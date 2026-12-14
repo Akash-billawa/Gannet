@@ -463,16 +463,16 @@ public partial class SchedulerDialog : Window
             return Strings.GetOr("manual", "Manual");
         }
 
-        var label = $"{FormatDaysPart(parts.Days, culture)} \u00b7 {FormatTimeValue(start, culture)}";
+        var days = FormatDaysPart(parts.Days, culture);
         if (parts.IsPeriodic)
         {
             var repeatShort = parts.PeriodMinutes == 60
                 ? Strings.GetOr("rail-repeat-hourly", "hourly")
                 : LocFmt("rail-repeat-format", "every {0} min", culture, parts.PeriodMinutes);
-            label += $" \u00b7 {repeatShort}";
+            return $"{days} \u00b7 {repeatShort}";
         }
 
-        return label;
+        return $"{days} \u00b7 {FormatTimeValue(start, culture)}";
     }
 
     internal static string FormatRailToolTip(ScheduleLabelParts parts, CultureInfo culture)

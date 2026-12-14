@@ -301,6 +301,12 @@
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      SelectionChanged="OnQueueSelectionChanged">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="{x:Type ListBoxItem}">
+                                        <Setter Property="Height" Value="46" />
+                                        <Setter Property="Padding" Value="0" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="4,4">
@@ -329,7 +335,8 @@
                                                 </Grid>
                                                 <TextBlock Text="{Binding DetailText}"
                                                            Style="{StaticResource SchedulerInvertedMetaTextStyle}"
-                                                           TextWrapping="Wrap"
+                                                           TextWrapping="NoWrap"
+                                                           TextTrimming="CharacterEllipsis"
                                                            ToolTip="{Binding DetailToolTip}" />
                                             </StackPanel>
                                         </Grid>
