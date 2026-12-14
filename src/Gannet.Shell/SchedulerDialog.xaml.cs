@@ -2262,9 +2262,12 @@ public partial class SchedulerDialog : Window
         foreach (var row in queueRows)
         {
             if (row.State == DownloadState.Completed) continue;
-            var remaining = row.Remaining;
-            if (remaining <= 0) continue;
-            needed = needed > long.MaxValue - remaining ? long.MaxValue : needed + remaining;
+            // Restored rows without a journal come back as done == total
+            // (MainWindow.TryReadRowSize), which makes Remaining zero. The
+            // warning is about the queue's total size, so prefer TotalSize.
+            var size = row.TotalSize > 0 ? row.TotalSize : row.Remaining;
+            if (size <= 0) continue;
+            needed = needed > long.MaxValue - size ? long.MaxValue : needed + size;
         }
 
         long? free;
