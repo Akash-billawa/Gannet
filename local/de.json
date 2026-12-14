@@ -1958,5 +1958,10 @@
   "progress-magnet-label": "Magnet",
   "progress-tracker-label": "Tracker",
   "progress-copy-magnet": "Magnet-Link kopieren",
-  "progress-copy-tracker": "Tracker-Link kopieren"
+  "progress-copy-tracker": "Tracker-Link kopieren",
+  "seeding-time": "Seeding-Zeit",
+  "progress-seeds-swarm": "Seeds (Swarm)",
+  "progress-when-download-finishes-before-seeding": "Wenn der Download fertig ist (vor dem Seeding)",
+  "progress-when-seeding-finishes": "Wenn das Seeding endet",
+  "progress-seed-goal-set-at-add": "Wurde beim Hinzufügen des Torrents festgelegt und kann hier nicht geändert werden."
 }

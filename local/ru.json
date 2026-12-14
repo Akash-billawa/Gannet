@@ -1958,5 +1958,10 @@
   "progress-magnet-label": "Magnet",
   "progress-tracker-label": "Трекер",
   "progress-copy-magnet": "Копировать magnet-ссылку",
-  "progress-copy-tracker": "Копировать ссылку трекера"
+  "progress-copy-tracker": "Копировать ссылку трекера",
+  "seeding-time": "Время раздачи",
+  "progress-seeds-swarm": "Сиды (рой)",
+  "progress-when-download-finishes-before-seeding": "Когда загрузка завершится (до раздачи)",
+  "progress-when-seeding-finishes": "Когда раздача завершится",
+  "progress-seed-goal-set-at-add": "Задано при добавлении торрента; здесь изменить нельзя."
 }

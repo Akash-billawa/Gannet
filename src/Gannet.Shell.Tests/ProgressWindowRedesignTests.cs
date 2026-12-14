@@ -1058,4 +1058,41 @@ public sealed class ProgressWindowRedesignTests
             Assert.True(endIfAfter > idx, $"Missing #endif after '{needle}'");
         }
     }
+
+    [Fact]
+    public void SeedingDetailsRows_AndTorrentAwareAfterTab_Wired()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.Contains("x:Name=\"ActiveTimeLabel\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"TorrentUploadedValueText\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("loc.progress-seeds-swarm", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"SeedGoalReadOnlyRow\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"AfterDownloadLabel\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("loc.progress-when-seeding-finishes", xaml, StringComparison.Ordinal);
+
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+
+        var activeStart = cs.IndexOf("ActiveTimeLabel.Text =", StringComparison.Ordinal);
+        var elapsedStart = cs.IndexOf("ElapsedValueText.Text =", activeStart, StringComparison.Ordinal);
+        Assert.True(activeStart >= 0 && elapsedStart > activeStart);
+        var activeRegion = cs[activeStart..elapsedStart];
+        Assert.Contains("ProgressDisplayState.Seeding", activeRegion, StringComparison.Ordinal);
+        Assert.Contains("seeding-time", activeRegion, StringComparison.Ordinal);
+
+        var uploadedLineStart = cs.IndexOf("TorrentUploadedValueText.Text =", StringComparison.Ordinal);
+        Assert.True(uploadedLineStart >= 0);
+        var uploadedLineEnd = cs.IndexOf(';', uploadedLineStart);
+        Assert.True(uploadedLineEnd > uploadedLineStart);
+        var uploadedExpr = cs[uploadedLineStart..uploadedLineEnd];
+        Assert.Contains("PriorSessionUploadedBytes", uploadedExpr, StringComparison.Ordinal);
+        Assert.Contains("TorrentUploadedBytes", uploadedExpr, StringComparison.Ordinal);
+
+        var afterLabelStart = cs.IndexOf("AfterDownloadLabel.Text =", StringComparison.Ordinal);
+        var afterTagStart = cs.IndexOf("var afterTag =", afterLabelStart, StringComparison.Ordinal);
+        Assert.True(afterLabelStart >= 0 && afterTagStart > afterLabelStart);
+        var afterRegion = cs[afterLabelStart..afterTagStart];
+        Assert.Contains("progress-when-download-finishes-before-seeding", afterRegion, StringComparison.Ordinal);
+        Assert.Contains("TorrentSeedGoalText", afterRegion, StringComparison.Ordinal);
+        Assert.Contains("SeedGoalReadOnlyRow.Visibility", afterRegion, StringComparison.Ordinal);
+    }
 }
