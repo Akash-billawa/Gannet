@@ -230,6 +230,8 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public double? SchedulerDialogLeft { get; set; }
+    public double? SchedulerDialogTop { get; set; }
     public double? SchedulerDialogWidth { get; set; }
     public double? SchedulerDialogHeight { get; set; }
     // Dismisses the one-time scheduling workflow hint bar above the timeline.
@@ -611,9 +613,10 @@ public sealed class UserCategory
 }
 
 // One queue's scheduler configuration. The built-in "General" lane is the
-// main download queue; every other lane is a custom queue. Only custom queues
-// may switch to periodic synchronization (IDM rule). Times are local HH:MM;
-// empty StartTime means the queue is manual-only.
+// main download queue; every other lane is a custom queue. Any queue may run
+// periodically inside its window (repeats every PeriodMinutes while the window
+// is open); definitions default to non-periodic. Times are local HH:MM; empty
+// StartTime means the queue is manual-only.
 public sealed class QueueDefinition
 {
     public string Name { get; set; } = "";
@@ -1012,7 +1015,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     public string FileNameText => FileName;
     public override string ToString() => FileNameText;
-    public string SizeText => (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
+    public string SizeText => UnknownSize
+        ? Strings.GetOr("size-unknown", "Unknown")
+        : (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
     public string PercentText => _total <= 0 && _downloaded <= 0 ? "--" : $"{Percent:F1}%";
     public double Percent
     {
@@ -1949,11 +1954,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(ElapsedText));
     }
 
-    private static string HumanSize(long v)
+    internal static string HumanSize(long v)
     {
         return v switch
         {
-            >= 1L << 30 => $"{v / (double)(1L << 30):F2} GB",
+            >= 1L << 40 => $"{v / (double)(1L << 40):F2} TB",
+            >= 1L << 30 => $"{v / (double)(1L << 30):F1} GB",
             >= 1L << 20 => $"{v / (double)(1L << 20):F1} MB",
             >= 1L << 10 => $"{v / (double)(1L << 10):F1} KB",
             _ => $"{v} B"
