@@ -202,7 +202,7 @@ public partial class SchedulerDialog : Window
     private string? _undoFromQueue;
     private DispatcherTimer? _undoTimer;
 
-    internal bool UndoAvailableForTests => _undoRows is not null && FooterUndoButton.Visibility == Visibility.Visible;
+    internal bool UndoAvailableForTests => _undoRows is not null && ToastUndoButton.Visibility == Visibility.Visible;
 
     public SchedulerDialog(
         AppSettings settings,
@@ -986,7 +986,6 @@ public partial class SchedulerDialog : Window
             _startTimeTouched = false;
             _stopTimeTouched = false;
             _saveAttempted = false;
-            StatusLine.Text = "";
 
             UpdateModeVisibility();
             UpdateRepeatVisibility();
@@ -2517,9 +2516,10 @@ public partial class SchedulerDialog : Window
         if (_isRunning(name))
         {
             _stopNow(name, true);
-            StatusLine.Text = Strings.IsReady
+            ShowToast(Strings.IsReady
                 ? Strings.Format("scheduler-queue-stopped", item.DisplayName)
-                : "Queue stopped: " + item.DisplayName;
+                : "Queue stopped: " + item.DisplayName,
+                withUndo: false);
         }
         else if (item.Def.SchedulePaused)
         {
@@ -2541,9 +2541,10 @@ public partial class SchedulerDialog : Window
             }
             var workingName = item.Def.Name;
             _startNow(workingName);
-            StatusLine.Text = Strings.IsReady
+            ShowToast(Strings.IsReady
                 ? Strings.Format("scheduler-queue-started", item.DisplayName)
-                : "Queue started: " + item.DisplayName;
+                : "Queue started: " + item.DisplayName,
+                withUndo: false);
         }
         RefreshFiles();
         RefreshQueueItems();
@@ -2635,9 +2636,10 @@ public partial class SchedulerDialog : Window
         }
 
         LoadSelected();
-        StatusLine.Text = Strings.IsReady
+        ShowToast(Strings.IsReady
             ? Strings.Format("scheduler-new-queue", item.DisplayName)
-            : "New queue: " + item.DisplayName;
+            : "New queue: " + item.DisplayName,
+            withUndo: false);
     }
 
     private string UniqueName(string baseName)
@@ -2658,7 +2660,8 @@ public partial class SchedulerDialog : Window
         if (Selected is not { } item) return;
         if (QueueNames.IsSyncQueue(item.Def.Name))
         {
-            StatusLine.Text = Strings.GetOr("delete-builtin-queue-tooltip", "Built-in queues can't be deleted.");
+            ShowToast(Strings.GetOr("delete-builtin-queue-tooltip", "Built-in queues can't be deleted."),
+                withUndo: false);
             return;
         }
         if (QueueNames.IsMainQueue(item.Def.Name))
@@ -2848,22 +2851,15 @@ public partial class SchedulerDialog : Window
 
         _undoRows = selected;
         _undoFromQueue = originalQueue;
-        FooterUndoButton.Visibility = Visibility.Visible;
-        if (_undoTimer is null)
-        {
-            _undoTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
-            _undoTimer.Tick += (_, _) => ClearUndo();
-        }
-        _undoTimer.Stop();
-        _undoTimer.Start();
 
-        StatusLine.Text = selected.Count == 1
+        var toastMessage = selected.Count == 1
             ? (Strings.IsReady
-                ? Strings.Format("scheduler-removed-from-queue", selected[0].FileNameText)
-                : "Removed from queue: " + selected[0].FileNameText)
+                ? Strings.Format("toast-removed-format", selected[0].FileNameText)
+                : $"Removed {selected[0].FileNameText}")
             : (Strings.IsReady
-                ? Strings.Format("scheduler-removed-from-queue", selected.Count.ToString(CultureInfo.InvariantCulture))
-                : $"Removed {selected.Count} files from queue");
+                ? Strings.Format("toast-removed-count-format", selected.Count.ToString(CultureInfo.InvariantCulture))
+                : $"Removed {selected.Count} files");
+        ShowToast(toastMessage, withUndo: true);
         RefreshFiles();
         RefreshQueueItems();
     }
@@ -2877,24 +2873,55 @@ public partial class SchedulerDialog : Window
         if (rows is null || originalQueue is null) return;
 
         _manager.SetQueue(rows, originalQueue);
-        ClearUndo();
+        _undoRows = null;
+        _undoFromQueue = null;
 
         var displayName = MainWindow.QueueDisplayName(originalQueue);
-        StatusLine.Text = Strings.IsReady
-            ? Strings.Format("undo-restored-format", displayName)
-            : $"Restored to {displayName}";
+        var toastMessage = rows.Count == 1
+            ? (Strings.IsReady
+                ? Strings.Format("toast-restored-format", rows[0].FileNameText, displayName)
+                : $"Restored {rows[0].FileNameText} to {displayName}")
+            : (Strings.IsReady
+                ? Strings.Format("toast-restored-count-format", rows.Count.ToString(CultureInfo.InvariantCulture), displayName)
+                : $"Restored {rows.Count} files to {displayName}");
+        ShowToast(toastMessage, withUndo: false);
         RefreshFiles();
         RefreshQueueItems();
     }
 
-    private void ClearUndo()
+    private void ShowToast(string message, bool withUndo)
+    {
+        if (!withUndo)
+        {
+            _undoRows = null;
+            _undoFromQueue = null;
+        }
+        ToastText.Text = message;
+        ToastUndoButton.Visibility = withUndo && _undoRows is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ToastBorder.Visibility = Visibility.Visible;
+        if (_undoTimer is null)
+        {
+            _undoTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
+            _undoTimer.Tick += (_, _) => HideToast();
+        }
+        _undoTimer.Stop();
+        _undoTimer.Start();
+    }
+
+    private void HideToast()
     {
         _undoTimer?.Stop();
         _undoRows = null;
         _undoFromQueue = null;
-        if (FooterUndoButton is not null)
+        if (ToastUndoButton is not null)
         {
-            FooterUndoButton.Visibility = Visibility.Collapsed;
+            ToastUndoButton.Visibility = Visibility.Collapsed;
+        }
+        if (ToastBorder is not null)
+        {
+            ToastBorder.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -3030,7 +3057,7 @@ public partial class SchedulerDialog : Window
         RootGrid.IsEnabled = true;
         _unsavedPromptFrame = null;
         _timer.Start();
-        if (_undoRows is not null) _undoTimer?.Start();
+        if (ToastBorder.Visibility == Visibility.Visible || _undoRows is not null) _undoTimer?.Start();
         return _unsavedPromptChoice ?? UnsavedChoice.Cancel;
     }
 

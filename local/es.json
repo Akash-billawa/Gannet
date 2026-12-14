@@ -1980,5 +1980,9 @@
   "rail-repeat-hourly": "cada hora",
   "rail-repeat-format": "cada {0} min",
   "summary-repeat-hourly": "se repite cada hora",
-  "summary-repeat-format": "se repite cada {0} min"
+  "summary-repeat-format": "se repite cada {0} min",
+  "toast-removed-format": "Se eliminó {0}",
+  "toast-removed-count-format": "Se eliminaron {0} archivos",
+  "toast-restored-format": "Se restauró {0} en {1}",
+  "toast-restored-count-format": "Se restauraron {0} archivos en {1}"
 }
