@@ -725,4 +725,35 @@ public sealed class ProgressWindowRedesignTests
         var mainXaml = ReadShellFile("MainWindow.xaml");
         Assert.DoesNotContain("health-badge-tooltip", mainXaml, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void QueuedStartNow_Wired()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        var managerCs = ReadShellFile("DownloadManager.cs");
+        Assert.Contains("start-now", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("ProgressDisplayState.Queued", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("Start now", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("QueuePositionOf", managerCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReconnectingStatus_Wired()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("progress-reconnecting-status-format", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("$\"0 of", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("ReconnectAttempt", dialogCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DurationUnification_PropertiesAndFormatLeft()
+    {
+        var propsCs = ReadShellFile("PropertiesDialog.xaml.cs");
+        var modelsCs = ReadShellFile("DownloadModels.cs");
+        Assert.Contains("FormatDurationShort", propsCs, StringComparison.Ordinal);
+        Assert.True(
+            Regex.Matches(modelsCs, Regex.Escape("FormatDurationShort")).Count >= 2,
+            "Expected DownloadModels.cs to delegate both FormatSpan and FormatLeft to FormatDurationShort.");
+    }
 }

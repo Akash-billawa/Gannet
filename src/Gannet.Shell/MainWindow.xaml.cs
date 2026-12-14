@@ -5112,11 +5112,22 @@ public partial class MainWindow : Window
                 refreshLink: RefreshAddressForRow,
                 openFile: OpenFileOrFolder,
                 openFolder: OpenContainingFolder,
-                cascadeIndex: _windows.ProgressDialogs.Count)
+                cascadeIndex: _windows.ProgressDialogs.Count,
+                queuePosition: r => _manager.QueuePositionOf(r),
+                queuedStartText: QueuedStartTextFor)
             {
                 Owner = this
             },
             _manager.Rows.ToList());
+    }
+
+    private string? QueuedStartTextFor(DownloadRow row)
+    {
+        var key = QueueNames.NormalizeKey(row.Queue);
+        if (_queueRuntime.TryGetValue(key, out var rt) && rt.Active) return null;
+        var def = FindQueueDefinition(key);
+        if (def is null || NextStart(def, DateTime.Now) is not { } nextStart) return null;
+        return nextStart.ToString("ddd HH:mm", CultureInfo.CurrentCulture);
     }
 
     private string _lastTaskbarStateKey = string.Empty;

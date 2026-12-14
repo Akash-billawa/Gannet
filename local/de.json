@@ -1939,5 +1939,9 @@
   "power-countdown-alert": "Eine Energieaktion ist geplant und wird nach Ablauf des Countdowns ausgeführt.",
   "progress-copy-error": "Fehler kopieren",
   "progress-failed-kept-resume-format": "{0} behalten. Wiederholen setzt fort.",
-  "progress-failed-kept-restart-format": "{0} behalten. Wiederholen startet neu."
+  "progress-failed-kept-restart-format": "{0} behalten. Wiederholen startet neu.",
+  "progress-queued-position-format": "Wartet · Position {0} · startet, sobald ein Platz frei ist",
+  "progress-queued-scheduled-format": "Wartet · Position {0} · startet {1}",
+  "progress-queued-starts-free": "startet, sobald ein Platz frei ist",
+  "progress-reconnecting-status-format": "Verbindung wird wiederhergestellt… Versuch {0} von {1} · nächster Versuch in {2} s"
 }

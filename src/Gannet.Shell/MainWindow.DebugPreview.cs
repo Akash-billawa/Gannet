@@ -84,6 +84,9 @@ public partial class MainWindow
                 if (normalizedState == "reconnecting")
                 {
                     row.NotePhase("Reconnecting…");
+                    row.ReconnectAttempt = 2;
+                    row.ReconnectMaxAttempts = 5;
+                    row.ReconnectNextRetryUtc = DateTime.UtcNow.AddSeconds(8);
                 }
                 else if (normalizedState == "finalizing")
                 {
@@ -130,6 +133,10 @@ public partial class MainWindow
             if (targetState != DownloadState.Running)
             {
                 row.State = targetState;
+                if (normalizedState == "queued")
+                {
+                    _manager.RestoreQueuedRow(row);
+                }
                 dialog.Refresh();
             }
 

@@ -1939,5 +1939,9 @@
   "power-countdown-alert": "Une action d'alimentation est programmée et s'exécutera à la fin du compte à rebours.",
   "progress-copy-error": "Copier l'erreur",
   "progress-failed-kept-resume-format": "{0} conservé. Réessayer reprendra.",
-  "progress-failed-kept-restart-format": "{0} conservé. Réessayer recommencera."
+  "progress-failed-kept-restart-format": "{0} conservé. Réessayer recommencera.",
+  "progress-queued-position-format": "En attente · position {0} · démarre dès qu'une place se libère",
+  "progress-queued-scheduled-format": "En attente · position {0} · démarre {1}",
+  "progress-queued-starts-free": "démarre dès qu'une place se libère",
+  "progress-reconnecting-status-format": "Reconnexion… tentative {0} sur {1} · prochain essai dans {2} s"
 }

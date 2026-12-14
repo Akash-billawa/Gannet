@@ -165,6 +165,14 @@ internal static class ProgressFormat
         return string.Create(CultureInfo.InvariantCulture, $"{h} h {mm:00} min");
     }
 
+    internal static int ReconnectSecondsLeft(DateTime? nextUtc, DateTime nowUtc)
+    {
+        if (nextUtc is null) return 0;
+        var remaining = (nextUtc.Value - nowUtc).TotalSeconds;
+        if (remaining <= 0) return 0;
+        return (int)Math.Ceiling(remaining);
+    }
+
     internal static double PeakSpeed(IReadOnlyList<double> samples)
     {
         ArgumentNullException.ThrowIfNull(samples);

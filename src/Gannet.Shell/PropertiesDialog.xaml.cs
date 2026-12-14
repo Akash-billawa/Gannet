@@ -2037,14 +2037,7 @@ public partial class PropertiesDialog : Window
     private static string WithAccessKey(string text) =>
         text.Contains('_', StringComparison.Ordinal) ? text : "_" + text;
 
-    private static string FormatDurationCompact(TimeSpan span)
-    {
-        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
-        if (span.TotalSeconds < 1) return "0s";
-        if (span.TotalMinutes < 1) return $"{(int)span.TotalSeconds}s";
-        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}m {span.Seconds:00}s";
-        return $"{(int)span.TotalHours}h {span.Minutes:00}m";
-    }
+    private static string FormatDurationCompact(TimeSpan span) => ProgressFormat.FormatDurationShort(span);
 
     private static string HumanSize(long v) => v switch
     {

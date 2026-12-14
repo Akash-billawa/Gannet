@@ -59,6 +59,8 @@ public partial class DownloadProgressDialog : Window
     private readonly Action<DownloadRow>? _openFile;
     private readonly Action<DownloadRow>? _openFolder;
     private readonly int _cascadeIndex;
+    private readonly Func<DownloadRow, int>? _queuePosition;
+    private readonly Func<DownloadRow, string?>? _queuedStartText;
     private readonly DispatcherTimer _timer;
     private readonly List<double> _speedSamples = new();
     private readonly List<double> _graphSamples = new();
@@ -80,6 +82,8 @@ public partial class DownloadProgressDialog : Window
     private string _smokeSpeedText = string.Empty;
     private string _smokeAverageSpeedText = string.Empty;
     private string _smokeTimeLeftText = string.Empty;
+    private string? _reconnectFrozenElapsedText;
+    private ProgressDisplayState _lastDisplayState;
 
     public DownloadProgressDialog(
         DownloadRow row,
@@ -98,7 +102,9 @@ public partial class DownloadProgressDialog : Window
         Action<DownloadRow>? refreshLink = null,
         Action<DownloadRow>? openFile = null,
         Action<DownloadRow>? openFolder = null,
-        int cascadeIndex = 0)
+        int cascadeIndex = 0,
+        Func<DownloadRow, int>? queuePosition = null,
+        Func<DownloadRow, string?>? queuedStartText = null)
     {
         InitializeComponent();
         _row = row;
@@ -118,12 +124,16 @@ public partial class DownloadProgressDialog : Window
         _openFile = openFile;
         _openFolder = openFolder;
         _cascadeIndex = Math.Max(0, cascadeIndex);
+        _queuePosition = queuePosition;
+        _queuedStartText = queuedStartText;
 
         InitializeHeader();
         InitializeDrawerControls();
         ApplyInitialPlacement(onLoaded: false);
 
-        Title = $"{StateTitleText(ProgressDisplayStateMapper.Map(row))} · {row.FileNameText}";
+        var initialState = ProgressDisplayStateMapper.Map(row);
+        _lastDisplayState = initialState;
+        Title = $"{StateTitleText(initialState)} · {row.FileNameText}";
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => Refresh();
         Loaded += (_, _) =>
@@ -474,6 +484,19 @@ public partial class DownloadProgressDialog : Window
                 ApplyDetailsExpandedState(animate: false);
             }
 
+            if (state == ProgressDisplayState.Reconnecting)
+            {
+                if (_lastDisplayState != ProgressDisplayState.Reconnecting || _reconnectFrozenElapsedText is null)
+                {
+                    _reconnectFrozenElapsedText = _row.ElapsedText;
+                }
+            }
+            else
+            {
+                _reconnectFrozenElapsedText = null;
+            }
+            _lastDisplayState = state;
+
             UpdateSpeedSample(state);
             var recentAverage = ProgressFormat.RecentAverageSpeed(_graphSamples);
 
@@ -502,7 +525,10 @@ public partial class DownloadProgressDialog : Window
                 : ProgressFormat.FormatSpeed((long)Math.Round(recentAverage));
             var etaPart = GetEtaPart(state, unknown, showCalculating, etaSeconds);
 
-            TelemetryText.Text = ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed);
+            string? queuedStatus = state == ProgressDisplayState.Queued ? BuildQueuedStatus() : null;
+            TelemetryText.Text = queuedStatus is not null
+                ? ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed, queuedStatus)
+                : ComposeTelemetry(state, sizePart, speedPart, etaPart, stableSpeed);
 
             if (_row.IsTorrentRow)
             {
@@ -520,12 +546,15 @@ public partial class DownloadProgressDialog : Window
                 TorrentLineText.Visibility = Visibility.Collapsed;
             }
 
-            var isPaused = state == ProgressDisplayState.Paused;
-            PauseButton.Content = isPaused
-                ? Strings.GetOr("resume-download", "Resume download")
-                : Strings.GetOr("pause-download", "Pause download");
+            PauseButton.Content = state switch
+            {
+                ProgressDisplayState.Paused => Strings.GetOr("resume-download", "Resume download"),
+                ProgressDisplayState.Queued => Strings.GetOr("start-now", "Start now"),
+                _ => Strings.GetOr("pause-download", "Pause download")
+            };
             PauseButton.IsEnabled = state is ProgressDisplayState.Downloading
                 or ProgressDisplayState.Paused
+                or ProgressDisplayState.Queued
                 or ProgressDisplayState.Reconnecting
                 or ProgressDisplayState.Finalizing
                 or ProgressDisplayState.Seeding;
@@ -561,7 +590,7 @@ public partial class DownloadProgressDialog : Window
 
             if (DetailsDrawer.Visibility == Visibility.Visible)
             {
-                RefreshDetailsDrawer(unknown, speedPart);
+                RefreshDetailsDrawer(state, unknown, speedPart);
             }
         }
         catch
@@ -640,7 +669,28 @@ public partial class DownloadProgressDialog : Window
         return $"{duration} {Strings.GetOr("progress-time-left-suffix", "left")}";
     }
 
-    private string ComposeTelemetry(ProgressDisplayState state, string sizePart, string speedPart, string etaPart, bool stableSpeed)
+    private string BuildQueuedStatus()
+    {
+        var pos = _queuePosition?.Invoke(_row) ?? -1;
+        var startText = _queuedStartText?.Invoke(_row);
+        if (pos > 0 && !string.IsNullOrWhiteSpace(startText))
+        {
+            return FormatLoc("progress-queued-scheduled-format", "Queued · position {0} · starts {1}", pos, startText);
+        }
+        if (pos > 0)
+        {
+            return FormatLoc("progress-queued-position-format", "Queued · position {0} · starts when a slot is free", pos);
+        }
+        return $"{Strings.GetOr("state-queued", "Queued")} · {Strings.GetOr("progress-queued-starts-free", "starts when a slot is free")}";
+    }
+
+    private string ComposeTelemetry(
+        ProgressDisplayState state,
+        string sizePart,
+        string speedPart,
+        string etaPart,
+        bool stableSpeed,
+        string? queuedStatus = null)
     {
         static string JoinNonEmpty(params string[] parts)
             => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
@@ -652,11 +702,20 @@ public partial class DownloadProgressDialog : Window
                 : JoinNonEmpty(sizePart, speedPart),
             ProgressDisplayState.Connecting => JoinNonEmpty(Strings.GetOr("progress-connecting", "Connecting…"), sizePart),
             ProgressDisplayState.Reconnecting => JoinNonEmpty(
-                string.IsNullOrWhiteSpace(_row.PhaseText) ? Strings.GetOr("state-retrying", "Reconnecting…") : _row.PhaseText,
+                _row.ReconnectAttempt > 0
+                    ? FormatLoc(
+                        "progress-reconnecting-status-format",
+                        "Reconnecting… attempt {0} of {1} · next try in {2} s",
+                        _row.ReconnectAttempt,
+                        _row.ReconnectMaxAttempts,
+                        ProgressFormat.ReconnectSecondsLeft(_row.ReconnectNextRetryUtc, DateTime.UtcNow))
+                    : (string.IsNullOrWhiteSpace(_row.PhaseText) ? Strings.GetOr("state-retrying", "Reconnecting…") : _row.PhaseText),
                 sizePart),
             ProgressDisplayState.Finalizing => JoinNonEmpty(Strings.GetOr("progress-verifying", "Verifying…"), sizePart),
             ProgressDisplayState.Paused => JoinNonEmpty(Strings.GetOr("state-paused", "Paused"), sizePart),
-            ProgressDisplayState.Queued => JoinNonEmpty(Strings.GetOr("state-queued", "Queued"), sizePart),
+            ProgressDisplayState.Queued => JoinNonEmpty(
+                string.IsNullOrWhiteSpace(queuedStatus) ? Strings.GetOr("state-queued", "Queued") : queuedStatus,
+                sizePart),
             ProgressDisplayState.Stalled => JoinNonEmpty(Strings.GetOr("state-stalled", "Stalled"), sizePart),
             ProgressDisplayState.Seeding => JoinNonEmpty(
                 Strings.GetOr("state-seeding", "Seeding"),
@@ -699,7 +758,7 @@ public partial class DownloadProgressDialog : Window
         }
     }
 
-    private void RefreshDetailsDrawer(bool unknown, string speedPart)
+    private void RefreshDetailsDrawer(ProgressDisplayState state, bool unknown, string speedPart)
     {
         if (DetailsPane.Visibility == Visibility.Visible)
         {
@@ -712,13 +771,23 @@ public partial class DownloadProgressDialog : Window
                 ? Strings.GetOr("progress-unknown-size", "Unknown")
                 : ProgressFormat.FormatBytes(_row.TotalSize);
             DownloadedValueText.Text = ProgressFormat.FormatBytes(_row.Downloaded);
-            ElapsedValueText.Text = _row.ElapsedText;
+            ElapsedValueText.Text = state switch
+            {
+                ProgressDisplayState.Queued => "—",
+                ProgressDisplayState.Reconnecting => _reconnectFrozenElapsedText ?? _row.ElapsedText,
+                _ => _row.ElapsedText
+            };
 
             var snapshots = _snapshots();
             var connCount = _row.IsTorrentRow
                 ? _row.TorrentConnections
                 : (snapshots.Count > 0 ? snapshots.Count : _row.Connections);
-            ConnectionsValueText.Text = connCount.ToString(CultureInfo.CurrentCulture);
+            ConnectionsValueText.Text = state switch
+            {
+                ProgressDisplayState.Queued => "—",
+                ProgressDisplayState.Reconnecting => $"0 of {connCount}",
+                _ => connCount.ToString(CultureInfo.CurrentCulture)
+            };
             StartedValueText.Text = FormatStartedLabel(
                 _row.StartedUtc,
                 DateTime.Now,
