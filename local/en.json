@@ -1722,8 +1722,8 @@
   "validation-time-format": "Enter a valid time (for example 22:00).",
   "validation-no-days": "Pick at least one day.",
   "validation-stop-differ": "Stop time must differ from start time.",
-  "validation-interval-minimum": "Repeat interval must be at least 1 minute.",
-  "validation-period-range": "Repeat interval must be between 1 and 1440 minutes.",
+  "validation-interval-minimum": "Repeat interval must be at least 5 minutes.",
+  "validation-period-range": "Repeat interval must be between 5 and 1440 minutes.",
   "validation-retry-delay": "Wait time must be between 1 and 3600 seconds.",
   "validation-retry-count-range": "Retry count must be between 1 and 10.",
   "validation-queue-name-empty": "Enter a queue name.",
@@ -1952,7 +1952,7 @@
   "unsaved-discard": "Discard",
   "unsaved-keep-editing": "Keep editing",
   "every-hour-main-unavailable": "Every hour repeat isn't available for Main Queue.",
-  "every-hour-tooltip": "Repeat every 60 minutes",
+  "every-hour-tooltip": "Check for new waiting files every hour",
   "queue-counts-with-name-format": "{0}: {1} waiting · {2} completed · {3} running",
   "schedule-summary-manual": "You start this queue yourself.",
   "schedule-summary-incomplete": "Choose days and a start time.",
@@ -1971,5 +1971,8 @@
   "undo-restored-format": "Restored to {0}",
   "repeat-checkbox-format": "Repeat every {0} minutes",
   "every-min-short": "Every",
-  "start-now-unsaved-tooltip": "If you have unsaved changes, Gannet asks to save first, then starts with the saved settings."
+  "start-now-unsaved-tooltip": "If you have unsaved changes, Gannet asks to save first, then starts with the saved settings.",
+  "hourly": "Hourly",
+  "clear-completed-empty": "Nothing completed yet",
+  "files-tab-tooltip": "Files that are not completed"
 }

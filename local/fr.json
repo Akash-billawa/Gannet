@@ -1722,8 +1722,8 @@
   "validation-time-format": "Saisissez une heure valide (par exemple 22:00).",
   "validation-no-days": "Choisissez au moins un jour.",
   "validation-stop-differ": "L'heure d'arrêt doit être différente de l'heure de début.",
-  "validation-interval-minimum": "L'intervalle de répétition doit être d'au moins 1 minute.",
-  "validation-period-range": "L'intervalle de répétition doit être compris entre 1 et 1440 minutes.",
+  "validation-interval-minimum": "L'intervalle de répétition doit être d'au moins 5 minutes.",
+  "validation-period-range": "L'intervalle de répétition doit être compris entre 5 et 1440 minutes.",
   "validation-retry-delay": "Le délai d'attente doit être compris entre 1 et 3600 secondes.",
   "validation-retry-count-range": "Le nombre de tentatives doit être compris entre 1 et 10.",
   "validation-queue-name-empty": "Saisissez un nom de file d'attente.",
@@ -1952,7 +1952,7 @@
   "unsaved-discard": "Ignorer",
   "unsaved-keep-editing": "Continuer la modification",
   "every-hour-main-unavailable": "La répétition toutes les heures n'est pas disponible pour la file principale.",
-  "every-hour-tooltip": "Répéter toutes les 60 minutes",
+  "every-hour-tooltip": "Vérifier chaque heure s'il y a de nouveaux fichiers en attente",
   "queue-counts-with-name-format": "{0} : {1} en attente · {2} terminés · {3} en cours",
   "schedule-summary-manual": "Vous démarrez cette file vous-même.",
   "schedule-summary-incomplete": "Choisissez des jours et une heure de début.",
@@ -1971,5 +1971,8 @@
   "undo-restored-format": "Restauré dans {0}",
   "repeat-checkbox-format": "Répéter toutes les {0} minutes",
   "every-min-short": "Toutes les",
-  "start-now-unsaved-tooltip": "En cas de modifications non enregistrées, Gannet demande d'abord d'enregistrer, puis démarre avec les paramètres enregistrés."
+  "start-now-unsaved-tooltip": "En cas de modifications non enregistrées, Gannet demande d'abord d'enregistrer, puis démarre avec les paramètres enregistrés.",
+  "hourly": "Toutes les heures",
+  "clear-completed-empty": "Rien n'est encore terminé",
+  "files-tab-tooltip": "Fichiers qui ne sont pas terminés"
 }

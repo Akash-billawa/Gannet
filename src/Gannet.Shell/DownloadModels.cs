@@ -1945,11 +1945,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(ElapsedText));
     }
 
-    private static string HumanSize(long v)
+    internal static string HumanSize(long v)
     {
         return v switch
         {
-            >= 1L << 30 => $"{v / (double)(1L << 30):F2} GB",
+            >= 1L << 40 => $"{v / (double)(1L << 40):F2} TB",
+            >= 1L << 30 => $"{v / (double)(1L << 30):F1} GB",
             >= 1L << 20 => $"{v / (double)(1L << 20):F1} MB",
             >= 1L << 10 => $"{v / (double)(1L << 10):F1} KB",
             _ => $"{v} B"

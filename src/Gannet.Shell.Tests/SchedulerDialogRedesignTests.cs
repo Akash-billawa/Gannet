@@ -54,13 +54,20 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Equal("22:00", weekdaysEmpty.StartTime);
         Assert.Equal("06:00", weekdaysEmpty.StopTime);
 
-        var everyHour = new QueueDefinition { Name = "Custom", StartTime = "09:00", StopTime = "17:00" };
+        var everyHour = new QueueDefinition
+        {
+            Name = "Custom",
+            Days = (int)ScheduleDays.Weekdays,
+            StartTime = "09:00",
+            StopTime = "17:00",
+            IsPeriodic = false
+        };
         SchedulerDialog.ApplyPreset(everyHour, "everyhour");
         Assert.True(everyHour.IsPeriodic);
         Assert.Equal(60, everyHour.PeriodMinutes);
-        Assert.Equal((int)ScheduleDays.EveryDay, everyHour.Days);
-        Assert.Equal("22:00", everyHour.StartTime);
-        Assert.Equal("06:00", everyHour.StopTime);
+        Assert.Equal((int)ScheduleDays.Weekdays, everyHour.Days);
+        Assert.Equal("09:00", everyHour.StartTime);
+        Assert.Equal("17:00", everyHour.StopTime);
     }
 
     [Fact]
@@ -167,19 +174,22 @@ public sealed class SchedulerDialogRedesignTests
             "FilesActiveChip",
             "FilesFailedChip",
             "FilesCompletedChip",
-            "ShowCompletedToggle",
             "ClearCompletedButton",
             "SelectionMode=\"Extended\"",
             "MoveTopButton",
             "MoveBottomButton",
             "RemoveFromQueueButton",
-            "FilesEmptyText"
+            "FilesEmptyText",
+            "loc.files-tab-tooltip",
+            "Typography.NumeralAlignment=\"Tabular\""
         ];
 
         foreach (var token in expectedTokens)
         {
             Assert.Contains(token, xaml, StringComparison.Ordinal);
         }
+
+        Assert.DoesNotContain("ShowCompletedToggle", xaml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -196,9 +206,11 @@ public sealed class SchedulerDialogRedesignTests
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
 
         Assert.Contains("FileCategory(", source, StringComparison.Ordinal);
-        Assert.Contains("ShowCompletedToggle", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("ShowCompletedToggle", source, StringComparison.Ordinal);
         Assert.Contains("MiddleEllipsis(", source, StringComparison.Ordinal);
         Assert.Contains("ClearCompleted", source, StringComparison.Ordinal);
+        Assert.Contains("clear-completed-empty", source, StringComparison.Ordinal);
+        Assert.Contains("r.State != DownloadState.Completed", source, StringComparison.Ordinal);
         Assert.True(
             source.Contains("DoDragDrop", StringComparison.Ordinal)
             || source.Contains("OnFilesDrop", StringComparison.Ordinal));
@@ -543,5 +555,70 @@ public sealed class SchedulerDialogRedesignTests
         var refreshRegion = source.Substring(refreshStart, refreshEnd - refreshStart);
         Assert.Contains("Columns[6]", refreshRegion, StringComparison.Ordinal);
         Assert.Contains("Columns[7]", refreshRegion, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PeriodValidation_RangeAndCheckboxContract()
+    {
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+
+        var valStart = source.IndexOf("private Dictionary<string, string> CollectValidationErrors()", StringComparison.Ordinal);
+        Assert.True(valStart >= 0);
+        var valEnd = source.IndexOf("private bool RefreshValidation()", valStart, StringComparison.Ordinal);
+        Assert.True(valEnd > valStart);
+        var valRegion = source.Substring(valStart, valEnd - valStart);
+
+        Assert.Contains("period < 5", valRegion, StringComparison.Ordinal);
+        Assert.Contains("period > 1440", valRegion, StringComparison.Ordinal);
+        Assert.Contains("validation-interval-minimum", valRegion, StringComparison.Ordinal);
+        Assert.Contains("validation-period-range", valRegion, StringComparison.Ordinal);
+        Assert.DoesNotContain("period < 1", valRegion, StringComparison.Ordinal);
+        Assert.DoesNotContain("between 1 and 1440", valRegion, StringComparison.Ordinal);
+
+        var readStart = source.IndexOf("private bool TryReadPaneFor(", StringComparison.Ordinal);
+        Assert.True(readStart >= 0);
+        var readEnd = source.IndexOf("private Dictionary<string, string> CollectValidationErrors()", readStart, StringComparison.Ordinal);
+        Assert.True(readEnd > readStart);
+        var readRegion = source.Substring(readStart, readEnd - readStart);
+        Assert.Contains("values.IsPeriodic = RepeatRow.Visibility == Visibility.Visible && RepeatBox.IsChecked == true;", readRegion, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RailDetail_WrapsAndUsesDetailToolTip()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        var detailIdx = xaml.IndexOf("Text=\"{Binding DetailText}\"", StringComparison.Ordinal);
+        Assert.True(detailIdx >= 0);
+        var detailEnd = xaml.IndexOf("/>", detailIdx, StringComparison.Ordinal);
+        Assert.True(detailEnd > detailIdx);
+        var detailBlock = xaml.Substring(detailIdx, detailEnd - detailIdx + 2);
+        Assert.Contains("TextWrapping=\"Wrap\"", detailBlock, StringComparison.Ordinal);
+        Assert.Contains("ToolTip=\"{Binding DetailToolTip}\"", detailBlock, StringComparison.Ordinal);
+        Assert.DoesNotContain("TextTrimming", detailBlock, StringComparison.Ordinal);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        var start = source.IndexOf("private string BuildDetailText(QueueDefinition def)", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = source.IndexOf("private static string FormatDaysPart", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        var region = source.Substring(start, end - start);
+        Assert.Contains("\"hourly\"", region, StringComparison.Ordinal);
+        Assert.Contains("\"every-min-short\"", region, StringComparison.Ordinal);
+        Assert.DoesNotContain("\\u00b7", region, StringComparison.Ordinal);
+        Assert.DoesNotContain("TextTrimming", region, StringComparison.Ordinal);
+
+        Assert.Contains("private string BuildDetailToolTip(QueueDefinition def)", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HumanSize_FormatsPerSpec()
+    {
+        Assert.Equal("1.00 TB", DownloadRow.HumanSize(1099511627776));
+        Assert.Equal("1.0 GB", DownloadRow.HumanSize(1073741824));
+        Assert.Equal("1.0 MB", DownloadRow.HumanSize(1048576));
+        Assert.Equal("4.8 MB", DownloadRow.HumanSize(5000000));
+        Assert.Equal("931.3 GB", DownloadRow.HumanSize(999999999999));
+        Assert.Equal("1.0 KB", DownloadRow.HumanSize(1024));
+        Assert.Equal("512 B", DownloadRow.HumanSize(512));
     }
 }

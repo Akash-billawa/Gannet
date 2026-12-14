@@ -1722,8 +1722,8 @@
   "validation-time-format": "Introduce una hora válida (por ejemplo, 22:00).",
   "validation-no-days": "Elige al menos un día.",
   "validation-stop-differ": "La hora de fin debe ser distinta de la hora de inicio.",
-  "validation-interval-minimum": "El intervalo de repetición debe ser de al menos 1 minuto.",
-  "validation-period-range": "El intervalo de repetición debe estar entre 1 y 1440 minutos.",
+  "validation-interval-minimum": "El intervalo de repetición debe ser de al menos 5 minutos.",
+  "validation-period-range": "El intervalo de repetición debe estar entre 5 y 1440 minutos.",
   "validation-retry-delay": "El tiempo de espera debe estar entre 1 y 3600 segundos.",
   "validation-retry-count-range": "El número de reintentos debe estar entre 1 y 10.",
   "validation-queue-name-empty": "Introduce un nombre de cola.",
@@ -1952,7 +1952,7 @@
   "unsaved-discard": "Descartar",
   "unsaved-keep-editing": "Seguir editando",
   "every-hour-main-unavailable": "La repetición cada hora no está disponible para la Cola principal.",
-  "every-hour-tooltip": "Repetir cada 60 minutos",
+  "every-hour-tooltip": "Comprobar si hay archivos nuevos en espera cada hora",
   "queue-counts-with-name-format": "{0}: {1} en espera · {2} completados · {3} en curso",
   "schedule-summary-manual": "Tú inicias esta cola manualmente.",
   "schedule-summary-incomplete": "Elige los días y una hora de inicio.",
@@ -1971,5 +1971,8 @@
   "undo-restored-format": "Restaurado en {0}",
   "repeat-checkbox-format": "Repetir cada {0} minutos",
   "every-min-short": "Cada",
-  "start-now-unsaved-tooltip": "Si hay cambios sin guardar, Gannet pregunta primero si deseas guardar y luego inicia con la configuración guardada."
+  "start-now-unsaved-tooltip": "Si hay cambios sin guardar, Gannet pregunta primero si deseas guardar y luego inicia con la configuración guardada.",
+  "hourly": "Cada hora",
+  "clear-completed-empty": "Nada completado todavía",
+  "files-tab-tooltip": "Archivos que no están completados"
 }

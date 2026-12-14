@@ -1722,8 +1722,8 @@
   "validation-time-format": "Введите корректное время (например, 22:00).",
   "validation-no-days": "Выберите хотя бы один день.",
   "validation-stop-differ": "Время остановки должно отличаться от времени начала.",
-  "validation-interval-minimum": "Интервал повторения должен быть не менее 1 минуты.",
-  "validation-period-range": "Интервал повторения должен быть от 1 до 1440 минут.",
+  "validation-interval-minimum": "Интервал повторения должен быть не менее 5 минут.",
+  "validation-period-range": "Интервал повторения должен быть от 5 до 1440 минут.",
   "validation-retry-delay": "Время ожидания должно быть от 1 до 3600 секунд.",
   "validation-retry-count-range": "Количество повторов должно быть от 1 до 10.",
   "validation-queue-name-empty": "Введите название очереди.",
@@ -1952,7 +1952,7 @@
   "unsaved-discard": "Отменить изменения",
   "unsaved-keep-editing": "Продолжить редактирование",
   "every-hour-main-unavailable": "Повтор каждый час недоступен для основной очереди.",
-  "every-hour-tooltip": "Повторять каждые 60 минут",
+  "every-hour-tooltip": "Проверять новые ожидающие файлы каждый час",
   "queue-counts-with-name-format": "{0}: ожидает {1} · завершено {2} · выполняется {3}",
   "schedule-summary-manual": "Вы запускаете эту очередь вручную.",
   "schedule-summary-incomplete": "Выберите дни и время начала.",
@@ -1971,5 +1971,8 @@
   "undo-restored-format": "Восстановлено в {0}",
   "repeat-checkbox-format": "Повторять каждые {0} минут",
   "every-min-short": "Каждые",
-  "start-now-unsaved-tooltip": "Если есть несохранённые изменения, Gannet сначала предложит сохранить их, а затем запустит с сохранёнными параметрами."
+  "start-now-unsaved-tooltip": "Если есть несохранённые изменения, Gannet сначала предложит сохранить их, а затем запустит с сохранёнными параметрами.",
+  "hourly": "Ежечасно",
+  "clear-completed-empty": "Пока нет завершённых",
+  "files-tab-tooltip": "Файлы, которые ещё не завершены"
 }
