@@ -53,6 +53,7 @@ public partial class DownloadProgressDialog : Window
     private readonly AppSettings? _settings;
     private readonly Action? _persist;
     private readonly Action<DownloadRow, int?>? _setSpeedLimit;
+    private readonly Action<DownloadRow, int?>? _setUploadLimit;
     private readonly Func<DownloadRow, bool>? _supportsLiveSpeedLimit;
     private readonly Action<DownloadRow>? _retry;
     private readonly Action<DownloadRow>? _refreshLink;
@@ -64,6 +65,7 @@ public partial class DownloadProgressDialog : Window
     private readonly DispatcherTimer _timer;
     private readonly List<double> _speedSamples = new();
     private readonly List<double> _graphSamples = new();
+    private readonly List<double> _uploadSamples = new();
 
     private bool _terminal;
     private bool _keepForTerminal;
@@ -75,6 +77,7 @@ public partial class DownloadProgressDialog : Window
     private bool _reconnectPulseRunning;
     private bool _loadingControls;
     private bool _applyingSpeedLimit;
+    private bool _applyingUploadLimit;
     private bool _hasSavedPlacement;
     private DateTime _lastSampleAtUtc;
     private long _lastSampleDownloaded;
@@ -108,7 +111,8 @@ public partial class DownloadProgressDialog : Window
         Action<DownloadRow>? openFolder = null,
         int cascadeIndex = 0,
         Func<DownloadRow, int>? queuePosition = null,
-        Func<DownloadRow, string?>? queuedStartText = null)
+        Func<DownloadRow, string?>? queuedStartText = null,
+        Action<DownloadRow, int?>? setUploadLimit = null)
     {
         InitializeComponent();
         _row = row;
@@ -122,6 +126,7 @@ public partial class DownloadProgressDialog : Window
         _settings = settings;
         _persist = persist;
         _setSpeedLimit = setSpeedLimit;
+        _setUploadLimit = setUploadLimit;
         _supportsLiveSpeedLimit = supportsLiveSpeedLimit;
         _retry = retry;
         _refreshLink = refreshLink;
@@ -360,6 +365,15 @@ public partial class DownloadProgressDialog : Window
             SpeedLimitBox.Text = (_row.SpeedLimitKbPerSec is > 0 ? _row.SpeedLimitKbPerSec.Value : 512)
                 .ToString(CultureInfo.InvariantCulture);
             SpeedLimitBox.IsEnabled = supportsLive && limitOn;
+
+            UploadLimitRow.Visibility = _row.IsTorrentRow ? Visibility.Visible : Visibility.Collapsed;
+            var uploadBytes = _row.TorrentOverrides?.UploadLimitBytes ?? 0;
+            var uploadOn = uploadBytes > 0;
+            UploadLimitSwitch.IsChecked = uploadOn;
+            UploadLimitBox.Text = (uploadOn ? Math.Max(1L, uploadBytes / 1024L) : 512L)
+                .ToString(CultureInfo.InvariantCulture);
+            UploadLimitBox.IsEnabled = uploadOn;
+            UploadLimitHintText.Text = Strings.GetOr("upload-limit-hint-live", "Applies immediately");
 
             var afterTag = _row.CloseProgressOnComplete
                 ? "close-window"
@@ -650,6 +664,15 @@ public partial class DownloadProgressDialog : Window
         if (_speedSamples.Count > 60) _speedSamples.RemoveAt(0);
         _graphSamples.Add(instSpeed);
         if (_graphSamples.Count > 60) _graphSamples.RemoveAt(0);
+        if (_row.IsTorrentRow)
+        {
+            _uploadSamples.Add(_row.TorrentUploadSpeedBytes);
+            if (_uploadSamples.Count > 60) _uploadSamples.RemoveAt(0);
+        }
+        else
+        {
+            _uploadSamples.Clear();
+        }
     }
 
     private bool ShowResumableBadge(ProgressDisplayState state)
@@ -968,6 +991,14 @@ public partial class DownloadProgressDialog : Window
                 avgSpeedText,
                 ProgressFormat.FormatSpeed((long)Math.Round(ProgressFormat.PeakSpeed(_graphSamples))));
 
+        var hasUpload = _row.IsTorrentRow && _uploadSamples.Count >= 2;
+        var graphLine = (TryFindResource("GraphLineBrush") as Brush)
+            ?? (TryFindResource("AccentBrush") as Brush)
+            ?? FallbackAccentBrush;
+        var uploadBrush = ResolveStateBrush("ProgressUploadBrush", graphLine);
+        SpeedGraphLegend.Visibility = hasUpload ? Visibility.Visible : Visibility.Collapsed;
+        UploadLegendSwatch.Fill = uploadBrush;
+
         var w = SpeedGraphCanvas.ActualWidth;
         var h = SpeedGraphCanvas.ActualHeight;
         if (double.IsNaN(w) || double.IsNaN(h) || w <= 2 || h <= 2) return;
@@ -990,12 +1021,24 @@ public partial class DownloadProgressDialog : Window
             return;
         }
 
-        var (scaleBytes, spikeClipped, spikeValue) = ProgressFormat.GraphScaleDecision(_graphSamples);
+        IReadOnlyList<double> scaleInput;
+        if (hasUpload)
+        {
+            var combined = new List<double>(_graphSamples.Count + _uploadSamples.Count);
+            combined.AddRange(_graphSamples);
+            combined.AddRange(_uploadSamples);
+            scaleInput = combined;
+        }
+        else
+        {
+            scaleInput = _graphSamples;
+        }
+
+        var (scaleBytes, spikeClipped, spikeValue) = ProgressFormat.GraphScaleDecision(scaleInput);
         var scale = (double)scaleBytes;
-        SpeedGraphMaxText.Text = FormatLoc(
-            "progress-speed-max-format",
-            "Max {0}",
-            ProgressFormat.FormatSpeed(scaleBytes));
+        SpeedGraphMaxText.Text = spikeClipped
+            ? FormatLoc("progress-speed-scale-format", "Scale {0}", ProgressFormat.FormatSpeed(scaleBytes))
+            : FormatLoc("progress-speed-max-format", "Max {0}", ProgressFormat.FormatSpeed(scaleBytes));
 
         var usableHeight = Math.Max(2.0, h - 4.0);
         foreach (var frac in new[] { 0.25, 0.50, 0.75 })
@@ -1029,9 +1072,6 @@ public partial class DownloadProgressDialog : Window
             graphPoints.Add(new Point(x, y));
         }
 
-        var graphLine = (TryFindResource("GraphLineBrush") as Brush)
-            ?? (TryFindResource("AccentBrush") as Brush)
-            ?? FallbackAccentBrush;
         Brush areaFill;
         if (graphLine is SolidColorBrush solidLine)
         {
@@ -1081,21 +1121,78 @@ public partial class DownloadProgressDialog : Window
             StrokeLineJoin = PenLineJoin.Round
         });
 
+        if (hasUpload)
+        {
+            var uploadCount = _uploadSamples.Count;
+            var uploadPoints = new PointCollection(uploadCount);
+            for (var i = 0; i < uploadCount; i++)
+            {
+                var x = w - (uploadCount - 1 - i) * spacing;
+                var ratio = Math.Clamp(_uploadSamples[i] / scale, 0.0, 1.0);
+                var y = usableHeight * (1.0 - ratio) + 1.0;
+                uploadPoints.Add(new Point(x, y));
+            }
+            SpeedGraphCanvas.Children.Add(new Polyline
+            {
+                Points = uploadPoints,
+                Stroke = uploadBrush,
+                StrokeThickness = 1.5,
+                StrokeLineJoin = PenLineJoin.Round
+            });
+        }
+
         if (spikeClipped)
         {
+            double? spikeX = null;
+            var spikeBrush = graphLine;
             var idx = _graphSamples.IndexOf(spikeValue);
             if (idx >= 0)
             {
-                var x = w - (count - 1 - idx) * spacing;
-                var spikeLabel = new TextBlock
+                spikeX = w - (count - 1 - idx) * spacing;
+            }
+            else if (hasUpload)
+            {
+                var upIdx = _uploadSamples.IndexOf(spikeValue);
+                if (upIdx >= 0)
                 {
-                    Text = ProgressFormat.FormatSpeed((long)Math.Round(spikeValue)),
-                    FontSize = 10,
-                    Foreground = graphLine
+                    spikeX = w - (_uploadSamples.Count - 1 - upIdx) * spacing;
+                    spikeBrush = uploadBrush;
+                }
+            }
+
+            if (spikeX is { } sx)
+            {
+                var surface2 = TryFindResource("Surface2Brush") is SolidColorBrush s2
+                    ? FrozenBrush(Color.FromRgb(s2.Color.R, s2.Color.G, s2.Color.B))
+                    : (TryFindResource("Surface2Brush") as Brush) ?? FrozenBrush(Colors.Black);
+                var spikeBorder = new Border
+                {
+                    Background = surface2,
+                    BorderBrush = hairline,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(3, 1, 3, 1),
+                    Child = new TextBlock
+                    {
+                        Text = ProgressFormat.FormatSpeed((long)Math.Round(spikeValue)),
+                        FontSize = 10,
+                        Foreground = spikeBrush
+                    }
                 };
-                Canvas.SetLeft(spikeLabel, Math.Clamp(x - 24, 2, Math.Max(2, w - 64)));
-                Canvas.SetTop(spikeLabel, 2);
-                SpeedGraphCanvas.Children.Add(spikeLabel);
+                spikeBorder.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var labelWidth = spikeBorder.DesiredSize.Width;
+                var labelHeight = spikeBorder.DesiredSize.Height;
+                var maxLeft = Math.Max(2.0, w - labelWidth - 2.0);
+                var left = sx + 6.0;
+                if (left + labelWidth > w - 2.0)
+                {
+                    left = sx - labelWidth - 6.0;
+                }
+                left = Math.Clamp(left, 2.0, maxLeft);
+                var top = Math.Clamp(3.0, 0.0, Math.Max(0.0, h - labelHeight));
+                Canvas.SetLeft(spikeBorder, left);
+                Canvas.SetTop(spikeBorder, top);
+                SpeedGraphCanvas.Children.Add(spikeBorder);
             }
         }
     }
@@ -1502,6 +1599,92 @@ public partial class DownloadProgressDialog : Window
 
         SpeedLimitBox.Text = parsedKb.Value.ToString(CultureInfo.InvariantCulture);
         ApplySpeedLimitValue(parsedKb.Value);
+    }
+
+    private int CurrentUploadLimitFallbackKb()
+    {
+        var bytes = _row.TorrentOverrides?.UploadLimitBytes ?? 0;
+        return bytes > 0 ? (int)Math.Max(1L, bytes / 1024L) : 512;
+    }
+
+    private void OnUploadLimitChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls || _applyingUploadLimit) return;
+        _applyingUploadLimit = true;
+        try
+        {
+            var limitOn = UploadLimitSwitch.IsChecked == true;
+            UploadLimitBox.IsEnabled = limitOn;
+
+            if (!limitOn)
+            {
+                _setUploadLimit?.Invoke(_row, null);
+                return;
+            }
+
+            if (!TryParseSpeedLimit(UploadLimitBox.Text, out var parsedKb))
+            {
+                var fallbackKb = CurrentUploadLimitFallbackKb();
+                UploadLimitBox.Text = fallbackKb.ToString(CultureInfo.InvariantCulture);
+                _setUploadLimit?.Invoke(_row, fallbackKb);
+                return;
+            }
+
+            if (parsedKb is null)
+            {
+                UploadLimitSwitch.IsChecked = false;
+                UploadLimitBox.IsEnabled = false;
+                _setUploadLimit?.Invoke(_row, null);
+                return;
+            }
+
+            UploadLimitBox.Text = parsedKb.Value.ToString(CultureInfo.InvariantCulture);
+            _setUploadLimit?.Invoke(_row, parsedKb.Value);
+        }
+        finally
+        {
+            _applyingUploadLimit = false;
+        }
+    }
+
+    private void OnUploadLimitBoxLostFocus(object sender, RoutedEventArgs e) => ApplyUploadLimitFromBox();
+
+    private void OnUploadLimitBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            ApplyUploadLimitFromBox();
+            e.Handled = true;
+        }
+    }
+
+    private void ApplyUploadLimitFromBox()
+    {
+        if (_loadingControls || _applyingUploadLimit || UploadLimitSwitch.IsChecked != true) return;
+        if (!TryParseSpeedLimit(UploadLimitBox.Text, out var parsedKb))
+        {
+            UploadLimitBox.Text = CurrentUploadLimitFallbackKb().ToString(CultureInfo.InvariantCulture);
+            return;
+        }
+
+        if (parsedKb is null)
+        {
+            _applyingUploadLimit = true;
+            try
+            {
+                UploadLimitSwitch.IsChecked = false;
+                UploadLimitBox.IsEnabled = false;
+            }
+            finally
+            {
+                _applyingUploadLimit = false;
+            }
+            _setUploadLimit?.Invoke(_row, null);
+            return;
+        }
+
+        UploadLimitBox.Text = parsedKb.Value.ToString(CultureInfo.InvariantCulture);
+        _setUploadLimit?.Invoke(_row, parsedKb.Value);
     }
 
     private void OnAfterDownloadChanged(object sender, SelectionChangedEventArgs e)
