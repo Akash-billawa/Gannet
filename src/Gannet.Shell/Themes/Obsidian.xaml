@@ -114,6 +114,12 @@
     <SolidColorBrush x:Key="ErrorTintBrush" Color="#22F17A82" />
     <SolidColorBrush x:Key="StalledStateBrush" Color="#FFF2A93A" />
     <SolidColorBrush x:Key="StalledTintBrush" Color="#22F2A93A" />
+    <SolidColorBrush x:Key="ProgressPausedBrush" Color="#FFE7B45C" />
+    <SolidColorBrush x:Key="ProgressReconnectingBrush" Color="#FFE7B45C" />
+    <SolidColorBrush x:Key="ProgressVerifyingBrush" Color="#FFF2F4F7" />
+    <SolidColorBrush x:Key="ProgressFailedBrush" Color="#FFF17A82" />
+    <SolidColorBrush x:Key="ProgressCompleteBrush" Color="#FF34D399" />
+    <SolidColorBrush x:Key="ProgressStalledBrush" Color="#FFF2A93A" />
     <SolidColorBrush x:Key="MutedStateBrush" Color="#FF8A93A0" />
     <SolidColorBrush x:Key="MutedTintBrush" Color="#188A93A0" />
     <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#FA000000" />

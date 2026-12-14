@@ -900,6 +900,7 @@
   "pause-download": "Pause download",
   "pause-resume-selected-download": "Pause / Resume selected download",
   "pause-seed": "Pause Seed",
+  "pause-unavailable-verifying": "Pausing is not available while files are being verified.",
   "paused": "Paused",
   "payload": "Payload",
   "payload-behaviour": "Payload behaviour",

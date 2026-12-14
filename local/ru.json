@@ -900,6 +900,7 @@
   "pause-download": "Приостановить загрузку",
   "pause-resume-selected-download": "Пауза / возобновление выбранной загрузки",
   "pause-seed": "Приостановить раздачу",
+  "pause-unavailable-verifying": "Пауза недоступна во время проверки файлов.",
   "paused": "Приостановлено",
   "payload": "Содержимое",
   "payload-behaviour": "Поведение содержимого",

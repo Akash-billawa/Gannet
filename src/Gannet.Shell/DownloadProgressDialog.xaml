@@ -287,7 +287,8 @@
 
                         <Button x:Name="PauseButton" Grid.Column="0"
                                 Style="{StaticResource DialogPrimaryButtonStyle}"
-                                MinWidth="96" Click="OnPauseResume" />
+                                MinWidth="96" ToolTipService.ShowOnDisabled="True"
+                                Click="OnPauseResume" />
                         <Button x:Name="CancelDownloadButton" Grid.Column="1"
                                 Style="{StaticResource DialogSecondaryButtonStyle}"
                                 Content="{DynamicResource loc.cancel-download}"
