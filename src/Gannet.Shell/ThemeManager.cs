@@ -139,7 +139,9 @@ internal static class ThemeManager
         ["InvertedCardBorderBrush"] = ("#3AFFFFFF", "#26000000"),
         ["InvertedTextPrimaryBrush"] = ("#FFF8FAFC", "#FF0D0F13"),
         ["InvertedTextSecondaryBrush"] = ("#FFA0AAB8", "#FF525B67"),
-        ["InvertedTextMutedBrush"] = ("#FF64748B", "#FF6B7480")
+        ["InvertedTextMutedBrush"] = ("#FF64748B", "#FF6B7480"),
+        ["WarningTextBrush"] = ("#FFE7B45C", "#FF8A5A00"),
+        ["ErrorTextBrush"] = ("#FFF17A82", "#FFC42131")
     };
 
     private static ResourceDictionary? _theme;
@@ -160,7 +162,6 @@ internal static class ThemeManager
         ["AmberMutedBrush"] = "#1FE7B45C",
         ["CrimsonBrush"] = "#FFF17A82",
         ["CrimsonMutedBrush"] = "#22F17A82",
-        ["ErrorTextBrush"] = "#FFF17A82",
         ["ErrorHoverBrush"] = "#1AF17A82",
         ["ErrorTrackBrush"] = "#29F17A82",
         ["ModeSwitchSurfaceBrush"] = "#FF12151A",

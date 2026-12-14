@@ -26,6 +26,8 @@ public partial class MainWindow
         public DateTime StartedLocal;
         public DateTime? StopAt;
         public DateTime? LastPeriodicStart;
+        public int StartCount;
+        public DateTimeOffset? LastSlotStartUtc;
         public bool AfterActionAllowed;
         public bool AfterActionDone;
         public int Retries;
@@ -33,6 +35,13 @@ public partial class MainWindow
         public Dictionary<DownloadRow, int> RetryAttempts = new();
         public Dictionary<DownloadRow, DateTime> RetryDue = new();
     }
+
+    internal Func<DateTime> QueueClock { get; set; } = () => DateTime.Now;
+    internal TimeZoneInfo QueueTimeZone { get; set; } = TimeZoneInfo.Local;
+    internal void EvaluateQueueForTests(QueueDefinition def, DateTime now) => EvaluateQueue(def, now);
+    internal bool IsQueueActiveForTests(string queueName) => _queueRuntime.TryGetValue(queueName, out var rt) && rt.Active;
+    internal int QueueStartCountForTests(string queueName) => _queueRuntime.TryGetValue(queueName, out var rt) ? rt.StartCount : 0;
+    internal void SetRunStartedUtcForTests(DateTime utc) => _runStartedUtc = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
 
     private readonly Dictionary<string, QueueRuntime> _queueRuntime = new(StringComparer.Ordinal);
     private DispatcherTimer? _queueSchedulerTimer;
@@ -67,7 +76,7 @@ public partial class MainWindow
         try
         {
             ResumeAfterQuotaDayRoll();
-            var now = DateTime.Now;
+            var now = QueueClock();
             foreach (var def in _settings.Queues.ToList())
             {
                 EvaluateQueue(def, now);
@@ -159,8 +168,9 @@ public partial class MainWindow
         if (!TryParseClock(def.StartTime, out var start)) return;
         var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
 
-        var tz = TimeZoneInfo.Local;
-        var nowUtc = new DateTimeOffset(now, tz.GetUtcOffset(now));
+        var tz = QueueTimeZone;
+        var wallNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+        var nowUtc = new DateTimeOffset(wallNow, tz.GetUtcOffset(wallNow));
         var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
         var windows = QueueWindowCalculator.GetWindows(
             days,
@@ -201,6 +211,8 @@ public partial class MainWindow
             if (StartQueueInternal(def, now, includeErrors: false, includeHeld: false))
             {
                 rt.LastPeriodicStart = now;
+                rt.StartCount++;
+                rt.LastSlotStartUtc = window.StartUtc;
                 if (string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal))
                 {
                     def.OneTimeDate = "";
@@ -211,9 +223,12 @@ public partial class MainWindow
             return;
         }
 
+        if (rt.LastSlotStartUtc == window.StartUtc) return;
         if (string.Equals(def.LastStartDay, slotKey, StringComparison.Ordinal)) return;
         if (StartQueueInternal(def, now, includeErrors: false, includeHeld: false))
         {
+            rt.StartCount++;
+            rt.LastSlotStartUtc = window.StartUtc;
             def.LastStartDay = slotKey;
             if (string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal))
                 def.OneTimeDate = "";
@@ -314,7 +329,7 @@ public partial class MainWindow
             rt.RetryAttempts[row] = attempts + 1;
             rt.Retries++;
             var delaySeconds = Math.Clamp(def.RetryDelaySeconds >= 1 ? def.RetryDelaySeconds : 30, 1, 3600);
-            rt.RetryDue[row] = DateTime.Now.AddSeconds(delaySeconds);
+            rt.RetryDue[row] = QueueClock().AddSeconds(delaySeconds);
             LogQueueScheduler($"RETRY_WAIT queue={row.Queue} attempt={attempts + 1} file={row.FileNameText}");
         }
         else
@@ -564,13 +579,14 @@ public partial class MainWindow
         return value >= TimeSpan.Zero && value < TimeSpan.FromDays(1);
     }
 
-    private static DateTime? NextStop(QueueDefinition def, DateTime now)
+    private DateTime? NextStop(QueueDefinition def, DateTime now)
     {
         if (!TryParseClock(def.StopTime, out var stop)) return null;
         if (TryParseClock(def.StartTime, out var start))
         {
-            var tz = TimeZoneInfo.Local;
-            var nowUtc = new DateTimeOffset(now, tz.GetUtcOffset(now));
+            var tz = QueueTimeZone;
+            var wallNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+            var nowUtc = new DateTimeOffset(wallNow, tz.GetUtcOffset(wallNow));
             var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
             var windows = QueueWindowCalculator.GetWindows(
                 days,
@@ -582,7 +598,7 @@ public partial class MainWindow
             var window = windows.FirstOrDefault(occ => occ.StartUtc <= nowUtc && nowUtc < occ.EndUtc);
             if (window is not null)
             {
-                return window.EndUtc.LocalDateTime;
+                return TimeZoneInfo.ConvertTime(window.EndUtc, tz).DateTime;
             }
         }
         var candidate = now.Date + stop;
@@ -590,12 +606,13 @@ public partial class MainWindow
         return candidate;
     }
 
-    private static DateTime? NextStart(QueueDefinition def, DateTime now)
+    private DateTime? NextStart(QueueDefinition def, DateTime now)
     {
         if (def.SchedulePaused || !TryParseClock(def.StartTime, out var start)) return null;
         var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
-        var tz = TimeZoneInfo.Local;
-        var nowUtc = new DateTimeOffset(now, tz.GetUtcOffset(now));
+        var tz = QueueTimeZone;
+        var wallNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+        var nowUtc = new DateTimeOffset(wallNow, tz.GetUtcOffset(wallNow));
         var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
         var windows = QueueWindowCalculator.GetWindows(
             days,
@@ -605,7 +622,7 @@ public partial class MainWindow
             nowUtc.AddDays(8),
             tz);
         var next = windows.FirstOrDefault(occ => occ.StartUtc > nowUtc);
-        return next?.StartUtc.LocalDateTime;
+        return next is null ? null : TimeZoneInfo.ConvertTime(next.StartUtc, tz).DateTime;
     }
 
     private void ScheduleNextWake()
@@ -614,7 +631,7 @@ public partial class MainWindow
         foreach (var def in _settings.Queues)
         {
             if (def.SchedulePaused || !def.WakeToStart) continue;
-            if (NextStart(def, DateTime.Now) is not { } at) continue;
+            if (NextStart(def, QueueClock()) is not { } at) continue;
             if (next is null || at < next) next = at;
         }
         if (next is null)

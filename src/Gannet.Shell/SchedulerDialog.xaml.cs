@@ -26,21 +26,26 @@ public partial class SchedulerDialog : Window
         public string DisplayName => MainWindow.QueueDisplayName(Def.Name);
         public Brush DotBrush { get; private set; } = Brushes.Gray;
         public string DetailText { get; private set; } = "";
+        public string DetailToolTip { get; private set; } = "";
         public string ChipText { get; private set; } = "";
         public Brush ChipBackground { get; private set; } = Brushes.Transparent;
         public Brush ChipForeground { get; private set; } = Brushes.Gray;
+        public bool ShowUnsavedDot { get; private set; }
+        public Visibility UnsavedDotVisibility => ShowUnsavedDot ? Visibility.Visible : Visibility.Collapsed;
 
         public QueueListItem(QueueDefinition def) => Def = def;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        public void Update(Brush dotBrush, string detailText, string chipText, Brush chipBackground, Brush chipForeground)
+        public void Update(Brush dotBrush, string detailText, string detailToolTip, string chipText, Brush chipBackground, Brush chipForeground, bool showUnsavedDot)
         {
             DotBrush = dotBrush;
             DetailText = detailText;
+            DetailToolTip = detailToolTip;
             ChipText = chipText;
             ChipBackground = chipBackground;
             ChipForeground = chipForeground;
+            ShowUnsavedDot = showUnsavedDot;
             Refresh();
         }
 
@@ -49,9 +54,12 @@ public partial class SchedulerDialog : Window
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DotBrush)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DetailText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DetailToolTip)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChipText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChipBackground)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChipForeground)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowUnsavedDot)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UnsavedDotVisibility)));
         }
     }
 
@@ -72,14 +80,43 @@ public partial class SchedulerDialog : Window
             }
         }
 
+        public bool QueueActive { get; private set; }
+        public string? ScheduledStartsText { get; private set; }
+
         public string FullName => Row.FileNameText;
         public string FileName => MiddleEllipsis(Row.FileNameText, 42);
-        public string Status => Strings.IsReady && !string.IsNullOrWhiteSpace(Row.StateLabel)
-            ? Row.StateLabel
-            : Row.StatusText;
+        public string Status
+        {
+            get
+            {
+                if (!QueueActive
+                    && !Row.IsHeld
+                    && Row.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled)
+                {
+                    return Strings.IsReady ? Strings.GetOr("filter-waiting", "Waiting") : "Waiting";
+                }
+                return Strings.IsReady && !string.IsNullOrWhiteSpace(Row.StateLabel)
+                    ? Row.StateLabel
+                    : Row.StatusText;
+            }
+        }
         public string SizeText => Row.SizeText;
         public double Percent => Row.Percent;
         public string TimeLeftText => Row.TimeLeftText;
+        public string EtaText
+        {
+            get
+            {
+                if (!QueueActive
+                    && !Row.IsHeld
+                    && Row.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled
+                    && !string.IsNullOrEmpty(ScheduledStartsText))
+                {
+                    return ScheduledStartsText;
+                }
+                return Row.TimeLeftText;
+            }
+        }
         public bool IsActive => Row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Seeding;
 
         public FileRowVm(DownloadRow row, int number)
@@ -87,6 +124,18 @@ public partial class SchedulerDialog : Window
             Row = row;
             _number = number;
             Row.PropertyChanged += OnRowPropertyChanged;
+        }
+
+        internal void RefreshContext(bool queueActive, string? scheduledStartsText)
+        {
+            if (QueueActive == queueActive && string.Equals(ScheduledStartsText, scheduledStartsText, StringComparison.Ordinal))
+            {
+                return;
+            }
+            QueueActive = queueActive;
+            ScheduledStartsText = scheduledStartsText;
+            OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(EtaText));
         }
 
         public void Detach() => Row.PropertyChanged -= OnRowPropertyChanged;
@@ -99,6 +148,7 @@ public partial class SchedulerDialog : Window
             OnPropertyChanged(nameof(SizeText));
             OnPropertyChanged(nameof(Percent));
             OnPropertyChanged(nameof(TimeLeftText));
+            OnPropertyChanged(nameof(EtaText));
             OnPropertyChanged(nameof(IsActive));
         }
 
@@ -146,6 +196,13 @@ public partial class SchedulerDialog : Window
     private bool _forceClose;
     private bool _suppressNextCancelClose;
     private bool? _wakeTimerSupported;
+    private DispatcherFrame? _unsavedPromptFrame;
+    private UnsavedChoice? _unsavedPromptChoice;
+    private List<DownloadRow>? _undoRows;
+    private string? _undoFromQueue;
+    private DispatcherTimer? _undoTimer;
+
+    internal bool UndoAvailableForTests => _undoRows is not null && ToastUndoButton.Visibility == Visibility.Visible;
 
     public SchedulerDialog(
         AppSettings settings,
@@ -278,16 +335,390 @@ public partial class SchedulerDialog : Window
                 }
                 break;
             case "everyhour":
-                def.Days = (int)ScheduleDays.EveryDay;
                 def.IsPeriodic = true;
                 def.PeriodMinutes = 60;
-                if (string.IsNullOrWhiteSpace(def.StartTime))
-                {
-                    def.StartTime = "22:00";
-                    def.StopTime = "06:00";
-                }
                 break;
         }
+    }
+
+    internal static string? MatchPresetName(
+        ScheduleDays days, TimeOnly? start, TimeOnly? stop, bool isPeriodic, int periodMinutes = 60)
+    {
+        if (days == ScheduleDays.EveryDay
+            && start == new TimeOnly(22, 0)
+            && stop == new TimeOnly(6, 0)
+            && !isPeriodic)
+        {
+            return "overnight";
+        }
+
+        if (days == ScheduleDays.Weekdays) return "weekdays";
+        if (days == ScheduleDays.Weekends) return "weekends";
+        if (isPeriodic && periodMinutes == 60) return "everyhour";
+        return null;
+    }
+
+    internal static IReadOnlyList<(DayOfWeek Day, ScheduleDays Mask)> OrderedDaysForCulture(CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        var first = culture.DateTimeFormat.FirstDayOfWeek;
+        var startIdx = Array.FindIndex(OrderedDays, entry => entry.Day == first);
+        if (startIdx <= 0) return OrderedDays;
+
+        var rotated = new (DayOfWeek Day, ScheduleDays Mask)[OrderedDays.Length];
+        for (var i = 0; i < OrderedDays.Length; i++)
+        {
+            rotated[i] = OrderedDays[(startIdx + i) % OrderedDays.Length];
+        }
+        return rotated;
+    }
+
+    internal sealed record ScheduleLabelParts(
+        bool Scheduled, ScheduleDays Days, TimeOnly? Start, TimeOnly? Stop,
+        bool IsPeriodic, int PeriodMinutes, bool Paused, string MissedPolicy,
+        bool InsideWindow, DateTimeOffset? NextStartUtc, DateTimeOffset? NextStopUtc)
+    {
+        internal DateTimeOffset NowUtc { get; init; } = DateTimeOffset.UtcNow;
+        internal TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
+    }
+
+    internal static ScheduleLabelParts DescribeSchedule(QueueDefinition def, DateTimeOffset nowUtc, TimeZoneInfo tz)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        ArgumentNullException.ThrowIfNull(tz);
+
+        var scheduled = TryParseTimeValue(def.StartTime, out var start);
+        TimeOnly? startOrNull = scheduled ? start : null;
+        TimeOnly? stopOrNull = scheduled && TryParseTimeValue(def.StopTime, out var stop) && stop != start
+            ? stop
+            : null;
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+
+        return DescribeSchedule(
+            scheduled,
+            days,
+            startOrNull,
+            stopOrNull,
+            def.MissedPolicy,
+            def.SchedulePaused,
+            def.IsPeriodic,
+            def.PeriodMinutes,
+            nowUtc,
+            tz);
+    }
+
+    internal static ScheduleLabelParts DescribeSchedule(
+        bool scheduled,
+        ScheduleDays days,
+        TimeOnly? start,
+        TimeOnly? stop,
+        string missedPolicy,
+        bool paused,
+        bool isPeriodic,
+        int periodMinutes,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo tz)
+    {
+        ArgumentNullException.ThrowIfNull(tz);
+
+        var clampedPeriod = Math.Max(1, periodMinutes);
+        var normalizedMissedPolicy = string.IsNullOrWhiteSpace(missedPolicy) ? "start" : missedPolicy;
+        var insideWindow = false;
+        DateTimeOffset? nextStartUtc = null;
+        DateTimeOffset? nextStopUtc = null;
+
+        if (scheduled && start.HasValue && days != ScheduleDays.None && !(stop.HasValue && stop.Value == start.Value))
+        {
+            var preview = QueueWindowCalculator.GetNextRun(days, start.Value, stop, nowUtc, tz);
+            insideWindow = preview.IsCurrentlyInsideWindow;
+            nextStartUtc = preview.NextStartUtc;
+            nextStopUtc = preview.NextStopUtc;
+        }
+
+        return new ScheduleLabelParts(
+            scheduled,
+            days,
+            start,
+            stop,
+            isPeriodic,
+            clampedPeriod,
+            paused,
+            normalizedMissedPolicy,
+            insideWindow,
+            nextStartUtc,
+            nextStopUtc)
+        {
+            NowUtc = nowUtc,
+            TimeZone = tz
+        };
+    }
+
+    internal static string FormatRailLabel(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || parts.Start is not { } start)
+        {
+            return Strings.GetOr("manual", "Manual");
+        }
+
+        var days = FormatDaysPart(parts.Days, culture);
+        if (parts.IsPeriodic)
+        {
+            var repeatShort = parts.PeriodMinutes == 60
+                ? Strings.GetOr("rail-repeat-hourly", "hourly")
+                : LocFmt("rail-repeat-format", "every {0} min", culture, parts.PeriodMinutes);
+            return $"{days} \u00b7 {repeatShort}";
+        }
+
+        return $"{days} \u00b7 {FormatTimeValue(start, culture)}";
+    }
+
+    internal static string FormatRailToolTip(ScheduleLabelParts parts, CultureInfo culture)
+        => FormatSummaryLine(parts, culture);
+
+    internal static string FormatSummaryLine(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || parts.Start is not { } start)
+        {
+            return Strings.GetOr("manual", "Manual");
+        }
+
+        var daysPart = FormatDaysPart(parts.Days, culture);
+        var line = $"{daysPart} \u00b7 {start.ToString("t", culture)}";
+
+        if (parts.Stop is { } stop && stop != start)
+        {
+            line += $" \u2192 {stop.ToString("t", culture)}";
+        }
+
+        if (parts.IsPeriodic)
+        {
+            var repeatPart = parts.PeriodMinutes == 60
+                ? Strings.GetOr("summary-repeat-hourly", "repeats hourly")
+                : LocFmt("summary-repeat-format", "repeats every {0} min", culture, parts.PeriodMinutes);
+            line += $" \u00b7 {repeatPart}";
+        }
+
+        if (parts.Paused)
+        {
+            var paused = Strings.IsReady
+                ? Strings.GetOr("status-schedule-paused", "Schedule paused")
+                : "Schedule paused";
+            line += $" \u00b7 {paused}";
+        }
+        else if (!parts.InsideWindow && parts.NextStartUtc is { } ns)
+        {
+            var local = TimeZoneInfo.ConvertTime(ns, parts.TimeZone);
+            var nextRun = LocFmt(
+                "summary-line-next-run",
+                "Next run {0} {1}",
+                culture,
+                culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
+                local.ToString("t", culture));
+            line += $" \u00b7 {nextRun}";
+        }
+
+        return line;
+    }
+
+    internal static string FormatFullSentence(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || !parts.Start.HasValue)
+        {
+            var manual = Strings.GetOr("schedule-summary-manual", "You start this queue yourself.");
+            return parts.Paused
+                ? manual + " " + Strings.GetOr("summary-paused", "Schedule paused.")
+                : manual;
+        }
+
+        if (parts.Days == ScheduleDays.None || (parts.Stop.HasValue && parts.Stop.Value == parts.Start.Value))
+        {
+            var incomplete = Strings.GetOr("schedule-summary-incomplete", "Choose days and a start time.");
+            return parts.Paused
+                ? incomplete + " " + Strings.GetOr("summary-paused", "Schedule paused.")
+                : incomplete;
+        }
+
+        var sentences = new List<string>();
+        var daysPart = FormatDaysPart(parts.Days, culture);
+        var startText = parts.Start.Value.ToString("t", culture);
+        var stopClause = !parts.Stop.HasValue
+            ? Strings.GetOr("summary-no-stop", "runs until finished")
+            : parts.Stop.Value < parts.Start.Value
+                ? LocFmt("summary-stop-next-day", "stops the next day at {0}", culture, parts.Stop.Value.ToString("t", culture))
+                : LocFmt("summary-stop-at", "stops at {0}", culture, parts.Stop.Value.ToString("t", culture));
+
+        sentences.Add(LocFmt("schedule-summary-runs", "Runs {0} at {1}, {2}.", culture, daysPart, startText, stopClause));
+
+        if (parts.IsPeriodic)
+        {
+            sentences.Add(LocFmt("summary-periodic", "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.", culture, parts.PeriodMinutes));
+        }
+        else if (!parts.Paused)
+        {
+            sentences.Add(string.Equals(parts.MissedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
+                ? Strings.GetOr("summary-missed-skip", "If a run is missed, it is skipped until the next run.")
+                : Strings.GetOr("summary-missed-start", "If a run is missed, it starts when Gannet opens."));
+        }
+
+        if (parts.Paused)
+        {
+            sentences.Add(Strings.GetOr("summary-paused", "Schedule paused."));
+        }
+        else if (parts.InsideWindow)
+        {
+            var stopLocal = TimeZoneInfo.ConvertTime(parts.NextStopUtc ?? parts.NowUtc.AddHours(1), parts.TimeZone);
+            var nowLocal = TimeZoneInfo.ConvertTime(parts.NowUtc, parts.TimeZone);
+            var stopFormatted = stopLocal.Date == nowLocal.Date
+                ? stopLocal.ToString("t", culture)
+                : $"{stopLocal.ToString("ddd d MMM", culture)}, {stopLocal.ToString("t", culture)}";
+            sentences.Add(LocFmt("summary-running-now", "Running now until {0}.", culture, stopFormatted));
+        }
+        else if (parts.NextStartUtc is { } nextStartUtc)
+        {
+            var nextLocal = TimeZoneInfo.ConvertTime(nextStartUtc, parts.TimeZone);
+            var nextFormatted = $"{nextLocal.ToString("ddd d MMM", culture)}, {nextLocal.ToString("t", culture)}";
+            var relative = FormatRelativeTime(nextStartUtc - parts.NowUtc, culture);
+            sentences.Add(LocFmt("summary-next-run", "Next run: {0} ({1}).", culture, nextFormatted, relative));
+        }
+
+        return string.Join(" ", sentences);
+    }
+
+    internal static string FormatSupplement(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || !parts.Start.HasValue) return "";
+        if (parts.Days == ScheduleDays.None || (parts.Stop.HasValue && parts.Stop.Value == parts.Start.Value)) return "";
+
+        var items = new List<string>();
+        if (parts.IsPeriodic)
+        {
+            items.Add(LocFmt("summary-periodic", "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.", culture, parts.PeriodMinutes));
+        }
+        else if (!parts.Paused)
+        {
+            items.Add(string.Equals(parts.MissedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
+                ? Strings.GetOr("summary-missed-skip", "If a run is missed, it is skipped until the next run.")
+                : Strings.GetOr("summary-missed-start", "If a run is missed, it starts when Gannet opens."));
+        }
+
+        return items.Count == 0 ? "" : string.Join(" ", items);
+    }
+
+    internal static string BuildScheduleSummary(
+        bool scheduled,
+        ScheduleDays days,
+        TimeOnly? start,
+        TimeOnly? stop,
+        string missedPolicy,
+        bool paused,
+        bool isPeriodic,
+        int periodMinutes,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo tz,
+        CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        return FormatFullSentence(
+            DescribeSchedule(scheduled, days, start, stop, missedPolicy, paused, isPeriodic, periodMinutes, nowUtc, tz),
+            culture);
+    }
+
+    private static string LocFmt(string key, string fallback, CultureInfo culture, params object?[] args)
+        => Strings.IsReady ? Strings.Format(key, args) : string.Format(culture, fallback, args);
+
+    internal static string BuildSummaryLine(
+        QueueDefinition def,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo tz,
+        CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        return FormatSummaryLine(DescribeSchedule(def, nowUtc, tz), culture);
+    }
+
+    internal static (long Needed, int Unknown) SumQueueDiskNeeds(IEnumerable<DownloadRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        long needed = 0;
+        var unknown = 0;
+        foreach (var row in rows)
+        {
+            if (row.State == DownloadState.Completed) continue;
+
+            if (row.UnknownSize || row.TotalSize <= 0)
+            {
+                unknown++;
+                continue;
+            }
+
+            var remaining = row.Remaining;
+            if (remaining == 0)
+            {
+                // Restored rows without a journal come back as done == total
+                // (MainWindow.TryReadRowSize), which makes Remaining zero;
+                // fall back to what is actually present on disk.
+                long onDisk = 0;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(row.TargetPath) && System.IO.File.Exists(row.TargetPath))
+                    {
+                        onDisk = new System.IO.FileInfo(row.TargetPath).Length;
+                    }
+                }
+                catch
+                {
+                    onDisk = 0;
+                }
+
+                if (onDisk < 0) onDisk = 0;
+                remaining = Math.Max(row.TotalSize - Math.Min(onDisk, row.TotalSize), 0);
+            }
+
+            if (remaining <= 0) continue;
+            needed = needed > long.MaxValue - remaining ? long.MaxValue : needed + remaining;
+        }
+
+        return (needed, unknown);
+    }
+
+    internal static string? BuildDiskSpaceWarning(long neededBytes, long? freeBytes, string driveLabel, int unknownFiles = 0)
+    {
+        if (freeBytes is null || neededBytes <= 0 || neededBytes <= freeBytes.Value)
+            return null;
+
+        var baseText = LocFmt(
+            "disk-space-warning-format",
+            "Queue needs about {0} more, {1} free on {2}",
+            CultureInfo.InvariantCulture,
+            DownloadRow.HumanSize(neededBytes),
+            DownloadRow.HumanSize(freeBytes.Value),
+            driveLabel);
+
+        if (unknownFiles <= 0)
+            return baseText;
+
+        var unknownSuffix = unknownFiles == 1
+            ? Strings.GetOr("disk-space-unknown-one", "plus 1 file of unknown size")
+            : LocFmt(
+                "disk-space-unknown-many",
+                "plus {0} files of unknown size",
+                CultureInfo.InvariantCulture,
+                unknownFiles);
+
+        return $"{baseText} {unknownSuffix}";
     }
 
     private void ApplyWindowBounds(AppSettings settings)
@@ -298,29 +729,49 @@ public partial class SchedulerDialog : Window
 
         Width = settings.SchedulerDialogWidth is { } savedW && !double.IsNaN(savedW) && !double.IsInfinity(savedW)
             ? Math.Clamp(savedW, MinWidth, Math.Max(MinWidth, areaW))
-            : Math.Min(760, Math.Max(MinWidth, areaW - 16));
+            : Math.Min(880, Math.Max(MinWidth, areaW - 16));
         Height = settings.SchedulerDialogHeight is { } savedH && !double.IsNaN(savedH) && !double.IsInfinity(savedH)
             ? Math.Clamp(savedH, MinHeight, Math.Max(MinHeight, areaH))
-            : Math.Min(560, Math.Max(MinHeight, areaH - 16));
+            : Math.Min(620, Math.Max(MinHeight, areaH - 16));
+
+        if (settings.SchedulerDialogLeft is { } savedL
+            && settings.SchedulerDialogTop is { } savedT
+            && !double.IsNaN(savedL) && !double.IsInfinity(savedL)
+            && !double.IsNaN(savedT) && !double.IsInfinity(savedT))
+        {
+            var virt = new Rect(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            var candidate = new Rect(savedL, savedT, Width, Height);
+            if (virt.Width > 0 && virt.Height > 0 && virt.IntersectsWith(candidate))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = savedL;
+                Top = savedT;
+                return;
+            }
+        }
+
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
     }
 
     private void BuildDayButtons()
     {
-        var dtf = CultureInfo.CurrentCulture.DateTimeFormat;
+        var culture = CultureInfo.CurrentCulture;
+        var dtf = culture.DateTimeFormat;
         var chipStyle = TryFindResource("DayChipStyle") as Style;
-        foreach (var (day, mask) in OrderedDays)
+        foreach (var (day, mask) in OrderedDaysForCulture(culture))
         {
             var fullName = dtf.GetDayName(day);
             var abbr = dtf.GetAbbreviatedDayName(day);
-            var label = abbr.Length >= 2
-                ? abbr[..2]
-                : (dtf.GetShortestDayName(day) is { Length: >= 2 } s ? s[..2] : abbr);
+            var label = string.IsNullOrWhiteSpace(abbr) ? dtf.GetShortestDayName(day) : abbr;
             var btn = new ToggleButton
             {
                 Content = label,
                 Tag = mask,
-                ToolTip = fullName,
-                Margin = new Thickness(4)
+                ToolTip = fullName
             };
             if (chipStyle is not null) btn.Style = chipStyle;
             AutomationProperties.SetName(btn, fullName);
@@ -357,7 +808,10 @@ public partial class SchedulerDialog : Window
     }
 
     private static string FormatTimeValue(TimeOnly time)
-        => time.ToString("t", CultureInfo.CurrentCulture);
+        => FormatTimeValue(time, CultureInfo.CurrentCulture);
+
+    private static string FormatTimeValue(TimeOnly time, CultureInfo culture)
+        => time.ToString("t", culture);
 
     internal static bool TryParseTimeValue(string? text, out TimeOnly value)
     {
@@ -374,20 +828,28 @@ public partial class SchedulerDialog : Window
         RefreshFiles();
         RefreshQueueItems();
         RefreshRuntimeButtons();
-        if (ScheduledPanel.Visibility == Visibility.Visible)
-        {
-            RefreshPreview();
-        }
+        RefreshPreview();
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        if (_unsavedPromptFrame is not null)
+        {
+            _unsavedPromptFrame.Continue = false;
+            _unsavedPromptFrame = null;
+        }
         _timer.Stop();
+        _undoTimer?.Stop();
         foreach (var vm in _fileVms) vm.Detach();
         try
         {
             if (ActualWidth >= MinWidth && ActualHeight >= MinHeight)
             {
+                if (!double.IsNaN(Left) && !double.IsInfinity(Left) && !double.IsNaN(Top) && !double.IsInfinity(Top))
+                {
+                    _settings.SchedulerDialogLeft = Left;
+                    _settings.SchedulerDialogTop = Top;
+                }
                 _settings.SchedulerDialogWidth = ActualWidth;
                 _settings.SchedulerDialogHeight = ActualHeight;
                 _settings.Save();
@@ -412,6 +874,12 @@ public partial class SchedulerDialog : Window
             e.Cancel = true;
             return;
         }
+        if (_unsavedPromptFrame is not null)
+        {
+            e.Cancel = true;
+            CompleteUnsavedPrompt(UnsavedChoice.Cancel);
+            return;
+        }
         if (HasUnsavedChanges())
         {
             e.Cancel = true;
@@ -423,7 +891,8 @@ public partial class SchedulerDialog : Window
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        if (_unsavedPromptFrame is not null) return;
+        if ((e.Key == Key.Enter || e.Key == Key.S) && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
             OnSaveClick(sender, e);
@@ -451,6 +920,11 @@ public partial class SchedulerDialog : Window
         }
         if (ActualWidth >= MinWidth && ActualHeight >= MinHeight)
         {
+            if (!double.IsNaN(Left) && !double.IsInfinity(Left) && !double.IsNaN(Top) && !double.IsInfinity(Top))
+            {
+                settings.SchedulerDialogLeft = Left;
+                settings.SchedulerDialogTop = Top;
+            }
             settings.SchedulerDialogWidth = ActualWidth;
             settings.SchedulerDialogHeight = ActualHeight;
         }
@@ -498,10 +972,16 @@ public partial class SchedulerDialog : Window
                 QueueNameBox.Text = "";
                 QueueNameBox.ToolTip = null;
                 QueueNameBox.IsEnabled = false;
+                QueueNameBox.Visibility = Visibility.Collapsed;
+                QueueTitleText.Text = "";
+                QueueTitleText.ToolTip = null;
+                QueueTitleText.Visibility = Visibility.Collapsed;
+                RenameQueueButton.Visibility = Visibility.Collapsed;
                 _startTimeTouched = false;
                 _stopTimeTouched = false;
                 _saveAttempted = false;
                 RefreshRuntimeButtons();
+                RefreshPreview();
                 RefreshValidation();
                 return;
             }
@@ -509,9 +989,14 @@ public partial class SchedulerDialog : Window
             var def = item.Def;
             var isBuiltIn = QueueNames.IsMainQueue(def.Name) || QueueNames.IsSyncQueue(def.Name);
 
+            QueueNameBox.Visibility = Visibility.Collapsed;
             QueueNameBox.Text = isBuiltIn ? item.DisplayName : def.Name;
             QueueNameBox.ToolTip = item.DisplayName;
             QueueNameBox.IsEnabled = !isBuiltIn;
+            QueueTitleText.Text = item.DisplayName;
+            QueueTitleText.ToolTip = item.DisplayName;
+            QueueTitleText.Visibility = Visibility.Visible;
+            RenameQueueButton.Visibility = isBuiltIn ? Visibility.Collapsed : Visibility.Visible;
 
             RenameQueueMenuItem.IsEnabled = !isBuiltIn;
             DeleteQueueMenuItem.IsEnabled = !isBuiltIn;
@@ -528,7 +1013,7 @@ public partial class SchedulerDialog : Window
             var hasStop = TryParseTimeValue(def.StopTime, out var stopTime);
             StopAtToggle.IsChecked = hasStop;
             SetTimeComboText(StopTimeBox, hasStop ? FormatTimeValue(stopTime) : "");
-            StopTimeBox.IsEnabled = hasStop;
+            UpdateStopTimeVisibility(hasStop);
 
             var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
             foreach (var btn in _dayButtons)
@@ -560,7 +1045,6 @@ public partial class SchedulerDialog : Window
             _startTimeTouched = false;
             _stopTimeTouched = false;
             _saveAttempted = false;
-            StatusLine.Text = "";
 
             UpdateModeVisibility();
             UpdateRepeatVisibility();
@@ -584,11 +1068,14 @@ public partial class SchedulerDialog : Window
         if (_loading) return;
         UpdateModeVisibility();
         UpdateRepeatVisibility();
+        UpdateRepeatLabel();
         UpdateAfterActionVisibility();
         UpdateWakeWarningVisibility();
         RefreshAutoStartNotice();
         RefreshPreview();
         RefreshValidation();
+        RefreshQueueItems();
+        RefreshRuntimeButtons();
     }
 
     private void OnPaneEditedControl(object sender, RoutedEventArgs e) => OnPaneEdited();
@@ -600,8 +1087,70 @@ public partial class SchedulerDialog : Window
     private void OnQueueNameChanged(object sender, TextChangedEventArgs e)
     {
         if (_loading) return;
-        QueueNameBox.ToolTip = string.IsNullOrWhiteSpace(QueueNameBox.Text) ? null : QueueNameBox.Text;
+        var text = QueueNameBox.Text;
+        var tip = string.IsNullOrWhiteSpace(text) ? Selected?.DisplayName : text;
+        QueueNameBox.ToolTip = tip;
+        QueueTitleText.Text = text;
+        QueueTitleText.ToolTip = tip;
         RefreshValidation();
+        RefreshQueueItems();
+    }
+
+    private void OnQueueNameBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == 0)
+        {
+            e.Handled = true;
+            HideQueueNameEditor();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            if (Selected is { } item)
+            {
+                _loading = true;
+                try { QueueNameBox.Text = item.DisplayName; }
+                finally { _loading = false; }
+            }
+            HideQueueNameEditor();
+            RefreshValidation();
+            RefreshQueueItems();
+        }
+    }
+
+    private void OnQueueNameBoxLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (QueueNameBox.Visibility == Visibility.Visible)
+        {
+            HideQueueNameEditor();
+        }
+    }
+
+    private void ShowQueueNameEditor()
+    {
+        if (!QueueNameBox.IsEnabled) return;
+        QueueTitleText.Visibility = Visibility.Collapsed;
+        RenameQueueButton.Visibility = Visibility.Collapsed;
+        QueueNameBox.Visibility = Visibility.Visible;
+        QueueNameBox.Focus();
+        QueueNameBox.SelectAll();
+    }
+
+    private void HideQueueNameEditor()
+    {
+        QueueNameBox.Visibility = Visibility.Collapsed;
+        var display = Selected?.DisplayName ?? "";
+        var trimmed = QueueNameBox.Text.Trim();
+        var title = trimmed.Length > 0 ? trimmed : display;
+        QueueTitleText.Text = title;
+        QueueTitleText.ToolTip = title;
+        QueueTitleText.Visibility = Selected is null ? Visibility.Collapsed : Visibility.Visible;
+        var isBuiltIn = Selected is { } item
+                        && (QueueNames.IsMainQueue(item.Def.Name) || QueueNames.IsSyncQueue(item.Def.Name));
+        RenameQueueButton.Visibility = Selected is not null && !isBuiltIn
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void OnRunModeChanged(object sender, RoutedEventArgs e)
@@ -626,10 +1175,18 @@ public partial class SchedulerDialog : Window
 
     private void OnStopToggleChanged(object sender, RoutedEventArgs e)
     {
-        StopTimeBox.IsEnabled = StopAtToggle.IsChecked == true;
-        if (StopAtToggle.IsChecked != true) _stopTimeTouched = false;
+        var hasStop = StopAtToggle.IsChecked == true;
+        UpdateStopTimeVisibility(hasStop);
+        if (!hasStop) _stopTimeTouched = false;
         if (_loading) return;
         OnPaneEdited();
+    }
+
+    private void UpdateStopTimeVisibility(bool hasStop)
+    {
+        StopTimeBox.IsEnabled = hasStop;
+        StopTimeBox.Visibility = hasStop ? Visibility.Visible : Visibility.Collapsed;
+        StopOffText.Visibility = hasStop ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnRetryModeChanged(object sender, SelectionChangedEventArgs e)
@@ -658,20 +1215,31 @@ public partial class SchedulerDialog : Window
         var scheduled = ScheduledModeRadio.IsChecked == true;
         ManualHintText.Visibility = scheduled ? Visibility.Collapsed : Visibility.Visible;
         ScheduledPanel.Visibility = scheduled ? Visibility.Visible : Visibility.Collapsed;
+        MissedPolicyDivider.Visibility = scheduled ? Visibility.Visible : Visibility.Collapsed;
+        MissedPolicyPanel.Visibility = scheduled ? Visibility.Visible : Visibility.Collapsed;
         WakeRow.Visibility = scheduled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateRepeatVisibility()
     {
-        var showRepeat = ScheduledModeRadio.IsChecked == true
-                         && Selected is { } item
-                         && (QueueNames.IsSyncQueue(item.Def.Name) || item.Def.IsPeriodic);
+        // Periodic repeats are engine-supported for every queue: EvaluateQueue's IsPeriodic branch has no queue restriction (repeats every PeriodMinutes while inside the window), so Repeat + Every hour are available on all scheduled queues, Main included.
+        var scheduled = ScheduledModeRadio.IsChecked == true && Selected is not null;
+        var showRepeat = scheduled;
         RepeatRow.Visibility = showRepeat ? Visibility.Visible : Visibility.Collapsed;
         PresetEveryHourButton.IsEnabled = showRepeat;
-        PresetEveryHourButton.ToolTip = showRepeat
-            ? null
-            : Strings.GetOr("every-hour-disabled-tooltip", "Every hour repeat is only available for the Synchronization queue.");
+        PresetEveryHourButton.ToolTip = showRepeat ? Strings.GetOr("every-hour-tooltip", "Check for new waiting files every hour") : null;
         PeriodBox.IsEnabled = showRepeat && RepeatBox.IsChecked == true;
+        UpdateRepeatLabel();
+    }
+
+    private void UpdateRepeatLabel()
+    {
+        var mins = int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed >= 1
+            ? parsed
+            : 60;
+        RepeatBox.Content = Strings.IsReady
+            ? Strings.Format("repeat-checkbox-format", mins)
+            : $"Repeat every {mins} minutes";
     }
 
     private void UpdateRetryCountVisibility()
@@ -768,35 +1336,43 @@ public partial class SchedulerDialog : Window
             ScheduledModeRadio.IsChecked = true;
             ManualModeRadio.IsChecked = false;
 
-            var days = (ScheduleDays)scratch.Days & ScheduleDays.EveryDay;
-            foreach (var btn in _dayButtons)
+            if (string.Equals(preset, "everyhour", StringComparison.Ordinal))
             {
-                var mask = (ScheduleDays)btn.Tag;
-                btn.IsChecked = days.HasFlag(mask);
-            }
-
-            if (TryParseTimeValue(scratch.StartTime, out var st))
-            {
-                SetTimeComboText(StartTimeBox, FormatTimeValue(st));
-            }
-
-            if (TryParseTimeValue(scratch.StopTime, out var et))
-            {
-                StopAtToggle.IsChecked = true;
-                SetTimeComboText(StopTimeBox, FormatTimeValue(et));
-                StopTimeBox.IsEnabled = true;
+                RepeatBox.IsChecked = true;
+                PeriodBox.Text = "60";
             }
             else
             {
-                StopAtToggle.IsChecked = false;
-                SetTimeComboText(StopTimeBox, "");
-                StopTimeBox.IsEnabled = false;
-            }
+                var days = (ScheduleDays)scratch.Days & ScheduleDays.EveryDay;
+                foreach (var btn in _dayButtons)
+                {
+                    var mask = (ScheduleDays)btn.Tag;
+                    btn.IsChecked = days.HasFlag(mask);
+                }
 
-            RepeatBox.IsChecked = scratch.IsPeriodic;
-            PeriodBox.Text = Math.Max(1, scratch.PeriodMinutes).ToString(CultureInfo.InvariantCulture);
-            _startTimeTouched = false;
-            _stopTimeTouched = false;
+                if (TryParseTimeValue(scratch.StartTime, out var st))
+                {
+                    SetTimeComboText(StartTimeBox, FormatTimeValue(st));
+                }
+
+                if (TryParseTimeValue(scratch.StopTime, out var et))
+                {
+                    StopAtToggle.IsChecked = true;
+                    SetTimeComboText(StopTimeBox, FormatTimeValue(et));
+                    UpdateStopTimeVisibility(true);
+                }
+                else
+                {
+                    StopAtToggle.IsChecked = false;
+                    SetTimeComboText(StopTimeBox, "");
+                    UpdateStopTimeVisibility(false);
+                }
+
+                RepeatBox.IsChecked = scratch.IsPeriodic;
+                PeriodBox.Text = Math.Max(1, scratch.PeriodMinutes).ToString(CultureInfo.InvariantCulture);
+                _startTimeTouched = false;
+                _stopTimeTouched = false;
+            }
         }
         finally
         {
@@ -820,8 +1396,10 @@ public partial class SchedulerDialog : Window
     }
 
     internal bool TryReadPane(out QueueDefinition values)
+        => TryReadPaneFor(Selected, out values);
+
+    private bool TryReadPaneFor(QueueListItem? item, out QueueDefinition values)
     {
-        var item = Selected;
         if (item is null)
         {
             values = new QueueDefinition();
@@ -936,13 +1514,14 @@ public partial class SchedulerDialog : Window
             int? intervalMinutes = null;
             if (RepeatRow.Visibility == Visibility.Visible && RepeatBox.IsChecked == true)
             {
-                if (!int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var period))
+                if (!int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var period)
+                    || period < 5)
                 {
-                    errors["period"] = Strings.GetOr("validation-interval-minimum", "Repeat interval must be at least 1 minute.");
+                    errors["period"] = Strings.GetOr("validation-interval-minimum", "Repeat interval must be at least 5 minutes.");
                 }
                 else if (period > 1440)
                 {
-                    errors["period"] = Strings.GetOr("validation-period-range", "Repeat interval must be between 1 and 1440 minutes.");
+                    errors["period"] = Strings.GetOr("validation-period-range", "Repeat interval must be between 5 and 1440 minutes.");
                 }
                 else
                 {
@@ -1027,9 +1606,47 @@ public partial class SchedulerDialog : Window
         SetErrorText(RetryErrorText, errors.GetValueOrDefault("retry"));
 
         var valid = errors.Count == 0;
-        SaveButton.IsEnabled = HasUnsavedChanges() && valid;
+        var unsaved = HasUnsavedChanges();
+        var unsavedVis = unsaved ? Visibility.Visible : Visibility.Collapsed;
+        HeaderUnsavedText.Visibility = unsavedVis;
+        FooterUnsavedText.Visibility = unsavedVis;
+        SaveButton.IsEnabled = unsaved && valid;
         SaveButton.ToolTip = valid ? null : errors.Values.First();
+        RefreshPresetStates();
         return valid;
+    }
+
+    private void RefreshPresetStates()
+    {
+        string? matched = null;
+        if (ScheduledModeRadio.IsChecked == true && Selected is { } item)
+        {
+            var days = GetSelectedDays();
+            TimeOnly? start = TryParseTimeValue(StartTimeBox.Text, out var st) ? st : null;
+            TimeOnly? stop = StopAtToggle.IsChecked == true && TryParseTimeValue(StopTimeBox.Text, out var et)
+                ? et
+                : null;
+            var isPeriodic = RepeatRow.Visibility == Visibility.Visible && RepeatBox.IsChecked == true;
+            var periodMinutes = int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var p)
+                ? p
+                : item.Def.PeriodMinutes;
+            matched = MatchPresetName(days, start, stop, isPeriodic, periodMinutes);
+        }
+
+        ApplyPresetButtonStyle(PresetOvernightButton, string.Equals(matched, "overnight", StringComparison.Ordinal));
+        ApplyPresetButtonStyle(PresetWeekdaysButton, string.Equals(matched, "weekdays", StringComparison.Ordinal));
+        ApplyPresetButtonStyle(PresetWeekendsButton, string.Equals(matched, "weekends", StringComparison.Ordinal));
+        ApplyPresetButtonStyle(PresetEveryHourButton, string.Equals(matched, "everyhour", StringComparison.Ordinal));
+    }
+
+    private void ApplyPresetButtonStyle(Button button, bool isActive)
+    {
+        var key = isActive ? "DialogPrimaryButtonStyle" : "DialogSecondaryButtonStyle";
+        if (TryFindResource(key) is Style style)
+        {
+            button.Style = style;
+        }
+        button.Height = 28;
     }
 
     private static void SetErrorText(TextBlock block, string? message)
@@ -1046,8 +1663,73 @@ public partial class SchedulerDialog : Window
         }
     }
 
+    private void RefreshSummary()
+    {
+        if (QueueSummaryText is null && QueueSummaryLine is null) return;
+        if (Selected is not { } item)
+        {
+            if (QueueSummaryText is not null)
+            {
+                QueueSummaryText.Text = "";
+                QueueSummaryText.Visibility = Visibility.Collapsed;
+            }
+            if (QueueSummaryLine is not null)
+            {
+                QueueSummaryLine.Text = "";
+                QueueSummaryLine.ToolTip = null;
+                QueueSummaryLine.Visibility = Visibility.Collapsed;
+            }
+            return;
+        }
+
+        var scheduled = ScheduledModeRadio.IsChecked == true;
+        var days = GetSelectedDays();
+        TimeOnly? start = scheduled && TryParseTimeValue(StartTimeBox.Text, out var st) ? st : null;
+        TimeOnly? stop = scheduled && StopAtToggle.IsChecked == true && TryParseTimeValue(StopTimeBox.Text, out var et)
+            ? et
+            : null;
+        var missedPolicy = SelectedComboTag(MissedPolicyBox, "start");
+        var paused = item.Def.SchedulePaused;
+        var isPeriodic = scheduled && RepeatRow.Visibility == Visibility.Visible && RepeatBox.IsChecked == true;
+        var periodMinutes = int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var p)
+            ? Math.Max(1, p)
+            : Math.Max(1, item.Def.PeriodMinutes);
+
+        var culture = CultureInfo.CurrentCulture;
+        var parts = DescribeSchedule(
+            scheduled, days, start, stop, missedPolicy, paused, isPeriodic, periodMinutes,
+            DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+
+        if (QueueSummaryText is not null)
+        {
+            var supplement = FormatSupplement(parts, culture);
+            QueueSummaryText.Text = supplement;
+            QueueSummaryText.Visibility = string.IsNullOrEmpty(supplement)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        if (QueueSummaryLine is not null)
+        {
+            QueueSummaryLine.Visibility = Visibility.Visible;
+            QueueSummaryLine.Text = FormatSummaryLine(parts, culture);
+            QueueSummaryLine.ToolTip = FormatFullSentence(parts, culture);
+        }
+    }
+
+    private void RefreshSummaryLine()
+    {
+        RefreshSummary();
+        if (QueueSummaryLine is null || Selected is not null) return;
+        QueueSummaryLine.Text = "";
+        QueueSummaryLine.ToolTip = null;
+        QueueSummaryLine.Visibility = Visibility.Collapsed;
+    }
+
     private void RefreshPreview()
     {
+        RefreshSummary();
+
         if (ManualModeRadio.IsChecked == true || Selected is not { } item)
         {
             EndsNextDayText.Visibility = Visibility.Collapsed;
@@ -1063,9 +1745,19 @@ public partial class SchedulerDialog : Window
             ? stopValue
             : null;
 
-        EndsNextDayText.Visibility = hasStart && stop.HasValue && stop.Value <= start
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        if (hasStart && stop.HasValue && stop.Value < start)
+        {
+            EndsNextDayText.Text = LocFmt(
+                "stop-next-day-format",
+                "Stops the next day at {0}",
+                CultureInfo.CurrentCulture,
+                FormatTimeValue(stop.Value));
+            EndsNextDayText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            EndsNextDayText.Visibility = Visibility.Collapsed;
+        }
 
         var days = GetSelectedDays();
         if (!hasStart || days == ScheduleDays.None || (stop.HasValue && stop.Value == start))
@@ -1079,9 +1771,10 @@ public partial class SchedulerDialog : Window
 
         var tz = TimeZoneInfo.Local;
         var nowUtc = DateTimeOffset.UtcNow;
+        var paused = item.Def.SchedulePaused;
         var preview = QueueWindowCalculator.GetNextRun(days, start, stop, nowUtc, tz);
 
-        if (preview.IsCurrentlyInsideWindow)
+        if (!paused && preview.IsCurrentlyInsideWindow)
         {
             var stopLocal = TimeZoneInfo.ConvertTime(preview.NextStopUtc ?? nowUtc.AddHours(1), tz);
             var nowLocal = TimeZoneInfo.ConvertTime(nowUtc, tz);
@@ -1093,7 +1786,7 @@ public partial class SchedulerDialog : Window
                 : $"Running now \u00b7 until {stopFormatted}";
             NextRunPreviewText.Visibility = Visibility.Visible;
         }
-        else if (preview.NextStartUtc is { } nextStartUtc)
+        else if (!paused && preview.NextStartUtc is { } nextStartUtc)
         {
             var startLocal = TimeZoneInfo.ConvertTime(nextStartUtc, tz);
             var range = startLocal.ToString("ddd d MMM, HH:mm", CultureInfo.CurrentCulture);
@@ -1112,7 +1805,8 @@ public partial class SchedulerDialog : Window
             NextRunPreviewText.Visibility = Visibility.Collapsed;
         }
 
-        // Overlap check across 14-day windows
+        // Overlap check across 14-day windows.
+        // Queues are evaluated independently and both start on overlap; DownloadManager's global MaxConcurrentDownloads still caps total simultaneous downloads across queues.
         var selectedName = QueueNames.IsMainQueue(item.Def.Name) || QueueNames.IsSyncQueue(item.Def.Name)
             ? item.DisplayName
             : (string.IsNullOrWhiteSpace(QueueNameBox.Text) ? item.DisplayName : QueueNameBox.Text.Trim());
@@ -1148,7 +1842,7 @@ public partial class SchedulerDialog : Window
             var ovEnd = TimeZoneInfo.ConvertTime(match.OverlapEndUtc, tz).ToString("ddd d MMM, HH:mm", CultureInfo.CurrentCulture);
             OverlapWarningText.Text = Strings.IsReady
                 ? Strings.Format("overlaps-warning-format", otherName, $"{ovStart} \u2192 {ovEnd}")
-                : $"Overlaps with {otherName} ({ovStart} \u2192 {ovEnd})";
+                : $"Overlaps with {otherName} ({ovStart} \u2192 {ovEnd}). Both queues can run at the same time; the overall parallel download limit still applies.";
             OverlapWarningText.Visibility = Visibility.Visible;
         }
         else
@@ -1158,22 +1852,23 @@ public partial class SchedulerDialog : Window
         }
     }
 
-    private static string FormatRelativeTime(TimeSpan delta)
+    private static string FormatRelativeTime(TimeSpan delta, CultureInfo? culture = null)
     {
+        var fmtCulture = culture ?? CultureInfo.CurrentCulture;
         if (delta < TimeSpan.FromMinutes(1))
             return Strings.GetOr("relative-now", "now");
         if (delta < TimeSpan.FromMinutes(60))
         {
             var mins = Math.Max(1, (int)Math.Floor(delta.TotalMinutes));
-            return Strings.IsReady ? Strings.Format("relative-in-minutes", mins) : $"in {mins} min";
+            return LocFmt("relative-in-minutes", "in {0} min", fmtCulture, mins);
         }
         if (delta < TimeSpan.FromHours(48))
         {
             var hours = Math.Max(1, (int)Math.Floor(delta.TotalHours));
-            return Strings.IsReady ? Strings.Format("relative-in-hours", hours) : $"in {hours} hr";
+            return LocFmt("relative-in-hours", "in {0} hr", fmtCulture, hours);
         }
         var days = Math.Max(2, (int)Math.Floor(delta.TotalDays));
-        return Strings.IsReady ? Strings.Format("relative-in-days", days) : $"in {days} days";
+        return LocFmt("relative-in-days", "in {0} days", fmtCulture, days);
     }
 
     private void RefreshQueueItems()
@@ -1185,13 +1880,30 @@ public partial class SchedulerDialog : Window
         var primaryFg = ThemeManager.GetBrush("TextPrimaryBrush");
         var secondaryFg = ThemeManager.GetBrush("TextSecondaryBrush");
 
+        var loadedItem = _loadedItem ?? Selected;
+        var loadedDiffers = loadedItem is not null && PaneDiffersFromWorking();
+        QueueDefinition? loadedEffective = null;
+        if (loadedItem is not null)
+        {
+            loadedEffective = TryReadPaneFor(loadedItem, out var values) ? values : loadedItem.Def;
+        }
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        var tz = TimeZoneInfo.Local;
+        var culture = CultureInfo.CurrentCulture;
+
         foreach (var item in _items)
         {
             var def = item.Def;
             var idx = string.IsNullOrWhiteSpace(def.Name) ? customIndex : customIndex++;
             var accent = QueueColors.AccentFor(def.Name, idx);
             var dotBrush = QueueColors.Brush(accent, 0xFF);
-            var detail = BuildDetailText(def);
+            var isLoaded = ReferenceEquals(item, loadedItem);
+            var effectiveDef = isLoaded && loadedEffective is not null ? loadedEffective : def;
+            var labelParts = DescribeSchedule(effectiveDef, nowUtc, tz);
+            var detail = FormatRailLabel(labelParts, culture);
+            var detailToolTip = FormatRailToolTip(labelParts, culture);
+            var showUnsaved = isLoaded && loadedDiffers;
 
             string chipText;
             Brush chipBg;
@@ -1208,7 +1920,7 @@ public partial class SchedulerDialog : Window
                 chipBg = pausedBg;
                 chipFg = primaryFg;
             }
-            else if (TryParseTimeValue(def.StartTime, out _))
+            else if (TryParseTimeValue(effectiveDef.StartTime, out _))
             {
                 chipText = Strings.GetOr("chip-scheduled", "Scheduled");
                 chipBg = scheduledBg;
@@ -1221,41 +1933,17 @@ public partial class SchedulerDialog : Window
                 chipFg = secondaryFg;
             }
 
-            item.Update(dotBrush, detail, chipText, chipBg, chipFg);
+            item.Update(dotBrush, detail, detailToolTip, chipText, chipBg, chipFg, showUnsaved);
         }
     }
 
     private string BuildDetailText(QueueDefinition def)
-    {
-        if (!TryParseTimeValue(def.StartTime, out var start))
-        {
-            return Strings.GetOr("manual", "Manual");
-        }
-
-        var normalizedKey = QueueNames.NormalizeKey(def.Name);
-        var waitingCount = _manager.Rows.Count(r =>
-            string.Equals(QueueNames.NormalizeKey(r.Queue), normalizedKey, StringComparison.Ordinal)
-            && r.State is DownloadState.Queued or DownloadState.Paused or DownloadState.Running or DownloadState.Probing);
-        var waitingText = Strings.IsReady
-            ? Strings.Format("waiting-count-format", waitingCount)
-            : $"{waitingCount} waiting";
-
-        var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
-        var startStr = FormatTimeValue(start);
-        var stopStr = !string.IsNullOrWhiteSpace(def.StopTime) && TryParseTimeValue(def.StopTime, out var stop)
-            ? FormatTimeValue(stop)
-            : "\u221E";
-
-        var summary = $"{daysPart} {startStr} \u2192 {stopStr} \u00b7 {waitingText}";
-        if (def.IsPeriodic)
-        {
-            var repeatPrefix = $"{Strings.GetOr("repeat-every", "Repeat every")} {Math.Max(1, def.PeriodMinutes)} min";
-            return $"{repeatPrefix} \u00b7 {summary}";
-        }
-        return summary;
-    }
+        => FormatRailLabel(DescribeSchedule(def, DateTimeOffset.UtcNow, TimeZoneInfo.Local), CultureInfo.CurrentCulture);
 
     private static string FormatDaysPart(ScheduleDays days)
+        => FormatDaysPart(days, CultureInfo.CurrentCulture);
+
+    private static string FormatDaysPart(ScheduleDays days, CultureInfo culture)
     {
         if (days == ScheduleDays.EveryDay) return Strings.GetOr("every-day", "Every day");
         if (days == ScheduleDays.Weekdays) return Strings.GetOr("weekdays", "Weekdays");
@@ -1274,54 +1962,129 @@ public partial class SchedulerDialog : Window
 
         if (count == 1 && singleDay.HasValue)
         {
-            return CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName(singleDay.Value);
+            return culture.DateTimeFormat.GetAbbreviatedDayName(singleDay.Value);
         }
 
-        return Strings.IsReady
-            ? Strings.Format("days-count-format", count)
-            : $"{count} days";
+        return LocFmt("days-count-format", "{0} days", culture, count);
     }
+
+    private string BuildDetailToolTip(QueueDefinition def)
+        => FormatRailToolTip(DescribeSchedule(def, DateTimeOffset.UtcNow, TimeZoneInfo.Local), CultureInfo.CurrentCulture);
 
     private void RefreshRuntimeButtons()
     {
         if (Selected is not { } item)
         {
             HeaderChipBorder.Visibility = Visibility.Collapsed;
+            HeaderUnsavedText.Visibility = Visibility.Collapsed;
             StartStopButton.IsEnabled = false;
-            PauseScheduleButton.IsEnabled = false;
-            PauseScheduleButton.Visibility = Visibility.Collapsed;
+            QueueOverflowMenuButton.IsEnabled = false;
+            QueueTitleText.Text = "";
+            QueueTitleText.ToolTip = null;
+            QueueTitleText.Visibility = Visibility.Collapsed;
+            RenameQueueButton.Visibility = Visibility.Collapsed;
+            QueueNameBox.Visibility = Visibility.Collapsed;
+            QueueNameBox.IsEnabled = false;
             QueueNameBox.ToolTip = null;
+            RefreshSummaryLine();
             return;
         }
 
+        var def = item.Def;
+        var isBuiltIn = QueueNames.IsMainQueue(def.Name) || QueueNames.IsSyncQueue(def.Name);
+        var running = _isRunning(def.Name);
+        var savedScheduled = TryParseTimeValue(def.StartTime, out _);
+        var paused = def.SchedulePaused;
+        var isEditing = QueueNameBox.Visibility == Visibility.Visible;
+
+        var titleText = isEditing
+            ? QueueNameBox.Text
+            : (!isBuiltIn && !string.IsNullOrWhiteSpace(QueueNameBox.Text) ? QueueNameBox.Text.Trim() : item.DisplayName);
+        QueueTitleText.Text = titleText;
+        QueueTitleText.ToolTip = titleText;
+        QueueTitleText.Visibility = isEditing ? Visibility.Collapsed : Visibility.Visible;
+        RenameQueueButton.Visibility = !isBuiltIn && !isEditing ? Visibility.Visible : Visibility.Collapsed;
         QueueNameBox.ToolTip = string.IsNullOrWhiteSpace(QueueNameBox.Text) ? item.DisplayName : QueueNameBox.Text;
 
-        var running = _isRunning(item.Def.Name);
-        var isManualState = !TryParseTimeValue(item.Def.StartTime, out _) && !item.Def.SchedulePaused && !running;
-        HeaderChipBorder.Visibility = isManualState || string.IsNullOrEmpty(item.ChipText)
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        StartStopButton.IsEnabled = true;
-        PauseScheduleButton.IsEnabled = true;
-        PauseScheduleButton.Visibility = ManualModeRadio.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+        HeaderChipBorder.Visibility = Visibility.Visible;
+        if (running)
+        {
+            HeaderChipText.Text = Strings.GetOr("chip-running", "Running");
+            HeaderChipBorder.Background = ThemeManager.GetBrush("PrimaryCtaBrush");
+            HeaderChipBorder.BorderThickness = new Thickness(0);
+            HeaderChipBorder.BorderBrush = Brushes.Transparent;
+            HeaderChipText.Foreground = ThemeManager.GetBrush("PrimaryCtaTextBrush");
+        }
+        else if (paused)
+        {
+            HeaderChipText.Text = Strings.GetOr("status-schedule-paused", "Schedule paused");
+            HeaderChipBorder.Background = ThemeManager.GetBrush("AmberBrush");
+            HeaderChipBorder.BorderThickness = new Thickness(0);
+            HeaderChipBorder.BorderBrush = Brushes.Transparent;
+            HeaderChipText.Foreground = ThemeManager.GetBrush("TextPrimaryBrush");
+        }
+        else if (savedScheduled)
+        {
+            HeaderChipText.Text = Strings.GetOr("chip-scheduled", "Scheduled");
+            HeaderChipBorder.Background = ThemeManager.GetBrush("Surface2Brush");
+            HeaderChipBorder.BorderThickness = new Thickness(1);
+            HeaderChipBorder.BorderBrush = ThemeManager.GetBrush("HairlineBrush");
+            HeaderChipText.Foreground = ThemeManager.GetBrush("TextPrimaryBrush");
+        }
+        else
+        {
+            HeaderChipText.Text = Strings.GetOr("status-idle", "Idle");
+            HeaderChipBorder.Background = ThemeManager.GetBrush("Surface2Brush");
+            HeaderChipBorder.BorderThickness = new Thickness(1);
+            HeaderChipBorder.BorderBrush = ThemeManager.GetBrush("HairlineBrush");
+            HeaderChipText.Foreground = ThemeManager.GetBrush("TextSecondaryBrush");
+        }
 
-        StartStopButton.Content = running
-            ? Strings.GetOr("stop", "Stop")
-            : Strings.GetOr("start-now", "Start now");
-        var styleKey = running ? "DialogSecondaryButtonStyle" : "DialogPrimaryButtonStyle";
+        RefreshSummaryLine();
+
+        StartStopButton.IsEnabled = true;
+        string styleKey;
+        if (running)
+        {
+            StartStopButton.Content = Strings.GetOr("stop", "Stop");
+            StartStopButton.ToolTip = Strings.GetOr("stop-queue-tooltip", "Stop active downloads in this queue");
+            styleKey = "DialogSecondaryButtonStyle";
+        }
+        else if (paused)
+        {
+            StartStopButton.Content = Strings.GetOr("resume-schedule", "Resume schedule");
+            StartStopButton.ToolTip = Strings.GetOr("resume-schedule", "Resume schedule");
+            styleKey = "DialogPrimaryButtonStyle";
+        }
+        else
+        {
+            StartStopButton.Content = Strings.GetOr("start-now", "Start now");
+            StartStopButton.ToolTip = PaneDiffersFromWorking()
+                ? Strings.GetOr("start-now-unsaved-tooltip", "If you have unsaved changes, Gannet asks to save first, then starts with the saved settings.")
+                : Strings.GetOr("start-now-tooltip", "Start waiting downloads in this queue now");
+            styleKey = "DialogPrimaryButtonStyle";
+        }
         if (TryFindResource(styleKey) is Style btnStyle)
         {
             StartStopButton.Style = btnStyle;
         }
         StartStopButton.Height = 32;
 
-        PauseScheduleButton.Content = item.Def.SchedulePaused
+        QueueOverflowMenuButton.IsEnabled = true;
+        StartNowMenuItem.Visibility = !running && !def.SchedulePaused ? Visibility.Visible : Visibility.Collapsed;
+        StopMenuItem.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        PauseScheduleMenuItem.Visibility = savedScheduled ? Visibility.Visible : Visibility.Collapsed;
+        PauseScheduleMenuItem.Header = paused
             ? Strings.GetOr("resume-schedule", "Resume schedule")
             : Strings.GetOr("pause-schedule", "Pause schedule");
-
-        HeaderChipText.Text = item.ChipText;
-        HeaderChipBorder.Background = item.ChipBackground;
-        HeaderChipText.Foreground = item.ChipForeground;
+        RenameHeaderMenuItem.Visibility = !isBuiltIn ? Visibility.Visible : Visibility.Collapsed;
+        DuplicateHeaderMenuItem.Visibility = !isBuiltIn ? Visibility.Visible : Visibility.Collapsed;
+        DeleteHeaderMenuItem.Visibility = !isBuiltIn ? Visibility.Visible : Visibility.Collapsed;
+        var hasRuntimeItems = StartNowMenuItem.Visibility == Visibility.Visible
+                              || StopMenuItem.Visibility == Visibility.Visible
+                              || PauseScheduleMenuItem.Visibility == Visibility.Visible;
+        RuntimeMenuSeparator.Visibility = hasRuntimeItems && !isBuiltIn ? Visibility.Visible : Visibility.Collapsed;
+        DeleteMenuSeparator.Visibility = !isBuiltIn ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool ApplyPaneToWorking()
@@ -1333,8 +2096,9 @@ public partial class SchedulerDialog : Window
             _firstInvalidControl?.Focus();
             return false;
         }
-        if (Selected is not { } item) return true;
-        if (!TryReadPane(out var values)) return false;
+        var item = _loadedItem ?? Selected;
+        if (item is null) return true;
+        if (!TryReadPaneFor(item, out var values)) return false;
 
         var def = item.Def;
         var isBuiltIn = QueueNames.IsMainQueue(def.Name) || QueueNames.IsSyncQueue(def.Name);
@@ -1389,6 +2153,7 @@ public partial class SchedulerDialog : Window
         _saveAttempted = false;
         _startTimeTouched = false;
         _stopTimeTouched = false;
+        RefreshPreview();
         RefreshQueueItems();
         RefreshFiles();
         RefreshRuntimeButtons();
@@ -1427,7 +2192,6 @@ public partial class SchedulerDialog : Window
         && FilesActiveChip is not null
         && FilesFailedChip is not null
         && FilesCompletedChip is not null
-        && ShowCompletedToggle is not null
         && ClearCompletedButton is not null
         && FilesEmptyPanel is not null
         && FilesEmptyText is not null
@@ -1455,9 +2219,46 @@ public partial class SchedulerDialog : Window
             : $"{label} ({count})";
     }
 
+    private static string? ComputeScheduledStartsText(QueueDefinition def)
+    {
+        if (def.SchedulePaused || !TryParseTimeValue(def.StartTime, out var start))
+            return null;
+
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+        if (days == ScheduleDays.None)
+            return null;
+
+        TimeOnly? stop = TryParseTimeValue(def.StopTime, out var stopVal) && stopVal != start
+            ? stopVal
+            : null;
+        var tz = TimeZoneInfo.Local;
+        var preview = QueueWindowCalculator.GetNextRun(days, start, stop, DateTimeOffset.UtcNow, tz);
+        if (preview.IsCurrentlyInsideWindow || preview.NextStartUtc is not { } nextStartUtc)
+            return null;
+
+        var local = TimeZoneInfo.ConvertTime(nextStartUtc, tz);
+        var culture = CultureInfo.CurrentCulture;
+        return LocFmt(
+            "eta-starts-format",
+            "Starts {0} {1}",
+            culture,
+            culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
+            local.ToString("t", culture));
+    }
+
     private void RefreshFiles()
     {
         if (!AreFilesControlsReady()) return;
+
+        void ApplyColumnVisibility(bool showProgress, bool showEta)
+        {
+            if (FilesList.View is GridView gv && gv.Columns.Count >= 8)
+            {
+                // Indices 6 and 7 are Progress and ETA in XAML order; WPF GridViewColumn uses Width = 0 to hide.
+                gv.Columns[6].Width = showProgress ? 64 : 0;
+                gv.Columns[7].Width = showEta ? 118 : 0;
+            }
+        }
 
         var item = Selected;
         if (item is null)
@@ -1471,21 +2272,29 @@ public partial class SchedulerDialog : Window
             FilesActiveChip.Content = FormatFilterChip("active", "Active", 0);
             FilesFailedChip.Content = FormatFilterChip("failed", "Failed", 0);
             FilesCompletedChip.Content = FormatFilterChip("completed", "Completed", 0);
-            ShowCompletedToggle.IsEnabled = false;
             ClearCompletedButton.IsEnabled = false;
+            ClearCompletedButton.ToolTip = Strings.GetOr("clear-completed-empty", "Nothing completed yet");
             FilesEmptyPanel.Visibility = Visibility.Collapsed;
             FilesEmptyText.Visibility = Visibility.Collapsed;
             OpenMainListButton.Visibility = Visibility.Collapsed;
             FilesNoMatchText.Visibility = Visibility.Collapsed;
             UpdateFilesToolbarState();
-            FilesTab.Content = Strings.IsReady ? Strings.Format("files-tab-format", 0) : "Files (0)";
+            FilesTab.Content = Strings.IsReady ? Strings.Format("files-tab-format", 0) : "Files in queue (0)";
             FooterCountsText.Text = Strings.IsReady
                 ? Strings.Format("queue-counts-format", 0, 0, 0)
                 : "0 waiting \u00b7 0 completed \u00b7 0 running";
+            ApplyColumnVisibility(showProgress: false, showEta: false);
+            if (DiskSpaceWarningText is not null)
+            {
+                DiskSpaceWarningText.Text = "";
+                DiskSpaceWarningText.Visibility = Visibility.Collapsed;
+            }
             return;
         }
 
         var queueRows = GetQueueRows(item);
+        var queueActive = _isRunning(item.Def.Name);
+        var scheduledStartsText = ComputeScheduledStartsText(item.Def);
 
         var waitingCount = 0;
         var activeCount = 0;
@@ -1507,13 +2316,15 @@ public partial class SchedulerDialog : Window
         FilesFailedChip.Content = FormatFilterChip("failed", "Failed", failedCount);
         FilesCompletedChip.Content = FormatFilterChip("completed", "Completed", completedCount);
 
-        ShowCompletedToggle.IsEnabled = completedCount > 0;
         ClearCompletedButton.IsEnabled = completedCount > 0;
+        ClearCompletedButton.ToolTip = completedCount > 0
+            ? null
+            : Strings.GetOr("clear-completed-empty", "Nothing completed yet");
 
         var showWaiting = FilesWaitingChip.IsChecked == true;
         var showActive = FilesActiveChip.IsChecked == true;
         var showFailed = FilesFailedChip.IsChecked == true;
-        var showCompleted = ShowCompletedToggle.IsChecked == true && FilesCompletedChip.IsChecked == true;
+        var showCompleted = FilesCompletedChip.IsChecked == true;
         var query = FilesSearchBox.Text?.Trim() ?? "";
 
         var filtered = new List<DownloadRow>();
@@ -1560,18 +2371,22 @@ public partial class SchedulerDialog : Window
             }
             if (existing < 0)
             {
-                _fileVms.Insert(i, new FileRowVm(row, i + 1));
+                var vm = new FileRowVm(row, i + 1);
+                vm.RefreshContext(queueActive, scheduledStartsText);
+                _fileVms.Insert(i, vm);
                 listChanged = true;
             }
             else if (existing != i)
             {
                 _fileVms.Move(existing, i);
                 _fileVms[i].Number = i + 1;
+                _fileVms[i].RefreshContext(queueActive, scheduledStartsText);
                 listChanged = true;
             }
             else
             {
                 _fileVms[i].Number = i + 1;
+                _fileVms[i].RefreshContext(queueActive, scheduledStartsText);
             }
         }
 
@@ -1604,13 +2419,73 @@ public partial class SchedulerDialog : Window
 
         UpdateFilesToolbarState();
 
+        var nonCompletedCount = queueRows.Count(r => r.State != DownloadState.Completed);
         FilesTab.Content = Strings.IsReady
-            ? Strings.Format("files-tab-format", queueRows.Count)
-            : $"Files ({queueRows.Count})";
+            ? Strings.Format("files-tab-format", nonCompletedCount)
+            : $"Files in queue ({nonCompletedCount})";
 
-        FooterCountsText.Text = Strings.IsReady
-            ? Strings.Format("queue-counts-format", waitingCount, completedCount, activeCount)
-            : $"{waitingCount} waiting \u00b7 {completedCount} completed \u00b7 {activeCount} running";
+        FooterCountsText.Text = LocFmt(
+            "queue-counts-with-name-format",
+            "{0}: {1} waiting \u00b7 {2} completed \u00b7 {3} running",
+            CultureInfo.CurrentCulture,
+            item.DisplayName,
+            waitingCount,
+            completedCount,
+            activeCount);
+
+        var anyActive = queueRows.Any(r => FileCategory(r.State) == "active");
+        var etaVisible = anyActive || (scheduledStartsText is not null
+            && queueRows.Any(r => r.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled));
+        ApplyColumnVisibility(anyActive, etaVisible);
+        RefreshDiskWarning(queueRows);
+    }
+
+    private void RefreshDiskWarning(IReadOnlyList<DownloadRow> queueRows)
+    {
+        if (DiskSpaceWarningText is null) return;
+
+        var (needed, unknown) = SumQueueDiskNeeds(queueRows);
+
+        long? free;
+        string label;
+        try
+        {
+            var root = string.IsNullOrWhiteSpace(_settings.DefaultDirectory)
+                ? null
+                : System.IO.Path.GetPathRoot(_settings.DefaultDirectory);
+            if (string.IsNullOrEmpty(root) && queueRows.Count > 0)
+            {
+                var firstTarget = queueRows.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.TargetPath))?.TargetPath;
+                if (!string.IsNullOrEmpty(firstTarget))
+                {
+                    root = System.IO.Path.GetPathRoot(firstTarget);
+                }
+            }
+            if (string.IsNullOrEmpty(root))
+            {
+                free = null;
+                label = "";
+            }
+            else
+            {
+                free = new System.IO.DriveInfo(root).AvailableFreeSpace;
+                label = root.TrimEnd('\\', '/');
+            }
+        }
+        catch
+        {
+            free = null;
+            label = "";
+        }
+
+        var text = BuildDiskSpaceWarning(needed, free, label, unknown);
+        var warningVisibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        DiskSpaceWarningText.Text = text ?? "";
+        DiskSpaceWarningText.Visibility = warningVisibility;
+        if (DiskSpaceWarningIcon is not null)
+        {
+            DiskSpaceWarningIcon.Visibility = warningVisibility;
+        }
     }
 
     private void RestoreFilesSelection(HashSet<DownloadRow> wantedRows)
@@ -1695,18 +2570,35 @@ public partial class SchedulerDialog : Window
         if (_isRunning(name))
         {
             _stopNow(name, true);
-            StatusLine.Text = Strings.IsReady
+            ShowToast(Strings.IsReady
                 ? Strings.Format("scheduler-queue-stopped", item.DisplayName)
-                : "Queue stopped: " + item.DisplayName;
+                : "Queue stopped: " + item.DisplayName,
+                withUndo: false);
+        }
+        else if (item.Def.SchedulePaused)
+        {
+            OnPauseSchedule(sender, e);
+            return;
         }
         else
         {
-            if (!ApplyPaneToWorking()) return;
+            if (PaneDiffersFromWorking())
+            {
+                var choice = PromptUnsaved();
+                if (choice == UnsavedChoice.Cancel) return;
+                if (choice == UnsavedChoice.Save && !ApplyPaneToWorking()) return;
+                // Discard: fall through and start with SAVED working def, do not apply pane
+            }
+            else if (!ApplyPaneToWorking())
+            {
+                return;
+            }
             var workingName = item.Def.Name;
             _startNow(workingName);
-            StatusLine.Text = Strings.IsReady
+            ShowToast(Strings.IsReady
                 ? Strings.Format("scheduler-queue-started", item.DisplayName)
-                : "Queue started: " + item.DisplayName;
+                : "Queue started: " + item.DisplayName,
+                withUndo: false);
         }
         RefreshFiles();
         RefreshQueueItems();
@@ -1721,21 +2613,23 @@ public partial class SchedulerDialog : Window
         item.Def.SchedulePaused = nextPaused;
         RefreshQueueItems();
         RefreshRuntimeButtons();
+        RefreshPreview();
     }
 
     private void OnQueueOverflowClick(object sender, RoutedEventArgs e)
     {
-        if (QueueOverflowButton.ContextMenu is not { } menu) return;
-        menu.PlacementTarget = QueueOverflowButton;
-        menu.Placement = PlacementMode.Top;
+        if (sender is not Button { ContextMenu: { } menu } btn) return;
+        menu.PlacementTarget = btn;
+        menu.Placement = ReferenceEquals(btn, QueueOverflowMenuButton)
+            ? PlacementMode.Bottom
+            : PlacementMode.Top;
         menu.IsOpen = true;
     }
 
     private void OnRenameQueue(object sender, RoutedEventArgs e)
     {
         if (!QueueNameBox.IsEnabled) return;
-        QueueNameBox.Focus();
-        QueueNameBox.SelectAll();
+        ShowQueueNameEditor();
     }
 
     private bool ConfirmBeforeProgrammaticSwitch()
@@ -1796,9 +2690,10 @@ public partial class SchedulerDialog : Window
         }
 
         LoadSelected();
-        StatusLine.Text = Strings.IsReady
+        ShowToast(Strings.IsReady
             ? Strings.Format("scheduler-new-queue", item.DisplayName)
-            : "New queue: " + item.DisplayName;
+            : "New queue: " + item.DisplayName,
+            withUndo: false);
     }
 
     private string UniqueName(string baseName)
@@ -1819,7 +2714,8 @@ public partial class SchedulerDialog : Window
         if (Selected is not { } item) return;
         if (QueueNames.IsSyncQueue(item.Def.Name))
         {
-            StatusLine.Text = Strings.GetOr("delete-builtin-queue-tooltip", "Built-in queues can't be deleted.");
+            ShowToast(Strings.GetOr("delete-builtin-queue-tooltip", "Built-in queues can't be deleted."),
+                withUndo: false);
             return;
         }
         if (QueueNames.IsMainQueue(item.Def.Name))
@@ -1976,7 +2872,9 @@ public partial class SchedulerDialog : Window
         RestoreFilesSelection(selection);
     }
 
-    private void OnRemoveFromQueue(object sender, RoutedEventArgs e)
+    private void OnRemoveFromQueue(object sender, RoutedEventArgs e) => RemoveSelectedRows();
+
+    internal void RemoveSelectedRows()
     {
         if (Selected is not { } item) return;
         var queueRows = GetQueueRows(item);
@@ -1998,21 +2896,87 @@ public partial class SchedulerDialog : Window
             if (confirm.ShowDialog() != true) return;
         }
 
+        var originalQueue = selected[0].Queue;
         foreach (var row in selected)
         {
             if (row.State is DownloadState.Running or DownloadState.Probing) _manager.Pause(row);
         }
         _manager.SetQueue(selected, QueueNames.MainQueueKey);
 
-        StatusLine.Text = selected.Count == 1
+        _undoRows = selected;
+        _undoFromQueue = originalQueue;
+
+        var toastMessage = selected.Count == 1
             ? (Strings.IsReady
-                ? Strings.Format("scheduler-removed-from-queue", selected[0].FileNameText)
-                : "Removed from queue: " + selected[0].FileNameText)
+                ? Strings.Format("toast-removed-format", selected[0].FileNameText)
+                : $"Removed {selected[0].FileNameText}")
             : (Strings.IsReady
-                ? Strings.Format("scheduler-removed-from-queue", selected.Count.ToString(CultureInfo.InvariantCulture))
-                : $"Removed {selected.Count} files from queue");
+                ? Strings.Format("toast-removed-count-format", selected.Count.ToString(CultureInfo.InvariantCulture))
+                : $"Removed {selected.Count} files");
+        ShowToast(toastMessage, withUndo: true);
         RefreshFiles();
         RefreshQueueItems();
+    }
+
+    private void OnUndoRemoveClick(object sender, RoutedEventArgs e) => UndoRemove();
+
+    internal void UndoRemove()
+    {
+        var rows = _undoRows;
+        var originalQueue = _undoFromQueue;
+        if (rows is null || originalQueue is null) return;
+
+        _manager.SetQueue(rows, originalQueue);
+        _undoRows = null;
+        _undoFromQueue = null;
+
+        var displayName = MainWindow.QueueDisplayName(originalQueue);
+        var toastMessage = rows.Count == 1
+            ? (Strings.IsReady
+                ? Strings.Format("toast-restored-format", rows[0].FileNameText, displayName)
+                : $"Restored {rows[0].FileNameText} to {displayName}")
+            : (Strings.IsReady
+                ? Strings.Format("toast-restored-count-format", rows.Count.ToString(CultureInfo.InvariantCulture), displayName)
+                : $"Restored {rows.Count} files to {displayName}");
+        ShowToast(toastMessage, withUndo: false);
+        RefreshFiles();
+        RefreshQueueItems();
+    }
+
+    private void ShowToast(string message, bool withUndo)
+    {
+        if (!withUndo)
+        {
+            _undoRows = null;
+            _undoFromQueue = null;
+        }
+        ToastText.Text = message;
+        ToastUndoButton.Visibility = withUndo && _undoRows is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ToastBorder.Visibility = Visibility.Visible;
+        if (_undoTimer is null)
+        {
+            _undoTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
+            _undoTimer.Tick += (_, _) => HideToast();
+        }
+        _undoTimer.Stop();
+        _undoTimer.Start();
+    }
+
+    private void HideToast()
+    {
+        _undoTimer?.Stop();
+        _undoRows = null;
+        _undoFromQueue = null;
+        if (ToastUndoButton is not null)
+        {
+            ToastUndoButton.Visibility = Visibility.Collapsed;
+        }
+        if (ToastBorder is not null)
+        {
+            ToastBorder.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void OnClearCompleted(object sender, RoutedEventArgs e)
@@ -2131,20 +3095,40 @@ public partial class SchedulerDialog : Window
 
     private UnsavedChoice PromptUnsaved()
     {
-        var displayName = Selected?.DisplayName ?? "";
-        var message = Strings.IsReady
+        var displayName = (_loadedItem ?? Selected)?.DisplayName ?? "";
+        UnsavedPromptMessage.Text = Strings.IsReady
             ? Strings.Format("unsaved-changes-question", displayName)
             : $"Save changes to \"{displayName}\"?";
-        var title = Strings.GetOr("scheduler", "Scheduler");
-        var dialog = new UnsavedChangesDialog(title, message) { Owner = this };
-        dialog.ShowDialog();
-        return dialog.Choice switch
-        {
-            UnsavedChangesChoice.Save => UnsavedChoice.Save,
-            UnsavedChangesChoice.DontSave => UnsavedChoice.Discard,
-            _ => UnsavedChoice.Cancel
-        };
+        _unsavedPromptChoice = null;
+        _timer.Stop();
+        _undoTimer?.Stop();
+        RootGrid.IsEnabled = false;
+        UnsavedPromptOverlay.Visibility = Visibility.Visible;
+        UnsavedKeepEditingButton.Focus();
+        _unsavedPromptFrame = new DispatcherFrame(true);
+        Dispatcher.PushFrame(_unsavedPromptFrame);
+        UnsavedPromptOverlay.Visibility = Visibility.Collapsed;
+        RootGrid.IsEnabled = true;
+        _unsavedPromptFrame = null;
+        _timer.Start();
+        if (ToastBorder.Visibility == Visibility.Visible || _undoRows is not null) _undoTimer?.Start();
+        return _unsavedPromptChoice ?? UnsavedChoice.Cancel;
     }
+
+    private void CompleteUnsavedPrompt(UnsavedChoice choice)
+    {
+        _unsavedPromptChoice = choice;
+        if (_unsavedPromptFrame is not null)
+        {
+            _unsavedPromptFrame.Continue = false;
+        }
+    }
+
+    private void OnUnsavedPromptSave(object sender, RoutedEventArgs e) => CompleteUnsavedPrompt(UnsavedChoice.Save);
+
+    private void OnUnsavedPromptDiscard(object sender, RoutedEventArgs e) => CompleteUnsavedPrompt(UnsavedChoice.Discard);
+
+    private void OnUnsavedPromptKeepEditing(object sender, RoutedEventArgs e) => CompleteUnsavedPrompt(UnsavedChoice.Cancel);
 
     private static QueueDefinition NormalizeForCompare(QueueDefinition def)
     {
@@ -2155,12 +3139,13 @@ public partial class SchedulerDialog : Window
 
     private bool PaneDiffersFromWorking()
     {
-        if (Selected is null) return false;
+        var item = _loadedItem ?? Selected;
+        if (item is null) return false;
         if (ScheduledModeRadio.IsChecked == true && !TryParseTimeValue(StartTimeBox.Text, out _)) return true;
         if (StopAtToggle.IsChecked == true && !TryParseTimeValue(StopTimeBox.Text, out _)) return true;
-        if (!TryReadPane(out var values)) return true;
+        if (!TryReadPaneFor(item, out var values)) return true;
         var a = JsonSerializer.Serialize(NormalizeForCompare(values));
-        var b = JsonSerializer.Serialize(NormalizeForCompare(Selected.Def));
+        var b = JsonSerializer.Serialize(NormalizeForCompare(item.Def));
         return !string.Equals(a, b, StringComparison.Ordinal);
     }
 

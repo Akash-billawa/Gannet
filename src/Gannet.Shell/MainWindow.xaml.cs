@@ -103,7 +103,7 @@ public partial class MainWindow : Window
     // The ⋯ button that should anchor the next row popover. A right-click
     // anywhere on the row still opens the menu under the row's own trigger.
     private FrameworkElement? _rowMenuAnchor;
-    private readonly DateTime _runStartedUtc = DateTime.UtcNow;
+    private DateTime _runStartedUtc = DateTime.UtcNow;
     // Grabber projects waiting for the debounced offline-link pass after a
     // completed page download. A batch completion restarts the timer so the
     // pages are rewritten once, after the last row settles.
@@ -14292,7 +14292,7 @@ public partial class MainWindow : Window
 
         def.SchedulePaused = false;
         def.LastStartDay = "";
-        def.IsPeriodic = def.IsPeriodic && QueueNames.IsSyncQueue(def.Name);
+        // Periodic repeats are supported for every queue (see QueueScheduler.EvaluateQueue); preserve the queue's existing setting.
 
         _settings.Save();
         ScheduleNextWake();
