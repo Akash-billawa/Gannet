@@ -477,4 +477,41 @@ public sealed class SchedulerDialogRedesignTests
         var mainWindow = ReadShellFile("MainWindow.xaml.cs");
         Assert.DoesNotContain("def.IsPeriodic = def.IsPeriodic && QueueNames.IsSyncQueue", mainWindow, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void FilesColumnsAndSummaryLayout_Contracts()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+
+        Assert.Contains("{Binding EtaText}", xaml, StringComparison.Ordinal);
+
+        var sizeBindingIdx = xaml.IndexOf("{Binding SizeText}", StringComparison.Ordinal);
+        Assert.True(sizeBindingIdx >= 0);
+        var sizeEndIdx = xaml.IndexOf("/>", sizeBindingIdx, StringComparison.Ordinal);
+        Assert.True(sizeEndIdx > sizeBindingIdx);
+        var sizeRegion = xaml.Substring(Math.Max(0, sizeBindingIdx - 32), sizeEndIdx - Math.Max(0, sizeBindingIdx - 32) + 2);
+        Assert.Contains("HorizontalAlignment=\"Right\"", sizeRegion, StringComparison.Ordinal);
+
+        var schedulePaneIdx = xaml.IndexOf("x:Name=\"SchedulePane\"", StringComparison.Ordinal);
+        var queueSummaryIdx = xaml.IndexOf("x:Name=\"QueueSummaryText\"", StringComparison.Ordinal);
+        Assert.True(schedulePaneIdx >= 0);
+        Assert.True(queueSummaryIdx > schedulePaneIdx);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+
+        var statusStart = source.IndexOf("public string Status", StringComparison.Ordinal);
+        Assert.True(statusStart >= 0);
+        var statusEnd = source.IndexOf("public string SizeText", statusStart, StringComparison.Ordinal);
+        Assert.True(statusEnd > statusStart);
+        var statusRegion = source.Substring(statusStart, statusEnd - statusStart);
+        Assert.Contains("filter-waiting", statusRegion, StringComparison.Ordinal);
+
+        var refreshStart = source.IndexOf("private void RefreshFiles()", StringComparison.Ordinal);
+        Assert.True(refreshStart >= 0);
+        var refreshEnd = source.IndexOf("private void RestoreFilesSelection", refreshStart, StringComparison.Ordinal);
+        Assert.True(refreshEnd > refreshStart);
+        var refreshRegion = source.Substring(refreshStart, refreshEnd - refreshStart);
+        Assert.Contains("Columns[6]", refreshRegion, StringComparison.Ordinal);
+        Assert.Contains("Columns[7]", refreshRegion, StringComparison.Ordinal);
+    }
 }

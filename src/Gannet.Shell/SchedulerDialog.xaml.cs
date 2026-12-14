@@ -77,14 +77,43 @@ public partial class SchedulerDialog : Window
             }
         }
 
+        public bool QueueActive { get; private set; }
+        public string? ScheduledStartsText { get; private set; }
+
         public string FullName => Row.FileNameText;
         public string FileName => MiddleEllipsis(Row.FileNameText, 42);
-        public string Status => Strings.IsReady && !string.IsNullOrWhiteSpace(Row.StateLabel)
-            ? Row.StateLabel
-            : Row.StatusText;
+        public string Status
+        {
+            get
+            {
+                if (!QueueActive
+                    && !Row.IsHeld
+                    && Row.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled)
+                {
+                    return Strings.IsReady ? Strings.GetOr("filter-waiting", "Waiting") : "Waiting";
+                }
+                return Strings.IsReady && !string.IsNullOrWhiteSpace(Row.StateLabel)
+                    ? Row.StateLabel
+                    : Row.StatusText;
+            }
+        }
         public string SizeText => Row.SizeText;
         public double Percent => Row.Percent;
         public string TimeLeftText => Row.TimeLeftText;
+        public string EtaText
+        {
+            get
+            {
+                if (!QueueActive
+                    && !Row.IsHeld
+                    && Row.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled
+                    && !string.IsNullOrEmpty(ScheduledStartsText))
+                {
+                    return ScheduledStartsText;
+                }
+                return Row.TimeLeftText;
+            }
+        }
         public bool IsActive => Row.State is DownloadState.Running or DownloadState.Probing or DownloadState.Seeding;
 
         public FileRowVm(DownloadRow row, int number)
@@ -92,6 +121,18 @@ public partial class SchedulerDialog : Window
             Row = row;
             _number = number;
             Row.PropertyChanged += OnRowPropertyChanged;
+        }
+
+        internal void RefreshContext(bool queueActive, string? scheduledStartsText)
+        {
+            if (QueueActive == queueActive && string.Equals(ScheduledStartsText, scheduledStartsText, StringComparison.Ordinal))
+            {
+                return;
+            }
+            QueueActive = queueActive;
+            ScheduledStartsText = scheduledStartsText;
+            OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(EtaText));
         }
 
         public void Detach() => Row.PropertyChanged -= OnRowPropertyChanged;
@@ -104,6 +145,7 @@ public partial class SchedulerDialog : Window
             OnPropertyChanged(nameof(SizeText));
             OnPropertyChanged(nameof(Percent));
             OnPropertyChanged(nameof(TimeLeftText));
+            OnPropertyChanged(nameof(EtaText));
             OnPropertyChanged(nameof(IsActive));
         }
 
@@ -1850,9 +1892,46 @@ public partial class SchedulerDialog : Window
             : $"{label} ({count})";
     }
 
+    private static string? ComputeScheduledStartsText(QueueDefinition def)
+    {
+        if (def.SchedulePaused || !TryParseTimeValue(def.StartTime, out var start))
+            return null;
+
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+        if (days == ScheduleDays.None)
+            return null;
+
+        TimeOnly? stop = TryParseTimeValue(def.StopTime, out var stopVal) && stopVal != start
+            ? stopVal
+            : null;
+        var tz = TimeZoneInfo.Local;
+        var preview = QueueWindowCalculator.GetNextRun(days, start, stop, DateTimeOffset.UtcNow, tz);
+        if (preview.IsCurrentlyInsideWindow || preview.NextStartUtc is not { } nextStartUtc)
+            return null;
+
+        var local = TimeZoneInfo.ConvertTime(nextStartUtc, tz);
+        var culture = CultureInfo.CurrentCulture;
+        return LocFmt(
+            "eta-starts-format",
+            "Starts {0} {1}",
+            culture,
+            culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
+            local.ToString("t", culture));
+    }
+
     private void RefreshFiles()
     {
         if (!AreFilesControlsReady()) return;
+
+        void ApplyColumnVisibility(bool showProgress, bool showEta)
+        {
+            if (FilesList.View is GridView gv && gv.Columns.Count >= 8)
+            {
+                // Indices 6 and 7 are Progress and ETA in XAML order; WPF GridViewColumn uses Width = 0 to hide.
+                gv.Columns[6].Width = showProgress ? 64 : 0;
+                gv.Columns[7].Width = showEta ? 118 : 0;
+            }
+        }
 
         var item = Selected;
         if (item is null)
@@ -1877,10 +1956,13 @@ public partial class SchedulerDialog : Window
             FooterCountsText.Text = Strings.IsReady
                 ? Strings.Format("queue-counts-format", 0, 0, 0)
                 : "0 waiting \u00b7 0 completed \u00b7 0 running";
+            ApplyColumnVisibility(showProgress: false, showEta: false);
             return;
         }
 
         var queueRows = GetQueueRows(item);
+        var queueActive = _isRunning(item.Def.Name);
+        var scheduledStartsText = ComputeScheduledStartsText(item.Def);
 
         var waitingCount = 0;
         var activeCount = 0;
@@ -1955,18 +2037,22 @@ public partial class SchedulerDialog : Window
             }
             if (existing < 0)
             {
-                _fileVms.Insert(i, new FileRowVm(row, i + 1));
+                var vm = new FileRowVm(row, i + 1);
+                vm.RefreshContext(queueActive, scheduledStartsText);
+                _fileVms.Insert(i, vm);
                 listChanged = true;
             }
             else if (existing != i)
             {
                 _fileVms.Move(existing, i);
                 _fileVms[i].Number = i + 1;
+                _fileVms[i].RefreshContext(queueActive, scheduledStartsText);
                 listChanged = true;
             }
             else
             {
                 _fileVms[i].Number = i + 1;
+                _fileVms[i].RefreshContext(queueActive, scheduledStartsText);
             }
         }
 
@@ -2011,6 +2097,11 @@ public partial class SchedulerDialog : Window
             waitingCount,
             completedCount,
             activeCount);
+
+        var anyActive = queueRows.Any(r => FileCategory(r.State) == "active");
+        var etaVisible = anyActive || (scheduledStartsText is not null
+            && queueRows.Any(r => r.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled));
+        ApplyColumnVisibility(anyActive, etaVisible);
     }
 
     private void RestoreFilesSelection(HashSet<DownloadRow> wantedRows)

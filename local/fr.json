@@ -1965,5 +1965,6 @@
   "summary-missed-skip": "Si une exécution est manquée, elle est ignorée jusqu'à la suivante.",
   "summary-paused": "Planification en pause.",
   "summary-running-now": "En cours jusqu'à {0}.",
-  "summary-next-run": "Prochaine exécution : {0} ({1})."
+  "summary-next-run": "Prochaine exécution : {0} ({1}).",
+  "eta-starts-format": "Commence {0} {1}"
 }
