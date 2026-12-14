@@ -657,6 +657,17 @@ public sealed class SchedulerDialogRedesignTests
         Assert.NotNull(warn);
         Assert.Contains("C:", warn, StringComparison.Ordinal);
         Assert.Contains("TB", warn, StringComparison.Ordinal);
+        Assert.Contains("more", warn, StringComparison.Ordinal);
+        Assert.EndsWith(":", warn, StringComparison.Ordinal);
+        Assert.DoesNotContain("unknown", warn, StringComparison.OrdinalIgnoreCase);
+
+        var withTwoUnknown = SchedulerDialog.BuildDiskSpaceWarning(100, 50, "C:", 2);
+        Assert.NotNull(withTwoUnknown);
+        Assert.Contains("plus 2 files of unknown size", withTwoUnknown, StringComparison.Ordinal);
+
+        var withOneUnknown = SchedulerDialog.BuildDiskSpaceWarning(100, 50, "C:", 1);
+        Assert.NotNull(withOneUnknown);
+        Assert.Contains("plus 1 file of unknown size", withOneUnknown, StringComparison.Ordinal);
 
         Assert.Null(SchedulerDialog.BuildDiskSpaceWarning(100, 200, "C:"));
         Assert.Null(SchedulerDialog.BuildDiskSpaceWarning(200, null, "C:"));

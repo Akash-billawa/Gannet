@@ -648,18 +648,77 @@ public partial class SchedulerDialog : Window
         return FormatSummaryLine(DescribeSchedule(def, nowUtc, tz), culture);
     }
 
-    internal static string? BuildDiskSpaceWarning(long neededBytes, long? freeBytes, string driveLabel)
+    internal static (long Needed, int Unknown) SumQueueDiskNeeds(IEnumerable<DownloadRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        long needed = 0;
+        var unknown = 0;
+        foreach (var row in rows)
+        {
+            if (row.State == DownloadState.Completed) continue;
+
+            if (row.TotalSize <= 0)
+            {
+                unknown++;
+                continue;
+            }
+
+            var remaining = row.Remaining;
+            if (remaining == 0)
+            {
+                // Restored rows without a journal come back as done == total
+                // (MainWindow.TryReadRowSize), which makes Remaining zero;
+                // fall back to what is actually present on disk.
+                long onDisk = 0;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(row.TargetPath) && System.IO.File.Exists(row.TargetPath))
+                    {
+                        onDisk = new System.IO.FileInfo(row.TargetPath).Length;
+                    }
+                }
+                catch
+                {
+                    onDisk = 0;
+                }
+
+                if (onDisk < 0) onDisk = 0;
+                remaining = Math.Max(row.TotalSize - Math.Min(onDisk, row.TotalSize), 0);
+            }
+
+            if (remaining <= 0) continue;
+            needed = needed > long.MaxValue - remaining ? long.MaxValue : needed + remaining;
+        }
+
+        return (needed, unknown);
+    }
+
+    internal static string? BuildDiskSpaceWarning(long neededBytes, long? freeBytes, string driveLabel, int unknownFiles = 0)
     {
         if (freeBytes is null || neededBytes <= 0 || neededBytes <= freeBytes.Value)
             return null;
 
-        return LocFmt(
+        var baseText = LocFmt(
             "disk-space-warning-format",
-            "Queue needs {0}, {1} free on {2}",
+            "Queue needs about {0} more, {1} free on {2}:",
             CultureInfo.InvariantCulture,
             DownloadRow.HumanSize(neededBytes),
             DownloadRow.HumanSize(freeBytes.Value),
             driveLabel);
+
+        if (unknownFiles <= 0)
+            return baseText;
+
+        var unknownSuffix = unknownFiles == 1
+            ? Strings.GetOr("disk-space-unknown-one", "plus 1 file of unknown size")
+            : LocFmt(
+                "disk-space-unknown-many",
+                "plus {0} files of unknown size",
+                CultureInfo.InvariantCulture,
+                unknownFiles);
+
+        return $"{baseText} {unknownSuffix}";
     }
 
     private void ApplyWindowBounds(AppSettings settings)
@@ -2385,17 +2444,7 @@ public partial class SchedulerDialog : Window
     {
         if (DiskSpaceWarningText is null) return;
 
-        long needed = 0;
-        foreach (var row in queueRows)
-        {
-            if (row.State == DownloadState.Completed) continue;
-            // Restored rows without a journal come back as done == total
-            // (MainWindow.TryReadRowSize), which makes Remaining zero. The
-            // warning is about the queue's total size, so prefer TotalSize.
-            var size = row.TotalSize > 0 ? row.TotalSize : row.Remaining;
-            if (size <= 0) continue;
-            needed = needed > long.MaxValue - size ? long.MaxValue : needed + size;
-        }
+        var (needed, unknown) = SumQueueDiskNeeds(queueRows);
 
         long? free;
         string label;
@@ -2429,7 +2478,7 @@ public partial class SchedulerDialog : Window
             label = "";
         }
 
-        var text = BuildDiskSpaceWarning(needed, free, label);
+        var text = BuildDiskSpaceWarning(needed, free, label, unknown);
         var warningVisibility = text is null ? Visibility.Collapsed : Visibility.Visible;
         DiskSpaceWarningText.Text = text ?? "";
         DiskSpaceWarningText.Visibility = warningVisibility;
