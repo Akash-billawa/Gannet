@@ -1943,5 +1943,15 @@
   "progress-queued-position-format": "Wartet · Position {0} · startet, sobald ein Platz frei ist",
   "progress-queued-scheduled-format": "Wartet · Position {0} · startet {1}",
   "progress-queued-starts-free": "startet, sobald ein Platz frei ist",
-  "progress-reconnecting-status-format": "Verbindung wird wiederhergestellt… Versuch {0} von {1} · nächster Versuch in {2} s"
+  "progress-reconnecting-status-format": "Verbindung wird wiederhergestellt… Versuch {0} von {1} · nächster Versuch in {2} s",
+  "stop-seeding": "Seeding stoppen",
+  "resume-seeding": "Seeding fortsetzen",
+  "remove-ellipsis": "Entfernen…",
+  "keep-seeding": "Weiter seeden",
+  "progress-seeding-status-format": "Seeding · hochgeladen {0} · Ratio {1}",
+  "progress-connected-peers": "Verbundene Peers",
+  "progress-magnet-label": "Magnet",
+  "progress-tracker-label": "Tracker",
+  "progress-copy-magnet": "Magnet-Link kopieren",
+  "progress-copy-tracker": "Tracker-Link kopieren"
 }

@@ -756,4 +756,124 @@ public sealed class ProgressWindowRedesignTests
             Regex.Matches(modelsCs, Regex.Escape("FormatDurationShort")).Count >= 2,
             "Expected DownloadModels.cs to delegate both FormatSpan and FormatLeft to FormatDurationShort.");
     }
+
+    [Fact]
+    public void SeedingButtons_AndSeedModeCancelConfirm_Wired()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("stop-seeding", cs, StringComparison.Ordinal);
+        Assert.Contains("resume-seeding", cs, StringComparison.Ordinal);
+        Assert.Contains("remove-ellipsis", cs, StringComparison.Ordinal);
+
+        var onCancelStart = cs.IndexOf("private void OnCancelDownload(", StringComparison.Ordinal);
+        var showConfirmStart = cs.IndexOf("private void ShowCancelConfirm(", StringComparison.Ordinal);
+        var hideConfirmStart = cs.IndexOf("private void HideCancelConfirm(", StringComparison.Ordinal);
+        Assert.True(onCancelStart >= 0 && showConfirmStart > onCancelStart && hideConfirmStart > showConfirmStart);
+
+        var onCancelRegion = cs[onCancelStart..showConfirmStart];
+        Assert.Contains("DownloadState.Seeding", onCancelRegion, StringComparison.Ordinal);
+        Assert.Contains("seedMode: true", onCancelRegion, StringComparison.Ordinal);
+
+        var showConfirmRegion = cs[showConfirmStart..hideConfirmStart];
+        Assert.Contains("bool seedMode = false", showConfirmRegion, StringComparison.Ordinal);
+        Assert.Contains("if (seedMode)", showConfirmRegion, StringComparison.Ordinal);
+        var elseIfTorrent = showConfirmRegion.IndexOf("else if (torrent)", StringComparison.Ordinal);
+        Assert.True(elseIfTorrent > 0);
+        var seedModeBranch = showConfirmRegion[..elseIfTorrent];
+        Assert.Contains("TorrentRemoveKeepButton.IsDefault = true", seedModeBranch, StringComparison.Ordinal);
+        Assert.Contains("keep-seeding", seedModeBranch, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResumableBadge_ExcludesSeedingAndCompleted()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        var start = cs.IndexOf("private bool ShowResumableBadge(", StringComparison.Ordinal);
+        var end = cs.IndexOf("private static string StateTitleText(", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+
+        var region = cs[start..end];
+        Assert.Contains("ProgressDisplayState.Seeding", region, StringComparison.Ordinal);
+        Assert.Contains("ProgressDisplayState.Completed", region, StringComparison.Ordinal);
+        Assert.Contains("ProgressDisplayState.Cancelled", region, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ComposeTelemetry_OneLineStatus_ForSeedingQueuedReconnectingFinalizing()
+    {
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        Assert.DoesNotContain("TorrentLineText", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("TorrentLineText", cs, StringComparison.Ordinal);
+
+        var start = cs.IndexOf("private string ComposeTelemetry(", StringComparison.Ordinal);
+        var end = cs.IndexOf("private Brush BrushForState(", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start);
+        var body = cs[start..end];
+
+        static string ExtractImmediateJoinNonEmptyArgs(string source, string armMarker)
+        {
+            var armIdx = source.IndexOf(armMarker, StringComparison.Ordinal);
+            Assert.True(armIdx >= 0, $"Missing {armMarker}");
+            var callIdx = source.IndexOf("JoinNonEmpty(", armIdx, StringComparison.Ordinal);
+            Assert.True(callIdx >= 0, $"Missing JoinNonEmpty( after {armMarker}");
+            var openParen = callIdx + "JoinNonEmpty".Length;
+            var depth = 0;
+            for (var i = openParen; i < source.Length; i++)
+            {
+                if (source[i] == '(') depth++;
+                else if (source[i] == ')')
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        return source[(openParen + 1)..i];
+                    }
+                }
+            }
+            Assert.Fail($"Unbalanced parentheses in JoinNonEmpty for {armMarker}");
+            return string.Empty;
+        }
+
+        var queuedArgs = ExtractImmediateJoinNonEmptyArgs(body, "ProgressDisplayState.Queued =>");
+        Assert.DoesNotContain("sizePart", queuedArgs, StringComparison.Ordinal);
+
+        var reconnectingArgs = ExtractImmediateJoinNonEmptyArgs(body, "ProgressDisplayState.Reconnecting =>");
+        Assert.DoesNotContain("sizePart", reconnectingArgs, StringComparison.Ordinal);
+
+        var finalizingIdx = body.IndexOf("ProgressDisplayState.Finalizing =>", StringComparison.Ordinal);
+        var pausedIdx = body.IndexOf("ProgressDisplayState.Paused =>", StringComparison.Ordinal);
+        Assert.True(finalizingIdx >= 0 && pausedIdx > finalizingIdx);
+        var finalizingArm = body[finalizingIdx..pausedIdx];
+        Assert.Contains("progress-verifying", finalizingArm, StringComparison.Ordinal);
+        Assert.DoesNotContain("sizePart", finalizingArm, StringComparison.Ordinal);
+
+        var seedingIdx = body.IndexOf("ProgressDisplayState.Seeding =>", StringComparison.Ordinal);
+        Assert.True(seedingIdx >= 0);
+        var seedingEnd = body.IndexOf("_ => sizePart", seedingIdx, StringComparison.Ordinal);
+        Assert.True(seedingEnd > seedingIdx);
+        var seedingArm = body[seedingIdx..seedingEnd];
+        Assert.Contains("progress-seeding-status-format", seedingArm, StringComparison.Ordinal);
+        Assert.DoesNotContain("sizePart", seedingArm, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DetailsDrawer_TorrentOnlyRowsAndMagnetTracker_Wired()
+    {
+        var xaml = ReadShellFile("DownloadProgressDialog.xaml");
+        var cs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+
+        Assert.Contains("x:Name=\"SourceLinkLabel\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"SourceLinkRow\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"ConnectionsLabel\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"MagnetTrackerRow\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"MagnetTrackerLabelText\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"MagnetTrackerValueText\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"CopyMagnetTrackerButton\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("loc.progress-connected-peers", xaml, StringComparison.Ordinal);
+
+        Assert.Contains("MagnetLink.IsMagnet", cs, StringComparison.Ordinal);
+        Assert.Contains("TorrentPeerInspector.RedactUrlForDisplay", cs, StringComparison.Ordinal);
+        Assert.Contains("OnCopyMagnetTracker", cs, StringComparison.Ordinal);
+    }
 }
