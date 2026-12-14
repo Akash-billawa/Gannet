@@ -2430,8 +2430,13 @@ public partial class SchedulerDialog : Window
         }
 
         var text = BuildDiskSpaceWarning(needed, free, label);
+        var warningVisibility = text is null ? Visibility.Collapsed : Visibility.Visible;
         DiskSpaceWarningText.Text = text ?? "";
-        DiskSpaceWarningText.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        DiskSpaceWarningText.Visibility = warningVisibility;
+        if (DiskSpaceWarningIcon is not null)
+        {
+            DiskSpaceWarningIcon.Visibility = warningVisibility;
+        }
     }
 
     private void RestoreFilesSelection(HashSet<DownloadRow> wantedRows)
