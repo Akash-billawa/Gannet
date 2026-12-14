@@ -470,7 +470,7 @@
                                     <TextBlock x:Name="DownloadedValueText" Grid.Row="3" Grid.Column="1"
                                                Style="{StaticResource DetailValueStyle}" Margin="0,0,0,4" />
 
-                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource loc.active-time}"
+                                    <TextBlock x:Name="ActiveTimeLabel" Grid.Row="4" Grid.Column="0" Text="{DynamicResource loc.active-time}"
                                                Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,4" />
                                     <TextBlock x:Name="ElapsedValueText" Grid.Row="4" Grid.Column="1"
                                                Style="{StaticResource DetailValueStyle}" Margin="0,0,0,4" />
@@ -522,6 +522,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource loc.progress-connected-peers}"
@@ -529,7 +530,7 @@
                                         <TextBlock x:Name="TorrentPeersText" Grid.Row="0" Grid.Column="1"
                                                    Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
 
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource loc.progress-seeds}"
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource loc.progress-seeds-swarm}"
                                                    Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
                                         <TextBlock x:Name="TorrentSeedsText" Grid.Row="1" Grid.Column="1"
                                                    Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
@@ -539,9 +540,14 @@
                                         <TextBlock x:Name="TorrentUploadText" Grid.Row="2" Grid.Column="1"
                                                    Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
 
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource loc.progress-ratio}"
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource loc.uploaded}"
+                                                   Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,6" />
+                                        <TextBlock x:Name="TorrentUploadedValueText" Grid.Row="3" Grid.Column="1"
+                                                   Style="{StaticResource DetailValueStyle}" Margin="0,0,0,6" />
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource loc.progress-ratio}"
                                                    Style="{StaticResource DetailLabelStyle}" Margin="0,0,8,0" />
-                                        <TextBlock x:Name="TorrentRatioValueText" Grid.Row="3" Grid.Column="1"
+                                        <TextBlock x:Name="TorrentRatioValueText" Grid.Row="4" Grid.Column="1"
                                                    Style="{StaticResource DetailValueStyle}" />
                                     </Grid>
                                 </StackPanel>
@@ -662,7 +668,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="190" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{DynamicResource loc.progress-when-this-download-finishes}"
+                                    <TextBlock x:Name="AfterDownloadLabel" Grid.Column="0" Text="{DynamicResource loc.progress-when-this-download-finishes}"
                                                FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
                                                VerticalAlignment="Center" Margin="0,0,10,0" />
                                     <ComboBox x:Name="AfterDownloadBox" Grid.Column="1"
@@ -674,6 +680,23 @@
                                         <ComboBoxItem Tag="open-folder" Content="{DynamicResource loc.open-folder}" />
                                         <ComboBoxItem Tag="close-window" Content="{DynamicResource loc.close-window-choice}" />
                                     </ComboBox>
+                                </Grid>
+
+                                <Grid x:Name="SeedGoalReadOnlyRow" Margin="0,0,0,10" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="190" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock Text="{DynamicResource loc.progress-when-seeding-finishes}"
+                                                   FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{DynamicResource loc.progress-seed-goal-set-at-add}"
+                                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="SeedGoalReadOnlyValue" Grid.Column="1" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" TextAlignment="Right" />
                                 </Grid>
 
                                 <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,2,0,10" />

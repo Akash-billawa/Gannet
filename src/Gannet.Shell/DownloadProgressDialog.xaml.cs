@@ -375,6 +375,13 @@ public partial class DownloadProgressDialog : Window
             UploadLimitBox.IsEnabled = uploadOn;
             UploadLimitHintText.Text = Strings.GetOr("upload-limit-hint-live", "Applies immediately");
 
+            AfterDownloadLabel.Text = _row.IsTorrentRow
+                ? Strings.GetOr("progress-when-download-finishes-before-seeding", "When the download finishes (before seeding)")
+                : Strings.GetOr("progress-when-this-download-finishes", "When this download finishes");
+            var seedGoal = _row.TorrentSeedGoalText;
+            SeedGoalReadOnlyRow.Visibility = _row.IsTorrentRow && !string.IsNullOrWhiteSpace(seedGoal) ? Visibility.Visible : Visibility.Collapsed;
+            SeedGoalReadOnlyValue.Text = seedGoal;
+
             var afterTag = _row.CloseProgressOnComplete
                 ? "close-window"
                 : (!string.IsNullOrWhiteSpace(_row.CompletionActionOverride)
@@ -858,6 +865,9 @@ public partial class DownloadProgressDialog : Window
                 ? Strings.GetOr("progress-unknown-size", "Unknown")
                 : ProgressFormat.FormatBytes(_row.TotalSize);
             DownloadedValueText.Text = ProgressFormat.FormatBytes(_row.Downloaded);
+            ActiveTimeLabel.Text = state == ProgressDisplayState.Seeding
+                ? Strings.GetOr("seeding-time", "Seeding time")
+                : Strings.GetOr("active-time", "Active time");
             ElapsedValueText.Text = state switch
             {
                 ProgressDisplayState.Queued => "—",
@@ -893,6 +903,7 @@ public partial class DownloadProgressDialog : Window
                 TorrentPeersText.Text = _row.TorrentConnections.ToString(CultureInfo.CurrentCulture);
                 TorrentSeedsText.Text = _row.TorrentSeeders.ToString(CultureInfo.CurrentCulture);
                 TorrentUploadText.Text = ProgressFormat.FormatSpeed(_row.TorrentUploadSpeedBytes);
+                TorrentUploadedValueText.Text = ProgressFormat.FormatBytes(Math.Max(0, _row.PriorSessionUploadedBytes) + Math.Max(0, _row.TorrentUploadedBytes));
                 TorrentRatioValueText.Text = _row.TorrentRatioText == "--" ? "0.00" : _row.TorrentRatioText;
 
                 RefreshTorrentMagnetOrTrackerRow();
