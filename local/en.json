@@ -1690,7 +1690,7 @@
   "relative-in-minutes": "in {0} min",
   "relative-in-hours": "in {0} hr",
   "relative-in-days": "in {0} days",
-  "overlaps-warning-format": "Overlaps with {0} ({1})",
+  "overlaps-warning-format": "Overlaps with {0} ({1}). Both queues can run at the same time; the overall parallel download limit still applies.",
   "autostart-notice-format": "Gannet isn't set to start with Windows, so {0} runs only while Gannet is open.",
   "start-with-windows-link": "Start with Windows",
   "if-a-run-is-missed": "If a run is missed",
@@ -1960,7 +1960,7 @@
   "summary-stop-at": "stops at {0}",
   "summary-stop-next-day": "stops the next day at {0}",
   "summary-no-stop": "runs until finished",
-  "summary-periodic": "Repeats every {0} min while the window is open.",
+  "summary-periodic": "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.",
   "summary-missed-start": "If a run is missed, it starts when Gannet opens.",
   "summary-missed-skip": "If a run is missed, it is skipped until the next run.",
   "summary-paused": "Schedule paused.",
@@ -1968,5 +1968,8 @@
   "summary-next-run": "Next run: {0} ({1}).",
   "eta-starts-format": "Starts {0} {1}",
   "remove-from-queue-tooltip": "Moves the selected files to Main Queue right away. Files are not deleted. Cancel and Save only affect schedule settings.",
-  "undo-restored-format": "Restored to {0}"
+  "undo-restored-format": "Restored to {0}",
+  "repeat-checkbox-format": "Repeat every {0} minutes",
+  "every-min-short": "Every",
+  "start-now-unsaved-tooltip": "If you have unsaved changes, Gannet asks to save first, then starts with the saved settings."
 }

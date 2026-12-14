@@ -54,11 +54,13 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Equal("22:00", weekdaysEmpty.StartTime);
         Assert.Equal("06:00", weekdaysEmpty.StopTime);
 
-        var everyHour = new QueueDefinition { Name = "Custom" };
+        var everyHour = new QueueDefinition { Name = "Custom", StartTime = "09:00", StopTime = "17:00" };
         SchedulerDialog.ApplyPreset(everyHour, "everyhour");
         Assert.True(everyHour.IsPeriodic);
         Assert.Equal(60, everyHour.PeriodMinutes);
         Assert.Equal((int)ScheduleDays.EveryDay, everyHour.Days);
+        Assert.Equal("22:00", everyHour.StartTime);
+        Assert.Equal("06:00", everyHour.StopTime);
     }
 
     [Fact]
@@ -287,6 +289,14 @@ public sealed class SchedulerDialogRedesignTests
             isPeriodic: false, periodMinutes: 60, now, tz, en);
         Assert.Contains("runs until finished", noStopSkip, StringComparison.Ordinal);
         Assert.Contains("skipped until the next run", noStopSkip, StringComparison.Ordinal);
+
+        var periodic = SchedulerDialog.BuildScheduleSummary(
+            scheduled: true, ScheduleDays.EveryDay, new TimeOnly(22, 0), new TimeOnly(6, 0), "start", paused: false,
+            isPeriodic: true, periodMinutes: 60, now, tz, en);
+        Assert.Contains("checks again every 60 minutes", periodic, StringComparison.Ordinal);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.DoesNotContain("while the window is open", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -329,7 +339,27 @@ public sealed class SchedulerDialogRedesignTests
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
         Assert.Contains("PauseScheduleMenuItem.Visibility", region, StringComparison.Ordinal);
-        Assert.Contains("ManualModeRadio", region, StringComparison.Ordinal);
+        Assert.Contains("TryParseTimeValue(def.StartTime", region, StringComparison.Ordinal);
+        Assert.DoesNotContain("ManualModeRadio.IsChecked", region, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RepeatLabelHeaderUnsavedAndStartNow_SourceContracts()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("HeaderUnsavedText", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("repeat-checkbox-format", xaml, StringComparison.Ordinal);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.Contains("repeat-checkbox-format", source, StringComparison.Ordinal);
+        Assert.Contains("UpdateRepeatLabel", source, StringComparison.Ordinal);
+
+        var startStopIdx = source.IndexOf("private void OnStartStop(", StringComparison.Ordinal);
+        Assert.True(startStopIdx >= 0);
+        var pauseIdx = source.IndexOf("private void OnPauseSchedule(", startStopIdx, StringComparison.Ordinal);
+        Assert.True(pauseIdx > startStopIdx);
+        var startStopRegion = source.Substring(startStopIdx, pauseIdx - startStopIdx);
+        Assert.Contains("PromptUnsaved", startStopRegion, StringComparison.Ordinal);
     }
 
     [Fact]

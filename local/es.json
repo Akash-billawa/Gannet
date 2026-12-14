@@ -1690,7 +1690,7 @@
   "relative-in-minutes": "en {0} min",
   "relative-in-hours": "en {0} h",
   "relative-in-days": "en {0} días",
-  "overlaps-warning-format": "Se solapa con {0} ({1})",
+  "overlaps-warning-format": "Se solapa con {0} ({1}). Ambas colas pueden ejecutarse a la vez; sigue aplicándose el límite global de descargas simultáneas.",
   "autostart-notice-format": "Gannet no está configurado para iniciarse con Windows, por lo que {0} solo se ejecuta mientras Gannet esté abierto.",
   "start-with-windows-link": "Iniciar con Windows",
   "if-a-run-is-missed": "Si se omite una ejecución",
@@ -1960,7 +1960,7 @@
   "summary-stop-at": "se detiene a las {0}",
   "summary-stop-next-day": "se detiene al día siguiente a las {0}",
   "summary-no-stop": "se ejecuta hasta terminar",
-  "summary-periodic": "Se repite cada {0} min mientras la ventana está abierta.",
+  "summary-periodic": "Después de la primera ejecución, comprueba de nuevo cada {0} minutos e inicia los archivos nuevos en espera, mientras Gannet esté en ejecución.",
   "summary-missed-start": "Si se omite una ejecución, se inicia al abrir Gannet.",
   "summary-missed-skip": "Si se omite una ejecución, se omite hasta la siguiente.",
   "summary-paused": "Programación pausada.",
@@ -1968,5 +1968,8 @@
   "summary-next-run": "Próxima ejecución: {0} ({1}).",
   "eta-starts-format": "Empieza {0} {1}",
   "remove-from-queue-tooltip": "Mueve los archivos seleccionados a la cola principal de inmediato. Los archivos no se eliminan. Cancelar y Guardar solo afectan la configuración de programación.",
-  "undo-restored-format": "Restaurado en {0}"
+  "undo-restored-format": "Restaurado en {0}",
+  "repeat-checkbox-format": "Repetir cada {0} minutos",
+  "every-min-short": "Cada",
+  "start-now-unsaved-tooltip": "Si hay cambios sin guardar, Gannet pregunta primero si deseas guardar y luego inicia con la configuración guardada."
 }
