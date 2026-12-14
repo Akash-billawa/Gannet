@@ -1980,5 +1980,9 @@
   "rail-repeat-hourly": "ежечасно",
   "rail-repeat-format": "каждые {0} мин",
   "summary-repeat-hourly": "повторяется ежечасно",
-  "summary-repeat-format": "повторяется каждые {0} мин"
+  "summary-repeat-format": "повторяется каждые {0} мин",
+  "toast-removed-format": "Удалено: {0}",
+  "toast-removed-count-format": "Удалено файлов: {0}",
+  "toast-restored-format": "{0} восстановлен в {1}",
+  "toast-restored-count-format": "Файлов восстановлено в {1}: {0}"
 }

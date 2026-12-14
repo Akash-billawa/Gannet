@@ -1043,6 +1043,21 @@
                         </WrapPanel>
                     </Grid>
                 </Grid>
+
+                <Border x:Name="ToastBorder" Grid.ColumnSpan="2" Panel.ZIndex="5"
+                        HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                        Margin="16,0,16,10" Padding="12,8" CornerRadius="10" Visibility="Collapsed"
+                        Background="{DynamicResource ModalSurface1Brush}" BorderBrush="{DynamicResource ModalCardBorderBrush}"
+                        BorderThickness="1" SnapsToDevicePixels="True">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="ToastText" Style="{StaticResource SchedulerLabelTextStyle}"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                        <Button x:Name="ToastUndoButton" Content="{DynamicResource loc.undo}"
+                                Style="{StaticResource DialogGhostButtonStyle}" Height="26" MinWidth="56"
+                                Margin="10,0,0,0" Visibility="Collapsed" Click="OnUndoRemoveClick"
+                                AutomationProperties.Name="{DynamicResource loc.undo}" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- Actions Footer -->
@@ -1059,7 +1074,6 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="FooterCountsText" Grid.Column="0"
                                    Style="{StaticResource SchedulerLabelTextStyle}"
@@ -1069,16 +1083,6 @@
                                    Style="{StaticResource SchedulerLabelTextStyle}"
                                    Foreground="{DynamicResource AmberBrush}"
                                    Margin="0,0,12,0" Visibility="Collapsed" />
-                        <TextBlock x:Name="StatusLine" Grid.Column="2"
-                                   Style="{StaticResource SchedulerLabelTextStyle}"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Button x:Name="FooterUndoButton" Grid.Column="3"
-                                Content="{DynamicResource loc.undo}"
-                                Style="{StaticResource DialogGhostButtonStyle}"
-                                Height="28" MinWidth="64" Margin="8,0,0,0"
-                                VerticalAlignment="Center" Visibility="Collapsed"
-                                Click="OnUndoRemoveClick"
-                                AutomationProperties.Name="{DynamicResource loc.undo}" />
                     </Grid>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="CancelButton" Content="{DynamicResource loc.cancel}"
