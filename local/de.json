@@ -1974,5 +1974,7 @@
   "start-now-unsaved-tooltip": "Bei ungespeicherten Änderungen fragt Gannet zuerst, ob gespeichert werden soll, und startet dann mit den gespeicherten Einstellungen.",
   "hourly": "Stündlich",
   "clear-completed-empty": "Noch nichts abgeschlossen",
-  "files-tab-tooltip": "Dateien, die noch nicht abgeschlossen sind"
+  "files-tab-tooltip": "Dateien, die noch nicht abgeschlossen sind",
+  "summary-line-next-run": "Nächste Ausführung {0} {1}",
+  "disk-space-warning-format": "Warteschlange benötigt {0}, {1} frei auf {2}"
 }

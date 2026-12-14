@@ -1974,5 +1974,7 @@
   "start-now-unsaved-tooltip": "Si hay cambios sin guardar, Gannet pregunta primero si deseas guardar y luego inicia con la configuración guardada.",
   "hourly": "Cada hora",
   "clear-completed-empty": "Nada completado todavía",
-  "files-tab-tooltip": "Archivos que no están completados"
+  "files-tab-tooltip": "Archivos que no están completados",
+  "summary-line-next-run": "Próxima ejecución {0} {1}",
+  "disk-space-warning-format": "La cola necesita {0}, {1} libres en {2}"
 }
