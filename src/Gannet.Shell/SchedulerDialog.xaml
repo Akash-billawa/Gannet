@@ -389,6 +389,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <Grid Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
@@ -431,12 +432,20 @@
                                        Style="{StaticResource SchedulerChipTextStyle}" />
                         </Border>
 
-                        <Button x:Name="StartStopButton" Grid.Row="0" Grid.Column="2"
+                        <TextBlock x:Name="HeaderUnsavedText" Grid.Row="0" Grid.Column="2"
+                                   Text="{DynamicResource loc.unsaved-changes}"
+                                   Style="{StaticResource SchedulerLabelTextStyle}"
+                                   Foreground="{DynamicResource AmberBrush}"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Visibility="Collapsed" />
+
+                        <Button x:Name="StartStopButton" Grid.Row="0" Grid.Column="3"
                                 Style="{StaticResource DialogPrimaryButtonStyle}"
                                 Height="32" Margin="8,0,0,0" VerticalAlignment="Center"
                                 Click="OnStartStop" />
 
-                        <Button x:Name="QueueOverflowMenuButton" Grid.Row="0" Grid.Column="3"
+                        <Button x:Name="QueueOverflowMenuButton" Grid.Row="0" Grid.Column="4"
                                 Content="⋯"
                                 Style="{StaticResource DialogSecondaryButtonStyle}"
                                 Height="32" Width="32" Padding="0" Margin="6,0,0,0"
@@ -471,11 +480,11 @@
                             </Button.ContextMenu>
                         </Button>
 
-                        <TextBlock x:Name="QueueNameErrorText" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4"
+                        <TextBlock x:Name="QueueNameErrorText" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5"
                                    Style="{StaticResource SchedulerErrorTextStyle}"
                                    Margin="2,4,0,0" Visibility="Collapsed" />
 
-                        <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4"
+                        <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="5"
                                 HorizontalAlignment="Left" Height="32" Padding="2" Margin="0,8,0,0"
                                 VerticalAlignment="Center"
                                 Background="{DynamicResource InvertedSectionBrush}"
@@ -637,18 +646,13 @@
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <CheckBox x:Name="RepeatBox"
                                                           Content="{DynamicResource loc.repeat-label}"
-                                                          Margin="0,0,16,0" VerticalAlignment="Center"
+                                                          Margin="0,0,10,0" VerticalAlignment="Center"
                                                           Checked="OnPaneEditedControl"
                                                           Unchecked="OnPaneEditedControl" />
-                                                <TextBlock Text="{DynamicResource loc.repeat-every}"
-                                                           Style="{StaticResource SchedulerLabelTextStyle}"
-                                                           Margin="0,0,8,0" />
                                                 <TextBox x:Name="PeriodBox"
                                                          Style="{StaticResource DialogTextBoxStyle}"
-                                                         Height="32" Width="64" Margin="0,0,8,0"
+                                                         Height="32" Width="64"
                                                          TextChanged="OnTextEdited" />
-                                                <TextBlock Text="{DynamicResource loc.minutes-label}"
-                                                           Style="{StaticResource SchedulerLabelTextStyle}" />
                                             </StackPanel>
                                             <TextBlock x:Name="PeriodErrorText"
                                                        Style="{StaticResource SchedulerErrorTextStyle}"

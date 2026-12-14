@@ -1690,7 +1690,7 @@
   "relative-in-minutes": "in {0} Min.",
   "relative-in-hours": "in {0} Std.",
   "relative-in-days": "in {0} Tagen",
-  "overlaps-warning-format": "Überschneidet sich mit {0} ({1})",
+  "overlaps-warning-format": "Überschneidet sich mit {0} ({1}). Beide Warteschlangen können gleichzeitig laufen; das allgemeine Limit für parallele Downloads gilt weiterhin.",
   "autostart-notice-format": "Gannet startet nicht mit Windows, daher läuft {0} nur, solange Gannet geöffnet ist.",
   "start-with-windows-link": "Mit Windows starten",
   "if-a-run-is-missed": "Wenn eine Ausführung verpasst wird",
@@ -1960,7 +1960,7 @@
   "summary-stop-at": "stoppt um {0}",
   "summary-stop-next-day": "stoppt am nächsten Tag um {0}",
   "summary-no-stop": "läuft bis zum Abschluss",
-  "summary-periodic": "Wiederholt sich alle {0} Min., solange das Zeitfenster offen ist.",
+  "summary-periodic": "Prüft nach dem ersten Durchlauf alle {0} Minuten erneut und startet neue wartende Dateien, solange Gannet läuft.",
   "summary-missed-start": "Wird eine Ausführung verpasst, startet sie beim Öffnen von Gannet.",
   "summary-missed-skip": "Wird eine Ausführung verpasst, wird sie bis zum nächsten Lauf übersprungen.",
   "summary-paused": "Zeitplan pausiert.",
@@ -1968,5 +1968,8 @@
   "summary-next-run": "Nächste Ausführung: {0} ({1}).",
   "eta-starts-format": "Startet {0} {1}",
   "remove-from-queue-tooltip": "Verschiebt die ausgewählten Dateien sofort in die Hauptwarteschlange. Dateien werden nicht gelöscht. Abbrechen und Speichern wirken sich nur auf die Zeitplaneinstellungen aus.",
-  "undo-restored-format": "Wiederhergestellt in {0}"
+  "undo-restored-format": "Wiederhergestellt in {0}",
+  "repeat-checkbox-format": "Alle {0} Minuten wiederholen",
+  "every-min-short": "Alle",
+  "start-now-unsaved-tooltip": "Bei ungespeicherten Änderungen fragt Gannet zuerst, ob gespeichert werden soll, und startet dann mit den gespeicherten Einstellungen."
 }

@@ -333,13 +333,10 @@ public partial class SchedulerDialog : Window
                 break;
             case "everyhour":
                 def.Days = (int)ScheduleDays.EveryDay;
+                def.StartTime = "22:00";
+                def.StopTime = "06:00";
                 def.IsPeriodic = true;
                 def.PeriodMinutes = 60;
-                if (string.IsNullOrWhiteSpace(def.StartTime))
-                {
-                    def.StartTime = "22:00";
-                    def.StopTime = "06:00";
-                }
                 break;
         }
     }
@@ -421,7 +418,7 @@ public partial class SchedulerDialog : Window
 
         if (isPeriodic)
         {
-            parts.Add(LocFmt("summary-periodic", "Repeats every {0} min while the window is open.", culture, Math.Max(1, periodMinutes)));
+            parts.Add(LocFmt("summary-periodic", "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.", culture, Math.Max(1, periodMinutes)));
         }
         else if (!paused)
         {
@@ -806,6 +803,7 @@ public partial class SchedulerDialog : Window
         if (_loading) return;
         UpdateModeVisibility();
         UpdateRepeatVisibility();
+        UpdateRepeatLabel();
         UpdateAfterActionVisibility();
         UpdateWakeWarningVisibility();
         RefreshAutoStartNotice();
@@ -966,6 +964,17 @@ public partial class SchedulerDialog : Window
         PresetEveryHourButton.IsEnabled = showRepeat;
         PresetEveryHourButton.ToolTip = showRepeat ? Strings.GetOr("every-hour-tooltip", "Repeat every 60 minutes") : null;
         PeriodBox.IsEnabled = showRepeat && RepeatBox.IsChecked == true;
+        UpdateRepeatLabel();
+    }
+
+    private void UpdateRepeatLabel()
+    {
+        var mins = int.TryParse(PeriodBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed >= 1
+            ? parsed
+            : 60;
+        RepeatBox.Content = Strings.IsReady
+            ? Strings.Format("repeat-checkbox-format", mins)
+            : $"Repeat every {mins} minutes";
     }
 
     private void UpdateRetryCountVisibility()
@@ -1324,7 +1333,9 @@ public partial class SchedulerDialog : Window
 
         var valid = errors.Count == 0;
         var unsaved = HasUnsavedChanges();
-        FooterUnsavedText.Visibility = unsaved ? Visibility.Visible : Visibility.Collapsed;
+        var unsavedVis = unsaved ? Visibility.Visible : Visibility.Collapsed;
+        HeaderUnsavedText.Visibility = unsavedVis;
+        FooterUnsavedText.Visibility = unsavedVis;
         SaveButton.IsEnabled = unsaved && valid;
         SaveButton.ToolTip = valid ? null : errors.Values.First();
         RefreshPresetStates();
@@ -1484,7 +1495,8 @@ public partial class SchedulerDialog : Window
             NextRunPreviewText.Visibility = Visibility.Collapsed;
         }
 
-        // Overlap check across 14-day windows
+        // Overlap check across 14-day windows.
+        // Queues are evaluated independently and both start on overlap; DownloadManager's global MaxConcurrentDownloads still caps total simultaneous downloads across queues.
         var selectedName = QueueNames.IsMainQueue(item.Def.Name) || QueueNames.IsSyncQueue(item.Def.Name)
             ? item.DisplayName
             : (string.IsNullOrWhiteSpace(QueueNameBox.Text) ? item.DisplayName : QueueNameBox.Text.Trim());
@@ -1520,7 +1532,7 @@ public partial class SchedulerDialog : Window
             var ovEnd = TimeZoneInfo.ConvertTime(match.OverlapEndUtc, tz).ToString("ddd d MMM, HH:mm", CultureInfo.CurrentCulture);
             OverlapWarningText.Text = Strings.IsReady
                 ? Strings.Format("overlaps-warning-format", otherName, $"{ovStart} \u2192 {ovEnd}")
-                : $"Overlaps with {otherName} ({ovStart} \u2192 {ovEnd})";
+                : $"Overlaps with {otherName} ({ovStart} \u2192 {ovEnd}). Both queues can run at the same time; the overall parallel download limit still applies.";
             OverlapWarningText.Visibility = Visibility.Visible;
         }
         else
@@ -1620,7 +1632,7 @@ public partial class SchedulerDialog : Window
         var startStr = FormatTimeValue(start);
         if (def.IsPeriodic)
         {
-            return $"{Strings.GetOr("repeat-every", "Repeat every")} {Math.Max(1, def.PeriodMinutes)} min \u00b7 {daysPart} \u00b7 {startStr}";
+            return $"{Strings.GetOr("every-min-short", "Every")} {Math.Max(1, def.PeriodMinutes)} min \u00b7 {daysPart} \u00b7 {startStr}";
         }
 
         return $"{daysPart} \u00b7 {startStr}";
@@ -1659,6 +1671,7 @@ public partial class SchedulerDialog : Window
         if (Selected is not { } item)
         {
             HeaderChipBorder.Visibility = Visibility.Collapsed;
+            HeaderUnsavedText.Visibility = Visibility.Collapsed;
             StartStopButton.IsEnabled = false;
             QueueOverflowMenuButton.IsEnabled = false;
             QueueTitleText.Text = "";
@@ -1674,8 +1687,7 @@ public partial class SchedulerDialog : Window
         var def = item.Def;
         var isBuiltIn = QueueNames.IsMainQueue(def.Name) || QueueNames.IsSyncQueue(def.Name);
         var running = _isRunning(def.Name);
-        var manual = ManualModeRadio.IsChecked == true;
-        var scheduled = !manual;
+        var savedScheduled = TryParseTimeValue(def.StartTime, out _);
         var paused = def.SchedulePaused;
         var isEditing = QueueNameBox.Visibility == Visibility.Visible;
 
@@ -1705,7 +1717,7 @@ public partial class SchedulerDialog : Window
             HeaderChipBorder.BorderBrush = Brushes.Transparent;
             HeaderChipText.Foreground = ThemeManager.GetBrush("TextPrimaryBrush");
         }
-        else if (scheduled)
+        else if (savedScheduled)
         {
             HeaderChipText.Text = Strings.GetOr("chip-scheduled", "Scheduled");
             HeaderChipBorder.Background = ThemeManager.GetBrush("Surface2Brush");
@@ -1730,7 +1742,7 @@ public partial class SchedulerDialog : Window
             StartStopButton.ToolTip = Strings.GetOr("stop-queue-tooltip", "Stop active downloads in this queue");
             styleKey = "DialogSecondaryButtonStyle";
         }
-        else if (paused && scheduled)
+        else if (paused)
         {
             StartStopButton.Content = Strings.GetOr("resume-schedule", "Resume schedule");
             StartStopButton.ToolTip = Strings.GetOr("resume-schedule", "Resume schedule");
@@ -1739,7 +1751,9 @@ public partial class SchedulerDialog : Window
         else
         {
             StartStopButton.Content = Strings.GetOr("start-now", "Start now");
-            StartStopButton.ToolTip = Strings.GetOr("start-now-tooltip", "Start waiting downloads in this queue now");
+            StartStopButton.ToolTip = PaneDiffersFromWorking()
+                ? Strings.GetOr("start-now-unsaved-tooltip", "If you have unsaved changes, Gannet asks to save first, then starts with the saved settings.")
+                : Strings.GetOr("start-now-tooltip", "Start waiting downloads in this queue now");
             styleKey = "DialogPrimaryButtonStyle";
         }
         if (TryFindResource(styleKey) is Style btnStyle)
@@ -1749,9 +1763,9 @@ public partial class SchedulerDialog : Window
         StartStopButton.Height = 32;
 
         QueueOverflowMenuButton.IsEnabled = true;
-        StartNowMenuItem.Visibility = !running && !(paused && scheduled) ? Visibility.Visible : Visibility.Collapsed;
+        StartNowMenuItem.Visibility = !running && !def.SchedulePaused ? Visibility.Visible : Visibility.Collapsed;
         StopMenuItem.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        PauseScheduleMenuItem.Visibility = scheduled ? Visibility.Visible : Visibility.Collapsed;
+        PauseScheduleMenuItem.Visibility = savedScheduled ? Visibility.Visible : Visibility.Collapsed;
         PauseScheduleMenuItem.Header = paused
             ? Strings.GetOr("resume-schedule", "Resume schedule")
             : Strings.GetOr("pause-schedule", "Pause schedule");
@@ -2196,14 +2210,24 @@ public partial class SchedulerDialog : Window
                 ? Strings.Format("scheduler-queue-stopped", item.DisplayName)
                 : "Queue stopped: " + item.DisplayName;
         }
-        else if (item.Def.SchedulePaused && ScheduledModeRadio.IsChecked == true)
+        else if (item.Def.SchedulePaused)
         {
             OnPauseSchedule(sender, e);
             return;
         }
         else
         {
-            if (!ApplyPaneToWorking()) return;
+            if (PaneDiffersFromWorking())
+            {
+                var choice = PromptUnsaved();
+                if (choice == UnsavedChoice.Cancel) return;
+                if (choice == UnsavedChoice.Save && !ApplyPaneToWorking()) return;
+                // Discard: fall through and start with SAVED working def, do not apply pane
+            }
+            else if (!ApplyPaneToWorking())
+            {
+                return;
+            }
             var workingName = item.Def.Name;
             _startNow(workingName);
             StatusLine.Text = Strings.IsReady
@@ -2695,6 +2719,7 @@ public partial class SchedulerDialog : Window
         RootGrid.IsEnabled = true;
         _unsavedPromptFrame = null;
         _timer.Start();
+        if (_undoRows is not null) _undoTimer?.Start();
         return _unsavedPromptChoice ?? UnsavedChoice.Cancel;
     }
 

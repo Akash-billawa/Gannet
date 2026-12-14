@@ -1690,7 +1690,7 @@
   "relative-in-minutes": "dans {0} min",
   "relative-in-hours": "dans {0} h",
   "relative-in-days": "dans {0} jours",
-  "overlaps-warning-format": "Chevauche {0} ({1})",
+  "overlaps-warning-format": "Chevauche {0} ({1}). Les deux files peuvent s'exécuter en même temps ; la limite globale de téléchargements simultanés s'applique toujours.",
   "autostart-notice-format": "Gannet ne démarre pas avec Windows, donc {0} ne s'exécute que lorsque Gannet est ouvert.",
   "start-with-windows-link": "Démarrer avec Windows",
   "if-a-run-is-missed": "Si une exécution est manquée",
@@ -1960,7 +1960,7 @@
   "summary-stop-at": "s'arrête à {0}",
   "summary-stop-next-day": "s'arrête le lendemain à {0}",
   "summary-no-stop": "s'exécute jusqu'à la fin",
-  "summary-periodic": "Se répète toutes les {0} min pendant la plage active.",
+  "summary-periodic": "Après la première exécution, vérifie à nouveau toutes les {0} minutes et démarre tout nouveau fichier en attente, tant que Gannet est en cours d'exécution.",
   "summary-missed-start": "Si une exécution est manquée, elle démarre à l'ouverture de Gannet.",
   "summary-missed-skip": "Si une exécution est manquée, elle est ignorée jusqu'à la suivante.",
   "summary-paused": "Planification en pause.",
@@ -1968,5 +1968,8 @@
   "summary-next-run": "Prochaine exécution : {0} ({1}).",
   "eta-starts-format": "Commence {0} {1}",
   "remove-from-queue-tooltip": "Déplace immédiatement les fichiers sélectionnés vers la file principale. Les fichiers ne sont pas supprimés. Annuler et Enregistrer n'affectent que les paramètres de planification.",
-  "undo-restored-format": "Restauré dans {0}"
+  "undo-restored-format": "Restauré dans {0}",
+  "repeat-checkbox-format": "Répéter toutes les {0} minutes",
+  "every-min-short": "Toutes les",
+  "start-now-unsaved-tooltip": "En cas de modifications non enregistrées, Gannet demande d'abord d'enregistrer, puis démarre avec les paramètres enregistrés."
 }
