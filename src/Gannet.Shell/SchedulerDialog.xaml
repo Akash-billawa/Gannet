@@ -436,7 +436,7 @@
                         <TextBlock x:Name="HeaderUnsavedText" Grid.Row="0" Grid.Column="2"
                                    Text="{DynamicResource loc.unsaved-changes}"
                                    Style="{StaticResource SchedulerLabelTextStyle}"
-                                   Foreground="{DynamicResource AmberBrush}"
+                                   Foreground="{DynamicResource WarningTextBrush}"
                                    Margin="8,0,0,0"
                                    VerticalAlignment="Center"
                                    Visibility="Collapsed" />
@@ -1016,11 +1016,25 @@
                         </Border>
 
                         <!-- Disk space warning -->
-                        <TextBlock x:Name="DiskSpaceWarningText" Grid.Row="2"
-                                   Style="{StaticResource SchedulerLabelTextStyle}"
-                                   Foreground="{DynamicResource AmberBrush}"
-                                   Margin="0,6,0,0" TextWrapping="Wrap"
-                                   Visibility="Collapsed" />
+                        <Grid Grid.Row="2" Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DiskSpaceWarningIcon" Grid.Column="0"
+                                       Text="&#x26A0;"
+                                       Style="{StaticResource SchedulerLabelTextStyle}"
+                                       FontFamily="Segoe UI Symbol"
+                                       Foreground="{DynamicResource WarningTextBrush}"
+                                       VerticalAlignment="Top"
+                                       Margin="0,1,6,0"
+                                       Visibility="Collapsed" />
+                            <TextBlock x:Name="DiskSpaceWarningText" Grid.Column="1"
+                                       Style="{StaticResource SchedulerLabelTextStyle}"
+                                       Foreground="{DynamicResource WarningTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Visibility="Collapsed" />
+                        </Grid>
 
                         <!-- Reorder & Remove actions -->
                         <WrapPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
@@ -1081,7 +1095,7 @@
                         <TextBlock x:Name="FooterUnsavedText" Grid.Column="1"
                                    Text="{DynamicResource loc.unsaved-changes}"
                                    Style="{StaticResource SchedulerLabelTextStyle}"
-                                   Foreground="{DynamicResource AmberBrush}"
+                                   Foreground="{DynamicResource WarningTextBrush}"
                                    Margin="0,0,12,0" Visibility="Collapsed" />
                     </Grid>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
