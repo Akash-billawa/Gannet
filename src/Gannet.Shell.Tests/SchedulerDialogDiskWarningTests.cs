@@ -223,4 +223,52 @@ public sealed class SchedulerDialogDiskWarningTests
         Assert.Equal(0, needed);
         Assert.Equal(1, unknown);
     }
+
+    [Fact]
+    public void SizeText_UnknownSize_ShowsUnknown()
+    {
+        var row = new DownloadRow();
+        row.NoteProgress(0, 0);
+        Assert.True(row.UnknownSize);
+        Assert.Equal("Unknown", row.SizeText);
+
+        var known = new DownloadRow();
+        known.NoteProgress(0, 5000);
+        Assert.NotEqual("Unknown", known.SizeText);
+    }
+
+    [Fact]
+    public void SumQueueDiskNeeds_CountsUnknownSizeRows()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-diskneed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var first = new DownloadRow
+            {
+                Url = "https://example.invalid/known.bin",
+                TargetPath = Path.Combine(tempDir, "known.bin"),
+                State = DownloadState.Paused
+            };
+            first.NoteProgress(1000, 5000);
+
+            var second = new DownloadRow
+            {
+                Url = "https://example.invalid/unknown.bin",
+                TargetPath = Path.Combine(tempDir, "unknown.bin"),
+                State = DownloadState.Paused
+            };
+            second.NoteProgress(0, 0);
+            Assert.True(second.UnknownSize);
+
+            var (needed, unknown) = SchedulerDialog.SumQueueDiskNeeds(new[] { first, second });
+            Assert.Equal(4000, needed);
+            Assert.Equal(1, unknown);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

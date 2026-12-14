@@ -1818,7 +1818,7 @@
   "always-use-folder": "Всегда использовать эту папку для {0}",
   "free-space-format": "Свободно: {0}",
   "not-enough-space": "не хватает места для этого файла",
-  "size-unknown": "Размер неизвестен",
+  "size-unknown": "Неизвестно",
   "fetching-info": "Получение информации...",
   "non-resumable": "Без докачки",
   "final-url": "Итоговый URL",

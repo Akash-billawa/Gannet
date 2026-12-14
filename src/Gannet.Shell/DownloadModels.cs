@@ -1012,7 +1012,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     public string FileNameText => FileName;
     public override string ToString() => FileNameText;
-    public string SizeText => (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
+    public string SizeText => UnknownSize
+        ? Strings.GetOr("size-unknown", "Unknown")
+        : (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
     public string PercentText => _total <= 0 && _downloaded <= 0 ? "--" : $"{Percent:F1}%";
     public double Percent
     {
