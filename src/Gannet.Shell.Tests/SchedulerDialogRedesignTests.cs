@@ -621,4 +621,56 @@ public sealed class SchedulerDialogRedesignTests
         Assert.Equal("1.0 KB", DownloadRow.HumanSize(1024));
         Assert.Equal("512 B", DownloadRow.HumanSize(512));
     }
+
+    [Fact]
+    public void SummaryLine_ManualAndScheduled()
+    {
+        var en = CultureInfo.GetCultureInfo("en-US");
+        var tz = TimeZoneInfo.Utc;
+        var now = new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero);
+
+        var manual = new QueueDefinition { Name = "Custom", StartTime = "" };
+        Assert.Equal("Manual", SchedulerDialog.BuildSummaryLine(manual, now, tz, en));
+
+        var weeknights = new QueueDefinition
+        {
+            Name = "Weeknights",
+            Days = 31,
+            StartTime = "22:00",
+            StopTime = "06:00",
+            MissedPolicy = "start"
+        };
+        var line = SchedulerDialog.BuildSummaryLine(weeknights, now, tz, en);
+        Assert.StartsWith("Weekdays \u00b7 10:00 PM", line, StringComparison.Ordinal);
+        Assert.Contains("Next run Mon 10:00 PM", line, StringComparison.Ordinal);
+
+        weeknights.SchedulePaused = true;
+        var pausedLine = SchedulerDialog.BuildSummaryLine(weeknights, now, tz, en);
+        Assert.Contains("Schedule paused", pausedLine, StringComparison.Ordinal);
+        Assert.DoesNotContain("Next run", pausedLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DiskWarning_NeededVsFree()
+    {
+        var warn = SchedulerDialog.BuildDiskSpaceWarning(2L << 40, 120L << 30, "C:");
+        Assert.NotNull(warn);
+        Assert.Contains("C:", warn, StringComparison.Ordinal);
+        Assert.Contains("TB", warn, StringComparison.Ordinal);
+
+        Assert.Null(SchedulerDialog.BuildDiskSpaceWarning(100, 200, "C:"));
+        Assert.Null(SchedulerDialog.BuildDiskSpaceWarning(200, null, "C:"));
+    }
+
+    [Fact]
+    public void SummaryLineAndDiskWarning_SourceContracts()
+    {
+        var xaml = ReadShellFile("SchedulerDialog.xaml");
+        Assert.Contains("QueueSummaryLine", xaml, StringComparison.Ordinal);
+        Assert.Contains("DiskSpaceWarningText", xaml, StringComparison.Ordinal);
+
+        var source = ReadShellFile("SchedulerDialog.xaml.cs");
+        Assert.Contains("BuildSummaryLine", source, StringComparison.Ordinal);
+        Assert.Contains("BuildDiskSpaceWarning", source, StringComparison.Ordinal);
+    }
 }

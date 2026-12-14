@@ -458,6 +458,73 @@ public partial class SchedulerDialog : Window
     private static string LocFmt(string key, string fallback, CultureInfo culture, params object?[] args)
         => Strings.IsReady ? Strings.Format(key, args) : string.Format(culture, fallback, args);
 
+    internal static string BuildSummaryLine(
+        QueueDefinition def,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo tz,
+        CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        ArgumentNullException.ThrowIfNull(tz);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!TryParseTimeValue(def.StartTime, out var start))
+        {
+            return Strings.IsReady ? Strings.GetOr("manual", "Manual") : "Manual";
+        }
+
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+        var daysPart = FormatDaysPart(days, culture);
+        var line = $"{daysPart} \u00b7 {start.ToString("t", culture)}";
+
+        TimeOnly? stopOrNull = TryParseTimeValue(def.StopTime, out var stop) && stop != start
+            ? stop
+            : null;
+        if (stopOrNull is { } validStop)
+        {
+            line += $" \u2192 {validStop.ToString("t", culture)}";
+        }
+
+        if (def.SchedulePaused)
+        {
+            var paused = Strings.IsReady
+                ? Strings.GetOr("status-schedule-paused", "Schedule paused")
+                : "Schedule paused";
+            line += $" \u00b7 {paused}";
+        }
+        else
+        {
+            var preview = QueueWindowCalculator.GetNextRun(days, start, stopOrNull, nowUtc, tz);
+            if (!preview.IsCurrentlyInsideWindow && preview.NextStartUtc is { } ns)
+            {
+                var local = TimeZoneInfo.ConvertTime(ns, tz);
+                var nextRun = LocFmt(
+                    "summary-line-next-run",
+                    "Next run {0} {1}",
+                    culture,
+                    culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
+                    local.ToString("t", culture));
+                line += $" \u00b7 {nextRun}";
+            }
+        }
+
+        return line;
+    }
+
+    internal static string? BuildDiskSpaceWarning(long neededBytes, long? freeBytes, string driveLabel)
+    {
+        if (freeBytes is null || neededBytes <= 0 || neededBytes <= freeBytes.Value)
+            return null;
+
+        return LocFmt(
+            "disk-space-warning-format",
+            "Queue needs {0}, {1} free on {2}",
+            CultureInfo.InvariantCulture,
+            DownloadRow.HumanSize(neededBytes),
+            DownloadRow.HumanSize(freeBytes.Value),
+            driveLabel);
+    }
+
     private void ApplyWindowBounds(AppSettings settings)
     {
         var workArea = SystemParameters.WorkArea;
@@ -1425,6 +1492,24 @@ public partial class SchedulerDialog : Window
             DateTimeOffset.UtcNow, TimeZoneInfo.Local, CultureInfo.CurrentCulture);
     }
 
+    private void RefreshSummaryLine()
+    {
+        if (QueueSummaryLine is null) return;
+        RefreshSummary();
+        if (Selected is not { } item)
+        {
+            QueueSummaryLine.Text = "";
+            QueueSummaryLine.ToolTip = null;
+            QueueSummaryLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        QueueSummaryLine.Visibility = Visibility.Visible;
+        QueueSummaryLine.Text = BuildSummaryLine(
+            item.Def, DateTimeOffset.UtcNow, TimeZoneInfo.Local, CultureInfo.CurrentCulture);
+        QueueSummaryLine.ToolTip = QueueSummaryText?.Text;
+    }
+
     private void RefreshPreview()
     {
         RefreshSummary();
@@ -1715,6 +1800,7 @@ public partial class SchedulerDialog : Window
             QueueNameBox.Visibility = Visibility.Collapsed;
             QueueNameBox.IsEnabled = false;
             QueueNameBox.ToolTip = null;
+            RefreshSummaryLine();
             return;
         }
 
@@ -1767,6 +1853,8 @@ public partial class SchedulerDialog : Window
             HeaderChipBorder.BorderBrush = ThemeManager.GetBrush("HairlineBrush");
             HeaderChipText.Foreground = ThemeManager.GetBrush("TextSecondaryBrush");
         }
+
+        RefreshSummaryLine();
 
         StartStopButton.IsEnabled = true;
         string styleKey;
@@ -2010,6 +2098,11 @@ public partial class SchedulerDialog : Window
                 ? Strings.Format("queue-counts-format", 0, 0, 0)
                 : "0 waiting \u00b7 0 completed \u00b7 0 running";
             ApplyColumnVisibility(showProgress: false, showEta: false);
+            if (DiskSpaceWarningText is not null)
+            {
+                DiskSpaceWarningText.Text = "";
+                DiskSpaceWarningText.Visibility = Visibility.Collapsed;
+            }
             return;
         }
 
@@ -2158,6 +2251,57 @@ public partial class SchedulerDialog : Window
         var etaVisible = anyActive || (scheduledStartsText is not null
             && queueRows.Any(r => r.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled));
         ApplyColumnVisibility(anyActive, etaVisible);
+        RefreshDiskWarning(queueRows);
+    }
+
+    private void RefreshDiskWarning(IReadOnlyList<DownloadRow> queueRows)
+    {
+        if (DiskSpaceWarningText is null) return;
+
+        long needed = 0;
+        foreach (var row in queueRows)
+        {
+            if (row.State == DownloadState.Completed) continue;
+            var remaining = row.Remaining;
+            if (remaining <= 0) continue;
+            needed = needed > long.MaxValue - remaining ? long.MaxValue : needed + remaining;
+        }
+
+        long? free;
+        string label;
+        try
+        {
+            var root = string.IsNullOrWhiteSpace(_settings.DefaultDirectory)
+                ? null
+                : System.IO.Path.GetPathRoot(_settings.DefaultDirectory);
+            if (string.IsNullOrEmpty(root) && queueRows.Count > 0)
+            {
+                var firstTarget = queueRows.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.TargetPath))?.TargetPath;
+                if (!string.IsNullOrEmpty(firstTarget))
+                {
+                    root = System.IO.Path.GetPathRoot(firstTarget);
+                }
+            }
+            if (string.IsNullOrEmpty(root))
+            {
+                free = null;
+                label = "";
+            }
+            else
+            {
+                free = new System.IO.DriveInfo(root).AvailableFreeSpace;
+                label = root.TrimEnd('\\', '/');
+            }
+        }
+        catch
+        {
+            free = null;
+            label = "";
+        }
+
+        var text = BuildDiskSpaceWarning(needed, free, label);
+        DiskSpaceWarningText.Text = text ?? "";
+        DiskSpaceWarningText.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void RestoreFilesSelection(HashSet<DownloadRow> wantedRows)

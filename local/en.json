@@ -1974,5 +1974,7 @@
   "start-now-unsaved-tooltip": "If you have unsaved changes, Gannet asks to save first, then starts with the saved settings.",
   "hourly": "Hourly",
   "clear-completed-empty": "Nothing completed yet",
-  "files-tab-tooltip": "Files that are not completed"
+  "files-tab-tooltip": "Files that are not completed",
+  "summary-line-next-run": "Next run {0} {1}",
+  "disk-space-warning-format": "Queue needs {0}, {1} free on {2}"
 }
