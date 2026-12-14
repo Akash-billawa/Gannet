@@ -403,9 +403,9 @@ public sealed class SchedulerDialogRedesignTests
     public void ManualChipHiddenDetailSingle()
     {
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
-        var start = source.IndexOf("private string BuildDetailText(QueueDefinition def)", StringComparison.Ordinal);
+        var start = source.IndexOf("internal static string FormatRailLabel(", StringComparison.Ordinal);
         Assert.True(start >= 0);
-        var end = source.IndexOf("private static string FormatDaysPart", start, StringComparison.Ordinal);
+        var end = source.IndexOf("internal static string FormatRailToolTip(", start, StringComparison.Ordinal);
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
         Assert.Contains("Strings.GetOr(\"manual\"", region, StringComparison.Ordinal);
@@ -597,16 +597,16 @@ public sealed class SchedulerDialogRedesignTests
         Assert.DoesNotContain("TextTrimming", detailBlock, StringComparison.Ordinal);
 
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
-        var start = source.IndexOf("private string BuildDetailText(QueueDefinition def)", StringComparison.Ordinal);
+        var start = source.IndexOf("internal static string FormatRailLabel(", StringComparison.Ordinal);
         Assert.True(start >= 0);
-        var end = source.IndexOf("private static string FormatDaysPart", start, StringComparison.Ordinal);
+        var end = source.IndexOf("internal static string FormatRailToolTip(", start, StringComparison.Ordinal);
         Assert.True(end > start);
         var region = source.Substring(start, end - start);
-        Assert.Contains("\"hourly\"", region, StringComparison.Ordinal);
-        Assert.Contains("\"every-min-short\"", region, StringComparison.Ordinal);
-        Assert.DoesNotContain("\\u00b7", region, StringComparison.Ordinal);
+        Assert.Contains("rail-repeat-hourly", region, StringComparison.Ordinal);
+        Assert.Contains("rail-repeat-format", region, StringComparison.Ordinal);
         Assert.DoesNotContain("TextTrimming", region, StringComparison.Ordinal);
 
+        Assert.Contains("internal static string FormatRailToolTip(", source, StringComparison.Ordinal);
         Assert.Contains("private string BuildDetailToolTip(QueueDefinition def)", source, StringComparison.Ordinal);
     }
 
@@ -672,5 +672,93 @@ public sealed class SchedulerDialogRedesignTests
         var source = ReadShellFile("SchedulerDialog.xaml.cs");
         Assert.Contains("BuildSummaryLine", source, StringComparison.Ordinal);
         Assert.Contains("BuildDiskSpaceWarning", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScheduleLabels_ShareOneCore()
+    {
+        var en = CultureInfo.GetCultureInfo("en-US");
+        var tz = TimeZoneInfo.Utc;
+        var now = new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero);
+
+        var cases = new (
+            bool Scheduled,
+            ScheduleDays Days,
+            TimeOnly? Start,
+            TimeOnly? Stop,
+            string MissedPolicy,
+            bool Paused,
+            bool IsPeriodic,
+            int PeriodMinutes,
+            string ExpectedDays)[]
+        {
+            (false, ScheduleDays.EveryDay, null, null, "start", false, false, 60, ""),
+            (true, ScheduleDays.Weekdays, new TimeOnly(22, 0), null, "skip", false, false, 60, "Weekdays"),
+            (true, ScheduleDays.Weekdays, new TimeOnly(22, 0), new TimeOnly(6, 0), "start", false, false, 60, "Weekdays"),
+            (true, ScheduleDays.Weekdays, new TimeOnly(9, 0), null, "start", false, true, 60, "Weekdays"),
+            (true, ScheduleDays.Weekdays, new TimeOnly(9, 0), new TimeOnly(17, 0), "start", false, true, 30, "Weekdays"),
+            (true, ScheduleDays.EveryDay, new TimeOnly(8, 0), null, "start", false, true, 60, "Every day"),
+            (true, ScheduleDays.Monday | ScheduleDays.Wednesday, new TimeOnly(22, 0), new TimeOnly(6, 0), "start", false, false, 60, "2 days"),
+            (true, ScheduleDays.Weekdays, new TimeOnly(22, 0), new TimeOnly(6, 0), "start", true, false, 60, "Weekdays")
+        };
+
+        foreach (var c in cases)
+        {
+            var parts = SchedulerDialog.DescribeSchedule(
+                c.Scheduled, c.Days, c.Start, c.Stop, c.MissedPolicy, c.Paused, c.IsPeriodic, c.PeriodMinutes, now, tz);
+
+            var rail = SchedulerDialog.FormatRailLabel(parts, en);
+            var summary = SchedulerDialog.FormatSummaryLine(parts, en);
+            var full = SchedulerDialog.FormatFullSentence(parts, en);
+            var supplement = SchedulerDialog.FormatSupplement(parts, en);
+
+            if (!c.Scheduled || !c.Start.HasValue)
+            {
+                Assert.Equal("Manual", rail);
+                Assert.Equal("Manual", summary);
+                Assert.Contains("You start this queue yourself", full, StringComparison.Ordinal);
+                Assert.Equal("", supplement);
+                continue;
+            }
+
+            Assert.Contains(c.ExpectedDays, rail, StringComparison.Ordinal);
+            Assert.Contains(c.ExpectedDays, summary, StringComparison.Ordinal);
+            Assert.Contains(c.ExpectedDays, full, StringComparison.Ordinal);
+            Assert.DoesNotContain("\u2192", rail, StringComparison.Ordinal);
+
+            if (c.IsPeriodic)
+            {
+                var expectedRailRepeat = c.PeriodMinutes == 60 ? "hourly" : $"every {c.PeriodMinutes} min";
+                var expectedSummaryRepeat = c.PeriodMinutes == 60 ? "repeats hourly" : $"repeats every {c.PeriodMinutes} min";
+                Assert.Contains(expectedRailRepeat, rail, StringComparison.Ordinal);
+                Assert.Contains(expectedSummaryRepeat, summary, StringComparison.Ordinal);
+                Assert.Contains("checks again every", full, StringComparison.Ordinal);
+                Assert.Contains("checks again every", supplement, StringComparison.Ordinal);
+            }
+            else if (!c.Paused)
+            {
+                var expectedMissed = c.MissedPolicy == "skip"
+                    ? "skipped until the next run"
+                    : "starts when Gannet opens";
+                Assert.Contains(expectedMissed, supplement, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal("", supplement);
+            }
+
+            if (c.Stop.HasValue)
+            {
+                Assert.Contains("\u2192", summary, StringComparison.Ordinal);
+                Assert.Contains(c.Stop.Value.ToString("t", en), summary, StringComparison.Ordinal);
+                Assert.Contains(c.Stop.Value.ToString("t", en), full, StringComparison.Ordinal);
+            }
+
+            if (c.Paused)
+            {
+                Assert.Contains("Schedule paused", summary, StringComparison.Ordinal);
+                Assert.Contains("Schedule paused.", full, StringComparison.Ordinal);
+            }
+        }
     }
 }

@@ -373,6 +373,249 @@ public partial class SchedulerDialog : Window
         return rotated;
     }
 
+    internal sealed record ScheduleLabelParts(
+        bool Scheduled, ScheduleDays Days, TimeOnly? Start, TimeOnly? Stop,
+        bool IsPeriodic, int PeriodMinutes, bool Paused, string MissedPolicy,
+        bool InsideWindow, DateTimeOffset? NextStartUtc, DateTimeOffset? NextStopUtc)
+    {
+        internal DateTimeOffset NowUtc { get; init; } = DateTimeOffset.UtcNow;
+        internal TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
+    }
+
+    internal static ScheduleLabelParts DescribeSchedule(QueueDefinition def, DateTimeOffset nowUtc, TimeZoneInfo tz)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        ArgumentNullException.ThrowIfNull(tz);
+
+        var scheduled = TryParseTimeValue(def.StartTime, out var start);
+        TimeOnly? startOrNull = scheduled ? start : null;
+        TimeOnly? stopOrNull = scheduled && TryParseTimeValue(def.StopTime, out var stop) && stop != start
+            ? stop
+            : null;
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+
+        return DescribeSchedule(
+            scheduled,
+            days,
+            startOrNull,
+            stopOrNull,
+            def.MissedPolicy,
+            def.SchedulePaused,
+            def.IsPeriodic,
+            def.PeriodMinutes,
+            nowUtc,
+            tz);
+    }
+
+    internal static ScheduleLabelParts DescribeSchedule(
+        bool scheduled,
+        ScheduleDays days,
+        TimeOnly? start,
+        TimeOnly? stop,
+        string missedPolicy,
+        bool paused,
+        bool isPeriodic,
+        int periodMinutes,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo tz)
+    {
+        ArgumentNullException.ThrowIfNull(tz);
+
+        var clampedPeriod = Math.Max(1, periodMinutes);
+        var normalizedMissedPolicy = string.IsNullOrWhiteSpace(missedPolicy) ? "start" : missedPolicy;
+        var insideWindow = false;
+        DateTimeOffset? nextStartUtc = null;
+        DateTimeOffset? nextStopUtc = null;
+
+        if (scheduled && start.HasValue && days != ScheduleDays.None && !(stop.HasValue && stop.Value == start.Value))
+        {
+            var preview = QueueWindowCalculator.GetNextRun(days, start.Value, stop, nowUtc, tz);
+            insideWindow = preview.IsCurrentlyInsideWindow;
+            nextStartUtc = preview.NextStartUtc;
+            nextStopUtc = preview.NextStopUtc;
+        }
+
+        return new ScheduleLabelParts(
+            scheduled,
+            days,
+            start,
+            stop,
+            isPeriodic,
+            clampedPeriod,
+            paused,
+            normalizedMissedPolicy,
+            insideWindow,
+            nextStartUtc,
+            nextStopUtc)
+        {
+            NowUtc = nowUtc,
+            TimeZone = tz
+        };
+    }
+
+    internal static string FormatRailLabel(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || parts.Start is not { } start)
+        {
+            return Strings.GetOr("manual", "Manual");
+        }
+
+        var label = $"{FormatDaysPart(parts.Days, culture)} \u00b7 {FormatTimeValue(start, culture)}";
+        if (parts.IsPeriodic)
+        {
+            var repeatShort = parts.PeriodMinutes == 60
+                ? Strings.GetOr("rail-repeat-hourly", "hourly")
+                : LocFmt("rail-repeat-format", "every {0} min", culture, parts.PeriodMinutes);
+            label += $" \u00b7 {repeatShort}";
+        }
+
+        return label;
+    }
+
+    internal static string FormatRailToolTip(ScheduleLabelParts parts, CultureInfo culture)
+        => FormatSummaryLine(parts, culture);
+
+    internal static string FormatSummaryLine(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || parts.Start is not { } start)
+        {
+            return Strings.GetOr("manual", "Manual");
+        }
+
+        var daysPart = FormatDaysPart(parts.Days, culture);
+        var line = $"{daysPart} \u00b7 {start.ToString("t", culture)}";
+
+        if (parts.Stop is { } stop && stop != start)
+        {
+            line += $" \u2192 {stop.ToString("t", culture)}";
+        }
+
+        if (parts.IsPeriodic)
+        {
+            var repeatPart = parts.PeriodMinutes == 60
+                ? Strings.GetOr("summary-repeat-hourly", "repeats hourly")
+                : LocFmt("summary-repeat-format", "repeats every {0} min", culture, parts.PeriodMinutes);
+            line += $" \u00b7 {repeatPart}";
+        }
+
+        if (parts.Paused)
+        {
+            var paused = Strings.IsReady
+                ? Strings.GetOr("status-schedule-paused", "Schedule paused")
+                : "Schedule paused";
+            line += $" \u00b7 {paused}";
+        }
+        else if (!parts.InsideWindow && parts.NextStartUtc is { } ns)
+        {
+            var local = TimeZoneInfo.ConvertTime(ns, parts.TimeZone);
+            var nextRun = LocFmt(
+                "summary-line-next-run",
+                "Next run {0} {1}",
+                culture,
+                culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
+                local.ToString("t", culture));
+            line += $" \u00b7 {nextRun}";
+        }
+
+        return line;
+    }
+
+    internal static string FormatFullSentence(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || !parts.Start.HasValue)
+        {
+            var manual = Strings.GetOr("schedule-summary-manual", "You start this queue yourself.");
+            return parts.Paused
+                ? manual + " " + Strings.GetOr("summary-paused", "Schedule paused.")
+                : manual;
+        }
+
+        if (parts.Days == ScheduleDays.None || (parts.Stop.HasValue && parts.Stop.Value == parts.Start.Value))
+        {
+            var incomplete = Strings.GetOr("schedule-summary-incomplete", "Choose days and a start time.");
+            return parts.Paused
+                ? incomplete + " " + Strings.GetOr("summary-paused", "Schedule paused.")
+                : incomplete;
+        }
+
+        var sentences = new List<string>();
+        var daysPart = FormatDaysPart(parts.Days, culture);
+        var startText = parts.Start.Value.ToString("t", culture);
+        var stopClause = !parts.Stop.HasValue
+            ? Strings.GetOr("summary-no-stop", "runs until finished")
+            : parts.Stop.Value < parts.Start.Value
+                ? LocFmt("summary-stop-next-day", "stops the next day at {0}", culture, parts.Stop.Value.ToString("t", culture))
+                : LocFmt("summary-stop-at", "stops at {0}", culture, parts.Stop.Value.ToString("t", culture));
+
+        sentences.Add(LocFmt("schedule-summary-runs", "Runs {0} at {1}, {2}.", culture, daysPart, startText, stopClause));
+
+        if (parts.IsPeriodic)
+        {
+            sentences.Add(LocFmt("summary-periodic", "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.", culture, parts.PeriodMinutes));
+        }
+        else if (!parts.Paused)
+        {
+            sentences.Add(string.Equals(parts.MissedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
+                ? Strings.GetOr("summary-missed-skip", "If a run is missed, it is skipped until the next run.")
+                : Strings.GetOr("summary-missed-start", "If a run is missed, it starts when Gannet opens."));
+        }
+
+        if (parts.Paused)
+        {
+            sentences.Add(Strings.GetOr("summary-paused", "Schedule paused."));
+        }
+        else if (parts.InsideWindow)
+        {
+            var stopLocal = TimeZoneInfo.ConvertTime(parts.NextStopUtc ?? parts.NowUtc.AddHours(1), parts.TimeZone);
+            var nowLocal = TimeZoneInfo.ConvertTime(parts.NowUtc, parts.TimeZone);
+            var stopFormatted = stopLocal.Date == nowLocal.Date
+                ? stopLocal.ToString("t", culture)
+                : $"{stopLocal.ToString("ddd d MMM", culture)}, {stopLocal.ToString("t", culture)}";
+            sentences.Add(LocFmt("summary-running-now", "Running now until {0}.", culture, stopFormatted));
+        }
+        else if (parts.NextStartUtc is { } nextStartUtc)
+        {
+            var nextLocal = TimeZoneInfo.ConvertTime(nextStartUtc, parts.TimeZone);
+            var nextFormatted = $"{nextLocal.ToString("ddd d MMM", culture)}, {nextLocal.ToString("t", culture)}";
+            var relative = FormatRelativeTime(nextStartUtc - parts.NowUtc, culture);
+            sentences.Add(LocFmt("summary-next-run", "Next run: {0} ({1}).", culture, nextFormatted, relative));
+        }
+
+        return string.Join(" ", sentences);
+    }
+
+    internal static string FormatSupplement(ScheduleLabelParts parts, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(culture);
+
+        if (!parts.Scheduled || !parts.Start.HasValue) return "";
+        if (parts.Days == ScheduleDays.None || (parts.Stop.HasValue && parts.Stop.Value == parts.Start.Value)) return "";
+
+        var items = new List<string>();
+        if (parts.IsPeriodic)
+        {
+            items.Add(LocFmt("summary-periodic", "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.", culture, parts.PeriodMinutes));
+        }
+        else if (!parts.Paused)
+        {
+            items.Add(string.Equals(parts.MissedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
+                ? Strings.GetOr("summary-missed-skip", "If a run is missed, it is skipped until the next run.")
+                : Strings.GetOr("summary-missed-start", "If a run is missed, it starts when Gannet opens."));
+        }
+
+        return items.Count == 0 ? "" : string.Join(" ", items);
+    }
+
     internal static string BuildScheduleSummary(
         bool scheduled,
         ScheduleDays days,
@@ -386,73 +629,10 @@ public partial class SchedulerDialog : Window
         TimeZoneInfo tz,
         CultureInfo culture)
     {
-        ArgumentNullException.ThrowIfNull(tz);
         ArgumentNullException.ThrowIfNull(culture);
-
-        if (!scheduled || !start.HasValue)
-        {
-            var manual = Strings.GetOr("schedule-summary-manual", "You start this queue yourself.");
-            return paused
-                ? manual + " " + Strings.GetOr("summary-paused", "Schedule paused.")
-                : manual;
-        }
-
-        if (days == ScheduleDays.None || (stop.HasValue && stop.Value == start.Value))
-        {
-            var incomplete = Strings.GetOr("schedule-summary-incomplete", "Choose days and a start time.");
-            return paused
-                ? incomplete + " " + Strings.GetOr("summary-paused", "Schedule paused.")
-                : incomplete;
-        }
-
-        var parts = new List<string>();
-        var daysPart = FormatDaysPart(days, culture);
-        var startText = start.Value.ToString("t", culture);
-        var stopClause = !stop.HasValue
-            ? Strings.GetOr("summary-no-stop", "runs until finished")
-            : stop.Value < start.Value
-                ? LocFmt("summary-stop-next-day", "stops the next day at {0}", culture, stop.Value.ToString("t", culture))
-                : LocFmt("summary-stop-at", "stops at {0}", culture, stop.Value.ToString("t", culture));
-
-        parts.Add(LocFmt("schedule-summary-runs", "Runs {0} at {1}, {2}.", culture, daysPart, startText, stopClause));
-
-        if (isPeriodic)
-        {
-            parts.Add(LocFmt("summary-periodic", "After the first run, checks again every {0} minutes and starts any new waiting files, while Gannet is running.", culture, Math.Max(1, periodMinutes)));
-        }
-        else if (!paused)
-        {
-            parts.Add(string.Equals(missedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
-                ? Strings.GetOr("summary-missed-skip", "If a run is missed, it is skipped until the next run.")
-                : Strings.GetOr("summary-missed-start", "If a run is missed, it starts when Gannet opens."));
-        }
-
-        if (paused)
-        {
-            parts.Add(Strings.GetOr("summary-paused", "Schedule paused."));
-        }
-        else
-        {
-            var preview = QueueWindowCalculator.GetNextRun(days, start.Value, stop, nowUtc, tz);
-            if (preview.IsCurrentlyInsideWindow)
-            {
-                var stopLocal = TimeZoneInfo.ConvertTime(preview.NextStopUtc ?? nowUtc.AddHours(1), tz);
-                var nowLocal = TimeZoneInfo.ConvertTime(nowUtc, tz);
-                var stopFormatted = stopLocal.Date == nowLocal.Date
-                    ? stopLocal.ToString("t", culture)
-                    : $"{stopLocal.ToString("ddd d MMM", culture)}, {stopLocal.ToString("t", culture)}";
-                parts.Add(LocFmt("summary-running-now", "Running now until {0}.", culture, stopFormatted));
-            }
-            else if (preview.NextStartUtc is { } nextStartUtc)
-            {
-                var nextLocal = TimeZoneInfo.ConvertTime(nextStartUtc, tz);
-                var nextFormatted = $"{nextLocal.ToString("ddd d MMM", culture)}, {nextLocal.ToString("t", culture)}";
-                var relative = FormatRelativeTime(nextStartUtc - nowUtc, culture);
-                parts.Add(LocFmt("summary-next-run", "Next run: {0} ({1}).", culture, nextFormatted, relative));
-            }
-        }
-
-        return string.Join(" ", parts);
+        return FormatFullSentence(
+            DescribeSchedule(scheduled, days, start, stop, missedPolicy, paused, isPeriodic, periodMinutes, nowUtc, tz),
+            culture);
     }
 
     private static string LocFmt(string key, string fallback, CultureInfo culture, params object?[] args)
@@ -464,51 +644,8 @@ public partial class SchedulerDialog : Window
         TimeZoneInfo tz,
         CultureInfo culture)
     {
-        ArgumentNullException.ThrowIfNull(def);
-        ArgumentNullException.ThrowIfNull(tz);
         ArgumentNullException.ThrowIfNull(culture);
-
-        if (!TryParseTimeValue(def.StartTime, out var start))
-        {
-            return Strings.IsReady ? Strings.GetOr("manual", "Manual") : "Manual";
-        }
-
-        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
-        var daysPart = FormatDaysPart(days, culture);
-        var line = $"{daysPart} \u00b7 {start.ToString("t", culture)}";
-
-        TimeOnly? stopOrNull = TryParseTimeValue(def.StopTime, out var stop) && stop != start
-            ? stop
-            : null;
-        if (stopOrNull is { } validStop)
-        {
-            line += $" \u2192 {validStop.ToString("t", culture)}";
-        }
-
-        if (def.SchedulePaused)
-        {
-            var paused = Strings.IsReady
-                ? Strings.GetOr("status-schedule-paused", "Schedule paused")
-                : "Schedule paused";
-            line += $" \u00b7 {paused}";
-        }
-        else
-        {
-            var preview = QueueWindowCalculator.GetNextRun(days, start, stopOrNull, nowUtc, tz);
-            if (!preview.IsCurrentlyInsideWindow && preview.NextStartUtc is { } ns)
-            {
-                var local = TimeZoneInfo.ConvertTime(ns, tz);
-                var nextRun = LocFmt(
-                    "summary-line-next-run",
-                    "Next run {0} {1}",
-                    culture,
-                    culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
-                    local.ToString("t", culture));
-                line += $" \u00b7 {nextRun}";
-            }
-        }
-
-        return line;
+        return FormatSummaryLine(DescribeSchedule(def, nowUtc, tz), culture);
     }
 
     internal static string? BuildDiskSpaceWarning(long neededBytes, long? freeBytes, string driveLabel)
@@ -612,7 +749,10 @@ public partial class SchedulerDialog : Window
     }
 
     private static string FormatTimeValue(TimeOnly time)
-        => time.ToString("t", CultureInfo.CurrentCulture);
+        => FormatTimeValue(time, CultureInfo.CurrentCulture);
+
+    private static string FormatTimeValue(TimeOnly time, CultureInfo culture)
+        => time.ToString("t", culture);
 
     internal static bool TryParseTimeValue(string? text, out TimeOnly value)
     {
@@ -1467,10 +1607,20 @@ public partial class SchedulerDialog : Window
 
     private void RefreshSummary()
     {
-        if (QueueSummaryText is null) return;
+        if (QueueSummaryText is null && QueueSummaryLine is null) return;
         if (Selected is not { } item)
         {
-            QueueSummaryText.Text = "";
+            if (QueueSummaryText is not null)
+            {
+                QueueSummaryText.Text = "";
+                QueueSummaryText.Visibility = Visibility.Collapsed;
+            }
+            if (QueueSummaryLine is not null)
+            {
+                QueueSummaryLine.Text = "";
+                QueueSummaryLine.ToolTip = null;
+                QueueSummaryLine.Visibility = Visibility.Collapsed;
+            }
             return;
         }
 
@@ -1487,27 +1637,35 @@ public partial class SchedulerDialog : Window
             ? Math.Max(1, p)
             : Math.Max(1, item.Def.PeriodMinutes);
 
-        QueueSummaryText.Text = BuildScheduleSummary(
+        var culture = CultureInfo.CurrentCulture;
+        var parts = DescribeSchedule(
             scheduled, days, start, stop, missedPolicy, paused, isPeriodic, periodMinutes,
-            DateTimeOffset.UtcNow, TimeZoneInfo.Local, CultureInfo.CurrentCulture);
+            DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+
+        if (QueueSummaryText is not null)
+        {
+            var supplement = FormatSupplement(parts, culture);
+            QueueSummaryText.Text = supplement;
+            QueueSummaryText.Visibility = string.IsNullOrEmpty(supplement)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        if (QueueSummaryLine is not null)
+        {
+            QueueSummaryLine.Visibility = Visibility.Visible;
+            QueueSummaryLine.Text = FormatSummaryLine(parts, culture);
+            QueueSummaryLine.ToolTip = FormatFullSentence(parts, culture);
+        }
     }
 
     private void RefreshSummaryLine()
     {
-        if (QueueSummaryLine is null) return;
         RefreshSummary();
-        if (Selected is not { } item)
-        {
-            QueueSummaryLine.Text = "";
-            QueueSummaryLine.ToolTip = null;
-            QueueSummaryLine.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        QueueSummaryLine.Visibility = Visibility.Visible;
-        QueueSummaryLine.Text = BuildSummaryLine(
-            item.Def, DateTimeOffset.UtcNow, TimeZoneInfo.Local, CultureInfo.CurrentCulture);
-        QueueSummaryLine.ToolTip = QueueSummaryText?.Text;
+        if (QueueSummaryLine is null || Selected is not null) return;
+        QueueSummaryLine.Text = "";
+        QueueSummaryLine.ToolTip = null;
+        QueueSummaryLine.Visibility = Visibility.Collapsed;
     }
 
     private void RefreshPreview()
@@ -1672,6 +1830,10 @@ public partial class SchedulerDialog : Window
             loadedEffective = TryReadPaneFor(loadedItem, out var values) ? values : loadedItem.Def;
         }
 
+        var nowUtc = DateTimeOffset.UtcNow;
+        var tz = TimeZoneInfo.Local;
+        var culture = CultureInfo.CurrentCulture;
+
         foreach (var item in _items)
         {
             var def = item.Def;
@@ -1680,8 +1842,9 @@ public partial class SchedulerDialog : Window
             var dotBrush = QueueColors.Brush(accent, 0xFF);
             var isLoaded = ReferenceEquals(item, loadedItem);
             var effectiveDef = isLoaded && loadedEffective is not null ? loadedEffective : def;
-            var detail = BuildDetailText(effectiveDef);
-            var detailToolTip = BuildDetailToolTip(effectiveDef);
+            var labelParts = DescribeSchedule(effectiveDef, nowUtc, tz);
+            var detail = FormatRailLabel(labelParts, culture);
+            var detailToolTip = FormatRailToolTip(labelParts, culture);
             var showUnsaved = isLoaded && loadedDiffers;
 
             string chipText;
@@ -1717,24 +1880,7 @@ public partial class SchedulerDialog : Window
     }
 
     private string BuildDetailText(QueueDefinition def)
-    {
-        if (!TryParseTimeValue(def.StartTime, out var start))
-        {
-            return Strings.GetOr("manual", "Manual");
-        }
-
-        if (def.IsPeriodic)
-        {
-            var period = Math.Max(1, def.PeriodMinutes);
-            return period == 60
-                ? Strings.GetOr("hourly", "Hourly")
-                : $"{Strings.GetOr("every-min-short", "Every")} {period} min";
-        }
-
-        var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
-        var startStr = FormatTimeValue(start);
-        return $"{daysPart} {startStr}";
-    }
+        => FormatRailLabel(DescribeSchedule(def, DateTimeOffset.UtcNow, TimeZoneInfo.Local), CultureInfo.CurrentCulture);
 
     private static string FormatDaysPart(ScheduleDays days)
         => FormatDaysPart(days, CultureInfo.CurrentCulture);
@@ -1765,25 +1911,7 @@ public partial class SchedulerDialog : Window
     }
 
     private string BuildDetailToolTip(QueueDefinition def)
-    {
-        if (!TryParseTimeValue(def.StartTime, out var start))
-        {
-            return Strings.GetOr("manual", "Manual");
-        }
-
-        var daysPart = FormatDaysPart((ScheduleDays)def.Days & ScheduleDays.EveryDay);
-        var startStr = FormatTimeValue(start);
-        var stopSuffix = TryParseTimeValue(def.StopTime, out var stop)
-            ? $" \u2192 {FormatTimeValue(stop)}"
-            : "";
-
-        if (def.IsPeriodic)
-        {
-            return $"{Strings.GetOr("repeat-every", "Repeat every")} {Math.Max(1, def.PeriodMinutes)} min \u00b7 {daysPart} \u00b7 {startStr}{stopSuffix}";
-        }
-
-        return $"{daysPart} \u00b7 {startStr}{stopSuffix}";
-    }
+        => FormatRailToolTip(DescribeSchedule(def, DateTimeOffset.UtcNow, TimeZoneInfo.Local), CultureInfo.CurrentCulture);
 
     private void RefreshRuntimeButtons()
     {

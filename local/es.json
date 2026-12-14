@@ -1976,5 +1976,9 @@
   "clear-completed-empty": "Nada completado todavía",
   "files-tab-tooltip": "Archivos que no están completados",
   "summary-line-next-run": "Próxima ejecución {0} {1}",
-  "disk-space-warning-format": "La cola necesita {0}, {1} libres en {2}"
+  "disk-space-warning-format": "La cola necesita {0}, {1} libres en {2}",
+  "rail-repeat-hourly": "cada hora",
+  "rail-repeat-format": "cada {0} min",
+  "summary-repeat-hourly": "se repite cada hora",
+  "summary-repeat-format": "se repite cada {0} min"
 }

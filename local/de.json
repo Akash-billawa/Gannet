@@ -1976,5 +1976,9 @@
   "clear-completed-empty": "Noch nichts abgeschlossen",
   "files-tab-tooltip": "Dateien, die noch nicht abgeschlossen sind",
   "summary-line-next-run": "Nächste Ausführung {0} {1}",
-  "disk-space-warning-format": "Warteschlange benötigt {0}, {1} frei auf {2}"
+  "disk-space-warning-format": "Warteschlange benötigt {0}, {1} frei auf {2}",
+  "rail-repeat-hourly": "stündlich",
+  "rail-repeat-format": "alle {0} Min.",
+  "summary-repeat-hourly": "wiederholt sich stündlich",
+  "summary-repeat-format": "wiederholt sich alle {0} Min."
 }
