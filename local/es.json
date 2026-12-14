@@ -1965,5 +1965,6 @@
   "summary-missed-skip": "Si se omite una ejecución, se omite hasta la siguiente.",
   "summary-paused": "Programación pausada.",
   "summary-running-now": "En ejecución hasta las {0}.",
-  "summary-next-run": "Próxima ejecución: {0} ({1})."
+  "summary-next-run": "Próxima ejecución: {0} ({1}).",
+  "eta-starts-format": "Empieza {0} {1}"
 }

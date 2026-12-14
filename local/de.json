@@ -1965,5 +1965,6 @@
   "summary-missed-skip": "Wird eine Ausführung verpasst, wird sie bis zum nächsten Lauf übersprungen.",
   "summary-paused": "Zeitplan pausiert.",
   "summary-running-now": "Läuft jetzt bis {0}.",
-  "summary-next-run": "Nächste Ausführung: {0} ({1})."
+  "summary-next-run": "Nächste Ausführung: {0} ({1}).",
+  "eta-starts-format": "Startet {0} {1}"
 }

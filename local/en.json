@@ -1965,5 +1965,6 @@
   "summary-missed-skip": "If a run is missed, it is skipped until the next run.",
   "summary-paused": "Schedule paused.",
   "summary-running-now": "Running now until {0}.",
-  "summary-next-run": "Next run: {0} ({1})."
+  "summary-next-run": "Next run: {0} ({1}).",
+  "eta-starts-format": "Starts {0} {1}"
 }
