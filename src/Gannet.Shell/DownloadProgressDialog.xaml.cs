@@ -631,6 +631,9 @@ public partial class DownloadProgressDialog : Window
 
     private void UpdateSpeedSample(ProgressDisplayState state)
     {
+#if DEBUG
+        if (_previewGraphFrozen) return;
+#endif
         var nowUtc = DateTime.UtcNow;
         if (_lastSampleAtUtc == default)
         {
@@ -974,6 +977,22 @@ public partial class DownloadProgressDialog : Window
         }
         return null;
     }
+
+#if DEBUG
+    private bool _previewGraphFrozen;
+
+    internal void SeedPreviewGraphSamples(IReadOnlyList<double> downloadSamples, IReadOnlyList<double> uploadSamples)
+    {
+        _previewGraphFrozen = true;
+        _graphSamples.Clear();
+        _graphSamples.AddRange(downloadSamples);
+        _uploadSamples.Clear();
+        _uploadSamples.AddRange(uploadSamples);
+        _lastSampleAtUtc = DateTime.UtcNow;
+        _lastSampleDownloaded = _row.Downloaded;
+        RefreshSpeedGraph(ProgressFormat.FormatSpeed((long)Math.Round(ProgressFormat.RecentAverageSpeed(_graphSamples))));
+    }
+#endif
 
     private void RefreshSpeedGraph(string currentSpeedText)
     {

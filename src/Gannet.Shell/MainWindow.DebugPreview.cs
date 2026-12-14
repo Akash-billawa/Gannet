@@ -39,6 +39,12 @@ public partial class MainWindow
                 case "finalizing":
                     targetState = DownloadState.Running;
                     break;
+                case "verifying":
+                    targetState = DownloadState.Running;
+                    break;
+                case "graph":
+                    targetState = DownloadState.Running;
+                    break;
                 case "seeding":
                     targetState = DownloadState.Seeding;
                     break;
@@ -60,11 +66,25 @@ public partial class MainWindow
             const long twoMib = 2L * 1024 * 1024;
             const long fifteenMib = 15L * 1024 * 1024;
 
+            var graphDownloadSamples = new double[60];
+            var graphUploadSamples = new double[60];
+            for (var i = 0; i < 60; i++)
+            {
+                graphDownloadSamples[i] = 118_000 + (i * 7919 % 9) * 900;
+                graphUploadSamples[i] = 40_000 + (i * 3571 % 7) * 700;
+            }
+            graphDownloadSamples[44] = 1_720_000;
+
+            var torrentPreview = normalizedState is "seeding" or "graph";
             row = new DownloadRow
             {
-                Url = "http://127.0.0.1:8791/big.bin",
-                TargetPath = Path.Combine(previewDir, normalizedState + ".bin"),
-                StreamType = "",
+                Url = torrentPreview
+                    ? "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=ubuntu-24.04.2-desktop-amd64.iso"
+                    : "http://127.0.0.1:8791/big.bin",
+                TargetPath = torrentPreview
+                    ? Path.Combine(previewDir, "ubuntu-24.04.2-desktop-amd64.iso")
+                    : Path.Combine(previewDir, normalizedState + ".bin"),
+                StreamType = torrentPreview ? "torrent" : "",
                 Connections = 8,
                 State = DownloadState.Running
             };
@@ -77,21 +97,34 @@ public partial class MainWindow
             else if (normalizedState == "seeding")
             {
                 row.NoteProgress(totalBytes, totalBytes);
+                row.NoteTorrentSwarm(48_200, 0, 4_404_019, 12, 3);
+            }
+            else if (normalizedState == "verifying")
+            {
+                row.NoteProgress(totalBytes, totalBytes);
+                row.NotePhase("Verifying checksum…");
+            }
+            else if (normalizedState == "finalizing")
+            {
+                row.NoteProgress(totalBytes, totalBytes);
+                row.NotePhase("Merging streams…");
+            }
+            else if (normalizedState == "graph")
+            {
+                row.NoteProgress(10L * 1024 * 1024, totalBytes);
+                row.NoteTorrentSwarm(44_100, 0, 2_202_009, 12, 3);
+            }
+            else if (normalizedState == "reconnecting")
+            {
+                row.NoteProgress(sixMib, totalBytes);
+                row.NotePhase("Reconnecting…");
+                row.ReconnectAttempt = 2;
+                row.ReconnectMaxAttempts = 5;
+                row.ReconnectNextRetryUtc = DateTime.UtcNow.AddSeconds(8);
             }
             else
             {
                 row.NoteProgress(sixMib, totalBytes);
-                if (normalizedState == "reconnecting")
-                {
-                    row.NotePhase("Reconnecting…");
-                    row.ReconnectAttempt = 2;
-                    row.ReconnectMaxAttempts = 5;
-                    row.ReconnectNextRetryUtc = DateTime.UtcNow.AddSeconds(8);
-                }
-                else if (normalizedState == "finalizing")
-                {
-                    row.NotePhase("Merging streams…");
-                }
             }
 
             if (normalizedState == "downloading")
@@ -138,6 +171,14 @@ public partial class MainWindow
                     _manager.RestoreQueuedRow(row);
                 }
                 dialog.Refresh();
+            }
+
+            if (normalizedState == "graph")
+            {
+                dialog.SpeedTabRadio.IsChecked = true;
+                dialog.Refresh();
+                dialog.UpdateLayout();
+                dialog.SeedPreviewGraphSamples(graphDownloadSamples, graphUploadSamples);
             }
 
             await Task.Delay(3500);

@@ -1014,4 +1014,48 @@ public sealed class ProgressWindowRedesignTests
         var obsidianXaml = ReadShellFile(Path.Combine("Themes", "Obsidian.xaml"));
         Assert.Contains("x:Key=\"ProgressUploadBrush\"", obsidianXaml, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SourceContracts_DebugPreviewHasDeterministicVerifyingSeedingAndGraphStates()
+    {
+        var previewCs = ReadShellFile("MainWindow.DebugPreview.cs");
+        Assert.Contains("case \"verifying\"", previewCs, StringComparison.Ordinal);
+        Assert.Contains("case \"graph\"", previewCs, StringComparison.Ordinal);
+        Assert.Contains("NotePhase(\"Verifying checksum", previewCs, StringComparison.Ordinal);
+        Assert.Contains("row.NoteProgress(totalBytes, totalBytes)", previewCs, StringComparison.Ordinal);
+        Assert.Contains("NoteTorrentSwarm(48_200", previewCs, StringComparison.Ordinal);
+        Assert.Contains("SeedPreviewGraphSamples", previewCs, StringComparison.Ordinal);
+        Assert.Contains("SpeedTabRadio.IsChecked = true", previewCs, StringComparison.Ordinal);
+        Assert.Contains("graphDownloadSamples[44] = 1_720_000", previewCs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SourceContracts_PreviewGraphFreezeAndSeedAreDebugOnly()
+    {
+        var dialogCs = ReadShellFile("DownloadProgressDialog.xaml.cs");
+        Assert.Contains("_previewGraphFrozen", dialogCs, StringComparison.Ordinal);
+        Assert.Contains("SeedPreviewGraphSamples", dialogCs, StringComparison.Ordinal);
+
+        string[] needles =
+        [
+            "if (_previewGraphFrozen) return;",
+            "private bool _previewGraphFrozen;",
+            "internal void SeedPreviewGraphSamples("
+        ];
+
+        foreach (var needle in needles)
+        {
+            var idx = dialogCs.IndexOf(needle, StringComparison.Ordinal);
+            Assert.True(idx >= 0, $"Missing '{needle}' in DownloadProgressDialog.xaml.cs");
+
+            var ifDebugIdx = dialogCs.LastIndexOf("#if DEBUG", idx, StringComparison.Ordinal);
+            Assert.True(ifDebugIdx >= 0, $"Missing #if DEBUG before '{needle}'");
+
+            var endIfBefore = dialogCs.IndexOf("#endif", ifDebugIdx, idx - ifDebugIdx, StringComparison.Ordinal);
+            Assert.True(endIfBefore < 0, $"Found #endif closing DEBUG region before '{needle}'");
+
+            var endIfAfter = dialogCs.IndexOf("#endif", idx, StringComparison.Ordinal);
+            Assert.True(endIfAfter > idx, $"Missing #endif after '{needle}'");
+        }
+    }
 }
