@@ -195,6 +195,11 @@ public partial class SchedulerDialog : Window
     private bool? _wakeTimerSupported;
     private DispatcherFrame? _unsavedPromptFrame;
     private UnsavedChoice? _unsavedPromptChoice;
+    private List<DownloadRow>? _undoRows;
+    private string? _undoFromQueue;
+    private DispatcherTimer? _undoTimer;
+
+    internal bool UndoAvailableForTests => _undoRows is not null && FooterUndoButton.Visibility == Visibility.Visible;
 
     public SchedulerDialog(
         AppSettings settings,
@@ -571,6 +576,7 @@ public partial class SchedulerDialog : Window
             _unsavedPromptFrame = null;
         }
         _timer.Stop();
+        _undoTimer?.Stop();
         foreach (var vm in _fileVms) vm.Detach();
         try
         {
@@ -2474,7 +2480,9 @@ public partial class SchedulerDialog : Window
         RestoreFilesSelection(selection);
     }
 
-    private void OnRemoveFromQueue(object sender, RoutedEventArgs e)
+    private void OnRemoveFromQueue(object sender, RoutedEventArgs e) => RemoveSelectedRows();
+
+    internal void RemoveSelectedRows()
     {
         if (Selected is not { } item) return;
         var queueRows = GetQueueRows(item);
@@ -2496,11 +2504,23 @@ public partial class SchedulerDialog : Window
             if (confirm.ShowDialog() != true) return;
         }
 
+        var originalQueue = selected[0].Queue;
         foreach (var row in selected)
         {
             if (row.State is DownloadState.Running or DownloadState.Probing) _manager.Pause(row);
         }
         _manager.SetQueue(selected, QueueNames.MainQueueKey);
+
+        _undoRows = selected;
+        _undoFromQueue = originalQueue;
+        FooterUndoButton.Visibility = Visibility.Visible;
+        if (_undoTimer is null)
+        {
+            _undoTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
+            _undoTimer.Tick += (_, _) => ClearUndo();
+        }
+        _undoTimer.Stop();
+        _undoTimer.Start();
 
         StatusLine.Text = selected.Count == 1
             ? (Strings.IsReady
@@ -2511,6 +2531,36 @@ public partial class SchedulerDialog : Window
                 : $"Removed {selected.Count} files from queue");
         RefreshFiles();
         RefreshQueueItems();
+    }
+
+    private void OnUndoRemoveClick(object sender, RoutedEventArgs e) => UndoRemove();
+
+    internal void UndoRemove()
+    {
+        var rows = _undoRows;
+        var originalQueue = _undoFromQueue;
+        if (rows is null || originalQueue is null) return;
+
+        _manager.SetQueue(rows, originalQueue);
+        ClearUndo();
+
+        var displayName = MainWindow.QueueDisplayName(originalQueue);
+        StatusLine.Text = Strings.IsReady
+            ? Strings.Format("undo-restored-format", displayName)
+            : $"Restored to {displayName}";
+        RefreshFiles();
+        RefreshQueueItems();
+    }
+
+    private void ClearUndo()
+    {
+        _undoTimer?.Stop();
+        _undoRows = null;
+        _undoFromQueue = null;
+        if (FooterUndoButton is not null)
+        {
+            FooterUndoButton.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void OnClearCompleted(object sender, RoutedEventArgs e)
@@ -2635,6 +2685,7 @@ public partial class SchedulerDialog : Window
             : $"Save changes to \"{displayName}\"?";
         _unsavedPromptChoice = null;
         _timer.Stop();
+        _undoTimer?.Stop();
         RootGrid.IsEnabled = false;
         UnsavedPromptOverlay.Visibility = Visibility.Visible;
         UnsavedKeepEditingButton.Focus();

@@ -1966,5 +1966,7 @@
   "summary-paused": "Zeitplan pausiert.",
   "summary-running-now": "Läuft jetzt bis {0}.",
   "summary-next-run": "Nächste Ausführung: {0} ({1}).",
-  "eta-starts-format": "Startet {0} {1}"
+  "eta-starts-format": "Startet {0} {1}",
+  "remove-from-queue-tooltip": "Verschiebt die ausgewählten Dateien sofort in die Hauptwarteschlange. Dateien werden nicht gelöscht. Abbrechen und Speichern wirken sich nur auf die Zeitplaneinstellungen aus.",
+  "undo-restored-format": "Wiederhergestellt in {0}"
 }

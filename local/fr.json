@@ -1966,5 +1966,7 @@
   "summary-paused": "Planification en pause.",
   "summary-running-now": "En cours jusqu'à {0}.",
   "summary-next-run": "Prochaine exécution : {0} ({1}).",
-  "eta-starts-format": "Commence {0} {1}"
+  "eta-starts-format": "Commence {0} {1}",
+  "remove-from-queue-tooltip": "Déplace immédiatement les fichiers sélectionnés vers la file principale. Les fichiers ne sont pas supprimés. Annuler et Enregistrer n'affectent que les paramètres de planification.",
+  "undo-restored-format": "Restauré dans {0}"
 }
