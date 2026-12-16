@@ -16,6 +16,10 @@ opens by itself the first time a new version starts.
 
 - **Version bump.** Release version aligned across the app, installer, and crash reporter; the installer version label was corrected to match.
 
+### Fixed
+
+- **Automatic update check now shows the update.** When the weekly opt-in check runs at startup and finds a signed release, Gannet opens the Updates window with that verified release instead of only writing a status-bar note.
+
 ## [1.0.8] - 2026-12-12
 
 ### Added
