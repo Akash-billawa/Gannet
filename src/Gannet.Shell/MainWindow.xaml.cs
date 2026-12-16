@@ -9516,7 +9516,22 @@ public partial class MainWindow : Window
                 SyncNotificationBadge();
                 StatusLine.Text = "";
             }
-            else StatusLine.Text = updateAvailable ? updateMessage : "";
+            else
+            {
+                StatusLine.Text = updateAvailable ? updateMessage : "";
+                // The automatic check exists to tell the person, not only to
+                // write a status line they may never read: when it finds a
+                // signed update on a real foreground launch, open the same
+                // Updates window the Check updates command opens and present
+                // the manifest that was just verified (no second request).
+                if (Services.StartupUpdateWindowPolicy.ShouldShow(ignoreSmokeMode, App.SmokeMode,
+                        Gannet.Core.Engine.ProfileRoot.TestModeEnabled, App.BackgroundLaunch,
+                        App.StartupHasDownloadRequest, result.Outcome))
+                {
+                    OpenUpdatesPage();
+                    if (_updateDialog is not null) await _updateDialog.PresentAutoCheckResultAsync(result);
+                }
+            }
         } catch { }
     }
 

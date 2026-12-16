@@ -170,23 +170,7 @@ public sealed partial class UpdateDialog : Window
                     Log(Strings.GetOr("upd-log-up-to-date", "Up to date."));
                     break;
                 case UpdateCheckOutcome.UpdateAvailable when _manifest is not null:
-                    AvailableVersionText.Text = FormatLocalized("upd-available-version", "Version {0} is available.", _manifest.Version);
-                    ReleaseNotesBox.Text = _manifest.ReleaseNotesMarkdown;
-                    ReleaseDateText.Text = _manifest.PublishedUtc.ToString("yyyy-MM-dd");
-                    if (Uri.TryCreate(_manifest.InstallerUrl, UriKind.Absolute, out var installerUri))
-                    {
-                        FileNameText.Text = Path.GetFileName(installerUri.AbsolutePath);
-                        SourceHostText.Text = installerUri.Host;
-                    }
-                    else
-                    {
-                        FileNameText.Text = _manifest.InstallerUrl;
-                        SourceHostText.Text = string.Empty;
-                    }
-                    FileSizeText.Text = FormatLocalized("upd-size-mb", "{0} MB", FormatMb(_manifest.InstallerSizeBytes));
-                    OpenReleaseButton.Visibility = Visibility.Visible;
-                    SetStatus(Strings.GetOr("upd-status-available", "A cryptographically signed update is available."));
-                    Log(FormatLocalized("upd-log-available", "Update available: version {0}.", _manifest.Version));
+                    ShowAvailableUpdate(_manifest);
                     break;
                 case UpdateCheckOutcome.Snoozed:
                     SetStatus(FormatLocalized("upd-status-snoozed", "Updates are snoozed until {0}.",
@@ -285,6 +269,57 @@ public sealed partial class UpdateDialog : Window
             CheckNowButton.IsEnabled = true;
             TryAgainButton.IsEnabled = true;
         }
+    }
+
+    // Shared by a manual Check Now and by the startup automatic check, so both
+    // render a verified available release identically.
+    private void ShowAvailableUpdate(UpdateManifest manifest)
+    {
+        AvailableVersionText.Text = FormatLocalized("upd-available-version", "Version {0} is available.", manifest.Version);
+        ReleaseNotesBox.Text = manifest.ReleaseNotesMarkdown;
+        ReleaseDateText.Text = manifest.PublishedUtc.ToString("yyyy-MM-dd");
+        if (Uri.TryCreate(manifest.InstallerUrl, UriKind.Absolute, out var installerUri))
+        {
+            FileNameText.Text = Path.GetFileName(installerUri.AbsolutePath);
+            SourceHostText.Text = installerUri.Host;
+        }
+        else
+        {
+            FileNameText.Text = manifest.InstallerUrl;
+            SourceHostText.Text = string.Empty;
+        }
+        FileSizeText.Text = FormatLocalized("upd-size-mb", "{0} MB", FormatMb(manifest.InstallerSizeBytes));
+        OpenReleaseButton.Visibility = Visibility.Visible;
+        SetStatus(Strings.GetOr("upd-status-available", "A cryptographically signed update is available."));
+        Log(FormatLocalized("upd-log-available", "Update available: version {0}.", manifest.Version));
+    }
+
+    // Startup automatic check (FF-0012): the shell already fetched and verified
+    // the signed manifest, so this presents that exact result instead of
+    // re-requesting it. A manual Check Now keeps using CheckNowAsync.
+    internal async Task PresentAutoCheckResultAsync(UpdateCheckResult result, CancellationToken ct = default)
+    {
+        if (_downloading || _installing) return;
+        if (result.Outcome != UpdateCheckOutcome.UpdateAvailable || result.Manifest is null) return;
+
+        _manifest = result.Manifest;
+        CheckBusyText.Visibility = Visibility.Collapsed;
+        CheckNowButton.IsEnabled = true;
+        TryAgainButton.IsEnabled = true;
+        TryAgainButton.Visibility = Visibility.Collapsed;
+        DownloadPanel.Visibility = Visibility.Collapsed;
+        VerificationPanel.Visibility = Visibility.Collapsed;
+        ReadyPanel.Visibility = Visibility.Collapsed;
+        InstallButton.Visibility = Visibility.Collapsed;
+        AvailablePanel.Visibility = Visibility.Visible;
+        ReleaseNotesPanel.Visibility = Visibility.Visible;
+        DownloadButton.IsEnabled = true;
+        SnoozeButton.IsEnabled = true;
+        DownloadButton.Visibility = Visibility.Visible;
+        LaterButton.Visibility = Visibility.Visible;
+
+        ShowAvailableUpdate(result.Manifest);
+        await ReloadPolicyAsync(updateStatus: false, ct).ConfigureAwait(true);
     }
 
     public async Task DownloadAsync(CancellationToken ct = default)
