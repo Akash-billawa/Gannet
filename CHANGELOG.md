@@ -10,6 +10,12 @@ opens by itself the first time a new version starts.
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-16
+
+### Changed
+
+- **Version bump.** Release version aligned across the app, installer, and crash reporter; the installer version label was corrected to match.
+
 ## [1.0.8] - 2026-12-12
 
 ### Added
