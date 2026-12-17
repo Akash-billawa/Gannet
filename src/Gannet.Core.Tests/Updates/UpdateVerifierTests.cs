@@ -189,6 +189,33 @@ public class UpdateVerifierTests
         finally { try { Directory.Delete(staging, true); } catch { } }
     }
 
+    [Fact]
+    public async Task NumericVersionComparison_PatchAndMinorRollovers_EnforceNumericOrdering()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+        var verifier = NewVerifier(clock);
+
+        var patchRollover = await verifier.VerifyAsync(Sign(Manifest("1.0.10")), "1.0.9");
+        Assert.Equal(UpdateCheckOutcome.UpdateAvailable, patchRollover.Outcome);
+
+        var minorRollover = await verifier.VerifyAsync(Sign(Manifest("1.1.0")), "1.0.10");
+        Assert.Equal(UpdateCheckOutcome.UpdateAvailable, minorRollover.Outcome);
+
+        var downgrade = await verifier.VerifyAsync(Sign(Manifest("1.0.9")), "1.0.10");
+        Assert.Equal(UpdateCheckOutcome.Failed, downgrade.Outcome);
+        Assert.Equal("ERR_UPDATE_DOWNGRADE_BLOCKED", downgrade.ErrorCode);
+    }
+
+    [Fact]
+    public async Task PrereleaseManifestVersion_IsRejectedAndNotOfferedAsUpdate()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+        var result = await NewVerifier(clock).VerifyAsync(Sign(Manifest("1.1.0-rc1")), "1.0.9");
+        Assert.NotEqual(UpdateCheckOutcome.UpdateAvailable, result.Outcome);
+        Assert.Equal(UpdateCheckOutcome.Failed, result.Outcome);
+        Assert.Equal("ERR_UPDATE_SIGNATURE_INVALID", result.ErrorCode);
+    }
+
     private sealed class FakeAuthenticode : IAuthenticodeVerifier
     {
         private readonly AuthenticodeStatus _status;

@@ -639,7 +639,6 @@
 
           <StackPanel VerticalAlignment="Bottom">
             <TextBlock x:Name="SetupVersionText"
-                       Text="Version 1.0.1"
                        FontSize="12"
                        Foreground="{StaticResource SetupTextMutedBrush}" />
           </StackPanel>

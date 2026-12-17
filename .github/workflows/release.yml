@@ -264,13 +264,15 @@ jobs:
               Write-Host 'Android release signing is not allowed for this run or ANDROID_KEYSTORE_B64 is not configured; debug signing will be used.'
             }
 
+            $buildNumber = 1000 + ([int]$env:GITHUB_RUN_NUMBER * 10) + [int]$env:GITHUB_RUN_ATTEMPT
+            Write-Host "Android versionCode: $buildNumber"
             Push-Location 'android-app'
             try {
               flutter pub get
               if ($LASTEXITCODE -ne 0) {
                 throw "flutter pub get failed with exit code $LASTEXITCODE"
               }
-              flutter build apk --release
+              flutter build apk --release --build-number $buildNumber
               if ($LASTEXITCODE -ne 0) {
                 throw "flutter build apk --release failed with exit code $LASTEXITCODE"
               }

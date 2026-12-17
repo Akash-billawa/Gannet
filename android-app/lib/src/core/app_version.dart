@@ -1,9 +1,9 @@
 /// Application version metadata and semantic version parsing helpers.
-const String appVersionName = '1.0.10';
-const int appVersionBuild = 4;
+const String appVersionName = '1.1.0';
+const int appVersionBuild = 10;
 const String appVersionFull = '$appVersionName+$appVersionBuild';
 const String appVersionLabel = 'Version $appVersionName ($appVersionBuild)';
-const AppVersion currentAppVersion = AppVersion(1, 0, 10);
+const AppVersion currentAppVersion = AppVersion(1, 1, 0);
 
 /// Parsed three-part semantic version (`major.minor.patch`).
 class AppVersion implements Comparable<AppVersion> {
