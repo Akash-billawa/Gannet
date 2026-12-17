@@ -20,6 +20,39 @@ final RegExp _windowsReservedDeviceNames = RegExp(
   caseSensitive: false,
 );
 
+/// Normalizes raw link input by trimming surrounding whitespace and decoding
+/// percent-encoded `http%3A` / `https%3A` links once.
+String normalizeLinkInput(String raw) {
+  final trimmed = raw.trim();
+  final lower = trimmed.toLowerCase();
+  final isSingleEncodedHttp =
+      lower.startsWith('http%3a') || lower.startsWith('https%3a');
+  final isDoubleEncodedHttp =
+      lower.startsWith('http%253a') || lower.startsWith('https%253a');
+  if (!isSingleEncodedHttp && !isDoubleEncodedHttp) {
+    return trimmed;
+  }
+
+  try {
+    final decoded = Uri.decodeComponent(trimmed);
+    final decodedLower = decoded.toLowerCase();
+    if (isSingleEncodedHttp &&
+        (decodedLower.startsWith('http://') ||
+            decodedLower.startsWith('https://'))) {
+      return decoded;
+    }
+    if (isDoubleEncodedHttp &&
+        (decodedLower.startsWith('http%3a') ||
+            decodedLower.startsWith('https%3a'))) {
+      return decoded;
+    }
+  } catch (_) {
+    // Keep trimmed input unchanged if percent-encoding is malformed.
+  }
+
+  return trimmed;
+}
+
 /// Parses and validates an HTTP/HTTPS download URI, returning it without any
 /// fragment or `null` when invalid.
 Uri? parseDownloadUri(String raw) {

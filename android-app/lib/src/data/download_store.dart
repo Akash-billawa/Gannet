@@ -5,15 +5,31 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/url_utils.dart';
 
+/// Result of committing a downloaded file into device storage.
+class SavedFile {
+  const SavedFile({required this.path, this.uri});
+
+  final String path;
+  final String? uri;
+}
+
 /// Abstraction for temporary directory access and saving downloads to device storage.
 abstract class DownloadStore {
   Future<Directory> temporaryDirectory();
 
-  Future<String> saveToDownloads({
+  Future<SavedFile> saveToDownloads({
     required File file,
     required String fileName,
     String? mimeType,
   });
+
+  Future<void> openFile({required String uri, String? mimeType});
+
+  Future<void> shareFile({required String uri, String? mimeType});
+
+  Future<void> shareText(String text);
+
+  Future<bool> fileExists(String uri);
 }
 
 /// Exception thrown when download storage operations fail.
@@ -27,10 +43,10 @@ class DownloadStorageException implements Exception {
 }
 
 /// [DownloadStore] implementation backed by `path_provider` and the
-/// `com.rea.readm/storage` platform channel.
+/// `com.gannet.downloader/storage` platform channel.
 class PlatformDownloadStore implements DownloadStore {
   const PlatformDownloadStore({
-    MethodChannel channel = const MethodChannel('com.rea.readm/storage'),
+    MethodChannel channel = const MethodChannel('com.gannet.downloader/storage'),
     Future<Directory> Function()? temporaryDirectoryProvider,
   })  : _channel = channel,
         _temporaryDirectoryProvider = temporaryDirectoryProvider;
@@ -50,7 +66,7 @@ class PlatformDownloadStore implements DownloadStore {
   }
 
   @override
-  Future<String> saveToDownloads({
+  Future<SavedFile> saveToDownloads({
     required File file,
     required String fileName,
     String? mimeType,
@@ -67,21 +83,82 @@ class PlatformDownloadStore implements DownloadStore {
             ? _defaultMimeType
             : mimeType;
 
+    final result = await _invokeStorageMethod(
+      'saveToDownloads',
+      <String, dynamic>{
+        'tempPath': file.path,
+        'fileName': safeName,
+        'mimeType': resolvedMimeType,
+      },
+      fallbackAction: 'save file to Downloads',
+    );
+    return _parseSavedFile(result);
+  }
+
+  @override
+  Future<void> openFile({required String uri, String? mimeType}) async {
+    if (uri.trim().isEmpty) {
+      throw const DownloadStorageException('File URI must not be empty.');
+    }
+    await _invokeStorageMethod(
+      'openFile',
+      <String, dynamic>{
+        'uri': uri,
+        'mimeType': mimeType,
+      },
+      fallbackAction: 'open file',
+    );
+  }
+
+  @override
+  Future<void> shareFile({required String uri, String? mimeType}) async {
+    if (uri.trim().isEmpty) {
+      throw const DownloadStorageException('File URI must not be empty.');
+    }
+    await _invokeStorageMethod(
+      'shareFile',
+      <String, dynamic>{
+        'uri': uri,
+        'mimeType': mimeType,
+      },
+      fallbackAction: 'share file',
+    );
+  }
+
+  @override
+  Future<void> shareText(String text) async {
+    if (text.trim().isEmpty) {
+      throw const DownloadStorageException('Share text must not be empty.');
+    }
+    await _invokeStorageMethod(
+      'shareText',
+      <String, dynamic>{
+        'text': text,
+      },
+      fallbackAction: 'share text',
+    );
+  }
+
+  @override
+  Future<bool> fileExists(String uri) async {
     try {
-      final result = await _channel.invokeMethod<dynamic>(
-        'saveToDownloads',
-        <String, dynamic>{
-          'tempPath': file.path,
-          'fileName': safeName,
-          'mimeType': resolvedMimeType,
-        },
-      );
-      if (result is! String || result.trim().isEmpty) {
-        throw const DownloadStorageException(
-          'Platform storage returned an empty download path.',
-        );
-      }
-      return result;
+      return await _channel.invokeMethod<bool>(
+            'fileExists',
+            <String, dynamic>{'uri': uri},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<dynamic> _invokeStorageMethod(
+    String method,
+    Map<String, dynamic> arguments, {
+    required String fallbackAction,
+  }) async {
+    try {
+      return await _channel.invokeMethod<dynamic>(method, arguments);
     } on MissingPluginException catch (error) {
       throw DownloadStorageException(
         'Download storage plugin is unavailable: ${error.message ?? error}',
@@ -92,8 +169,30 @@ class PlatformDownloadStore implements DownloadStore {
         throw DownloadStorageException(detail);
       }
       throw DownloadStorageException(
-        'Failed to save file to Downloads (${error.code}).',
+        'Failed to $fallbackAction (${error.code}).',
       );
     }
+  }
+
+  SavedFile _parseSavedFile(dynamic result) {
+    if (result is String && result.trim().isNotEmpty) {
+      return SavedFile(path: result);
+    }
+    if (result is Map) {
+      final rawPath = result['path'];
+      if (rawPath is String && rawPath.trim().isNotEmpty) {
+        final rawUri = result['uri'];
+        if (rawUri == null) {
+          return SavedFile(path: rawPath);
+        }
+        if (rawUri is String) {
+          final normalizedUri = rawUri.trim().isEmpty ? null : rawUri;
+          return SavedFile(path: rawPath, uri: normalizedUri);
+        }
+      }
+    }
+    throw const DownloadStorageException(
+      'Platform storage returned an empty download path.',
+    );
   }
 }

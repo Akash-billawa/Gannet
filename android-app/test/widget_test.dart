@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:readm/src/app.dart';
@@ -9,23 +10,41 @@ import 'package:readm/src/core/download_engine.dart';
 import 'package:readm/src/core/download_models.dart';
 import 'package:readm/src/data/download_manager.dart';
 import 'package:readm/src/data/download_store.dart';
+import 'package:readm/src/ui/theme/gannet_components.dart';
 
 class _FakeDownloadStore implements DownloadStore {
   _FakeDownloadStore(this.tempDir);
 
   final Directory tempDir;
+  bool Function(String uri)? fileExistsHandler;
 
   @override
   Future<Directory> temporaryDirectory() async => tempDir;
 
   @override
-  Future<String> saveToDownloads({
+  Future<SavedFile> saveToDownloads({
     required File file,
     required String fileName,
     String? mimeType,
   }) async {
-    return 'Download/Gannet/$fileName';
+    return SavedFile(
+      path: 'Download/Gannet/$fileName',
+      uri: 'content://media/test/$fileName',
+    );
   }
+
+  @override
+  Future<void> openFile({required String uri, String? mimeType}) async {}
+
+  @override
+  Future<void> shareFile({required String uri, String? mimeType}) async {}
+
+  @override
+  Future<void> shareText(String text) async {}
+
+  @override
+  Future<bool> fileExists(String uri) async =>
+      fileExistsHandler?.call(uri) ?? true;
 }
 
 class _RunnerCall {
@@ -34,12 +53,14 @@ class _RunnerCall {
     required this.allocateName,
     this.onProgress,
     this.cancelToken,
+    this.resume,
   });
 
   final Uri uri;
   final FileNameAllocator allocateName;
   final void Function(DownloadProgress)? onProgress;
   final CancelToken? cancelToken;
+  final DownloadResumeInfo? resume;
   final Completer<DownloadResult> completer = Completer<DownloadResult>();
 }
 
@@ -67,12 +88,14 @@ void main() {
         required allocateName,
         onProgress,
         cancelToken,
+        resume,
       }) {
         final call = _RunnerCall(
           uri: uri,
           allocateName: allocateName,
           onProgress: onProgress,
           cancelToken: cancelToken,
+          resume: resume,
         );
         calls.add(call);
         return call.completer.future;
@@ -151,11 +174,19 @@ void main() {
   ) async {
     await tester.pumpWidget(buildTestApp());
 
+    await tester.tap(find.byKey(const Key('add-url-button')));
+    await tester.pumpAndSettle();
+
     await tester.enterText(find.byKey(const Key('url-field')), 'ftp://bad.host/a');
-    await tester.tap(find.byKey(const Key('download-button')));
     await tester.pump();
 
     expect(find.text('Enter a valid http(s) link'), findsOneWidget);
+    expect(
+      tester
+          .widget<GPrimaryButton>(find.byKey(const Key('download-button')))
+          .onPressed,
+      isNull,
+    );
     expect(find.text('No downloads yet'), findsOneWidget);
     expect(calls, isEmpty);
   });
@@ -165,17 +196,22 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(buildTestApp());
 
+      await tester.tap(find.byKey(const Key('add-url-button')));
+      await tester.pumpAndSettle();
+
       await tester.enterText(
         find.byKey(const Key('url-field')),
         'https://example.com/archive.zip',
       );
+      await tester.pump();
       await tester.tap(find.byKey(const Key('download-button')));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
       expect(calls, hasLength(1));
       expect(find.byKey(const Key('download-item-download-1')), findsOneWidget);
       expect(find.text('archive.zip'), findsOneWidget);
-      expect(find.text('Download started'), findsOneWidget);
+      expect(find.byKey(const Key('url-field')), findsNothing);
 
       calls.single.onProgress?.call(
         DownloadProgress(
@@ -187,8 +223,8 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('50%'), findsOneWidget);
-      expect(find.textContaining('512 B / 1.0 KB'), findsOneWidget);
-      expect(find.text('2.0 KB/s'), findsOneWidget);
+      expect(find.textContaining('512 B of 1.0 KB'), findsOneWidget);
+      expect(find.textContaining('2.0 KB/s'), findsOneWidget);
 
       await tester.runAsync(() async {
         final tempFile = File('${tempDir.path}/archive.zip');
@@ -212,29 +248,50 @@ void main() {
       }
       await tester.pump();
 
-      expect(find.text('Saved to Download/Gannet/archive.zip'), findsOneWidget);
-      expect(find.text('Clear finished'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('download-item-download-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Download/Gannet/archive.zip'), findsOneWidget);
+
+      Navigator.of(
+        tester.element(find.byKey(const Key('details-open'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('home-overflow-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home-clear-finished')), findsOneWidget);
     },
   );
 
-  testWidgets('cancel button cancels an active download', (
+  testWidgets('pause button pauses and overflow cancel cancels an active download', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildTestApp());
+
+    await tester.tap(find.byKey(const Key('add-url-button')));
+    await tester.pumpAndSettle();
 
     await tester.enterText(
       find.byKey(const Key('url-field')),
       'https://example.com/video.mp4',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('download-button')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byKey(const Key('cancel-download-1')), findsOneWidget);
+    expect(find.byKey(const Key('pause-download-1')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('cancel-download-1')));
+    await tester.tap(find.byKey(const Key('row-menu-download-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('row-cancel-download-1')));
     await tester.pump();
 
     expect(calls.single.cancelToken?.isCancelled, isTrue);
+    expect(calls.single.cancelToken?.isPaused, isFalse);
 
     calls.single.completer.completeError(const DownloadCancelledException());
     await tester.pump();
@@ -251,7 +308,7 @@ void main() {
       await tester.tap(find.byKey(const Key('qr-tools-button')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Create'));
+      await tester.tap(find.byKey(const Key('qr-tab-create')));
       await tester.pumpAndSettle();
 
       expect(find.text('Enter a link to create a QR code.'), findsOneWidget);
@@ -282,14 +339,14 @@ void main() {
   ) async {
     await tester.pumpWidget(buildTestApp());
 
-    await tester.tap(find.byKey(const Key('scan-button')));
+    await tester.tap(find.byKey(const Key('qr-tools-button')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('fake-scan-valid')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byKey(const Key('url-field')), findsOneWidget);
+    expect(find.byKey(const Key('url-field')), findsNothing);
     expect(find.text('QR link added'), findsOneWidget);
     expect(calls, hasLength(1));
     expect(calls.single.uri.toString(), 'https://example.com/qr-file.bin');
@@ -302,7 +359,7 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(buildTestApp());
 
-      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.tap(find.byKey(const Key('qr-tools-button')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('upload-qr-image')), findsOneWidget);
@@ -325,20 +382,21 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(buildTestApp());
 
-      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.tap(find.byKey(const Key('qr-tools-button')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('fake-scan-gannet-single')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byKey(const Key('url-field')), findsOneWidget);
+      expect(find.byKey(const Key('url-field')), findsNothing);
       expect(find.text('Gannet QR: 1 download added'), findsOneWidget);
       expect(calls, hasLength(1));
       expect(
         calls.single.uri.toString(),
         'http://127.0.0.1:8765/readm-smoke-2026-12-01.bin',
       );
+      expect(find.byKey(const Key('download-item-download-1')), findsOneWidget);
     },
   );
 
@@ -347,7 +405,7 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(buildTestApp());
 
-      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.tap(find.byKey(const Key('qr-tools-button')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('fake-scan-gannet-multi-1')));
@@ -363,9 +421,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byKey(const Key('url-field')), findsOneWidget);
+      expect(find.byKey(const Key('url-field')), findsNothing);
       expect(find.text('Gannet QR: 6 downloads added'), findsOneWidget);
       expect(calls, hasLength(6));
+      expect(manager.items, hasLength(6));
     },
   );
 
@@ -374,7 +433,7 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(buildTestApp());
 
-      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.tap(find.byKey(const Key('qr-tools-button')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('fake-scan-gannet-encrypted')));
@@ -389,8 +448,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byKey(const Key('url-field')), findsOneWidget);
+      expect(find.byKey(const Key('url-field')), findsNothing);
       expect(calls, hasLength(1));
+      expect(find.byKey(const Key('download-item-download-1')), findsOneWidget);
     },
   );
 
@@ -399,7 +459,7 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(buildTestApp());
 
-      await tester.tap(find.byKey(const Key('scan-button')));
+      await tester.tap(find.byKey(const Key('qr-tools-button')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('fake-scan-gannet-encrypted')));
@@ -427,8 +487,68 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byKey(const Key('url-field')), findsOneWidget);
+      expect(find.byKey(const Key('url-field')), findsNothing);
       expect(calls, hasLength(1));
+      expect(find.byKey(const Key('download-item-download-1')), findsOneWidget);
     },
   );
+
+  testWidgets('Home normalizes percent-encoded link input before starting', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildTestApp());
+
+    await tester.tap(find.byKey(const Key('add-url-button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('url-field')),
+      'https%3A%2F%2Fexample.com%2Fencoded.zip',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('download-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(calls, hasLength(1));
+    expect(calls.single.uri.toString(), 'https://example.com/encoded.zip');
+  });
+
+  testWidgets('QR Create normalizes percent-encoded link input and updates field', (
+    WidgetTester tester,
+  ) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>?;
+        copiedText = args?['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    await tester.pumpWidget(buildTestApp());
+
+    await tester.tap(find.byKey(const Key('qr-tools-button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('qr-tab-create')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('qr-url-field')),
+      'https%3A%2F%2Fexample.com%2Fqr-encoded.apk',
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('qr-image')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('copy-qr-link')));
+    await tester.pump();
+    expect(copiedText, 'https://example.com/qr-encoded.apk');
+  });
 }

@@ -51,6 +51,14 @@ a Flutter or Dart redistribution.
 The Gannet application icons and logo are project assets. No third-party icon
 font or stock image set is bundled.
 
+## Bundled fonts (Android app)
+
+| Font | License | Upstream |
+| --- | --- | --- |
+| JetBrains Mono | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono |
+
+The full SIL Open Font License 1.1 text ships at `android-app/assets/fonts/OFL-JetBrainsMono.txt`.
+
 ## Reporting a licensing problem
 
 If you believe a component is missing a required notice, email
