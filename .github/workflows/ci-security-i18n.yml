@@ -29,12 +29,12 @@ jobs:
       - name: Secret-hygiene gate (SEC-KEY-EXPOSURE)
         shell: pwsh
         run: |
-          $keys = git ls-files | Where-Object { $_ -match '\.(pem|pfx|p12|key|snk)$' }
+          $keys = git ls-files | Where-Object { $_ -match '\.(pem|pfx|p12|key|snk|jks|keystore)$' -or $_ -match '(^|/)key\.properties$' }
           if ($keys) {
-            Write-Error "Private key material is tracked in git: $($keys -join ', ')"
+            Write-Error "Signing or key material is tracked in git: $($keys -join ', ')"
             exit 1
           }
-          Write-Host "Secret-hygiene gate passed: 0 tracked private key files."
+          Write-Host "Secret-hygiene gate passed: 0 tracked key, keystore or key.properties files."
 
       - name: Core isolation gate (REQ-ARCH-002)
         shell: pwsh
