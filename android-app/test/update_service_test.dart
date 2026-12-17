@@ -290,7 +290,10 @@ void main() {
         ),
       );
 
-    final service = UpdateService(fetcher: fetcher);
+    final service = UpdateService(
+      fetcher: fetcher,
+      currentVersion: const AppVersion(1, 0, 10),
+    );
 
     final insecureResult = await service.check();
     expect(insecureResult.status, UpdateCheckStatus.updateAvailable);
@@ -564,5 +567,75 @@ void main() {
     expect(result.release!.version, const AppVersion(1, 1, 0));
     expect(result.release!.tagName, 'v1.1.0');
     expect(result.release!.apkName, 'Gannet-1.1.0.apk');
+  });
+
+  test('skips dash-suffixed tags even when GitHub does not flag them as prerelease', () async {
+    final fetcher = _FakeFetcher()
+      ..enqueueResponse(
+        GitHubResponse(
+          statusCode: 200,
+          body: jsonEncode(<Map<String, dynamic>>[
+            _releaseJson(
+              tagName: 'v1.1.0-rc1',
+              name: 'Gannet v1.1.0-rc1',
+              prerelease: false,
+              assets: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'name': 'Gannet-1.1.0-rc1.apk',
+                  'browser_download_url':
+                      'https://github.com/Akash-billawa/gannet-downloads/releases/download/v1.1.0-rc1/Gannet-1.1.0-rc1.apk',
+                },
+              ],
+            ),
+            _releaseJson(
+              tagName: 'v1.1.0',
+              name: 'Gannet v1.1.0',
+              prerelease: false,
+              assets: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'name': 'Gannet-1.1.0.apk',
+                  'browser_download_url':
+                      'https://github.com/Akash-billawa/gannet-downloads/releases/download/v1.1.0/Gannet-1.1.0.apk',
+                },
+              ],
+            ),
+          ]),
+        ),
+      )
+      ..enqueueResponse(
+        GitHubResponse(
+          statusCode: 200,
+          body: jsonEncode(<Map<String, dynamic>>[
+            _releaseJson(
+              tagName: 'v1.1.0-rc1',
+              name: 'Gannet v1.1.0-rc1',
+              prerelease: false,
+              assets: <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'name': 'Gannet-1.1.0-rc1.apk',
+                  'browser_download_url':
+                      'https://github.com/Akash-billawa/gannet-downloads/releases/download/v1.1.0-rc1/Gannet-1.1.0-rc1.apk',
+                },
+              ],
+            ),
+          ]),
+        ),
+      );
+
+    final service = UpdateService(
+      fetcher: fetcher,
+      currentVersion: const AppVersion(1, 0, 10),
+    );
+
+    final withStableFallback = await service.check();
+    expect(withStableFallback.status, UpdateCheckStatus.updateAvailable);
+    expect(withStableFallback.release, isNotNull);
+    expect(withStableFallback.release!.version, const AppVersion(1, 1, 0));
+    expect(withStableFallback.release!.tagName, 'v1.1.0');
+    expect(withStableFallback.release!.apkName, 'Gannet-1.1.0.apk');
+
+    final rcOnly = await service.check();
+    expect(rcOnly.status, isNot(UpdateCheckStatus.updateAvailable));
+    expect(rcOnly.release?.tagName, isNot('v1.1.0-rc1'));
   });
 }

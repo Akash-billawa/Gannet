@@ -199,6 +199,11 @@ class UpdateService implements UpdateChecker {
         if (rawTag is! String) {
           continue;
         }
+        // Skip prerelease/RC tags (for example v1.1.0-rc1); only stable tags are offered.
+        final stableTag = rawTag.startsWith('android-') ? rawTag.substring('android-'.length) : rawTag;
+        if (stableTag.contains('-')) {
+          continue;
+        }
         final version = AppVersion.tryParse(rawTag);
         if (version == null) {
           continue;

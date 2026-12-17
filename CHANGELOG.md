@@ -8,7 +8,17 @@ This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**. The section for the running version also
 opens by itself the first time a new version starts.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-17
+
+Combined Windows desktop and Android release aligned at version 1.1.0.
+
+### Added
+
+- **Android app in the combined release.** The Android APK is built and published next to the desktop installer on the same GitHub release page; version 1.1.0 (versionCode from CI) with the redesigned UI, in-app update lane, pause/resume, background downloads, share/open-with and batch URL add.
+
+### Changed
+
+- **Versions aligned at 1.1.0.** App, installer and crash reporter assemblies, the installer version label and the Android app now all read 1.1.0; the Android update checker also ignores prerelease tags such as v1.1.0-rc1.
 
 ### Fixed
 

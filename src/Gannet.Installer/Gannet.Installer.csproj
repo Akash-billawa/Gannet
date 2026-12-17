@@ -7,7 +7,7 @@
     <AssemblyName>Gannet.Installer</AssemblyName>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.0.8</Version>
+    <Version>1.1.0</Version>
     <BuildNumber>11</BuildNumber>
     <AssemblyVersion>$(Version).$(BuildNumber)</AssemblyVersion>
     <FileVersion>$(Version).$(BuildNumber)</FileVersion>

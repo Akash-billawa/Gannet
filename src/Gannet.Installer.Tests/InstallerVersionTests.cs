@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace Gannet.Installer.Tests
@@ -61,6 +62,26 @@ namespace Gannet.Installer.Tests
                 content.Contains("SetValue(\"DisplayVersion\", InstallerOps.VersionText)", StringComparison.Ordinal),
                 "WindowsInstallerSeams.cs must set DisplayVersion to InstallerOps.VersionText.");
         }
+
+        [Fact]
+        public void SetupVersionLabel_IsVersionBoundAndNotHardcoded()
+        {
+            var root = FindRepoRoot();
+            var xamlPath = Path.Combine(root, "src", "Gannet.Installer", "MainWindow.xaml");
+            var codeBehindPath = Path.Combine(root, "src", "Gannet.Installer", "MainWindow.xaml.cs");
+            var xaml = File.ReadAllText(xamlPath);
+            var codeBehind = File.ReadAllText(codeBehindPath);
+
+            Assert.False(
+                Regex.IsMatch(xaml, @"Text=""Version [0-9]+\.[0-9]+\.[0-9]+"""),
+                "MainWindow.xaml must not contain a hardcoded version label.");
+            Assert.Contains("x:Name=\"SetupVersionText\"", xaml, StringComparison.Ordinal);
+            Assert.Contains(
+                "SetupVersionText.Text = \"Version \" + InstallerOps.VersionText;",
+                codeBehind,
+                StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData("1.0.1", true, 1, 0, 1)]
         [InlineData("v2.3.4", true, 2, 3, 4)]
