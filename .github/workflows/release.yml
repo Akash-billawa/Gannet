@@ -4,6 +4,13 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_only:
+        description: 'Build only: build installer and APK without signing or creating a release'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -19,10 +26,35 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Guard against committed signing material
+        shell: pwsh
+        run: |
+          $tracked = @(git ls-files | Where-Object { $_ -match '(^|/)key\.properties$' -or $_ -match '\.(jks|keystore)$' })
+          if ($tracked.Count -gt 0) {
+            $tracked | ForEach-Object { Write-Host "Forbidden tracked file: $_" }
+            throw 'Signing material (key.properties, *.jks, *.keystore) must never be committed.'
+          }
+          Write-Host 'Signing-material guard passed: no key.properties, *.jks or *.keystore tracked.'
+
+      - name: Resolve release version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v', 'V')
+          } else {
+            [xml]$csproj = Get-Content -Raw -Path 'src/Gannet.Shell/Gannet.Shell.csproj'
+            $version = @($csproj.Project.PropertyGroup.Version | Where-Object { $_ })[0].Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw 'Unable to resolve the release version.'
+          }
+          "RELEASE_VERSION=$version" | Add-Content -Path $env:GITHUB_ENV
+          Write-Host "Resolved release version: $version"
+
       - name: Extract changelog section
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v', 'V')
+          $version = $env:RELEASE_VERSION
           $text = Get-Content -Raw -Path 'CHANGELOG.md'
           $pattern = '(?ms)^##\s+\[?' + [regex]::Escape($version) + '\]?(?=\s|\r?$)[^\r\n]*\r?\n(.*?)(?=^##\s+|\z)'
           $match = [regex]::Match($text, $pattern)
@@ -60,6 +92,7 @@ jobs:
         run: pwsh -NoProfile -File packaging/build-installer.ps1
 
       - name: Sign installer if configured
+        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only
         shell: pwsh
         env:
           WINDOWS_CODE_SIGNING_PFX_B64: ${{ secrets.WINDOWS_CODE_SIGNING_PFX_B64 }}
@@ -97,6 +130,7 @@ jobs:
           }
 
       - name: Sign update manifest (stable.json)
+        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only
         shell: pwsh
         env:
           UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY_B64 }}
@@ -105,7 +139,7 @@ jobs:
             throw 'UPDATE_SIGNING_PRIVATE_KEY_B64 secret is not configured; cannot sign update manifest.'
           }
           $tag = $env:GITHUB_REF_NAME
-          $version = $tag.TrimStart('v', 'V')
+          $version = $env:RELEASE_VERSION
           $installer = Join-Path (Get-Location) 'dist\SetupGannet.exe'
           if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
             throw "Missing installer at $installer"
@@ -143,10 +177,125 @@ jobs:
             throw "ed25519.py verify failed with exit code $LASTEXITCODE"
           }
 
+      - name: Setup Flutter
+        shell: pwsh
+        run: |
+          $flutterDir = Join-Path $env:RUNNER_TEMP 'flutter'
+          if (Test-Path -LiteralPath $flutterDir) {
+            Remove-Item -LiteralPath $flutterDir -Recurse -Force
+          }
+          git clone --depth 1 --branch 3.41.4 https://github.com/flutter/flutter.git $flutterDir
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host 'Flutter tag 3.41.4 clone failed; falling back to stable branch.'
+            if (Test-Path -LiteralPath $flutterDir) {
+              Remove-Item -LiteralPath $flutterDir -Recurse -Force
+            }
+            git clone --depth 1 --branch stable https://github.com/flutter/flutter.git $flutterDir
+            if ($LASTEXITCODE -ne 0) {
+              throw "git clone Flutter failed with exit code $LASTEXITCODE"
+            }
+          }
+          $flutterBin = Join-Path $flutterDir 'bin'
+          Add-Content -Path $env:GITHUB_PATH -Value $flutterBin -Encoding utf8
+          & (Join-Path $flutterBin 'flutter.bat') --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "flutter --version failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Build Android APK
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_ALLOWED: ${{ github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only }}
+        run: |
+          $version = $env:RELEASE_VERSION
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw 'RELEASE_VERSION is not set.'
+          }
+
+          $pubspecLines = Get-Content -Path 'android-app/pubspec.yaml'
+          $pubspecPattern = '^version:\s*' + [regex]::Escape($version) + '\+\d+\s*$'
+          if (-not ($pubspecLines | Where-Object { $_ -match $pubspecPattern })) {
+            throw "Version sync check failed: android-app/pubspec.yaml must contain a line matching '$pubspecPattern'."
+          }
+
+          $appVersionContent = Get-Content -Raw -Path 'android-app/lib/src/core/app_version.dart'
+          $expectedAppVersion = "appVersionName = '$version'"
+          if (-not $appVersionContent.Contains($expectedAppVersion)) {
+            throw "Version sync check failed: android-app/lib/src/core/app_version.dart must contain `"$expectedAppVersion`"."
+          }
+
+          $sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, 'C:\Android\android-sdk', (Join-Path $env:LOCALAPPDATA 'Android\Sdk')) |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_ -PathType Container) } |
+            Select-Object -First 1
+          if (-not $sdk) {
+            throw 'Android SDK not found. Checked ANDROID_HOME, ANDROID_SDK_ROOT, C:\Android\android-sdk, and %LOCALAPPDATA%\Android\Sdk.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:ANDROID_HOME) -or -not (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) {
+            $env:ANDROID_HOME = $sdk
+          }
+          if ([string]::IsNullOrWhiteSpace($env:ANDROID_SDK_ROOT) -or -not (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) {
+            $env:ANDROID_SDK_ROOT = $sdk
+          }
+
+          $keystorePath = Join-Path $env:RUNNER_TEMP 'gannet-android-release.jks'
+          $keyPropsPath = Join-Path (Get-Location) 'android-app\android\key.properties'
+          $hasKeystore = $env:ANDROID_SIGNING_ALLOWED -eq 'true' -and -not [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_B64)
+          try {
+            if ($hasKeystore) {
+              if ([string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_PASSWORD) -or
+                  [string]::IsNullOrWhiteSpace($env:ANDROID_KEY_ALIAS) -or
+                  [string]::IsNullOrWhiteSpace($env:ANDROID_KEY_PASSWORD)) {
+                throw 'ANDROID_KEYSTORE_B64 is set, but ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, or ANDROID_KEY_PASSWORD is missing.'
+              }
+              [IO.File]::WriteAllBytes($keystorePath, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_B64))
+              $escapedStoreFile = $keystorePath.Replace('\', '\\')
+              $keyPropsLines = @(
+                "storeFile=$escapedStoreFile",
+                "storePassword=$env:ANDROID_KEYSTORE_PASSWORD",
+                "keyAlias=$env:ANDROID_KEY_ALIAS",
+                "keyPassword=$env:ANDROID_KEY_PASSWORD"
+              )
+              [IO.File]::WriteAllLines($keyPropsPath, $keyPropsLines, [System.Text.Encoding]::ASCII)
+            } else {
+              Write-Host 'Android release signing is not allowed for this run or ANDROID_KEYSTORE_B64 is not configured; debug signing will be used.'
+            }
+
+            Push-Location 'android-app'
+            try {
+              flutter pub get
+              if ($LASTEXITCODE -ne 0) {
+                throw "flutter pub get failed with exit code $LASTEXITCODE"
+              }
+              flutter build apk --release
+              if ($LASTEXITCODE -ne 0) {
+                throw "flutter build apk --release failed with exit code $LASTEXITCODE"
+              }
+            } finally {
+              Pop-Location
+            }
+          } finally {
+            if ($hasKeystore) {
+              Remove-Item -LiteralPath $keyPropsPath -Force -ErrorAction SilentlyContinue
+              Remove-Item -LiteralPath $keystorePath -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+          $apkSource = 'android-app\build\app\outputs\flutter-apk\app-release.apk'
+          if (-not (Test-Path -LiteralPath $apkSource -PathType Leaf)) {
+            throw "Missing built APK at $apkSource"
+          }
+          New-Item -ItemType Directory -Path 'release-assets' -Force | Out-Null
+          Copy-Item -Path $apkSource -Destination (Join-Path 'release-assets' "Gannet-$version.apk") -Force
+
       - name: Stage release assets and checksums
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + $env:RELEASE_VERSION }
+          $version = $env:RELEASE_VERSION
           New-Item -ItemType Directory -Path 'release-assets' -Force | Out-Null
 
           Copy-Item -Path 'dist\SetupGannet.exe' -Destination 'release-assets\SetupGannet.exe' -Force
@@ -167,7 +316,8 @@ jobs:
           $assetNames = @(
             'SetupGannet.exe',
             "Gannet-Connector-Chrome-$tag.zip",
-            "Gannet-Connector-Firefox-$tag.zip"
+            "Gannet-Connector-Firefox-$tag.zip",
+            "Gannet-$version.apk"
           )
           $checksumLines = Get-ChildItem 'release-assets' -File |
             Where-Object { $_.Name -in $assetNames } |
@@ -190,6 +340,7 @@ jobs:
           }
 
       - name: Create draft release
+        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
