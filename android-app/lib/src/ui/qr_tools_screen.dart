@@ -13,6 +13,10 @@ import '../core/gannet_envelope.dart';
 import '../core/gannet_transfer.dart';
 import '../core/qr_payload.dart';
 import '../core/url_utils.dart';
+import 'theme/gannet_components.dart';
+import 'theme/gannet_tokens.dart';
+
+const MethodChannel _storageChannel = MethodChannel('com.gannet.downloader/storage');
 
 /// Builder for a custom QR scanner widget, used in tests to inject fake scans.
 typedef ScannerBuilder = Widget Function(
@@ -56,14 +60,119 @@ class QrToolsScreen extends StatefulWidget {
     this.initialIndex = 0,
     this.initialUrl = '',
     this.scannerBuilder,
+    this.onOpenSettings,
   });
 
   final int initialIndex;
   final String initialUrl;
   final ScannerBuilder? scannerBuilder;
+  final Future<void> Function()? onOpenSettings;
 
   @override
   State<QrToolsScreen> createState() => _QrToolsScreenState();
+}
+
+/// Permission-denied / camera-unavailable empty state for [QrToolsScreen].
+class QrCameraPermissionState extends StatelessWidget {
+  const QrCameraPermissionState({
+    super.key,
+    required this.onOpenSettings,
+  });
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GannetColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(GannetSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.videocam_off_outlined,
+              size: 48,
+              color: colors.error,
+            ),
+            const SizedBox(height: GannetSpacing.md),
+            Text(
+              'Camera access is off',
+              style: textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: GannetSpacing.sm),
+            Text(
+              'Gannet needs the camera to scan QR codes. Allow camera access in Settings.',
+              style: textTheme.bodyMedium?.copyWith(
+                color: colors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: GannetSpacing.lg),
+            GSecondaryButton(
+              key: const Key('qr-open-settings'),
+              label: 'Open settings',
+              icon: const Icon(Icons.settings),
+              onPressed: onOpenSettings,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bordered 48dp flashlight toggle button for the QR scanner bottom panel.
+class TorchButton extends StatelessWidget {
+  const TorchButton({
+    super.key,
+    required this.on,
+    required this.onPressed,
+  });
+
+  final bool on;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GannetColors.of(context);
+
+    return Semantics(
+      button: true,
+      selected: on,
+      label: 'Flashlight',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: on ? colors.selected : colors.panel,
+          borderRadius: GannetRadii.buttonBorder,
+          border: Border.all(
+            color: on ? colors.hairlineStrong : colors.hairline,
+            width: GannetSpacing.hairlineWidth,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: GannetRadii.buttonBorder,
+          child: InkWell(
+            key: const Key('qr-torch-button'),
+            onTap: onPressed,
+            borderRadius: GannetRadii.buttonBorder,
+            child: SizedBox(
+              width: GannetSpacing.minTouchTarget,
+              height: GannetSpacing.minTouchTarget,
+              child: Icon(
+                on ? Icons.flash_on : Icons.flash_off_outlined,
+                color: on ? colors.textPrimary : colors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _QrToolsScreenState extends State<QrToolsScreen>
@@ -77,6 +186,9 @@ class _QrToolsScreenState extends State<QrToolsScreen>
 
   bool _handled = false;
   bool _finishingTransfer = false;
+  bool _isResumed = true;
+  late bool _scannerRunning;
+  bool _torchOn = false;
   String? _scanError;
   String? _scanStatus;
   GannetTransferSession? _activeSession;
@@ -94,35 +206,50 @@ class _QrToolsScreenState extends State<QrToolsScreen>
     if (widget.scannerBuilder == null) {
       _scannerController = createGannetQrScannerController();
     }
+    _scannerRunning = _scannerController != null;
     _tabController = TabController(
       length: 2,
       vsync: this,
       initialIndex: widget.initialIndex.clamp(0, 1),
     );
+    _tabController.addListener(_onTabChanged);
     _urlController = TextEditingController(text: widget.initialUrl);
     _updateQrInput(_urlController.text);
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _scannerController;
-    if (controller == null) {
+  void _onTabChanged() {
+    if (!mounted) {
       return;
     }
-    switch (state) {
-      case AppLifecycleState.resumed:
-        unawaited(controller.start().catchError((_) {}));
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        unawaited(controller.stop().catchError((_) {}));
+    setState(() {});
+    _syncScanner();
+  }
+
+  void _syncScanner() {
+    final c = _scannerController;
+    if (c == null) {
+      return;
     }
+    final want = _tabController.index == 0 && _isResumed;
+    if (want && !_scannerRunning) {
+      _scannerRunning = true;
+      unawaited(c.start().catchError((_) {}));
+    } else if (!want && _scannerRunning) {
+      _scannerRunning = false;
+      unawaited(c.stop().catchError((_) {}));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isResumed = state == AppLifecycleState.resumed;
+    _syncScanner();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     _urlController.dispose();
     super.dispose();
@@ -135,14 +262,14 @@ class _QrToolsScreenState extends State<QrToolsScreen>
   }
 
   void _updateQrInput(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) {
+    final normalized = normalizeLinkInput(raw);
+    if (normalized.isEmpty) {
       _qrUri = null;
       _qrError = null;
       return;
     }
 
-    final parsed = parseDownloadUri(trimmed);
+    final parsed = parseDownloadUri(normalized);
     if (parsed == null) {
       _qrUri = null;
       _qrError = 'Enter a valid http(s) link';
@@ -259,7 +386,7 @@ class _QrToolsScreenState extends State<QrToolsScreen>
   }
 
   Future<String?> _promptPassphrase() {
-    return showDialog<String>(
+    return GDialog.show<String>(
       context: context,
       builder: (_) => const _PassphraseDialog(),
     );
@@ -354,7 +481,8 @@ class _QrToolsScreenState extends State<QrToolsScreen>
   }
 
   Future<void> _copyQrLink() async {
-    final uri = _qrUri;
+    final uri =
+        parseDownloadUri(normalizeLinkInput(_urlController.text)) ?? _qrUri;
     if (uri == null) {
       return;
     }
@@ -363,9 +491,62 @@ class _QrToolsScreenState extends State<QrToolsScreen>
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Link copied')));
+    GSnackbar.show(context, 'Link copied');
+  }
+
+  Future<void> _shareQrLink() async {
+    final uri =
+        parseDownloadUri(normalizeLinkInput(_urlController.text)) ?? _qrUri;
+    if (uri == null) {
+      return;
+    }
+    try {
+      await _storageChannel.invokeMethod<void>(
+        'shareText',
+        <String, dynamic>{'text': uri.toString()},
+      );
+    } catch (_) {
+      if (mounted) {
+        GSnackbar.show(context, 'Could not share the link.', isError: true);
+      }
+    }
+  }
+
+  Future<void> _toggleTorch() async {
+    final c = _scannerController;
+    if (c == null) {
+      return;
+    }
+    try {
+      await c.toggleTorch();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _torchOn = c.value.torchState == TorchState.on;
+      });
+    } catch (_) {
+      if (mounted) {
+        GSnackbar.show(context, 'Flashlight is unavailable.', isError: true);
+      }
+    }
+  }
+
+  Future<void> _openAppSettings() async {
+    if (widget.onOpenSettings != null) {
+      await widget.onOpenSettings!();
+      return;
+    }
+    try {
+      await _storageChannel.invokeMethod<void>('openAppSettings');
+    } catch (_) {
+      if (mounted) {
+        GSnackbar.show(
+          context,
+          'Open Settings > Apps > Gannet > Permissions to allow the camera.',
+        );
+      }
+    }
   }
 
   String? _decodeQrWithZxing(img.Image decoded) {
@@ -507,14 +688,31 @@ class _QrToolsScreenState extends State<QrToolsScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('QR code'),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const <Tab>[
-            Tab(text: 'Scan'),
-            Tab(text: 'Create'),
-          ],
+      appBar: GTopBar(
+        title: 'QR code',
+        showLogo: false,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(72),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: GFilterSegments<String>(
+              selected: _tabController.index == 0 ? 'scan' : 'create',
+              onSelected: (value) =>
+                  _tabController.animateTo(value == 'scan' ? 0 : 1),
+              options: const <GSegmentOption<String>>[
+                GSegmentOption<String>(
+                  value: 'scan',
+                  label: 'Scan',
+                  itemKey: Key('qr-tab-scan'),
+                ),
+                GSegmentOption<String>(
+                  value: 'create',
+                  label: 'Create',
+                  itemKey: Key('qr-tab-create'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
       body: TabBarView(
@@ -528,32 +726,16 @@ class _QrToolsScreenState extends State<QrToolsScreen>
   }
 
   Widget _buildScanTab(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final colors = GannetColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
     final scannerWidget = widget.scannerBuilder != null
         ? widget.scannerBuilder!(context, _handleScannedCode)
         : MobileScanner(
             controller: _scannerController,
             onDetect: _onDetect,
             errorBuilder: (context, error, child) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        Icons.videocam_off_outlined,
-                        size: 48,
-                        color: colorScheme.error,
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Camera unavailable or permission denied',
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
+              return QrCameraPermissionState(
+                onOpenSettings: () => unawaited(_openAppSettings()),
               );
             },
           );
@@ -565,17 +747,12 @@ class _QrToolsScreenState extends State<QrToolsScreen>
             fit: StackFit.expand,
             children: <Widget>[
               scannerWidget,
-              IgnorePointer(
-                child: Center(
-                  child: Container(
-                    width: 240,
-                    height: 240,
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: colorScheme.primary,
-                        width: 3,
-                      ),
-                      borderRadius: BorderRadius.circular(16),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _ScannerOverlayPainter(
+                      scrim: colors.scrim,
+                      corner: Colors.white,
                     ),
                   ),
                 ),
@@ -585,58 +762,104 @@ class _QrToolsScreenState extends State<QrToolsScreen>
         ),
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          color: colorScheme.surface,
+          decoration: BoxDecoration(
+            color: colors.panel,
+            border: Border(
+              top: BorderSide(
+                color: colors.hairline,
+                width: GannetSpacing.hairlineWidth,
+              ),
+            ),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            GannetSpacing.lg,
+            GannetSpacing.lg,
+            GannetSpacing.lg,
+            GannetSpacing.lg + MediaQuery.paddingOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              FilledButton.tonalIcon(
-                key: const Key('upload-qr-image'),
-                onPressed: _uploadQrImage,
-                icon: const Icon(Icons.image),
-                label: const Text('Upload image'),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: GSecondaryButton(
+                      key: const Key('upload-qr-image'),
+                      label: 'Upload image',
+                      icon: const Icon(Icons.image),
+                      onPressed: _uploadQrImage,
+                    ),
+                  ),
+                  if (_scannerController != null)
+                    ListenableBuilder(
+                      listenable: _scannerController!,
+                      builder: (BuildContext context, _) {
+                        if (_scannerController!.value.torchState ==
+                            TorchState.unavailable) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(left: GannetSpacing.sm),
+                          child: TorchButton(
+                            on: _torchOn,
+                            onPressed: _toggleTorch,
+                          ),
+                        );
+                      },
+                    ),
+                ],
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Point the camera at a download link or a Gannet QR code. For multi-part Gannet codes, keep the QR playing until every part is collected.',
+              const SizedBox(height: GannetSpacing.sm),
+              Text(
+                'Point the camera at a QR code.',
                 textAlign: TextAlign.center,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colors.textSecondary,
+                ),
               ),
               if (_scanStatus != null) ...<Widget>[
-                const SizedBox(height: 8),
+                const SizedBox(height: GannetSpacing.sm),
                 Text(
                   _scanStatus!,
                   key: const Key('gannet-scan-status'),
                   textAlign: TextAlign.center,
+                  style: GannetTypography.mono(colors),
                 ),
               ],
               if (_activeSession != null &&
                   _activeSession!.partCount > 1) ...<Widget>[
-                const SizedBox(height: 8),
-                LinearProgressIndicator(
+                const SizedBox(height: GannetSpacing.sm),
+                Text(
+                  '${_activeSession!.collectedCount} of ${_activeSession!.partCount} parts',
+                  key: const Key('gannet-scan-parts'),
+                  style: GannetTypography.mono(colors),
+                ),
+                const SizedBox(height: 6),
+                GProgressLine(
                   key: const Key('gannet-scan-progress'),
                   value:
                       _activeSession!.collectedCount / _activeSession!.partCount,
                 ),
               ],
               if (_pendingEncryptedSession != null) ...<Widget>[
-                const SizedBox(height: 8),
-                TextButton(
+                const SizedBox(height: GannetSpacing.sm),
+                GGhostButton(
                   key: const Key('enter-passphrase'),
+                  label: 'Enter passphrase',
                   onPressed: () {
                     final session = _pendingEncryptedSession;
                     if (session != null) {
                       unawaited(_finishGannetTransfer(session));
                     }
                   },
-                  child: const Text('Enter passphrase'),
                 ),
               ],
               if (_scanError != null) ...<Widget>[
-                const SizedBox(height: 8),
+                const SizedBox(height: GannetSpacing.sm),
                 Text(
                   _scanError!,
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: colorScheme.error),
+                  style: textTheme.bodyMedium?.copyWith(color: colors.error),
                 ),
               ],
             ],
@@ -647,81 +870,193 @@ class _QrToolsScreenState extends State<QrToolsScreen>
   }
 
   Widget _buildCreateTab(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final colors = GannetColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
     final uri = _qrUri;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          TextField(
-            key: const Key('qr-url-field'),
-            controller: _urlController,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: 'Download link',
-              hintText: 'https://example.com/file.zip',
-              border: const OutlineInputBorder(),
-              errorText: _qrError,
-            ),
-            onChanged: (value) {
-              setState(() {
-                _updateQrInput(value);
-              });
-            },
+    return LayoutBuilder(
+      builder: (BuildContext innerContext, BoxConstraints constraints) {
+        final effectiveHeight =
+            constraints.maxHeight - MediaQuery.viewInsetsOf(innerContext).bottom;
+        final isCompact = effectiveHeight < 460;
+        final double qrSize = effectiveHeight < 320
+            ? 120
+            : (isCompact ? 160 : 240);
+        final sectionGap = isCompact ? GannetSpacing.md : GannetSpacing.lg;
+        final tilePadding = isCompact ? GannetSpacing.md : GannetSpacing.lg;
+
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            GannetSpacing.lg,
+            GannetSpacing.lg,
+            GannetSpacing.lg,
+            GannetSpacing.lg + MediaQuery.paddingOf(innerContext).bottom,
           ),
-          const SizedBox(height: 24),
-          if (uri != null) ...<Widget>[
-            Center(
-              child: QrImageView(
-                key: const Key('qr-image'),
-                data: uri.toString(),
-                version: QrVersions.auto,
-                size: 240,
-                backgroundColor: Colors.white,
-                eyeStyle: const QrEyeStyle(
-                  eyeShape: QrEyeShape.square,
-                  color: Colors.black,
-                ),
-                dataModuleStyle: const QrDataModuleStyle(
-                  dataModuleShape: QrDataModuleShape.square,
-                  color: Colors.black,
-                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              GInput(
+                fieldKey: const Key('qr-url-field'),
+                controller: _urlController,
+                mono: true,
+                labelText: 'Download link',
+                hintText: 'https://example.com/file.zip',
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.done,
+                autocorrect: false,
+                errorText: _qrError,
+                onChanged: (value) => setState(() => _updateQrInput(value)),
+                onSubmitted: (_) => FocusScope.of(innerContext).unfocus(),
               ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Scan this code with another device to open the download link.',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: FilledButton.tonalIcon(
-                key: const Key('copy-qr-link'),
-                onPressed: _copyQrLink,
-                icon: const Icon(Icons.copy),
-                label: const Text('Copy link'),
+              SizedBox(
+                height: isCompact ? GannetSpacing.md : GannetSpacing.xl,
               ),
-            ),
-          ] else if (_urlController.text.trim().isEmpty) ...<Widget>[
-            const SizedBox(height: 24),
-            Icon(
-              Icons.qr_code_2,
-              size: 72,
-              color: colorScheme.outline,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Enter a link to create a QR code.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ],
-      ),
+              if (uri != null) ...<Widget>[
+                Center(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: GannetRadii.cardBorder,
+                      border: Border.all(
+                        color: colors.hairlineStrong,
+                        width: GannetSpacing.hairlineWidth,
+                      ),
+                    ),
+                    padding: EdgeInsets.all(tilePadding),
+                    child: QrImageView(
+                      key: const Key('qr-image'),
+                      data: uri.toString(),
+                      version: QrVersions.auto,
+                      size: qrSize,
+                      backgroundColor: Colors.white,
+                      eyeStyle: const QrEyeStyle(
+                        eyeShape: QrEyeShape.square,
+                        color: Colors.black,
+                      ),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: sectionGap),
+                Text(
+                  'Scan this code with another device to open the download link.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium,
+                ),
+                SizedBox(height: sectionGap),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: GSecondaryButton(
+                        key: const Key('copy-qr-link'),
+                        label: 'Copy link',
+                        icon: const Icon(Icons.copy),
+                        onPressed: _copyQrLink,
+                      ),
+                    ),
+                    const SizedBox(width: GannetSpacing.sm),
+                    Expanded(
+                      child: GPrimaryButton(
+                        key: const Key('share-qr-link'),
+                        label: 'Share link',
+                        icon: const Icon(Icons.share),
+                        onPressed: _shareQrLink,
+                      ),
+                    ),
+                  ],
+                ),
+              ] else if (_urlController.text.trim().isEmpty) ...<Widget>[
+                const SizedBox(height: GannetSpacing.xl),
+                Icon(
+                  Icons.qr_code_2,
+                  size: 72,
+                  color: colors.textMuted,
+                ),
+                const SizedBox(height: GannetSpacing.md),
+                Text(
+                  'Enter a link to create a QR code.',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
+  }
+}
+
+class _ScannerOverlayPainter extends CustomPainter {
+  const _ScannerOverlayPainter({
+    required this.scrim,
+    required this.corner,
+  });
+
+  final Color scrim;
+  final Color corner;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hole = Rect.fromCenter(
+      center: Offset(size.width / 2, size.height / 2),
+      width: 240,
+      height: 240,
+    );
+    final path = Path()
+      ..addRect(Offset.zero & size)
+      ..addRect(hole)
+      ..fillType = PathFillType.evenOdd;
+    canvas.drawPath(path, Paint()..color = scrim);
+
+    final cornerPaint = Paint()
+      ..color = corner
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    const double cornerLen = 28;
+
+    final corners = <(Offset, Offset, Offset)>[
+      (
+        Offset(hole.left, hole.top + cornerLen),
+        hole.topLeft,
+        Offset(hole.left + cornerLen, hole.top),
+      ),
+      (
+        Offset(hole.right - cornerLen, hole.top),
+        hole.topRight,
+        Offset(hole.right, hole.top + cornerLen),
+      ),
+      (
+        Offset(hole.right, hole.bottom - cornerLen),
+        hole.bottomRight,
+        Offset(hole.right - cornerLen, hole.bottom),
+      ),
+      (
+        Offset(hole.left + cornerLen, hole.bottom),
+        hole.bottomLeft,
+        Offset(hole.left, hole.bottom - cornerLen),
+      ),
+    ];
+    for (final (start, vertex, end) in corners) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(start.dx, start.dy)
+          ..lineTo(vertex.dx, vertex.dy)
+          ..lineTo(end.dx, end.dy),
+        cornerPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ScannerOverlayPainter oldDelegate) {
+    return scrim != oldDelegate.scrim || corner != oldDelegate.corner;
   }
 }
 
@@ -743,29 +1078,26 @@ class _PassphraseDialogState extends State<_PassphraseDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Passphrase required'),
-      content: TextField(
-        key: const Key('passphrase-field'),
+    return GDialogFrame(
+      title: 'Passphrase required',
+      content: GInput(
+        fieldKey: const Key('passphrase-field'),
         controller: _controller,
         obscureText: true,
         autofocus: true,
-        decoration: const InputDecoration(
-          labelText: 'Passphrase',
-          border: OutlineInputBorder(),
-        ),
+        labelText: 'Passphrase',
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: <Widget>[
-        TextButton(
+        GGhostButton(
           key: const Key('passphrase-cancel'),
+          label: 'Cancel',
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
         ),
-        FilledButton(
+        GPrimaryButton(
           key: const Key('passphrase-submit'),
+          label: 'Decrypt',
           onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('Decrypt'),
         ),
       ],
     );

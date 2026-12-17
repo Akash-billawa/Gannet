@@ -8,7 +8,7 @@ import 'package:readm/src/data/download_store.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('com.rea.readm/storage');
+  const channel = MethodChannel('com.gannet.downloader/storage');
   late Directory tempDir;
   late PlatformDownloadStore store;
 
@@ -40,13 +40,14 @@ void main() {
         return 'Download/Gannet/myreport.pdf';
       });
 
-      final savedPath = await store.saveToDownloads(
+      final saved = await store.saveToDownloads(
         file: sourceFile,
         fileName: '../nested/my:report?.pdf',
         mimeType: 'application/pdf',
       );
 
-      expect(savedPath, 'Download/Gannet/myreport.pdf');
+      expect(saved.path, 'Download/Gannet/myreport.pdf');
+      expect(saved.uri, isNull);
       expect(recordedCalls, hasLength(1));
       expect(recordedCalls.single.method, 'saveToDownloads');
       expect(recordedCalls.single.arguments, <String, dynamic>{
@@ -69,12 +70,13 @@ void main() {
       return 'Download/Gannet/archive.bin';
     });
 
-    final savedPath = await store.saveToDownloads(
+    final saved = await store.saveToDownloads(
       file: sourceFile,
       fileName: 'archive.bin',
     );
 
-    expect(savedPath, 'Download/Gannet/archive.bin');
+    expect(saved.path, 'Download/Gannet/archive.bin');
+    expect(saved.uri, isNull);
     expect(capturedArgs, <String, dynamic>{
       'tempPath': sourceFile.path,
       'fileName': 'archive.bin',
@@ -82,11 +84,54 @@ void main() {
     });
   });
 
+  test('saveToDownloads parses map result with path and optional uri', () async {
+    final sourceFile = File(p.join(tempDir.path, 'map_res.tmp'));
+    await sourceFile.writeAsString('data');
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      return <String, dynamic>{
+        'path': 'Download/Gannet/video.mp4',
+        'uri': 'content://media/external/downloads/42',
+      };
+    });
+
+    final savedWithUri = await store.saveToDownloads(
+      file: sourceFile,
+      fileName: 'video.mp4',
+      mimeType: 'video/mp4',
+    );
+    expect(savedWithUri.path, 'Download/Gannet/video.mp4');
+    expect(savedWithUri.uri, 'content://media/external/downloads/42');
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      return <String, dynamic>{
+        'path': 'Download/Gannet/doc.pdf',
+      };
+    });
+
+    final savedWithoutUri = await store.saveToDownloads(
+      file: sourceFile,
+      fileName: 'doc.pdf',
+    );
+    expect(savedWithoutUri.path, 'Download/Gannet/doc.pdf');
+    expect(savedWithoutUri.uri, isNull);
+  });
+
   test('saveToDownloads throws DownloadStorageException on null or empty platform result', () async {
     final sourceFile = File(p.join(tempDir.path, 'empty_res.tmp'));
     await sourceFile.writeAsString('data');
 
-    for (final mockResult in <Object?>[null, '', '   ']) {
+    for (final mockResult in <Object?>[
+      null,
+      '',
+      '   ',
+      <String, dynamic>{},
+      <String, dynamic>{'path': ''},
+      <String, dynamic>{'path': '   '},
+      123,
+    ]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (MethodCall call) async {
         return mockResult;
@@ -179,5 +224,207 @@ void main() {
 
     expect(providerCalls, 1);
     expect(resolved.path, tempDir.path);
+  });
+
+  test('openFile sends openFile method and arguments', () async {
+    final recordedCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      recordedCalls.add(call);
+      return null;
+    });
+
+    await store.openFile(
+      uri: 'content://media/external/downloads/42',
+      mimeType: 'application/pdf',
+    );
+
+    expect(recordedCalls, hasLength(1));
+    expect(recordedCalls.single.method, 'openFile');
+    expect(recordedCalls.single.arguments, <String, dynamic>{
+      'uri': 'content://media/external/downloads/42',
+      'mimeType': 'application/pdf',
+    });
+  });
+
+  test('openFile rejects blank uri and wraps platform errors', () async {
+    var channelCalls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      channelCalls += 1;
+      throw PlatformException(
+        code: 'open_failed',
+        message: 'No app found to open this file.',
+      );
+    });
+
+    await expectLater(
+      store.openFile(uri: '   '),
+      throwsA(isA<DownloadStorageException>()),
+    );
+    expect(channelCalls, 0);
+
+    await expectLater(
+      store.openFile(uri: 'content://media/external/downloads/42'),
+      throwsA(
+        isA<DownloadStorageException>().having(
+          (e) => e.message,
+          'message',
+          'No app found to open this file.',
+        ),
+      ),
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    await expectLater(
+      store.openFile(uri: 'content://media/external/downloads/42'),
+      throwsA(isA<DownloadStorageException>()),
+    );
+  });
+
+  test('shareFile sends shareFile method and arguments and wraps errors', () async {
+    final recordedCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      recordedCalls.add(call);
+      return null;
+    });
+
+    await store.shareFile(
+      uri: 'content://com.gannet.downloader.fileprovider/public_downloads/Gannet/a.zip',
+    );
+
+    expect(recordedCalls, hasLength(1));
+    expect(recordedCalls.single.method, 'shareFile');
+    expect(recordedCalls.single.arguments, <String, dynamic>{
+      'uri': 'content://com.gannet.downloader.fileprovider/public_downloads/Gannet/a.zip',
+      'mimeType': null,
+    });
+
+    await expectLater(
+      store.shareFile(uri: ''),
+      throwsA(isA<DownloadStorageException>()),
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      throw PlatformException(code: 'share_failed');
+    });
+
+    await expectLater(
+      store.shareFile(uri: 'content://media/external/downloads/99'),
+      throwsA(
+        isA<DownloadStorageException>().having(
+          (e) => e.message,
+          'message',
+          contains('share_failed'),
+        ),
+      ),
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    await expectLater(
+      store.shareFile(uri: 'content://media/external/downloads/99'),
+      throwsA(isA<DownloadStorageException>()),
+    );
+  });
+
+  test('shareText sends shareText method and arguments and wraps errors', () async {
+    final recordedCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      recordedCalls.add(call);
+      return null;
+    });
+
+    await store.shareText('https://example.com/file.zip');
+
+    expect(recordedCalls, hasLength(1));
+    expect(recordedCalls.single.method, 'shareText');
+    expect(recordedCalls.single.arguments, <String, dynamic>{
+      'text': 'https://example.com/file.zip',
+    });
+
+    await expectLater(
+      store.shareText('   '),
+      throwsA(isA<DownloadStorageException>()),
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      throw PlatformException(
+        code: 'share_failed',
+        message: 'Unable to start share chooser',
+      );
+    });
+
+    await expectLater(
+      store.shareText('https://example.com/file.zip'),
+      throwsA(
+        isA<DownloadStorageException>().having(
+          (e) => e.message,
+          'message',
+          'Unable to start share chooser',
+        ),
+      ),
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    await expectLater(
+      store.shareText('https://example.com/file.zip'),
+      throwsA(isA<DownloadStorageException>()),
+    );
+  });
+
+  test('fileExists invokes fileExists channel method and returns false on null, PlatformException, or MissingPluginException', () async {
+    final recordedCalls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      recordedCalls.add(call);
+      return true;
+    });
+
+    expect(
+      await store.fileExists('content://media/external/downloads/42'),
+      isTrue,
+    );
+    expect(recordedCalls, hasLength(1));
+    expect(recordedCalls.single.method, 'fileExists');
+    expect(recordedCalls.single.arguments, <String, dynamic>{
+      'uri': 'content://media/external/downloads/42',
+    });
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async => false);
+    expect(
+      await store.fileExists('content://media/external/downloads/42'),
+      isFalse,
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async => null);
+    expect(
+      await store.fileExists('content://media/external/downloads/42'),
+      isFalse,
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+      throw PlatformException(code: 'err', message: 'boom');
+    });
+    expect(
+      await store.fileExists('content://media/external/downloads/42'),
+      isFalse,
+    );
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    expect(
+      await store.fileExists('content://media/external/downloads/42'),
+      isFalse,
+    );
   });
 }
