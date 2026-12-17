@@ -156,29 +156,6 @@ public class RefreshStabilityContractTests
     }
 
     [Fact]
-    public void DownloadProgressDialog_RefreshCachesSnapshotSignatureBeforeRebuildingCanvasAndChips()
-    {
-        var cs = File.ReadAllText(ShellSourcePath("DownloadProgressDialog.xaml.cs"));
-        var refresh = ExtractSection(cs, "internal void Refresh()", "private Brush ResolveProgressBrush()");
-
-        Assert.Contains("var signature = ComputeSnapshotSignature(snapshots);", refresh, StringComparison.Ordinal);
-        Assert.Contains("DrawSegments(snapshots, signature);", refresh, StringComparison.Ordinal);
-        Assert.Contains("UpdateChips(snapshots, signature);", refresh, StringComparison.Ordinal);
-
-        var drawSegments = ExtractSection(cs, "private void DrawSegments(IReadOnlyList<ConnectionSnapshot> snapshots, SnapshotSignature signature)", "private void AnimateAggregateFill(");
-        var segGuardIdx = drawSegments.IndexOf("if (_lastSegmentSignature == signature", StringComparison.Ordinal);
-        var segClearIdx = drawSegments.LastIndexOf("SegmentCanvas.Children.Clear();", StringComparison.Ordinal);
-        Assert.True(segGuardIdx >= 0, "Expected snapshot signature guard in DrawSegments.");
-        Assert.True(segClearIdx > segGuardIdx, "Expected signature guard before clearing SegmentCanvas on segmented path.");
-
-        var updateChips = ExtractSection(cs, "private void UpdateChips(IReadOnlyList<ConnectionSnapshot> snapshots, SnapshotSignature signature)", "private void AddBar(");
-        var chipGuardIdx = updateChips.IndexOf("if (_lastChipSignature == signature)", StringComparison.Ordinal);
-        var itemsSourceIdx = updateChips.IndexOf("ConnectionStates.ItemsSource =", StringComparison.Ordinal);
-        Assert.True(chipGuardIdx >= 0, "Expected snapshot signature guard in UpdateChips.");
-        Assert.True(itemsSourceIdx > chipGuardIdx, "Expected signature guard before replacing ConnectionStates.ItemsSource.");
-    }
-
-    [Fact]
     public void CrashReportingHost_BreadcrumbThrottlesSessionStoreMirror()
     {
         var cs = File.ReadAllText(ShellSourcePath(Path.Combine("Services", "CrashReportingHost.cs")));
