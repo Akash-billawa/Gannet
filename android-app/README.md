@@ -25,7 +25,7 @@ flutter build apk --debug
 ## Architecture
 
 - **Core & Engine (`lib/src/core/`)**: Pure Dart URL validation and filename sanitization (`url_utils.dart`), QR payload classification (`qr_payload.dart`), transfer models and cancellation tokens (`download_models.dart`), and streaming HTTP/HTTPS downloader (`download_engine.dart`).
-- **Storage & MediaStore Bridge (`lib/src/data/download_store.dart`, Android native channel)**: `PlatformDownloadStore` resolves temporary storage via `path_provider` and invokes the `com.rea.readm/storage` method channel to commit completed files via Android MediaStore into `Download/Gannet`.
+- **Storage & MediaStore Bridge (`lib/src/data/download_store.dart`, Android native channel)**: `PlatformDownloadStore` resolves temporary storage via `path_provider` and invokes the `com.gannet.downloader/storage` method channel to commit completed files via Android MediaStore into `Download/Gannet`.
 - **Download Manager (`lib/src/data/download_manager.dart`)**: `ChangeNotifier` state coordinator managing active/finished items, unique filename allocation, progress updates, cancellation, and cleanup.
 - **UI & QR Tools (`lib/src/app.dart`, `lib/src/ui/`)**: `GannetApp` configures the Material 3 theme; `HomeScreen` handles link entry and the reactive download list; `QrToolsScreen` provides live camera scanning (`mobile_scanner`) and QR rendering (`qr_flutter`).
 

@@ -63,7 +63,7 @@ More detail, including the extension and installer loops, is in
   Chromium/Firefox sources in `extension/`, and add tests under
   `extension/*.test.mjs`.
 - For Android, keep changes in `android-app/`, run `flutter analyze` and
-  `flutter test`, and keep the existing `com.rea.readm` package identifier
+  `flutter test`, and keep the existing `com.gannet.downloader` package identifier
   unless a migration is designed and verified.
 
 ## Tests
