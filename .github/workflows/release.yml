@@ -92,7 +92,7 @@ jobs:
         run: pwsh -NoProfile -File packaging/build-installer.ps1
 
       - name: Sign installer if configured
-        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only
+        if: github.repository == 'Akash-billawa/Gannet' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && !inputs.build_only
         shell: pwsh
         env:
           WINDOWS_CODE_SIGNING_PFX_B64: ${{ secrets.WINDOWS_CODE_SIGNING_PFX_B64 }}
@@ -130,7 +130,7 @@ jobs:
           }
 
       - name: Sign update manifest (stable.json)
-        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only
+        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tag' && !inputs.build_only
         shell: pwsh
         env:
           UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY_B64 }}
@@ -209,7 +209,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_SIGNING_ALLOWED: ${{ github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only }}
+          ANDROID_SIGNING_ALLOWED: ${{ github.repository == 'Akash-billawa/Gannet' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && !inputs.build_only }}
         run: |
           $version = $env:RELEASE_VERSION
           if ([string]::IsNullOrWhiteSpace($version)) {
@@ -342,7 +342,7 @@ jobs:
           }
 
       - name: Create draft release
-        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tags' && !inputs.build_only
+        if: github.repository == 'Akash-billawa/Gannet' && github.ref_type == 'tag' && !inputs.build_only
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
