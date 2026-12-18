@@ -8,7 +8,7 @@ This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**. The section for the running version also
 opens by itself the first time a new version starts.
 
-## [1.1.0] - 2026-12-17
+## [1.1.0] - 2026-12-18
 
 Combined Windows desktop and Android release aligned at version 1.1.0.
 
@@ -19,6 +19,7 @@ Combined Windows desktop and Android release aligned at version 1.1.0.
 ### Changed
 
 - **Versions aligned at 1.1.0.** App, installer and crash reporter assemblies, the installer version label and the Android app now all read 1.1.0; the Android update checker also ignores prerelease tags such as v1.1.0-rc1.
+- **New Android package id.** The Android app is now `com.gannet.downloader`; it installs as a separate app from older `com.rea.readm` builds, so uninstall the old one after switching.
 
 ### Fixed
 
