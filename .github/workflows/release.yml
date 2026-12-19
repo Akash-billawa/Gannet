@@ -252,11 +252,45 @@ jobs:
                 throw 'ANDROID_KEYSTORE_B64 is set, but ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, or ANDROID_KEY_PASSWORD is missing.'
               }
               [IO.File]::WriteAllBytes($keystorePath, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_B64))
+              $keytoolCmd = Get-Command keytool -ErrorAction SilentlyContinue
+              $keytoolExe = if ($keytoolCmd) { $keytoolCmd.Source } elseif ($env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin\keytool.exe'))) { Join-Path $env:JAVA_HOME 'bin\keytool.exe' } else { $null }
+              if (-not $keytoolExe) {
+                throw 'keytool.exe not found; cannot validate ANDROID_KEY_ALIAS against the decoded keystore.'
+              }
+              $aliasListOutput = & $keytoolExe -list -v -keystore $keystorePath '-storepass:env' ANDROID_KEYSTORE_PASSWORD 2>&1
+              if ($LASTEXITCODE -ne 0) {
+                throw ('keytool -list failed for the decoded Android keystore: ' + ($aliasListOutput -join ' '))
+              }
+              $privateKeyAliases = @()
+              $currentAlias = $null
+              foreach ($aliasLine in $aliasListOutput) {
+                $aliasText = [string]$aliasLine
+                if ($aliasText -match '^Alias name:\s*(.+?)\s*$') {
+                  $currentAlias = $Matches[1]
+                } elseif ($aliasText -match '^Entry type:\s*(.+?)\s*$') {
+                  if ($Matches[1] -eq 'PrivateKeyEntry' -and $currentAlias) {
+                    $privateKeyAliases += $currentAlias
+                  }
+                  $currentAlias = $null
+                }
+              }
+              if ($privateKeyAliases.Count -eq 0) {
+                throw 'The decoded Android keystore contains no private key entry.'
+              }
+              $resolvedKeyAlias = $env:ANDROID_KEY_ALIAS
+              if ($privateKeyAliases -notcontains $resolvedKeyAlias) {
+                if ($privateKeyAliases.Count -eq 1) {
+                  $resolvedKeyAlias = $privateKeyAliases[0]
+                  Write-Warning "ANDROID_KEY_ALIAS does not match a private key in the keystore; using the only private key alias '$resolvedKeyAlias'. Update the ANDROID_KEY_ALIAS secret to match."
+                } else {
+                  throw ('ANDROID_KEY_ALIAS does not match a private key in the keystore. Private-key aliases: ' + ($privateKeyAliases -join ', '))
+                }
+              }
               $escapedStoreFile = $keystorePath.Replace('\', '\\')
               $keyPropsLines = @(
                 "storeFile=$escapedStoreFile",
                 "storePassword=$env:ANDROID_KEYSTORE_PASSWORD",
-                "keyAlias=$env:ANDROID_KEY_ALIAS",
+                "keyAlias=$resolvedKeyAlias",
                 "keyPassword=$env:ANDROID_KEY_PASSWORD"
               )
               [IO.File]::WriteAllLines($keyPropsPath, $keyPropsLines, [System.Text.Encoding]::ASCII)
@@ -264,11 +298,11 @@ jobs:
               Write-Host 'Android release signing is not allowed for this run or ANDROID_KEYSTORE_B64 is not configured; debug signing will be used.'
             }
 
-          # CI-only: the pub cache lives on C: while the workspace is on D:; Kotlin
-          # incremental caches cannot relativize source paths across drive roots, so
-          # disable incremental compilation for this runner only (local builds keep it).
-          $gradleProps = Join-Path (Get-Location) 'android-app\android\gradle.properties'
-          Add-Content -LiteralPath $gradleProps -Value 'kotlin.incremental=false' -Encoding utf8
+            # CI-only: the pub cache lives on C: while the workspace is on D:; Kotlin
+            # incremental caches cannot relativize source paths across drive roots, so
+            # disable incremental compilation for this runner only (local builds keep it).
+            $gradleProps = Join-Path (Get-Location) 'android-app\android\gradle.properties'
+            Add-Content -LiteralPath $gradleProps -Value 'kotlin.incremental=false' -Encoding utf8
             $buildNumber = 1000 + ([int]$env:GITHUB_RUN_NUMBER * 10) + [int]$env:GITHUB_RUN_ATTEMPT
             Write-Host "Android versionCode: $buildNumber"
             Push-Location 'android-app'
