@@ -34,6 +34,32 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Invoke-DownloadWithFallback {
+  param(
+    [Parameter(Mandatory)][string[]]$Urls,
+    [Parameter(Mandatory)][string]$OutFile,
+    [int]$AttemptsPerUrl = 2
+  )
+  $partial = "$OutFile.partial"
+  $lastError = $null
+  foreach ($url in $Urls) {
+    for ($attempt = 1; $attempt -le $AttemptsPerUrl; $attempt++) {
+      try {
+        if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force }
+        Write-Host "Downloading $url (attempt $attempt/$AttemptsPerUrl)"
+        Invoke-WebRequest -Uri $url -OutFile $partial -TimeoutSec 300
+        Move-Item -LiteralPath $partial -Destination $OutFile -Force
+        return
+      } catch {
+        $lastError = $_
+        Write-Warning "Download failed from $url (attempt $attempt/$AttemptsPerUrl): $($_.Exception.Message)"
+        if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
+      }
+    }
+  }
+  throw "All download URLs failed for '$OutFile'. Last error: $($lastError.Exception.Message)"
+}
+
 $tools = @(
   @{
     Name        = 'aria2c.exe'
@@ -65,6 +91,7 @@ $tools = @(
     Sha256      = '63F7CAD2DA68519366EEE578EE2BCEBB09B2BDE58B06A410EF4BBF4FC00E2D2C'
     LicenseFile = 'ffmpeg-GPL-3.0.txt'
     LicenseUrl  = 'https://www.gnu.org/licenses/gpl-3.0.txt'
+    LicenseFallbackUrls = @('https://raw.githubusercontent.com/FFmpeg/FFmpeg/n7.1/COPYING.GPLv3')
   }
 )
 
@@ -108,7 +135,7 @@ foreach ($tool in $tools) {
       $downloadPath = Join-Path $tempDir $downloadName
 
       Write-Host "Downloading $($tool.Name) ($($tool.Version)) from $($tool.Url)"
-      Invoke-WebRequest -Uri $tool.Url -OutFile $downloadPath
+      Invoke-DownloadWithFallback -Urls @($tool.Url) -OutFile $downloadPath
 
       if ($tool.Archive) {
         $extractDir = Join-Path $tempDir 'extracted'
@@ -140,8 +167,10 @@ foreach ($tool in $tools) {
     if ($VerifyOnly) {
       Write-Warning "License file missing for $($tool.Name): $licPath"
     } else {
+      $licenseUrls = @($tool.LicenseUrl)
+      if ($tool.ContainsKey('LicenseFallbackUrls')) { $licenseUrls += $tool.LicenseFallbackUrls }
       Write-Host "Downloading license for $($tool.Name) from $($tool.LicenseUrl)"
-      Invoke-WebRequest -Uri $tool.LicenseUrl -OutFile $licPath
+      Invoke-DownloadWithFallback -Urls $licenseUrls -OutFile $licPath
       $licState = 'present'
     }
   }
