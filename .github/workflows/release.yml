@@ -264,6 +264,11 @@ jobs:
               Write-Host 'Android release signing is not allowed for this run or ANDROID_KEYSTORE_B64 is not configured; debug signing will be used.'
             }
 
+          # CI-only: the pub cache lives on C: while the workspace is on D:; Kotlin
+          # incremental caches cannot relativize source paths across drive roots, so
+          # disable incremental compilation for this runner only (local builds keep it).
+          $gradleProps = Join-Path (Get-Location) 'android-app\android\gradle.properties'
+          Add-Content -LiteralPath $gradleProps -Value 'kotlin.incremental=false' -Encoding utf8
             $buildNumber = 1000 + ([int]$env:GITHUB_RUN_NUMBER * 10) + [int]$env:GITHUB_RUN_ATTEMPT
             Write-Host "Android versionCode: $buildNumber"
             Push-Location 'android-app'
