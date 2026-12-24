@@ -1061,6 +1061,43 @@ function isMediaFragment(probe) {
   return false;
 }
 
+const URL_FILENAME_QUERY_KEYS = ["filename", "file_name", "file", "name", "fn", "f", "doc", "title"];
+
+function urlExtTail(value) {
+  const clean = String(value || "").trim().replace(/^["']|["']$/g, "");
+  if (!clean) return "";
+  const noQuery = clean.split(/[?#]/)[0].replace(/\/+$/, "");
+  const slash = Math.max(noQuery.lastIndexOf("/"), noQuery.lastIndexOf("\\"));
+  return (slash >= 0 ? noQuery.slice(slash + 1) : noQuery).toLowerCase();
+}
+
+function matchUrlExt(url, extRe) {
+  try {
+    const parsed = new URL(url);
+    const tail = urlExtTail(parsed.pathname);
+    if (tail && extRe.test(tail)) return true;
+    for (const key of URL_FILENAME_QUERY_KEYS) {
+      const val = parsed.searchParams.get(key);
+      if (!val) continue;
+      let decoded = val;
+      try { decoded = decodeURIComponent(val); } catch (_) {}
+      const qTail = urlExtTail(decoded);
+      if (qTail && extRe.test(qTail)) return true;
+    }
+    const rcd = parsed.searchParams.get("response-content-disposition") || parsed.searchParams.get("content-disposition");
+    if (rcd) {
+      const match = rcd.match(/filename\*?\s*=\s*(?:UTF-8'')?["']?([^"';]+)/i);
+      if (match && match[1]) {
+        let decoded = match[1];
+        try { decoded = decodeURIComponent(match[1]); } catch (_) {}
+        const rcdTail = urlExtTail(decoded);
+        if (rcdTail && extRe.test(rcdTail)) return true;
+      }
+    }
+  } catch (_) {}
+  return false;
+}
+
 function streamKind(url) {
   try {
     const probe = (new URL(url).pathname + new URL(url).search).toLowerCase();
@@ -1081,12 +1118,12 @@ function streamKind(url) {
       }
       if (/\/(?:[a-z]+\/)?(?:stream|progressive)\//i.test(probe)) return "video";
     }
-    if (VIDEO_EXT.test(probe) || probe.includes("videoplayback")) return "video";
-    if (AUDIO_EXT.test(probe)) return "music";
-    if (SUB_EXT.test(probe)) return "sub";
-    if (DOC_EXT.test(probe)) return "doc";
-    if (ARCHIVE_EXT.test(probe)) return "archive";
-    if (PROGRAM_EXT.test(probe)) return "file";
+    if (matchUrlExt(url, VIDEO_EXT) || probe.includes("videoplayback")) return "video";
+    if (matchUrlExt(url, AUDIO_EXT)) return "music";
+    if (matchUrlExt(url, SUB_EXT)) return "sub";
+    if (matchUrlExt(url, DOC_EXT)) return "doc";
+    if (matchUrlExt(url, ARCHIVE_EXT)) return "archive";
+    if (matchUrlExt(url, PROGRAM_EXT)) return "file";
   } catch (_) { /* not a media URL */ }
   return "";
 }
@@ -1215,34 +1252,45 @@ function observeManifestResponse(details) {
   }
 
   if (isMediaFragment(url.toLowerCase())) return;
+  const mimeType = contentType.split(";")[0].trim();
+  const isNonMediaMime = Boolean(mimeType) && (
+    mimeType.startsWith("image/") ||
+    mimeType === "application/json" ||
+    mimeType.endsWith("+json") ||
+    mimeType === "text/html" ||
+    mimeType === "text/css" ||
+    mimeType === "text/javascript" ||
+    mimeType === "application/javascript" ||
+    mimeType === "application/x-javascript"
+  );
   let stream = "";
   let kind = "";
 
-  if (contentType.includes("mpegurl") || contentType.includes("vnd.apple") || /\.m3u8(?:$|[?#/&=])/i.test(url)) {
+  if (contentType.includes("mpegurl") || contentType.includes("vnd.apple") || (!isNonMediaMime && /\.m3u8(?:$|[?#/&=])/i.test(url))) {
     stream = "hls";
     kind = "stream";
-  } else if (contentType.includes("dash+xml") || contentType.includes("dash.mpd") || contentType.includes("application/dash") || /\.mpd(?:$|[?#/&=])/i.test(url)) {
+  } else if (contentType.includes("dash+xml") || contentType.includes("dash.mpd") || contentType.includes("application/dash") || (!isNonMediaMime && /\.mpd(?:$|[?#/&=])/i.test(url))) {
     stream = "dash";
     kind = "stream";
-  } else if (contentType.startsWith("video/") || VIDEO_EXT.test(url) || url.includes("videoplayback") || (urlHostMatches(url, "cdninstagram.com") && url.includes("/v/")) || (urlHostMatches(url, "fbcdn.net") && url.includes("/v/"))) {
+  } else if (contentType.startsWith("video/") || (!isNonMediaMime && (matchUrlExt(url, VIDEO_EXT) || url.includes("videoplayback") || (urlHostMatches(url, "cdninstagram.com") && url.includes("/v/")) || (urlHostMatches(url, "fbcdn.net") && url.includes("/v/"))))) {
     // Progressive video (e.g. Instagram Reels, Facebook, MP4s, direct video)
     if (size > 0 && size < 50_000) return; // filter tiny icons / trackers
     stream = "";
     kind = "video";
-  } else if (contentType.startsWith("audio/") || AUDIO_EXT.test(url)) {
+  } else if (contentType.startsWith("audio/") || (!isNonMediaMime && matchUrlExt(url, AUDIO_EXT))) {
     if (size > 0 && size < 20_000) return;
     stream = "";
     kind = "music";
-  } else if (contentType.includes("vtt") || contentType.includes("subrip") || contentType.includes("ttml") || SUB_EXT.test(url)) {
+  } else if (contentType.includes("vtt") || contentType.includes("subrip") || contentType.includes("ttml") || (!isNonMediaMime && matchUrlExt(url, SUB_EXT))) {
     stream = "";
     kind = "sub";
-  } else if (contentType.includes("pdf") || DOC_EXT.test(url)) {
+  } else if (contentType.includes("pdf") || (!isNonMediaMime && matchUrlExt(url, DOC_EXT))) {
     stream = "";
     kind = "doc";
-  } else if (contentType.includes("zip") || contentType.includes("compressed") || ARCHIVE_EXT.test(url)) {
+  } else if (contentType.includes("zip") || contentType.includes("compressed") || (!isNonMediaMime && matchUrlExt(url, ARCHIVE_EXT))) {
     stream = "";
     kind = "archive";
-  } else if (PROGRAM_EXT.test(url) || getHeader("content-disposition").toLowerCase().includes("attachment")) {
+  } else if (!isNonMediaMime && matchUrlExt(url, PROGRAM_EXT)) {
     stream = "";
     kind = "file";
   }

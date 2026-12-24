@@ -16,7 +16,9 @@ function makeSandbox(options = {}) {
     nativeCalls: [],
     orderLog: [],
     createdListener: null,
-    determiningListener: null
+    determiningListener: null,
+    beforeRequestListeners: [],
+    headersReceivedListeners: []
   };
 
   const storage = {
@@ -94,14 +96,18 @@ function makeSandbox(options = {}) {
         onClicked: { addListener: () => {} }
       },
       webRequest: {
-        onBeforeRequest: { addListener: () => {} },
-        onHeadersReceived: { addListener: () => {} },
+        onBeforeRequest: {
+          addListener: (fn) => { state.beforeRequestListeners.push(fn); }
+        },
+        onHeadersReceived: {
+          addListener: (fn) => { state.headersReceivedListeners.push(fn); }
+        },
         onCompleted: { addListener: () => {} },
         onErrorOccurred: { addListener: () => {} }
       },
       action: {
-        setBadgeText: () => {},
-        setBadgeBackgroundColor: () => {},
+        setBadgeText: async () => {},
+        setBadgeBackgroundColor: async () => {},
         onClicked: { addListener: () => {} }
       },
       tabs: {
@@ -365,6 +371,100 @@ equal(
 
   assert.deepEqual(freshState.cancelCalls, [301], "Cancels fresh item without awaiting pending startup seed");
   checks++;
+}
+
+// 8. WebRequest media classification: thumbnail false positive, JSON attachment, and controls
+{
+  const { sandbox: wrSandbox, state: wrState } = makeSandbox();
+  equal(wrState.beforeRequestListeners.length >= 1, true, "Registers onBeforeRequest listener");
+  equal(wrState.headersReceivedListeners.length >= 2, true, "Registers media and attachment onHeadersReceived listeners");
+  const [onBeforeReq] = wrState.beforeRequestListeners;
+  const [mediaHeadersListener, attachmentHeadersListener] = wrState.headersReceivedListeners;
+
+  // A. Thumbnail URL with .webm/ directory and .jpg final segment served as image/jpeg
+  const thumbUrl = "https://thumb.example.com/wikipedia/commons/thumb/1/11/Sample_Video.webm/960px--Sample_Video.webm.jpg";
+  onBeforeReq({
+    tabId: 10,
+    type: "image",
+    url: thumbUrl,
+    initiator: "https://example.com"
+  });
+  mediaHeadersListener({
+    tabId: 10,
+    statusCode: 200,
+    url: thumbUrl,
+    initiator: "https://example.com",
+    responseHeaders: [
+      { name: "Content-Type", value: "image/jpeg" },
+      { name: "Content-Length", value: "120000" }
+    ]
+  });
+  equal(wrSandbox.getStreamsForTab(10, "https://example.com/page").length, 0, "Thumbnail .webm/ directory .jpg URL is not recorded as a stream");
+
+  // B. JSON attachment response is NOT recorded as a media stream, while attachmentNoted(url) is true
+  const jsonAttachUrl = "https://accounts.example.com/gsi/status?client_id=test";
+  mediaHeadersListener({
+    tabId: 11,
+    statusCode: 200,
+    url: jsonAttachUrl,
+    initiator: "https://example.com",
+    responseHeaders: [
+      { name: "content-type", value: "application/json; charset=utf-8" },
+      { name: "content-disposition", value: 'attachment; filename="json.txt"' },
+      { name: "content-length", value: "128" }
+    ]
+  });
+  attachmentHeadersListener({
+    tabId: 11,
+    statusCode: 200,
+    url: jsonAttachUrl,
+    initiator: "https://example.com",
+    responseHeaders: [
+      { name: "content-type", value: "application/json; charset=utf-8" },
+      { name: "content-disposition", value: 'attachment; filename="json.txt"' }
+    ]
+  });
+  equal(wrSandbox.getStreamsForTab(11, "https://example.com/page").length, 0, "JSON attachment response is not recorded as a media stream");
+  equal(wrSandbox.attachmentNoted(jsonAttachUrl), true, "Attachment listener still notes attachment URL for downloads.onCreated");
+
+  // C. Controls: valid video, query-param filename, program.exe, .m3u8, and .m4s fragment skipping
+  const videoUrl = "https://cdn.example.com/movie.mp4";
+  const videoTokenUrl = "https://cdn.example.com/movie-token.mp4?token=1";
+  const queryVideoUrl = "https://cdn.example.com/dl?filename=clip.mp4&token=1";
+  const exeUrl = "https://cdn.example.com/program.exe";
+  const hlsUrl = "https://cdn.example.com/master.m3u8";
+  const m4sUrl = "https://cdn.example.com/seg-1.m4s";
+
+  onBeforeReq({ tabId: 12, type: "media", url: videoUrl, initiator: "https://example.com" });
+  onBeforeReq({ tabId: 12, type: "media", url: videoTokenUrl, initiator: "https://example.com" });
+  onBeforeReq({ tabId: 12, type: "media", url: queryVideoUrl, initiator: "https://example.com" });
+  onBeforeReq({ tabId: 12, type: "other", url: exeUrl, initiator: "https://example.com" });
+  onBeforeReq({ tabId: 12, type: "xmlhttprequest", url: hlsUrl, initiator: "https://example.com" });
+  onBeforeReq({ tabId: 12, type: "xmlhttprequest", url: m4sUrl, initiator: "https://example.com" });
+
+  const tab12 = wrSandbox.getStreamsForTab(12, "https://example.com/watch");
+  const findByUrl = (u) => tab12.find((item) => item.url === u);
+  equal(findByUrl(videoUrl)?.kind, "video", "Records movie.mp4 as video");
+  equal(findByUrl("https://cdn.example.com/movie-token.mp4?token=1")?.kind, "video", "Records movie-token.mp4?token=1 as video");
+  equal(findByUrl(queryVideoUrl)?.kind, "video", "Records ?filename=clip.mp4 as video");
+  equal(findByUrl(exeUrl)?.kind, "file", "Records program.exe as kind file");
+  equal(findByUrl(hlsUrl)?.stream, "hls", "Records .m3u8 as hls stream");
+  equal(findByUrl(hlsUrl)?.kind, "stream", "Records .m3u8 with kind stream");
+  equal(findByUrl(m4sUrl), undefined, "Skips .m4s fragment");
+
+  // Also ensure non-media MIME blocks URL-extension fallback in observeManifestResponse
+  const spoofedMp4Url = "https://cdn.example.com/fake.mp4";
+  mediaHeadersListener({
+    tabId: 13,
+    statusCode: 200,
+    url: spoofedMp4Url,
+    initiator: "https://example.com",
+    responseHeaders: [
+      { name: "content-type", value: "image/jpeg" },
+      { name: "content-length", value: "90000" }
+    ]
+  });
+  equal(wrSandbox.getStreamsForTab(13, "https://example.com/page").length, 0, "Skips URL-extension fallback when content-type is image/jpeg");
 }
 
 console.log(`background-capture: ${checks} checks passed`);

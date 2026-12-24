@@ -13,15 +13,21 @@ function makeDomEnv({
   pathname = "/watch",
   docTitle = "Sample Page",
   ogTitle = "",
-  videos = []
+  videos = [],
+  bodyNodes = [],
+  resourceEntries = []
 } = {}) {
+  let currentVideos = Array.isArray(videos) ? videos.slice() : [];
+  let currentResourceEntries = Array.isArray(resourceEntries) ? resourceEntries.slice() : [];
+  let perfNow = 2000;
+
   function matchSimpleSelector(el, sel) {
     if (!el || !sel) return false;
     const parts = sel.split(",").map((s) => s.trim()).filter(Boolean);
     return parts.some((part) => {
       if (part.startsWith(".")) {
-        const cls = part.slice(1).split(".")[0];
-        return el.classList.contains(cls);
+        const clsList = part.slice(1).split(".").filter(Boolean);
+        return clsList.length > 0 && clsList.every((c) => el.classList.contains(c));
       }
       if (part === "button") return el.tagName === "BUTTON";
       return el.tagName.toLowerCase() === part.toLowerCase();
@@ -161,9 +167,21 @@ function makeDomEnv({
   }
 
   const sentPayloads = [];
+  const measureRequests = [];
   const scheduledTimeouts = [];
   const docEl = createEl("html");
   const bodyEl = createEl("body");
+  for (const spec of bodyNodes) {
+    const el = createEl(spec.tag || "p");
+    el.textContent = spec.text || "";
+    if (typeof spec.getBoundingClientRect === "function") {
+      el.getBoundingClientRect = spec.getBoundingClientRect;
+    } else if (spec.rect) {
+      const rect = spec.rect;
+      el.getBoundingClientRect = () => rect;
+    }
+    bodyEl.appendChild(el);
+  }
   const ogMeta = ogTitle
     ? { getAttribute: (k) => (k === "content" ? ogTitle : null) }
     : null;
@@ -197,6 +215,10 @@ function makeDomEnv({
     clearTimeout: () => {},
     requestAnimationFrame: () => 0,
     MutationObserver: class { constructor() {} observe() {} disconnect() {} },
+    performance: {
+      now: () => perfNow,
+      getEntriesByType: (type) => (type === "resource" ? currentResourceEntries.slice() : [])
+    },
     location: { href, hostname, pathname },
     document: {
       title: docTitle,
@@ -207,10 +229,10 @@ function makeDomEnv({
       addEventListener: () => {},
       querySelector: (sel) => {
         if (sel === 'meta[property="og:title"]' && ogMeta) return ogMeta;
-        if (sel === "video") return videos[0] || null;
+        if (sel === "video") return currentVideos[0] || null;
         return null;
       },
-      querySelectorAll: (sel) => (sel === "video" ? videos : [])
+      querySelectorAll: (sel) => (sel === "video" ? currentVideos : bodyEl.querySelectorAll(sel))
     },
     ReadmMediaPolicy: {
       filterCandidates: (list) => list,
@@ -228,6 +250,9 @@ function makeDomEnv({
           if (msg && msg.type === "gannet-media") {
             sentPayloads.push(msg);
             cb?.({ ok: true });
+          } else if (msg && msg.type === "gannet-measure-media") {
+            measureRequests.push(msg);
+            cb?.({ ok: false });
           } else if (msg && msg.type === "gannet-streams") {
             cb?.({ items: [] });
           }
@@ -249,8 +274,19 @@ function makeDomEnv({
     testApi: sandbox.__gannetMediaTest,
     mediaApi: sandbox.__gannetMedia,
     sentPayloads,
+    measureRequests,
     scheduledTimeouts,
-    createEl
+    bodyEl,
+    createEl,
+    setResourceEntries: (entries) => {
+      currentResourceEntries = Array.isArray(entries) ? entries.slice() : [];
+    },
+    setVideos: (nextVideos) => {
+      currentVideos = Array.isArray(nextVideos) ? nextVideos.slice() : [];
+    },
+    setPerfNow: (val) => {
+      perfNow = Number(val) || 0;
+    }
   };
 }
 
@@ -831,12 +867,17 @@ equal(
     getAttribute: () => "",
     getBoundingClientRect: () => ({ left: 10, top: 10, right: 650, bottom: 370, width: 640, height: 360 })
   };
+  const renderVideo = {
+    ...fakeVideo,
+    src: "https://cdn.example.com/launch_720.mp4",
+    currentSrc: "https://cdn.example.com/launch_720.mp4"
+  };
   const renderEnv = makeDomEnv({
     href: "https://example.com/watch",
     hostname: "example.com",
     pathname: "/watch",
     docTitle: "Launch",
-    videos: [fakeVideo]
+    videos: [renderVideo]
   });
   renderEnv.mediaApi.setStreams([
     {
@@ -1019,6 +1060,86 @@ equal(
   equal(drmRow.tabIndex, -1, "DRM row is not keyboard focusable");
   equal(drmRow.querySelector(".rea-dlbtn"), null, "DRM row omits download action button");
 
+  // Bilibili platform permalink detection and ytdl fallback row checks
+  {
+    const biliVideo = {
+      duration: 240,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 2,
+      src: "blob:https://www.bilibili.com/bili-mse",
+      currentSrc: "blob:https://www.bilibili.com/bili-mse",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 })
+    };
+    const biliCases = [
+      { href: "https://www.bilibili.com/video/BV1bV1kzeEaF/", host: "www.bilibili.com", path: "/video/BV1bV1kzeEaF/", expected: true },
+      { href: "https://www.bilibili.com/en/video/BV1bV1kzeEaF/", host: "www.bilibili.com", path: "/en/video/BV1bV1kzeEaF/", expected: true },
+      { href: "https://www.bilibili.com/bangumi/play/ep12345", host: "www.bilibili.com", path: "/bangumi/play/ep12345", expected: true },
+      { href: "https://www.bilibili.tv/en/video/123", host: "www.bilibili.tv", path: "/en/video/123", expected: true },
+      { href: "https://www.bilibili.com/", host: "www.bilibili.com", path: "/", expected: false },
+      { href: "https://search.bilibili.com/all?keyword=test", host: "search.bilibili.com", path: "/all", expected: false }
+    ];
+    for (const tc of biliCases) {
+      const bEnv = makeDomEnv({
+        href: tc.href,
+        hostname: tc.host,
+        pathname: tc.path,
+        docTitle: "Bilibili Test",
+        videos: [biliVideo]
+      });
+      equal(bEnv.testApi.isPlatformPermalink(), tc.expected, `isPlatformPermalink for ${tc.href}`);
+      bEnv.mediaApi.setStreams([]);
+      const ytdlItem = bEnv.mediaApi.items().find((it) => it.stream === "ytdl");
+      if (tc.expected) {
+        ok(ytdlItem, `Creates ytdl fallback row for ${tc.href}`);
+        equal(ytdlItem.format, "MP4", `ytdl fallback format is MP4 for ${tc.href}`);
+        ok(ytdlItem.name.includes("Best Quality (MP4)"), `ytdl fallback uses Best Quality MP4 label for ${tc.href}`);
+      } else {
+        equal(ytdlItem, undefined, `No ytdl fallback row for ${tc.href}`);
+      }
+    }
+  }
+
+  // Extensionless kind:"file" item renders as generic BIN/[File], while real .exe stays EXE/[Program]
+  {
+    const fileEnv = makeDomEnv({
+      href: "https://example.com/watch",
+      hostname: "example.com",
+      pathname: "/watch",
+      docTitle: "File Check",
+      videos: [fakeVideo]
+    });
+    fileEnv.mediaApi.setStreams([
+      { url: "https://accounts.example.com/gsi/status", kind: "file", size: 128 },
+      { url: "https://cdn.example.com/installer.exe", kind: "file", size: 4096 }
+    ]);
+    const fileItems = fileEnv.mediaApi.items();
+    const extlessItem = fileItems.find((it) => it.url === "https://accounts.example.com/gsi/status");
+    const exeItem = fileItems.find((it) => it.url === "https://cdn.example.com/installer.exe");
+    ok(extlessItem, "Extensionless kind:file item collected");
+    equal(extlessItem.format, "BIN", "Extensionless kind:file item uses BIN format");
+    ok(extlessItem.name.includes("[File]"), "Extensionless kind:file item uses [File] tag");
+    equal(extlessItem.name.includes("[Program]"), false, "Extensionless kind:file item does not use [Program] tag");
+    equal(extlessItem.name.includes("EXE"), false, "Extensionless kind:file item does not render EXE");
+    ok(exeItem, "Real .exe kind:file item collected");
+    equal(exeItem.format, "EXE", "Real .exe kind:file item keeps EXE format");
+    ok(exeItem.name.includes("[Program]"), "Real .exe kind:file item keeps [Program] tag");
+
+    fileEnv.mediaApi.expandPanel();
+    const fShadow = fileEnv.mediaApi.host.shadowRoot;
+    const fOtherToggle = fShadow.querySelector(".rea-other-toggle");
+    ok(fOtherToggle, "Other files toggle present");
+    fOtherToggle.click();
+    const fOtherBody = fShadow.querySelector(".rea-other-body");
+    const fmts = fOtherBody ? fOtherBody.querySelectorAll(".rea-fmt").map((el) => el.textContent) : [];
+    ok(fmts.includes("BIN"), "Rendered Other files contains BIN format");
+    ok(fmts.includes("EXE"), "Rendered Other files still contains EXE format");
+  }
+
   // Live-harness regression: zero videoHeight + URL dimension + audio kbps from raw.name
   const zeroHeightVideo = {
     duration: 90,
@@ -1060,6 +1181,393 @@ equal(
   equal(liveShadow.querySelector(".rea-hint").textContent, "720p (29.6 MB)", "Zero-height URL-dimension video yields 720p pill hint instead of Stream");
   const liveQuals = liveShadow.querySelectorAll(".rea-qtext").map((el) => el.textContent);
   deepEqual(liveQuals, ["720p HD", "128 kbps"], "Zero-height URL-dimension video and kbps audio render concrete labels");
+
+  // HLS media playlist row & measured size (single-variant #EXTINF m3u8)
+  {
+    const mseVideo = {
+      duration: 2741.239,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 5,
+      src: "blob:https://example.com/episode-mse",
+      currentSrc: "blob:https://example.com/episode-mse",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1912, bottom: 946, width: 1912, height: 946 })
+    };
+    const mediaPlUrl = "https://cdn.example.com/ep1/index.m3u8";
+    const mediaPlText = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:1370.6,\nseg1.ts\n#EXTINF:1370.6,\nseg2.ts\n#EXT-X-ENDLIST\n";
+    const expectedSize = formatFileSize(1962482717);
+    const plEnv = makeDomEnv({
+      href: "https://example.com/tv/1",
+      hostname: "example.com",
+      pathname: "/tv/1",
+      docTitle: "Episode Page",
+      videos: [mseVideo]
+    });
+    plEnv.mediaApi.setStreams([{ url: mediaPlUrl, stream: "hls" }]);
+    equal(plEnv.mediaApi.setHlsManifest(mediaPlUrl, mediaPlText), true, "Media playlist parsed by setHlsManifest");
+    plEnv.mediaApi.setMeasuredSize(mediaPlUrl, "", "", 1962482717, "mp4");
+    plEnv.mediaApi.expandPanel();
+    const plShadow = plEnv.mediaApi.host.shadowRoot;
+    const plRows = plShadow.querySelectorAll(".rea-row");
+    equal(plRows.length, 1, "HLS media playlist renders exactly one video row");
+    const plFormats = plShadow.querySelectorAll(".rea-fmt").map((el) => el.textContent);
+    deepEqual(plFormats, ["MP4"], "HLS media playlist row format is MP4 (no M3U8 row)");
+    equal(plRows[0].querySelector(".rea-qtext").textContent, "1080p HD", "Single-variant HLS row inherits active video height");
+    ok(plRows[0].querySelector(".rea-size").textContent.includes(expectedSize), "HLS media playlist row contains formatted measured size");
+    ok(plShadow.querySelector(".rea-hint").textContent.includes(expectedSize), "Pill hint contains formatted HLS measured size");
+    const plItems = plEnv.mediaApi.items();
+    equal(plItems.length, 1, "Single HLS candidate generated");
+    ok(plItems[0].name.includes("45 min 41 sec"), "HLS media playlist candidate keeps duration text");
+  }
+
+  // Fallback without a manifest: synthesizes row and sends gannet-measure-media with dashAudioId ""
+  {
+    const mseVideo = {
+      duration: 2741.239,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 0,
+      src: "blob:https://example.com/fallback-mse",
+      currentSrc: "blob:https://example.com/fallback-mse",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1912, bottom: 946, width: 1912, height: 946 })
+    };
+    const fallbackUrl = "https://cdn.example.com/stream/playlist.m3u8";
+    const audioTrackUrl = "https://cdn.example.com/stream/audio/playlist.m3u8";
+    const fbEnv = makeDomEnv({
+      href: "https://example.com/tv/2",
+      hostname: "example.com",
+      pathname: "/tv/2",
+      docTitle: "Fallback Show",
+      videos: [mseVideo]
+    });
+    fbEnv.mediaApi.setStreams([
+      { url: fallbackUrl, stream: "hls" },
+      { url: audioTrackUrl, stream: "hls" }
+    ]);
+    fbEnv.mediaApi.expandPanel();
+    const fbShadow = fbEnv.mediaApi.host.shadowRoot;
+    const fbRows = fbShadow.querySelectorAll(".rea-row");
+    const fbFormats = fbRows.map((r) => r.querySelector(".rea-fmt")?.textContent || "");
+    ok(fbFormats.includes("MP4"), "Fallback HLS item without manifest renders MP4 row");
+    const fbItem = fbEnv.mediaApi.items().find((it) => it.url === fallbackUrl);
+    ok(fbItem, "Fallback HLS candidate exists");
+    equal(fbItem.format, "MP4", "Fallback HLS candidate format is MP4");
+    ok(fbItem.name.includes("45 min 41 sec"), "Fallback HLS candidate includes active video duration");
+    equal(fbEnv.mediaApi.items().some((it) => it.url === audioTrackUrl && it.stream === "hls" && it.format === "MP4"), false, "Audio-segment HLS URL skips synthesis");
+    const matchingMeasures = fbEnv.measureRequests.filter((m) => m.url === fallbackUrl);
+    equal(matchingMeasures.length, 1, "Fallback HLS item sends exactly one gannet-measure-media message");
+    equal(matchingMeasures[0].dashAudioId, "", "Fallback HLS measure message has empty dashAudioId");
+    equal(matchingMeasures[0].stream, "hls", "Fallback HLS measure message sets stream hls");
+    equal(fbEnv.measureRequests.some((m) => m.url === audioTrackUrl), false, "Audio-segment HLS URL is not enqueued for measurement");
+  }
+
+  // Intro demotion: progressive intro bumper must not inherit 1080p or win Best over HLS episode
+  {
+    const mseVideo = {
+      duration: 2741.239,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 10,
+      src: "blob:https://example.com/intro-test",
+      currentSrc: "blob:https://example.com/intro-test",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1912, bottom: 946, width: 1912, height: 946 })
+    };
+    const introUrl = "https://example.com/videos/intro.mp4";
+    const hlsUrl = "https://cdn.example.com/ep1/index.m3u8";
+    const mediaPlText = "#EXTM3U\n#EXTINF:2741.2,\nseg1.ts\n#EXT-X-ENDLIST\n";
+    const idEnv = makeDomEnv({
+      href: "https://example.com/tv/3",
+      hostname: "example.com",
+      pathname: "/tv/3",
+      docTitle: "Episode Three",
+      videos: [mseVideo]
+    });
+    idEnv.mediaApi.setStreams([
+      { url: introUrl, kind: "video", mediaType: "both", size: 199991 },
+      { url: hlsUrl, stream: "hls" }
+    ]);
+    idEnv.mediaApi.setHlsManifest(hlsUrl, mediaPlText);
+    idEnv.mediaApi.expandPanel();
+    const idShadow = idEnv.mediaApi.host.shadowRoot;
+    const secTitles = idShadow.querySelectorAll(".rea-section-title").map((el) => el.textContent);
+    equal(secTitles[0], "VIDEO + AUDIO", "First section is VIDEO + AUDIO");
+    const avRows = idShadow.querySelectorAll(".rea-row");
+    equal(avRows.length, 2, "Both HLS episode and intro bumper render");
+    const firstRow = avRows[0];
+    const secondRow = avRows[1];
+    ok(firstRow.querySelector(".rea-best"), "First row in VIDEO + AUDIO has Best badge");
+    equal(firstRow.querySelector(".rea-qtext").textContent, "1080p HD", "HLS episode row wins Best with 1080p HD");
+    equal(secondRow.querySelector(".rea-best"), null, "Intro row does not have Best badge");
+    equal(secondRow.querySelector(".rea-qtext").textContent.includes("1080p"), false, "Intro row does not inherit 1080p");
+    equal(secondRow.querySelector(".rea-size").textContent, "195 KB", "Intro row keeps its real 195 KB size");
+  }
+
+  // Episode label extraction, normalization, overlap check, deduplication, and caching
+  {
+    const epVideo = {
+      duration: 2741.239,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 2,
+      src: "blob:https://example.com/ep-mse",
+      currentSrc: "blob:https://example.com/ep-mse",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1912, bottom: 946, width: 1912, height: 946 })
+    };
+    const epEnv = makeDomEnv({
+      href: "https://example.com/tv/289729",
+      hostname: "example.com",
+      pathname: "/tv/289729",
+      docTitle: "Unaccustomed Earth",
+      ogTitle: "Unaccustomed Earth | Racz",
+      videos: [epVideo],
+      bodyNodes: [{
+        tag: "p",
+        text: "S1 E1 Once in a Lifetime - 46m",
+        rect: { left: 92, top: 44, right: 306, bottom: 64, width: 214, height: 20 }
+      }]
+    });
+
+    const hlsUrl = "https://cdn.example.com/ep289729/index.m3u8";
+    epEnv.mediaApi.setHlsManifest(hlsUrl, "#EXTM3U\n#EXTINF:2741.2,\nseg1.ts\n#EXT-X-ENDLIST\n");
+    epEnv.mediaApi.setStreams([{ url: hlsUrl, stream: "hls" }]);
+
+    const hlsCandidate = epEnv.mediaApi.items().find((it) => it.url === hlsUrl);
+    ok(hlsCandidate, "Episode HLS candidate present");
+    ok(hlsCandidate.downloadFileName.includes("S1 E1 Once in a Lifetime"), "HLS downloadFileName includes episode label");
+    ok(epEnv.testApi.resolveMediaDisplayName(hlsCandidate, epVideo).includes("S1 E1 Once in a Lifetime"), "resolveMediaDisplayName includes episode label");
+
+    // No duplication when title already contains the label (case-insensitive)
+    const dupEnv = makeDomEnv({
+      href: "https://example.com/tv/dup",
+      hostname: "example.com",
+      pathname: "/tv/dup",
+      docTitle: "Unaccustomed Earth",
+      ogTitle: "Unaccustomed Earth - s1 e1 once in a lifetime",
+      videos: [epVideo],
+      bodyNodes: [{
+        tag: "p",
+        text: "S01 E01 Once in a Lifetime · 1h 2m",
+        rect: { left: 92, top: 44, right: 306, bottom: 64, width: 214, height: 20 }
+      }]
+    });
+    const dupP = dupEnv.bodyEl.children[0];
+    equal(dupEnv.testApi.extractEpisodeLabel(epVideo), "S1 E1 Once in a Lifetime", "Normalizes leading zeros and strips middle-dot suffix");
+    const dupTitle = dupEnv.testApi.getMediaTitle(epVideo);
+    equal(dupTitle.toLowerCase().split("s1 e1 once in a lifetime").length - 1, 1, "Episode label is not duplicated when already in title");
+
+    // Non-overlapping element is rejected; URL change recomputes cache
+    dupEnv.sandbox.location.href = "https://example.com/tv/offscreen";
+    dupP.getBoundingClientRect = () => ({ left: 0, top: 1000, right: 200, bottom: 1020, width: 200, height: 20 });
+    equal(dupEnv.testApi.extractEpisodeLabel(epVideo), "", "Non-overlapping episode element is rejected");
+
+    // Negative result stays cached before 5s retry window expires
+    dupP.getBoundingClientRect = () => ({ left: 92, top: 44, right: 306, bottom: 64, width: 214, height: 20 });
+    equal(dupEnv.testApi.extractEpisodeLabel(epVideo), "", "Negative episode label result is cached within 5 s");
+
+    // URL change recomputes immediately; zero-area video rect does not block on geometry
+    const zeroRectVideo = {
+      ...epVideo,
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 })
+    };
+    dupEnv.sandbox.location.href = "https://example.com/tv/zero-rect";
+    dupP.getBoundingClientRect = () => ({ left: 0, top: 1000, right: 200, bottom: 1020, width: 200, height: 20 });
+    dupP.textContent = "S2 E03 New Chapter | Extra Info";
+    equal(dupEnv.testApi.extractEpisodeLabel(zeroRectVideo), "S2 E3 New Chapter", "Zero-area video rect does not block episode label and URL change recomputes");
+  }
+
+  // 6b. Playback-state labels (Playing / Previous)
+  {
+    // (1) Racz-style MSE blob fixture: HLS episode Playing via shared directory, intro.mp4 Previous, subtitle unmarked, Best stays on HLS
+    const mseVideo = {
+      duration: 2741,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 12,
+      src: "blob:https://example.com/racz-mse",
+      currentSrc: "blob:https://example.com/racz-mse",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1912, bottom: 946, width: 1912, height: 946 })
+    };
+    const introUrl = "https://example.com/videos/intro.mp4";
+    const hlsUrl = "https://cdn.example.com/vd/abc/index.m3u8";
+    const subUrl = "https://cdn.example.com/vd/abc/en.vtt";
+    const raczEnv = makeDomEnv({
+      href: "https://example.com/tv/racz",
+      hostname: "example.com",
+      pathname: "/tv/racz",
+      docTitle: "Racz Episode",
+      videos: [mseVideo],
+      resourceEntries: [
+        { name: introUrl, initiatorType: "video", startTime: 100, duration: 50, responseEnd: 150 },
+        { name: hlsUrl, initiatorType: "xmlhttprequest", startTime: 400, duration: 40, responseEnd: 440 },
+        { name: "https://seg.example.com/vd/abc/seg-1.m4s", initiatorType: "fetch", startTime: 1000, duration: 200, responseEnd: 1200 },
+        { name: subUrl, initiatorType: "fetch", startTime: 1300, duration: 10, responseEnd: 1310 }
+      ]
+    });
+    raczEnv.mediaApi.setStreams([
+      { url: introUrl, kind: "video", mediaType: "both", size: 199991 },
+      { url: hlsUrl, stream: "hls" },
+      { url: subUrl, kind: "sub", mediaType: "sub", name: "English [VTT Subtitle]" }
+    ]);
+    raczEnv.mediaApi.setHlsManifest(hlsUrl, "#EXTM3U\n#EXTINF:2741,\nseg-1.m4s\n#EXT-X-ENDLIST\n");
+    raczEnv.mediaApi.expandPanel();
+    const raczShadow = raczEnv.mediaApi.host.shadowRoot;
+    const raczRows = raczShadow.querySelectorAll(".rea-row");
+    equal(raczRows.length, 3, "Both video rows and subtitle row still render");
+    const hlsRow = raczRows[0];
+    const introRow = raczRows[1];
+    const subRow = raczRows[2];
+    const hlsPlaying = hlsRow.querySelector(".rea-state.is-playing");
+    ok(hlsPlaying && hlsPlaying.textContent === "Playing", "HLS row has .rea-state.is-playing with text Playing");
+    equal(hlsRow.querySelector(".rea-state.is-previous"), null, "HLS row has no Previous pill");
+    ok(hlsRow.querySelector(".rea-best"), "Best badge stays on HLS row");
+    ok((hlsRow.getAttribute("aria-label") || "").includes(", playing"), "HLS row aria-label includes playing");
+    const introPrev = introRow.querySelector(".rea-state.is-previous");
+    ok(introPrev && introPrev.textContent === "Previous", "Intro row has .rea-state.is-previous with text Previous");
+    equal(introRow.querySelector(".rea-state.is-playing"), null, "Intro row has no Playing pill");
+    ok((introRow.getAttribute("aria-label") || "").includes(", previously played"), "Intro row aria-label includes previously played");
+    equal(subRow.querySelector(".rea-state"), null, "Subtitle row has no state pill");
+    equal(raczShadow.querySelectorAll(".rea-state.is-playing").length, 1, "At most one Playing row rendered");
+
+    // (2) Direct source switch: currentSrc = B, performance has old A entry initiatorType "video" => B Playing, A Previous
+    const urlA = "https://cdn.example.com/media/alpha.mp4";
+    const urlB = "https://cdn.example.com/media/beta.mp4";
+    const directVideo = {
+      duration: 120,
+      videoHeight: 720,
+      paused: false,
+      currentTime: 3,
+      src: urlB,
+      currentSrc: urlB,
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 })
+    };
+    const directEnv = makeDomEnv({
+      href: "https://example.com/direct",
+      hostname: "example.com",
+      pathname: "/direct",
+      docTitle: "Direct Switch",
+      videos: [directVideo],
+      resourceEntries: [
+        { name: urlA, initiatorType: "video", startTime: 50, duration: 80, responseEnd: 130 }
+      ]
+    });
+    directEnv.mediaApi.setStreams([
+      { url: urlA, kind: "video", mediaType: "both", size: 5 * 1024 * 1024 },
+      { url: urlB, kind: "video", mediaType: "both", size: 10 * 1024 * 1024 }
+    ]);
+    directEnv.mediaApi.expandPanel();
+    const directShadow = directEnv.mediaApi.host.shadowRoot;
+    const directPlaying = directShadow.querySelectorAll(".rea-state.is-playing");
+    const directPrev = directShadow.querySelectorAll(".rea-state.is-previous");
+    equal(directPlaying.length, 1, "Direct switch renders exactly one Playing pill");
+    equal(directPrev.length, 1, "Direct switch renders exactly one Previous pill");
+    const directItems = directEnv.mediaApi.items();
+    equal(directItems.find((it) => it.url === urlB)?.playbackState, "playing", "Direct candidate B has playbackState playing");
+    equal(directItems.find((it) => it.url === urlA)?.playbackState, "previous", "Direct candidate A has playbackState previous");
+
+    // (3) Playback history: first render A as Playing from latest resource entry, then B directory becomes latest => B Playing, A Previous
+    const hlsA = "https://cdn.example.com/show/ep1/index.m3u8";
+    const hlsB = "https://cdn.example.com/show/ep2/index.m3u8";
+    const histVideo = {
+      duration: 600,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 5,
+      src: "blob:https://example.com/hist-mse",
+      currentSrc: "blob:https://example.com/hist-mse",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 })
+    };
+    const histEnv = makeDomEnv({
+      href: "https://example.com/history",
+      hostname: "example.com",
+      pathname: "/history",
+      docTitle: "History Test",
+      videos: [histVideo],
+      resourceEntries: [
+        { name: hlsA, initiatorType: "xmlhttprequest", startTime: 100, duration: 20, responseEnd: 120 },
+        { name: "https://seg.example.com/show/ep1/seg-1.m4s", initiatorType: "fetch", startTime: 200, duration: 50, responseEnd: 250 }
+      ]
+    });
+    histEnv.mediaApi.setHlsManifest(hlsA, "#EXTM3U\n#EXTINF:600,\nseg-1.m4s\n#EXT-X-ENDLIST\n");
+    histEnv.mediaApi.setHlsManifest(hlsB, "#EXTM3U\n#EXTINF:600,\nseg-1.m4s\n#EXT-X-ENDLIST\n");
+    histEnv.mediaApi.setStreams([
+      { url: hlsA, stream: "hls" },
+      { url: hlsB, stream: "hls" }
+    ]);
+    histEnv.mediaApi.expandPanel();
+    equal(histEnv.mediaApi.items().find((it) => it.url === hlsA)?.playbackState, "playing", "Initial history render marks A playing");
+    equal(histEnv.mediaApi.items().find((it) => it.url === hlsB)?.playbackState, "", "Initial history render leaves B unmarked");
+
+    histEnv.setResourceEntries([
+      { name: hlsA, initiatorType: "xmlhttprequest", startTime: 100, duration: 20, responseEnd: 120 },
+      { name: "https://seg.example.com/show/ep1/seg-1.m4s", initiatorType: "fetch", startTime: 200, duration: 50, responseEnd: 250 },
+      { name: hlsB, initiatorType: "xmlhttprequest", startTime: 500, duration: 20, responseEnd: 520 },
+      { name: "https://seg.example.com/show/ep2/seg-1.m4s", initiatorType: "fetch", startTime: 700, duration: 50, responseEnd: 750 }
+    ]);
+    histEnv.mediaApi.render();
+    equal(histEnv.mediaApi.items().find((it) => it.url === hlsB)?.playbackState, "playing", "Updated history render marks B playing");
+    equal(histEnv.mediaApi.items().find((it) => it.url === hlsA)?.playbackState, "previous", "Updated history render marks A previous");
+    const histShadow = histEnv.mediaApi.host.shadowRoot;
+    equal(histShadow.querySelectorAll(".rea-state.is-playing").length, 1, "History update renders one Playing pill");
+    equal(histShadow.querySelectorAll(".rea-state.is-previous").length, 1, "History update renders one Previous pill");
+
+    // (4) No performance entries and no direct match => no Playing/Previous pills invented
+    const emptyVideo = {
+      duration: 600,
+      videoHeight: 1080,
+      paused: false,
+      currentTime: 0,
+      src: "blob:https://example.com/no-perf",
+      currentSrc: "blob:https://example.com/no-perf",
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getAttribute: () => "",
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 })
+    };
+    const noPerfEnv = makeDomEnv({
+      href: "https://example.com/none",
+      hostname: "example.com",
+      pathname: "/none",
+      docTitle: "No Perf",
+      videos: [emptyVideo],
+      resourceEntries: []
+    });
+    const noPerfHls = "https://cdn.example.com/solo/index.m3u8";
+    noPerfEnv.mediaApi.setHlsManifest(noPerfHls, "#EXTM3U\n#EXTINF:600,\nseg-1.m4s\n#EXT-X-ENDLIST\n");
+    noPerfEnv.mediaApi.setStreams([{ url: noPerfHls, stream: "hls" }]);
+    noPerfEnv.mediaApi.expandPanel();
+    const noPerfShadow = noPerfEnv.mediaApi.host.shadowRoot;
+    equal(noPerfShadow.querySelectorAll(".rea-state").length, 0, "No performance entries and no direct match renders no state pills");
+    equal(noPerfEnv.mediaApi.items()[0]?.playbackState, "", "No performance entries keeps playbackState empty");
+  }
 }
 
 // 7. Source contracts

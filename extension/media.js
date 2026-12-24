@@ -260,7 +260,80 @@
     return "video";
   }
 
+  let episodeLabelCache = { href: "", label: "", at: 0 };
+  const EPISODE_RETRY_MS = 5000;
+
+  function getElementRect(el) {
+    if (!el || typeof el.getBoundingClientRect !== "function") return null;
+    const r = el.getBoundingClientRect();
+    if (!r || !Number.isFinite(r.left) || !Number.isFinite(r.top) || !Number.isFinite(r.right) || !Number.isFinite(r.bottom)) {
+      return null;
+    }
+    return r;
+  }
+
+  function hasPositiveArea(r) {
+    return Boolean(r && r.right > r.left && r.bottom > r.top);
+  }
+
+  function rectsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function extractEpisodeLabel(videoEl) {
+    const href = (typeof location !== "undefined" && location && location.href) ? location.href : "";
+    const now = Date.now();
+    if (episodeLabelCache.href === href) {
+      if (episodeLabelCache.label) return episodeLabelCache.label;
+      if (now - episodeLabelCache.at < EPISODE_RETRY_MS) return "";
+    }
+    let bestLabel = "";
+    let bestRawLen = Infinity;
+    try {
+      const targetVideo = videoEl || pickActiveVideo() || document.querySelector("video");
+      const videoRect = getElementRect(targetVideo);
+      const nodes = document.querySelectorAll("p, span, div, h1, h2, h3, h4, li, a");
+      for (const el of nodes) {
+        if (!el) continue;
+        const rawText = String(el.textContent || "").replace(/\s+/g, " ").trim();
+        if (!rawText || rawText.length > 200) continue;
+        const m = rawText.match(/^S(\d{1,2})\s+E(\d{1,3})\s+(.+)$/i);
+        if (!m) continue;
+        if (hasPositiveArea(videoRect)) {
+          const elRect = getElementRect(el);
+          if (elRect && !rectsOverlap(elRect, videoRect)) continue;
+        }
+        let name = m[3].split(/[\u00B7|]/)[0];
+        name = name.replace(/(?:\s*[-–—•]\s*|\s+)(?:\d+\s*h(?:\s*\d+\s*m(?:in)?)?|\d+\s*m(?:in)?)\s*$/i, "");
+        name = name.replace(/\s+/g, " ").trim();
+        if (!name) continue;
+        if (name.length > 80) name = name.slice(0, 80).trim();
+        if (!name) continue;
+        if (rawText.length < bestRawLen) {
+          bestRawLen = rawText.length;
+          const season = parseInt(m[1], 10);
+          const episode = parseInt(m[2], 10);
+          bestLabel = `S${season} E${episode} ${name}`;
+        }
+      }
+    } catch (_) {}
+    episodeLabelCache = { href, label: bestLabel, at: now };
+    return bestLabel;
+  }
+
+  function appendEpisodeLabel(title, videoEl) {
+    const base = String(title || "").trim();
+    const label = extractEpisodeLabel(videoEl);
+    if (!label) return base;
+    if (base && base.toLowerCase().includes(label.toLowerCase())) return base;
+    return base ? `${base} - ${label}` : label;
+  }
+
   function getMediaTitle(videoEl) {
+    return appendEpisodeLabel(getBaseMediaTitle(videoEl), videoEl);
+  }
+
+  function getBaseMediaTitle(videoEl) {
     try {
       const host = location.hostname.toLowerCase();
 
@@ -426,6 +499,12 @@
       }
       if (hostMatches(host, "dailymotion.com")) {
         return path.includes("/video/");
+      }
+      if (hostMatches(host, "bilibili.com")) {
+        return /^(?:\/[a-z]{2})?\/(?:video\/|bangumi\/play\/|medialist\/)/.test(path);
+      }
+      if (hostMatches(host, "bilibili.tv")) {
+        return path.includes("/video/") || path.includes("/bangumi/");
       }
     } catch (_) {}
     return false;
@@ -972,18 +1051,36 @@
     return null;
   }
 
+  function findVideoByExactSrc(url) {
+    if (!url) return null;
+    const videos = Array.from(document.querySelectorAll("video"));
+    for (const v of videos) {
+      if (v.src === url || v.currentSrc === url) return v;
+      const sources = typeof v.querySelectorAll === "function" ? v.querySelectorAll("source") : [];
+      for (const s of sources) {
+        if (s.src === url) return v;
+      }
+    }
+    return null;
+  }
+
+  function isHlsAudioTrackUrl(rawUrl) {
+    try {
+      const pathname = new URL(rawUrl, location.href).pathname.toLowerCase();
+      return /(?:^|\/)(?:audio|audio[-_]only)(?:\/|\.|$)/i.test(pathname);
+    } catch (_) {
+      return /(?:^|\/)(?:audio|audio[-_]only)(?:\/|\.|$)/i.test(String(rawUrl || "").toLowerCase());
+    }
+  }
+
   function findVideoForStream(url) {
     if (!url) return null;
     const videos = Array.from(document.querySelectorAll("video"));
     if (!videos.length) return null;
 
     // 1. Direct src or source match
-    for (const v of videos) {
-      if (v.src === url || v.currentSrc === url) return v;
-      for (const s of v.querySelectorAll("source")) {
-        if (s.src === url) return v;
-      }
-    }
+    const exactMatch = findVideoByExactSrc(url);
+    if (exactMatch) return exactMatch;
 
     const info = extractMediaIdentifier(url);
     if (info) {
@@ -1502,16 +1599,24 @@
     }
 
     const knownHlsSubUrls = new Set();
+    const knownHlsRenditionUrls = new Set();
     for (const [_, variants] of hlsManifests.entries()) {
       if (Array.isArray(variants)) {
         for (const v of variants) {
+          const isRendition = Boolean(v.isSubtitle || v.isAudioOnly);
           if (v.url) {
             knownHlsSubUrls.add(v.url);
             try { knownHlsSubUrls.add(new URL(v.url).pathname); } catch (_) {}
+            if (isRendition) {
+              knownHlsRenditionUrls.add(v.url);
+              try { knownHlsRenditionUrls.add(new URL(v.url).pathname); } catch (_) {}
+            }
           }
           if (v.audioUrl) {
             knownHlsSubUrls.add(v.audioUrl);
             try { knownHlsSubUrls.add(new URL(v.audioUrl).pathname); } catch (_) {}
+            knownHlsRenditionUrls.add(v.audioUrl);
+            try { knownHlsRenditionUrls.add(new URL(v.audioUrl).pathname); } catch (_) {}
           }
         }
       }
@@ -1524,10 +1629,11 @@
       const base = normalizeStream(raw);
       if (!base) continue;
       if (isMediaFragment(base.url)) continue;
-      if (knownHlsSubUrls.has(base.url)) continue;
-      try {
-        if (knownHlsSubUrls.has(new URL(base.url).pathname)) continue;
-      } catch (_) {}
+      let basePathname = "";
+      try { basePathname = new URL(base.url).pathname; } catch (_) {}
+      if (knownHlsRenditionUrls.has(base.url) || (basePathname && knownHlsRenditionUrls.has(basePathname))) continue;
+      const isKnownHlsManifest = base.stream === "hls" && hlsManifests.has(base.url);
+      if (!isKnownHlsManifest && (knownHlsSubUrls.has(base.url) || (basePathname && knownHlsSubUrls.has(basePathname)))) continue;
       if (base.stream === "dash") {
         const manifest = dashManifests.get(base.url);
         if (!manifest) {
@@ -1654,12 +1760,25 @@
       }
 
       if (base.stream === "hls") {
-        const variants = hlsManifests.get(base.url);
+        const videoEl = findVideoForStream(base.url) || (isPlatformPermalink() ? pickActiveVideo() : null) || pickActiveVideo() || document.querySelector("video");
+        let variants = hlsManifests.get(base.url);
+        if (!hlsManifests.has(base.url) && !isHlsAudioTrackUrl(base.url)) {
+          const activeDur = (videoEl && Number.isFinite(videoEl.duration) && videoEl.duration > 0) ? videoEl.duration : 0;
+          variants = [{
+            bandwidth: 0,
+            width: 0,
+            height: 0,
+            qualityP: 0,
+            url: base.url,
+            audioUrl: "",
+            duration: activeDur
+          }];
+        }
         if (variants && variants.length) {
-          const videoEl = findVideoForStream(base.url) || (isPlatformPermalink() ? pickActiveVideo() : null) || pickActiveVideo() || document.querySelector("video");
           const dur = (videoEl && videoEl.duration > 0) ? videoEl.duration : (variants[0].duration || 0);
           const durStr = dur > 0 ? formatSecondsDuration(dur) : "";
           const title = getMediaTitle(videoEl);
+          const isSingleMediaVariant = variants.length === 1 && !variants[0].isSubtitle && !variants[0].isAudioOnly && !(variants[0].qualityP || variants[0].height);
 
           // Same policy as DASH: measure the top video variant once, scale the
           // rest by bandwidth, show "size measuring…" while probing, and no size
@@ -1727,7 +1846,8 @@
               return;
             }
 
-            const q = v.qualityP || v.height || 0;
+            const pageHeight = (isSingleMediaVariant && videoEl && videoEl.videoHeight > 0) ? videoEl.videoHeight : 0;
+            const q = v.qualityP || v.height || pageHeight || 0;
             const isHd = q >= 720;
             const is4k = q >= 2160;
             const qual = is4k ? "2160p 4K" : q > 0 ? `${q}p${isHd ? " HD" : ""}` : (v.bandwidth > 0 ? `${Math.round(v.bandwidth / 1000)} kbps` : "");
@@ -1751,7 +1871,7 @@
             const key = `hls:${v.url}`;
             if (found.has(key)) return;
 
-            const hasAudio = Boolean(v.audioUrl || (v.codecs && v.codecs.includes("mp4a")));
+            const hasAudio = Boolean(v.audioUrl || (v.codecs && v.codecs.includes("mp4a")) || (isSingleMediaVariant && !v.codecs));
             const typeTag = hasAudio ? "[Video + Audio]" : "[Video (no audio)]";
             // The delivered container, not the source container: a variant with
             // a separate audio rendition is muxed into MP4, and TS is only kept
@@ -1836,15 +1956,17 @@
           autoCheck: true
         });
       } else {
-        const isSub = base.kind === "sub" || SUB_EXT.has(extOf(base.url));
-        const isDoc = base.kind === "doc" || DOC_EXT.has(extOf(base.url));
-        const isArchive = base.kind === "archive" || ARCHIVE_EXT.has(extOf(base.url));
-        const isProgram = base.kind === "file" || PROGRAM_EXT.has(extOf(base.url));
-        const isAudio = base.kind === "music" || base.kind === "audio" || AUDIO_EXT.has(extOf(base.url));
+        const urlExt = extOf(base.url);
+        const isSub = base.kind === "sub" || SUB_EXT.has(urlExt);
+        const isDoc = base.kind === "doc" || DOC_EXT.has(urlExt);
+        const isArchive = base.kind === "archive" || ARCHIVE_EXT.has(urlExt);
+        const isProgram = PROGRAM_EXT.has(urlExt);
+        const isGenericFile = !isProgram && base.kind === "file";
+        const isAudio = base.kind === "music" || base.kind === "audio" || AUDIO_EXT.has(urlExt);
 
         if (isSub) {
           mediaType = "sub";
-          const subExt = extOf(base.url) || "srt";
+          const subExt = urlExt || "srt";
           typeTag = subExt === "srt" ? "[Subtitle/SRT]" : "[Subtitle]";
         } else if (isDoc) {
           mediaType = "doc";
@@ -1855,6 +1977,9 @@
         } else if (isProgram) {
           mediaType = "file";
           typeTag = "[Program]";
+        } else if (isGenericFile) {
+          mediaType = "file";
+          typeTag = "[File]";
         } else if (isAudio) {
           mediaType = "audio";
           typeTag = "[Audio only]";
@@ -1864,7 +1989,7 @@
         }
 
         const tgInfo = parseTelegramStreamInfo(base.url);
-        const ext = extOf(base.url) || (isSub ? "srt" : isDoc ? "pdf" : isArchive ? "zip" : isProgram ? "exe" : isAudio ? "mp3" : "mp4");
+        const ext = urlExt || (isSub ? "srt" : isDoc ? "pdf" : isArchive ? "zip" : isProgram ? "exe" : isGenericFile ? "bin" : isAudio ? "mp3" : "mp4");
         const formatExt = ext.toUpperCase();
         const effectiveSize = sizeVal > 0 ? sizeVal : ((tgInfo && tgInfo.size > 0) ? tgInfo.size : 0);
         base.size = effectiveSize;
@@ -1872,14 +1997,14 @@
         const tgTitle = tgInfo && tgInfo.fileName
           ? cleanTitle(tgInfo.fileName.replace(/\.[a-z0-9]{1,10}$/i, ""))
           : "";
-        const itemTitle = tgTitle || ((isDoc || isArchive || isProgram || isSub)
+        const itemTitle = tgTitle || ((isDoc || isArchive || isProgram || isGenericFile || isSub)
           ? (decodeURIComponent(base.url.split("/").pop()?.split(/[?#]/)[0] || "").replace(/\.[a-z0-9]+$/i, "") || title)
           : title);
         const rawName = raw && typeof raw.name === "string" ? raw.name : "";
         const audioKbpsMatch = isAudio ? rawName.match(/\b(\d+(?:\.\d+)?)\s*kbps\b/i) : null;
         const audioKbps = audioKbpsMatch ? `${audioKbpsMatch[1]} kbps` : "";
-        const pageVideo = videoEl || document.querySelector("video");
-        const reportedHeight = pageVideo && pageVideo.videoHeight ? pageVideo.videoHeight : 0;
+        const exactVideo = findVideoByExactSrc(base.url);
+        const reportedHeight = exactVideo && exactVideo.videoHeight ? exactVideo.videoHeight : 0;
         const qualityLabel = isAudio
           ? (audioKbps || "Audio")
           : (mediaType === "both" && reportedHeight > 0 ? `${reportedHeight}p${reportedHeight >= 720 ? " HD" : ""}` : "");
@@ -1900,7 +2025,7 @@
           format: formatExt,
           downloadFileName,
           mediaType,
-          autoCheck: !isSub && !isDoc && !isArchive && !isProgram
+          autoCheck: !isSub && !isDoc && !isArchive && !isProgram && !isGenericFile
         });
       }
     }
@@ -2047,6 +2172,9 @@
   let otherExpanded = false;
   const collapsedGroups = new Set();
   let doneDownloadKey = "";
+  let playbackHistoryVideo = null;
+  let lastPlayingKey = "";
+  const previousPlaybackKeys = new Set();
   const resizeObserver = typeof ResizeObserver === "function"
     ? new ResizeObserver(() => schedulePosition())
     : null;
@@ -2474,6 +2602,25 @@
       font-weight: 600;
       line-height: 1.3;
       white-space: nowrap;
+    }
+    .rea-state {
+      flex: 0 0 auto;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+    .rea-state.is-playing {
+      background: rgba(34, 197, 94, 0.18);
+      border: 1px solid rgba(34, 197, 94, 0.42);
+      color: #86EFAC;
+    }
+    .rea-state.is-previous {
+      background: rgba(156, 163, 175, 0.14);
+      border: 1px solid rgba(156, 163, 175, 0.34);
+      color: #D1D5DB;
     }
 
     .rea-meta {
@@ -3259,11 +3406,22 @@
       const audioId = manifest.audio ? manifest.audio.id : "";
       enqueueMeasure({ url, stream: "dash", dashVideoId: top.id, dashAudioId: audioId, referrer });
     }
+    const knownHlsUrls = new Set();
     for (const [, variants] of hlsManifests.entries()) {
       if (!Array.isArray(variants) || !variants.length) continue;
+      for (const v of variants) {
+        if (v && v.url) knownHlsUrls.add(v.url);
+        if (v && v.audioUrl) knownHlsUrls.add(v.audioUrl);
+      }
       const top = variants.find((v) => v && v.url && !v.isSubtitle && !v.isAudioOnly);
       if (!top) continue;
       enqueueMeasure({ url: top.url, stream: "hls", dashVideoId: "", dashAudioId: top.audioUrl || "", referrer });
+    }
+    for (const item of networkItems) {
+      if (!item || item.stream !== "hls" || typeof item.url !== "string") continue;
+      const url = item.url;
+      if (hlsManifests.has(url) || knownHlsUrls.has(url) || isHlsAudioTrackUrl(url)) continue;
+      enqueueMeasure({ url, stream: "hls", dashVideoId: "", dashAudioId: "", referrer });
     }
   }
 
@@ -3387,6 +3545,9 @@
     measureRetry.clear();
     measureActive = 0;
     knownKeys.clear();
+    playbackHistoryVideo = null;
+    lastPlayingKey = "";
+    previousPlaybackKeys.clear();
     if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
     try {
       chrome.runtime.sendMessage({ type: "gannet-streams-clear" }, () => {});
@@ -3845,6 +4006,217 @@
 
   const CONCRETE_QUALITY_RE = /\b(?:\d{3,4}p(?:\s*(?:HD|4K|2K|8K))?|\d+(?:\.\d+)?\s*kbps|HD|4K|2K|8K)\b/i;
 
+  const NON_MEDIA_RESOURCE_EXT = new Set([
+    "srt", "vtt", "sub", "ass", "ttml", "dfxp", "lrc",
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "rtf", "odt", "csv",
+    "css", "js", "mjs", "html", "htm", "json", "xml", "svg", "ico", "woff", "woff2", "ttf", "otf"
+  ]);
+
+  function normalizePlaybackUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return null;
+    try {
+      const baseHref = (typeof location !== "undefined" && location && location.href) ? location.href : "https://example.com/";
+      const u = new URL(rawUrl, baseHref);
+      if (!/^https?:$/i.test(u.protocol)) return null;
+      const origin = u.origin.toLowerCase();
+      const pathname = u.pathname || "/";
+      const lastSlash = pathname.lastIndexOf("/");
+      const dir = lastSlash >= 0 ? pathname.slice(0, lastSlash + 1) : "/";
+      return {
+        origin,
+        pathname,
+        originPath: `${origin}${pathname}`,
+        dir
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resourceEntryTime(entry) {
+    if (!entry || typeof entry !== "object") return -1;
+    const responseEnd = Number(entry.responseEnd);
+    if (Number.isFinite(responseEnd) && responseEnd > 0) return responseEnd;
+    const startTime = Number(entry.startTime);
+    const duration = Number(entry.duration);
+    if (Number.isFinite(startTime) && startTime >= 0 && Number.isFinite(duration) && duration > 0) {
+      return startTime + duration;
+    }
+    if (Number.isFinite(startTime) && startTime >= 0) return startTime;
+    return -1;
+  }
+
+  function isMediaResourceEntry(rawUrl, initiator) {
+    if (initiator === "video" || initiator === "audio") return true;
+    if (isMediaFragment(rawUrl)) return true;
+    const ext = extOf(rawUrl);
+    if (SKIP_EXT.has(ext) || VIDEO_EXT.has(ext) || AUDIO_EXT.has(ext)) return true;
+    if (ext && NON_MEDIA_RESOURCE_EXT.has(ext)) return false;
+    if (initiator === "fetch" || initiator === "xmlhttprequest") return true;
+    return false;
+  }
+
+  function isManifestCandidate(item) {
+    if (!item || typeof item !== "object") return false;
+    const stream = String(item.stream || "").toLowerCase();
+    if (stream === "hls" || stream === "dash") return true;
+    return SKIP_EXT.has(extOf(item.url || ""));
+  }
+
+  function isPlaybackTrackableItem(item) {
+    if (!item || typeof item !== "object" || item.isDrmProtected) return false;
+    if (!item.url || typeof item.url !== "string") return false;
+    const cls = classifyStreamItem(item);
+    return cls.sectionId === "av" || cls.sectionId === "video" || cls.sectionId === "audio";
+  }
+
+  function stateAriaSuffix(playbackState) {
+    if (playbackState === "playing") return ", playing";
+    if (playbackState === "previous") return ", previously played";
+    return "";
+  }
+
+  function applyPlaybackStates(list, activeVideo) {
+    const items = Array.isArray(list) ? list : [];
+    if (activeVideo !== playbackHistoryVideo) {
+      playbackHistoryVideo = activeVideo || null;
+      lastPlayingKey = "";
+      previousPlaybackKeys.clear();
+    }
+    if (!activeVideo || !items.length) {
+      for (const item of items) {
+        if (item && typeof item === "object") item.playbackState = "";
+      }
+      return;
+    }
+
+    const directOriginPaths = new Set();
+    const addDirect = (rawUrl) => {
+      const norm = normalizePlaybackUrl(rawUrl);
+      if (norm) directOriginPaths.add(norm.originPath);
+    };
+    addDirect(activeVideo.currentSrc);
+    addDirect(activeVideo.src);
+    try {
+      if (typeof activeVideo.querySelectorAll === "function") {
+        const sources = activeVideo.querySelectorAll("source") || [];
+        for (const srcEl of sources) {
+          if (!srcEl) continue;
+          const attr = typeof srcEl.getAttribute === "function" ? srcEl.getAttribute("src") : "";
+          addDirect(attr || srcEl.src);
+        }
+      }
+    } catch (_) {}
+
+    let resourceEntries = [];
+    try {
+      if (typeof performance !== "undefined" && performance && typeof performance.getEntriesByType === "function") {
+        const raw = performance.getEntriesByType("resource");
+        if (raw && typeof raw.length === "number") resourceEntries = Array.from(raw);
+      }
+    } catch (_) {}
+
+    const exactOriginPathLatest = new Map();
+    const mediaInitiatorPathLatest = new Map();
+    const dirLatest = new Map();
+    const setMax = (map, key, val) => {
+      if (!map.has(key) || val > map.get(key)) map.set(key, val);
+    };
+
+    for (const entry of resourceEntries) {
+      if (!entry || typeof entry !== "object" || !entry.name) continue;
+      const norm = normalizePlaybackUrl(String(entry.name));
+      if (!norm) continue;
+      const time = resourceEntryTime(entry);
+      if (time < 0) continue;
+      const initiator = String(entry.initiatorType || "").toLowerCase();
+      setMax(exactOriginPathLatest, norm.originPath, time);
+      if (initiator === "video" || initiator === "audio") {
+        setMax(mediaInitiatorPathLatest, norm.pathname, time);
+      }
+      if (norm.dir.length > 1 && isMediaResourceEntry(String(entry.name), initiator)) {
+        setMax(dirLatest, norm.dir, time);
+      }
+    }
+
+    let playingKey = "";
+    let playingLatestTime = -1;
+
+    // 1. Direct URL match against activeVideo.currentSrc / src / <source src>
+    for (const item of items) {
+      if (!isPlaybackTrackableItem(item)) continue;
+      const norm = normalizePlaybackUrl(item.url);
+      if (norm && directOriginPaths.has(norm.originPath)) {
+        playingKey = item.key || item.url;
+        playingLatestTime = exactOriginPathLatest.has(norm.originPath)
+          ? exactOriginPathLatest.get(norm.originPath)
+          : Infinity;
+        break;
+      }
+    }
+
+    // 2. For HLS/DASH manifest candidates on blob/MSE videos, pick most recent resource activity
+    if (!playingKey) {
+      const rawCurrent = String(activeVideo.currentSrc || activeVideo.src || "").trim();
+      const isBlobOrMse = /^blob:/i.test(rawCurrent) || directOriginPaths.size === 0;
+      if (isBlobOrMse) {
+        for (const item of items) {
+          if (!isPlaybackTrackableItem(item) || !isManifestCandidate(item)) continue;
+          const norm = normalizePlaybackUrl(item.url);
+          if (!norm) continue;
+          let activityTime = -1;
+          if (exactOriginPathLatest.has(norm.originPath)) {
+            activityTime = Math.max(activityTime, exactOriginPathLatest.get(norm.originPath));
+          }
+          if (norm.dir.length > 1 && dirLatest.has(norm.dir)) {
+            activityTime = Math.max(activityTime, dirLatest.get(norm.dir));
+          }
+          if (activityTime >= 0 && activityTime > playingLatestTime) {
+            playingLatestTime = activityTime;
+            playingKey = item.key || item.url;
+          }
+        }
+      }
+    }
+
+    if (lastPlayingKey && lastPlayingKey !== playingKey) {
+      previousPlaybackKeys.add(lastPlayingKey);
+    }
+    if (playingKey) {
+      lastPlayingKey = playingKey;
+    }
+
+    let playingAssigned = false;
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      if (!isPlaybackTrackableItem(item)) {
+        item.playbackState = "";
+        continue;
+      }
+      const key = item.key || item.url;
+      if (playingKey && key === playingKey && !playingAssigned) {
+        item.playbackState = "playing";
+        playingAssigned = true;
+        continue;
+      }
+      const norm = normalizePlaybackUrl(item.url);
+      const oldMediaTime = norm && mediaInitiatorPathLatest.has(norm.pathname)
+        ? mediaInitiatorPathLatest.get(norm.pathname)
+        : -1;
+      const olderThanPlaying = Boolean(
+        playingKey &&
+        playingLatestTime >= 0 &&
+        oldMediaTime >= 0 &&
+        oldMediaTime < playingLatestTime
+      );
+      if (previousPlaybackKeys.has(key) || olderThanPlaying) {
+        item.playbackState = "previous";
+      } else {
+        item.playbackState = "";
+      }
+    }
+  }
+
   function buildStreamViewModel(item) {
     const it = item && typeof item === "object" ? item : {};
     const cls = classifyStreamItem(it);
@@ -3889,7 +4261,8 @@
     const estimated = Boolean(
       hasSize && (rawName.includes("\u2248") || /\bup to\s+\d/i.test(rawName) || rawName.includes("size measuring") || it.estimated || it.sizeMeasuring)
     );
-    const ariaLabel = `${q}, ${cls.formatLabel}, ${cls.typeLabel}${sizeLabel !== "\u2014" ? `, ${sizeLabel}` : ""}`;
+    const playbackState = (it.playbackState === "playing" || it.playbackState === "previous") ? it.playbackState : "";
+    const ariaLabel = `${q}, ${cls.formatLabel}, ${cls.typeLabel}${sizeLabel !== "\u2014" ? `, ${sizeLabel}` : ""}${stateAriaSuffix(playbackState)}`;
 
     return {
       iconKind: cls.iconKind,
@@ -3901,6 +4274,7 @@
       sizeLabel,
       estimated,
       isBest: false,
+      playbackState,
       ariaLabel,
       item: it
     };
@@ -3982,7 +4356,7 @@
           if (syntheticKept) continue;
           syntheticKept = true;
           entry.vm.qualityLabel = "Best";
-          entry.vm.ariaLabel = `Best, ${entry.vm.formatLabel}, ${entry.vm.typeLabel}${entry.vm.sizeLabel !== "\u2014" ? `, ${entry.vm.sizeLabel}` : ""}`;
+          entry.vm.ariaLabel = `Best, ${entry.vm.formatLabel}, ${entry.vm.typeLabel}${entry.vm.sizeLabel !== "\u2014" ? `, ${entry.vm.sizeLabel}` : ""}${stateAriaSuffix(entry.vm.playbackState)}`;
         }
 
         const height = parseStreamHeight(entry.item, entry.vm);
@@ -3994,7 +4368,8 @@
           entry.vm.formatLabel,
           height,
           codecSpec,
-          fpsSpec
+          fpsSpec,
+          entry.vm.playbackState
         ].join("|");
 
         const existing = dedupedMap.get(sig);
@@ -4544,6 +4919,10 @@
   function render() {
     const activeVideo = pickActiveVideo();
     const activeCandidates = panelCandidatesFor(getCandidatesForVideo(activeVideo));
+    applyPlaybackStates(activeCandidates, activeVideo);
+    for (const c of candidates) {
+      if (c && !activeCandidates.includes(c)) c.playbackState = "";
+    }
     const activeVidId = activeVideo ? (activeVideo.getAttribute("poster") || activeVideo.currentSrc || activeVideo.src || "v") : "";
     const activeDur = activeVideo && Number.isFinite(activeVideo.duration) && activeVideo.duration > 0 ? Math.floor(activeVideo.duration) : 0;
 
@@ -4568,7 +4947,8 @@
         c.isDrmProtected ? 1 : 0,
         c.mediaType || "",
         c.kind || "",
-        c.name || ""
+        c.name || "",
+        c.playbackState || ""
       ].join("~")).join("|")
     ].join("||");
 
@@ -4780,6 +5160,12 @@
         qText.className = "rea-qtext";
         qText.textContent = vm.qualityLabel;
         line1.appendChild(qText);
+        if (vm.playbackState === "playing" || vm.playbackState === "previous") {
+          const statePill = document.createElement("span");
+          statePill.className = `rea-state ${vm.playbackState === "playing" ? "is-playing" : "is-previous"}`;
+          statePill.textContent = vm.playbackState === "playing" ? "Playing" : "Previous";
+          line1.appendChild(statePill);
+        }
         if (vm.isBest) {
           const bestPill = document.createElement("span");
           bestPill.className = "rea-best";
@@ -5179,6 +5565,7 @@
     if (isWhatsAppPage) return;
     handleUrlChange();
     refreshStreams();
+    schedule();
     setTimeout(refreshStreams, 400);
     setTimeout(refreshStreams, 1200);
   }, true);
@@ -5186,7 +5573,20 @@
     if (isWhatsAppPage) return;
     handleUrlChange();
     refreshStreams();
+    schedule();
     setTimeout(refreshStreams, 500);
+  }, true);
+  document.addEventListener("pause", () => {
+    if (isWhatsAppPage) return;
+    schedule();
+  }, true);
+  document.addEventListener("loadedmetadata", () => {
+    if (isWhatsAppPage) return;
+    schedule();
+  }, true);
+  document.addEventListener("emptied", () => {
+    if (isWhatsAppPage) return;
+    schedule();
   }, true);
   document.addEventListener("timeupdate", () => {
     if (isWhatsAppPage) return;
@@ -5303,7 +5703,10 @@
       itemBadge,
       deriveQuality,
       itemFormat,
-      itemTitleText
+      itemTitleText,
+      getMediaTitle,
+      extractEpisodeLabel,
+      isPlatformPermalink
     };
   }
 })();
