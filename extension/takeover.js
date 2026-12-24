@@ -42,6 +42,7 @@
   let captureTypes = DEFAULT_TYPES;
   let excludedSites = [];
   let excludedAddresses = [];
+  let sessionBrowserSites = [];
   let capturePaused = false;
   // Options -> General -> Keys: the modifiers that force a capture or pass
   // the click to the browser. Fetched from the background worker; the compiled
@@ -162,6 +163,7 @@
       // Exclusions describe the download target, not the page hosting the link.
       const target = new URL(rawUrl, location.href);
       if (excludedSites.some((pattern) => siteMatches(pattern, target.hostname))) return true;
+      if (sessionBrowserSites.some((pattern) => siteMatches(pattern, target.hostname))) return true;
       const href = target.href.toLowerCase();
       return excludedAddresses.some((pattern) =>
         pattern.includes("*") || pattern.includes("?")
@@ -182,6 +184,9 @@
       : [];
     excludedAddresses = Array.isArray(reply.excludedAddresses)
       ? reply.excludedAddresses.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean)
+      : [];
+    sessionBrowserSites = Array.isArray(reply.sessionBrowserSites)
+      ? reply.sessionBrowserSites.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean)
       : [];
     if (typeof reply.paused === "boolean") {
       capturePaused = reply.paused;
@@ -242,6 +247,12 @@
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message && message.type === "gannet-paused-changed") {
         capturePaused = message.paused === true;
+        return;
+      }
+      if (message && message.type === "gannet-session-sites-changed") {
+        sessionBrowserSites = Array.isArray(message.sites)
+          ? message.sites.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean)
+          : [];
         return;
       }
       if (message && message.type === "gannet-trigger-browser-stream") {
@@ -682,7 +693,25 @@
 
   document.addEventListener("click", (event) => {
     if (isWhatsApp()) return;
-    if (keyDecision(event) === "prevent") return;
+    if (keyDecision(event) === "prevent") {
+      const preventedAnchor = anchorFrom(event);
+      if (preventedAnchor && /^https?:/i.test(preventedAnchor.href)) {
+        const preventedName = extractAnchorFileName(preventedAnchor, preventedAnchor.href);
+        const preventedExt = preventedName
+          ? (extensionOf("file." + preventedName) || extensionOf(preventedName))
+          : "";
+        if (preventedAnchor.hasAttribute("download")
+            || isCapturable(preventedAnchor.href)
+            || (preventedExt && captureTypes.has(preventedExt))) {
+          try {
+            chrome.runtime.sendMessage({ type: "gannet-fallback", url: preventedAnchor.href }, () => {
+              void chrome.runtime.lastError;
+            });
+          } catch (_) {}
+        }
+      }
+      return;
+    }
     if (handleDriveControlClick(event)) return;
     if (handleMegaControlClick(event)) return;
     const anchor = anchorFrom(event);

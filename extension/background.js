@@ -199,6 +199,28 @@ let captureRulesRetryAt = 0;
 const CAPTURE_PAUSED_KEY = "capturePaused";
 let capturePausedState = null;
 let capturePausedLoad = null;
+const SESSION_BROWSER_SITES_KEY = "siteBrowserUntilRestart";
+const SESSION_BROWSER_SITES_CAP = 256;
+let sessionBrowserSitesMap = null;
+let sessionBrowserSitesFallback = {};
+let sessionBrowserSitesLoad = null;
+const BROWSER_KEPT_KEY = "browserKeptDownloads";
+const BROWSER_KEPT_CAP = 50;
+const BROWSER_KEPT_REASONS = new Set(["site-rule", "paused", "force-browser", "offline"]);
+let browserKeptWriteChain = Promise.resolve();
+const SITE_RULE_DECISIONS = new Set(["use-gannet", "browser-until-restart", "always-browser"]);
+const SITE_RULE_TIMEOUT_MS = 2500;
+const POPUP_POLL_INTERVAL_MS = 1000;
+const POPUP_POLL_TIMEOUT_MS = 900;
+const POPUP_STATUS_CACHE_MS = 2000;
+const popupPorts = new Set();
+let popupNativePort = null;
+let popupPollTimer = null;
+let popupPollTimeout = null;
+let popupPollSeq = 0;
+let popupPollPendingReqId = null;
+let lastPopupStatus = null;
+let lastPopupStatusAt = 0;
 const FALLBACK_TTL_MS = 15000;
 const fallbackUntil = new Map();
 const fallbackTabs = new Map();
@@ -653,11 +675,158 @@ function normalizeMediaAllowTs(raw) {
   return raw !== false;
 }
 
+function normalizeSiteHostname(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code > 0x7f) return "";
+    const ch = trimmed[i];
+    if (/\s/.test(ch) || ch === ":" || ch === "/" || ch === "\\" || ch === "?" || ch === "#" || ch === "@" || ch === "%") {
+      return "";
+    }
+  }
+  let normalized = trimmed.toLowerCase();
+  if (normalized.endsWith(".")) normalized = normalized.slice(0, -1);
+  if (normalized.length === 0 || normalized.length > 253) return "";
+  const labels = normalized.split(".");
+  for (let i = 0; i < labels.length; i++) {
+    const label = labels[i];
+    if (label.length === 0 || label.length > 63) return "";
+    if (label[0] === "-" || label[label.length - 1] === "-") return "";
+    for (let j = 0; j < label.length; j++) {
+      const c = label.charCodeAt(j);
+      const isLower = c >= 97 && c <= 122;
+      const isDigit = c >= 48 && c <= 57;
+      if (!isLower && !isDigit && c !== 45) return "";
+    }
+  }
+  return normalized;
+}
+
+function normalizeSessionSiteMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (v !== true) continue;
+    const host = normalizeSiteHostname(k);
+    if (!host || Object.prototype.hasOwnProperty.call(out, host)) continue;
+    out[host] = true;
+    count++;
+    if (count >= SESSION_BROWSER_SITES_CAP) break;
+  }
+  return out;
+}
+
+function hasSessionStorage() {
+  return typeof chrome !== "undefined"
+    && !!chrome.storage
+    && !!chrome.storage.session
+    && typeof chrome.storage.session.get === "function"
+    && typeof chrome.storage.session.set === "function";
+}
+
+function peekSessionBrowserSites() {
+  if (sessionBrowserSitesMap) return Object.keys(sessionBrowserSitesMap);
+  if (!hasSessionStorage()) return Object.keys(sessionBrowserSitesFallback);
+  return [];
+}
+
+async function getSessionBrowserSites() {
+  if (sessionBrowserSitesMap) return Object.keys(sessionBrowserSitesMap);
+  if (!hasSessionStorage()) {
+    sessionBrowserSitesMap = Object.assign({}, sessionBrowserSitesFallback);
+    return Object.keys(sessionBrowserSitesMap);
+  }
+  if (!sessionBrowserSitesLoad) {
+    sessionBrowserSitesLoad = (async () => {
+      let raw = null;
+      try {
+        const data = await chrome.storage.session.get(SESSION_BROWSER_SITES_KEY);
+        raw = data && data[SESSION_BROWSER_SITES_KEY];
+      } catch (_) {
+        raw = sessionBrowserSitesFallback;
+      }
+      sessionBrowserSitesMap = normalizeSessionSiteMap(raw);
+      return Object.keys(sessionBrowserSitesMap);
+    })();
+  }
+  return sessionBrowserSitesLoad;
+}
+
+async function broadcastSessionBrowserSites(sites) {
+  try {
+    if (typeof chrome === "undefined" || !chrome.tabs || typeof chrome.tabs.query !== "function") return;
+    if (typeof chrome.tabs.sendMessage !== "function") return;
+    const tabs = await chrome.tabs.query({});
+    const payload = { type: "gannet-session-sites-changed", sites: Array.isArray(sites) ? sites.slice() : [] };
+    for (const tab of tabs || []) {
+      if (!tab || typeof tab.id !== "number" || tab.id < 0) continue;
+      try {
+        const pending = chrome.tabs.sendMessage(tab.id, payload);
+        if (pending && typeof pending.catch === "function") pending.catch(() => {});
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+async function setSessionBrowserSite(rawHost, enabled) {
+  const host = normalizeSiteHostname(rawHost);
+  if (!host) return peekSessionBrowserSites();
+  await getSessionBrowserSites();
+  const next = Object.assign({}, sessionBrowserSitesMap || {});
+  if (enabled) {
+    if (!Object.prototype.hasOwnProperty.call(next, host)) {
+      const keys = Object.keys(next);
+      if (keys.length >= SESSION_BROWSER_SITES_CAP) {
+        delete next[keys[0]];
+      }
+    }
+    next[host] = true;
+  } else {
+    delete next[host];
+  }
+  sessionBrowserSitesMap = normalizeSessionSiteMap(next);
+  sessionBrowserSitesLoad = Promise.resolve(Object.keys(sessionBrowserSitesMap));
+  if (hasSessionStorage()) {
+    try {
+      await chrome.storage.session.set({ [SESSION_BROWSER_SITES_KEY]: Object.assign({}, sessionBrowserSitesMap) });
+    } catch (_) {
+      sessionBrowserSitesFallback = Object.assign({}, sessionBrowserSitesMap);
+    }
+  } else {
+    sessionBrowserSitesFallback = Object.assign({}, sessionBrowserSitesMap);
+  }
+  const sites = Object.keys(sessionBrowserSitesMap);
+  if (captureRules) {
+    captureRules.sessionBrowserSites = sites.slice();
+  }
+  await broadcastSessionBrowserSites(sites);
+  return sites;
+}
+
+if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === "function") {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "session" && changes && changes.siteBrowserUntilRestart) {
+      sessionBrowserSitesMap = normalizeSessionSiteMap(changes.siteBrowserUntilRestart.newValue);
+      sessionBrowserSitesLoad = Promise.resolve(Object.keys(sessionBrowserSitesMap));
+      const sites = Object.keys(sessionBrowserSitesMap);
+      if (captureRules) {
+        captureRules.sessionBrowserSites = sites.slice();
+      }
+      void broadcastSessionBrowserSites(sites);
+    }
+  });
+}
+
 function defaultCaptureRules() {
   return {
     types: new Set(DEFAULT_CAPTURE_TYPES),
     excludedSites: [],
     excludedAddresses: [],
+    sessionBrowserSites: [],
     mediaPanelMinSizeMb: DEFAULT_MEDIA_MIN_SIZE_MB,
     mediaPanelAllowTs: false,
     forceKey: DEFAULT_FORCE_KEY,
@@ -677,6 +846,7 @@ function normalizeCaptureRules(raw) {
     excludedAddresses: Array.isArray(source.excludedAddresses)
       ? source.excludedAddresses.map(normalizeRuleText).filter(Boolean).slice(0, 512)
       : [],
+    sessionBrowserSites: [],
     mediaPanelMinSizeMb: normalizeMediaMinSizeMb(source.mediaPanelMinSizeMb),
     mediaPanelAllowTs: normalizeMediaAllowTs(source.mediaPanelAllowTs),
     ...resolveSpecialKeys(
@@ -691,21 +861,27 @@ function peekCaptureRules() {
 }
 
 async function ensureCaptureRules() {
-  if (captureRules) return captureRules;
-  if (!captureRulesLoad) {
-    captureRulesLoad = (async () => {
-      let stored = null;
-      try {
-        const data = await chrome.storage.local.get(CAPTURE_RULES_KEY);
-        stored = data && data[CAPTURE_RULES_KEY];
-      } catch (_) {
-        // Storage may be unavailable in a restricted profile; defaults still work.
-      }
-      captureRules = normalizeCaptureRules(stored);
-      return captureRules;
-    })();
+  if (!captureRules) {
+    if (!captureRulesLoad) {
+      captureRulesLoad = (async () => {
+        let stored = null;
+        try {
+          const data = await chrome.storage.local.get(CAPTURE_RULES_KEY);
+          stored = data && data[CAPTURE_RULES_KEY];
+        } catch (_) {
+          // Storage may be unavailable in a restricted profile; defaults still work.
+        }
+        const loaded = normalizeCaptureRules(stored);
+        loaded.sessionBrowserSites = await getSessionBrowserSites();
+        captureRules = loaded;
+        return captureRules;
+      })();
+    }
+    await captureRulesLoad;
   }
-  return captureRulesLoad;
+  const sessionSites = await getSessionBrowserSites();
+  if (captureRules) captureRules.sessionBrowserSites = sessionSites.slice();
+  return captureRules;
 }
 
 async function getCaptureRules() {
@@ -742,6 +918,9 @@ async function getCaptureRules() {
     }
 
     if (next) {
+      next.sessionBrowserSites = (captureRules && Array.isArray(captureRules.sessionBrowserSites))
+        ? captureRules.sessionBrowserSites.slice()
+        : peekSessionBrowserSites();
       captureRules = next;
       captureRulesRetryAt = 0;
       try {
@@ -820,6 +999,7 @@ function captureRulesReply(rules, paused = capturePausedState === true) {
     fileTypes: Array.from(rules.types),
     excludedSites: rules.excludedSites.slice(),
     excludedAddresses: rules.excludedAddresses.slice(),
+    sessionBrowserSites: (rules.sessionBrowserSites || []).slice(),
     mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
     mediaPanelAllowTs: rules.mediaPanelAllowTs,
     forceCaptureKey: rules.forceKey,
@@ -882,6 +1062,7 @@ function siteMatches(pattern, host) {
 function excludedFromCapture(parsed, rules) {
   const host = parsed.hostname || "";
   if (rules.excludedSites.some((pattern) => siteMatches(pattern, host))) return true;
+  if (Array.isArray(rules.sessionBrowserSites) && rules.sessionBrowserSites.some((pattern) => siteMatches(pattern, host))) return true;
   const url = parsed.href.toLowerCase();
   return rules.excludedAddresses.some((pattern) =>
     pattern.includes("*") || pattern.includes("?")
@@ -1761,6 +1942,94 @@ function getBlobCleanName(item) {
   return cleanName || (defaultPrefix + (item ? item.id : "file") + (ext ? ("." + ext) : ""));
 }
 
+function sanitizeBrowserKeptName(rawName, fallbackUrl) {
+  let candidate = typeof rawName === "string" ? rawName.trim() : "";
+  if (candidate) {
+    const slash = Math.max(candidate.lastIndexOf("/"), candidate.lastIndexOf("\\"));
+    if (slash >= 0) candidate = candidate.slice(slash + 1).trim();
+  }
+  if (!candidate && fallbackUrl) {
+    candidate = downloadName(fallbackUrl);
+  }
+  let clean = sanitizeFileName(candidate || "download");
+  if (!clean) clean = "download";
+  if (clean.length > 120) {
+    clean = clean.slice(0, 120).trim() || "download";
+  }
+  return clean;
+}
+
+function normalizeBrowserKeptEntry(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (typeof raw.id !== "number" || !Number.isFinite(raw.id)) return null;
+  if (typeof raw.reason !== "string" || !BROWSER_KEPT_REASONS.has(raw.reason)) return null;
+  if (typeof raw.name !== "string") return null;
+  return {
+    id: raw.id,
+    name: sanitizeBrowserKeptName(raw.name, ""),
+    reason: raw.reason
+  };
+}
+
+function normalizeBrowserKeptList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < raw.length; i++) {
+    const entry = normalizeBrowserKeptEntry(raw[i]);
+    if (!entry || seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    out.push(entry);
+    if (out.length >= BROWSER_KEPT_CAP) break;
+  }
+  return out;
+}
+
+async function readBrowserKeptDownloadsRaw() {
+  try {
+    if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local || typeof chrome.storage.local.get !== "function") {
+      return [];
+    }
+    const data = await chrome.storage.local.get(BROWSER_KEPT_KEY);
+    return normalizeBrowserKeptList(data && data[BROWSER_KEPT_KEY]);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function readBrowserKeptDownloads() {
+  try {
+    await browserKeptWriteChain;
+  } catch (_) {}
+  return readBrowserKeptDownloadsRaw();
+}
+
+function recordBrowserKeptDownload(item, rawName, reason) {
+  if (!item || typeof item.id !== "number" || !Number.isFinite(item.id)) return Promise.resolve();
+  if (item.incognito === true) return Promise.resolve();
+  if (typeof reason !== "string" || !BROWSER_KEPT_REASONS.has(reason)) return Promise.resolve();
+  const fallbackUrl = item.finalUrl || item.url || "";
+  const entry = {
+    id: item.id,
+    name: sanitizeBrowserKeptName(rawName, fallbackUrl),
+    reason
+  };
+  browserKeptWriteChain = browserKeptWriteChain.then(async () => {
+    try {
+      const current = await readBrowserKeptDownloadsRaw();
+      if (current.some((row) => row.id === entry.id)) return;
+      current.unshift(entry);
+      const next = current.slice(0, BROWSER_KEPT_CAP);
+      if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local && typeof chrome.storage.local.set === "function") {
+        await chrome.storage.local.set({ [BROWSER_KEPT_KEY]: next });
+      }
+    } catch (_) {
+      // Tracking is best-effort and must never block download handling.
+    }
+  });
+  return browserKeptWriteChain;
+}
+
 // Browser-native download start (Content-Disposition / download attribute or a
 // missed link click). Provisionally cancel the browser copy before the host
 // handoff so faster download managers cannot win the race; restart best-effort
@@ -1809,7 +2078,21 @@ async function onBrowserDownload(item) {
   let current = item;
   let url = current.finalUrl || current.url || "";
   const paused = peekCapturePaused();
-  if (paused === null ? await isCapturePaused() : paused) {
+  const isPaused = paused === null ? await isCapturePaused() : paused;
+  let rules = peekCaptureRules();
+  const attachmentFor = (u) => attachmentNoted(u);
+  let attachment = attachmentFor(url) || attachmentFor(current.finalUrl || "");
+  if (isPaused) {
+    if (!rules) rules = await ensureCaptureRules();
+    const rulesWithoutExclusions = Object.assign({}, rules, {
+      excludedSites: [],
+      excludedAddresses: [],
+      sessionBrowserSites: []
+    });
+    if (isCapturableUrl(url, current.mime, current.filename, rulesWithoutExclusions, attachment)) {
+      const pausedRawName = current.filename ? current.filename.split(/[\\/]/).pop() : "";
+      void recordBrowserKeptDownload(current, pausedRawName, "paused");
+    }
     console.info("[Gannet] download decision", JSON.stringify({
       decision: "ignored",
       reason: "capture-paused",
@@ -1819,11 +2102,13 @@ async function onBrowserDownload(item) {
     await rememberDownloadId(item.id);
     return;
   }
-  let rules = peekCaptureRules();
   if (!rules) rules = await getCaptureRules();
   else void getCaptureRules();
-  const attachmentFor = (u) => attachmentNoted(u);
-  let attachment = attachmentFor(url) || attachmentFor(current.finalUrl || "");
+  const rulesWithoutExclusions = Object.assign({}, rules, {
+    excludedSites: [],
+    excludedAddresses: [],
+    sessionBrowserSites: []
+  });
   let capturable = isCapturableUrl(url, current.mime, current.filename, rules, attachment);
   if (!capturable && isOpaqueDownload(current)) {
     // Chrome fills filename/mime only after the response headers arrive. Give
@@ -1843,6 +2128,19 @@ async function onBrowserDownload(item) {
     }
   }
   if (!capturable) {
+    let parsedForRule = null;
+    try {
+      const candidateUrl = new URL(url);
+      if (candidateUrl.protocol === "http:" || candidateUrl.protocol === "https:") {
+        parsedForRule = candidateUrl;
+      }
+    } catch (_) {}
+    if (parsedForRule
+        && excludedFromCapture(parsedForRule, rules)
+        && isCapturableUrl(url, current.mime, current.filename, rulesWithoutExclusions, attachment)) {
+      const excludedRawName = current.filename ? current.filename.split(/[\\/]/).pop() : "";
+      void recordBrowserKeptDownload(current, excludedRawName, "site-rule");
+    }
     console.info("[Gannet] download decision", JSON.stringify({
       decision: "ignored",
       reason: "not-capturable",
@@ -1861,6 +2159,8 @@ async function onBrowserDownload(item) {
   }
   if (fallbackUntil.has(url)) {
     fallbackUntil.delete(url);
+    const fbRawName = current.filename ? current.filename.split(/[\\/]/).pop() : "";
+    void recordBrowserKeptDownload(current, fbRawName, "force-browser");
     console.info("[Gannet] download decision", JSON.stringify({
       decision: "fallback-pass",
       reason: "fallback-marked-url",
@@ -1872,6 +2172,8 @@ async function onBrowserDownload(item) {
   }
   const tabId = Number.isInteger(current.tabId) ? current.tabId : item.tabId;
   if (tabId >= 0 && fallbackTabs.has(tabId)) {
+    const fbRawName = current.filename ? current.filename.split(/[\\/]/).pop() : "";
+    void recordBrowserKeptDownload(current, fbRawName, "force-browser");
     console.info("[Gannet] download decision", JSON.stringify({
       decision: "fallback-pass",
       reason: "fallback-marked-tab",
@@ -1928,6 +2230,7 @@ async function onBrowserDownload(item) {
     if (Number.isInteger(tabId) && tabId >= 0) fallbackTabs.set(tabId, Date.now() + FALLBACK_TTL_MS);
     downloadTakeovers.delete(item.id);
     try { await chrome.downloads.download({ url, filename: name, conflictAction: "uniquify", saveAs: false }); } catch (_) {}
+    void recordBrowserKeptDownload(item, name, "offline");
     return;
   }
   console.info("[Gannet] download decision", JSON.stringify({
@@ -2283,14 +2586,245 @@ async function openDesktopApp() {
   }
 }
 
+async function sendHostSiteRule(host, rule) {
+  let timer = null;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => chrome.runtime.sendNativeMessage("com.gannet.host", {
+        type: "gannet-site-rule",
+        site: host,
+        rule
+      })),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), SITE_RULE_TIMEOUT_MS);
+      })
+    ]);
+  } catch (_) {
+    return null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+async function handleSiteRuleMessage(message) {
+  const host = normalizeSiteHostname(message && message.site);
+  const decision = typeof (message && message.decision) === "string" ? message.decision.trim() : "";
+  if (!host || !SITE_RULE_DECISIONS.has(decision)) {
+    return { ok: false, error: "ERR_INVALID_PAYLOAD" };
+  }
+  if (decision === "browser-until-restart") {
+    await setSessionBrowserSite(host, true);
+    return {
+      ok: true,
+      connected: true,
+      mode: "browser-until-restart",
+      blocked: false,
+      sessionOverride: true
+    };
+  }
+  const rule = decision === "always-browser" ? "block" : "allow";
+  const reply = await sendHostSiteRule(host, rule);
+  if (reply && reply.ok === true) {
+    await setSessionBrowserSite(host, false);
+    return {
+      ok: true,
+      connected: true,
+      mode: decision,
+      blocked: decision === "always-browser",
+      sessionOverride: false
+    };
+  }
+  if (reply && reply.error === "ERR_UNSUPPORTED_MESSAGE_TYPE") {
+    return {
+      ok: false,
+      connected: true,
+      mode: decision,
+      unsupported: true,
+      error: "ERR_UNSUPPORTED_MESSAGE_TYPE"
+    };
+  }
+  if (reply) {
+    return {
+      ok: false,
+      connected: reply.connected !== false,
+      mode: decision,
+      error: typeof reply.error === "string" && reply.error ? reply.error.slice(0, 64) : "ERR_SITE_RULE_FAILED"
+    };
+  }
+  return {
+    ok: false,
+    connected: false,
+    mode: decision,
+    error: "Gannet desktop app is not running"
+  };
+}
+
+function offlinePopupStatus() {
+  return {
+    ok: true,
+    connected: false,
+    totalSpeedBytesPerSec: null,
+    activeCount: null,
+    capabilities: null,
+    legacyApp: false
+  };
+}
+
+function sanitizeStatusCapabilities(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== "boolean") continue;
+    if (!/^[a-zA-Z0-9]{1,64}$/.test(k)) continue;
+    out[k] = v;
+    count++;
+    if (count >= 32) break;
+  }
+  return out;
+}
+
+function normalizePopupStatus(reply) {
+  if (!reply || typeof reply !== "object" || reply.ok === false || reply.connected !== true) {
+    return offlinePopupStatus();
+  }
+  const totalSpeedBytesPerSec = Number.isInteger(reply.totalSpeedBytesPerSec) && reply.totalSpeedBytesPerSec >= 0
+    ? reply.totalSpeedBytesPerSec
+    : null;
+  const activeCount = Number.isInteger(reply.activeCount) && reply.activeCount >= 0
+    ? reply.activeCount
+    : null;
+  const capabilities = sanitizeStatusCapabilities(reply.capabilities);
+  return {
+    ok: true,
+    connected: true,
+    totalSpeedBytesPerSec,
+    activeCount,
+    capabilities,
+    legacyApp: capabilities === null
+  };
+}
+
+function sendPopupStatusToPort(port, status) {
+  try {
+    port.postMessage({ type: "gannet-status-update", status });
+  } catch (_) {}
+}
+
+function broadcastPopupStatus(status) {
+  lastPopupStatus = status;
+  lastPopupStatusAt = Date.now();
+  for (const port of popupPorts) {
+    sendPopupStatusToPort(port, status);
+  }
+}
+
+function clearPopupPollTimeout() {
+  if (popupPollTimeout !== null) {
+    clearTimeout(popupPollTimeout);
+    popupPollTimeout = null;
+  }
+}
+
+function stopPopupStatusPoller() {
+  if (popupPollTimer !== null) {
+    clearInterval(popupPollTimer);
+    popupPollTimer = null;
+  }
+  clearPopupPollTimeout();
+  popupPollPendingReqId = null;
+  const port = popupNativePort;
+  popupNativePort = null;
+  if (port) {
+    try { port.disconnect(); } catch (_) {}
+  }
+  lastPopupStatus = null;
+  lastPopupStatusAt = 0;
+}
+
+function pollPopupStatusTick() {
+  if (popupPorts.size === 0) return;
+  if (popupPollPendingReqId !== null) return;
+  if (typeof chrome === "undefined" || !chrome.runtime || typeof chrome.runtime.connectNative !== "function") {
+    broadcastPopupStatus(offlinePopupStatus());
+    return;
+  }
+  try {
+    if (!popupNativePort) {
+      const nativePort = chrome.runtime.connectNative("com.gannet.host");
+      popupNativePort = nativePort;
+      nativePort.onMessage.addListener((reply) => {
+        if (popupPorts.size === 0 || popupNativePort !== nativePort) return;
+        const hasReqId = reply && typeof reply.reqId === "string" && reply.reqId.length > 0;
+        if (hasReqId && reply.reqId !== popupPollPendingReqId) return;
+        clearPopupPollTimeout();
+        popupPollPendingReqId = null;
+        broadcastPopupStatus(normalizePopupStatus(reply));
+      });
+      nativePort.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        if (popupNativePort !== nativePort) return;
+        popupNativePort = null;
+        clearPopupPollTimeout();
+        popupPollPendingReqId = null;
+        if (popupPorts.size > 0) {
+          broadcastPopupStatus(offlinePopupStatus());
+        }
+      });
+    }
+    const reqId = String(++popupPollSeq);
+    popupPollPendingReqId = reqId;
+    clearPopupPollTimeout();
+    popupPollTimeout = setTimeout(() => {
+      popupPollTimeout = null;
+      if (popupPollPendingReqId === reqId) {
+        popupPollPendingReqId = null;
+      }
+    }, POPUP_POLL_TIMEOUT_MS);
+    popupNativePort.postMessage({ type: "gannet-status", reqId });
+  } catch (_) {
+    clearPopupPollTimeout();
+    popupPollPendingReqId = null;
+    const brokenPort = popupNativePort;
+    popupNativePort = null;
+    if (brokenPort) {
+      try { brokenPort.disconnect(); } catch (_) {}
+    }
+    if (popupPorts.size > 0) {
+      broadcastPopupStatus(offlinePopupStatus());
+    }
+  }
+}
+
+function handlePopupPort(port) {
+  popupPorts.add(port);
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    popupPorts.delete(port);
+    if (popupPorts.size === 0) {
+      stopPopupStatusPoller();
+    }
+  });
+  if (lastPopupStatus) {
+    sendPopupStatusToPort(port, lastPopupStatus);
+  }
+  if (popupPollTimer === null) {
+    popupPollTimer = setInterval(pollPopupStatusTick, POPUP_POLL_INTERVAL_MS);
+  }
+  if (!lastPopupStatus && popupPollPendingReqId === null) {
+    pollPopupStatusTick();
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) return;
   if (message.type === "gannet-popup-state") {
     const tabId = typeof message.tabId === "number" ? message.tabId : -1;
     const tabUrl = typeof message.url === "string" ? message.url : "";
     const manifestVersion = getManifestVersion();
+    const useCachedStatus = lastPopupStatus && (Date.now() - lastPopupStatusAt < POPUP_STATUS_CACHE_MS);
     Promise.all([
-      probeHostStatus(),
+      useCachedStatus ? Promise.resolve(lastPopupStatus.connected === true) : probeHostStatus(),
       isCapturePaused(),
       getCaptureRules(),
       hasOptionalPermission("cookies")
@@ -2303,9 +2837,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         streams: getStreamsForTab(tabId, tabUrl),
         mediaPanelMinSizeMb: rules.mediaPanelMinSizeMb,
         mediaPanelAllowTs: rules.mediaPanelAllowTs,
+        excludedSites: rules.excludedSites.slice(),
+        sessionBrowserSites: (rules.sessionBrowserSites || []).slice(),
         hasCookiesPermission
       });
     }).catch(() => sendResponse({ ok: false, connected: false, paused: capturePausedState === true, streams: [] }));
+    return true;
+  }
+  if (message.type === "gannet-browser-kept") {
+    readBrowserKeptDownloads()
+      .then((items) => sendResponse({ ok: true, items: Array.isArray(items) ? items : [] }))
+      .catch(() => sendResponse({ ok: true, items: [] }));
+    return true;
+  }
+  if (message.type === "gannet-site-rule") {
+    handleSiteRuleMessage(message)
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: "ERR_SITE_RULE_FAILED" }));
     return true;
   }
   if (message.type === "gannet-set-paused") {
@@ -2671,7 +3219,12 @@ function handleStreamPort(port) {
 
 if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onConnect) {
   chrome.runtime.onConnect.addListener((port) => {
-    if (port && port.name === "gannet-stream-port") {
+    if (!port) return;
+    if (port.name === "gannet-popup") {
+      handlePopupPort(port);
+      return;
+    }
+    if (port.name === "gannet-stream-port") {
       handleStreamPort(port);
     }
   });
