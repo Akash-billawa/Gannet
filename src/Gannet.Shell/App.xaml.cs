@@ -789,7 +789,11 @@ public partial class App : Application
         }, dropped =>
         {
             if (MainWindow is MainWindow window) window.ShowCaptureReplayNotice(dropped);
-        }, Core?.HeaderSanitizer);
+        }, Core?.HeaderSanitizer,
+            statusSnapshot: () => MainWindow is MainWindow w ? w.GetCaptureStatusSnapshot() : null,
+            siteRuleHandler: (site, block) => MainWindow is MainWindow w2
+                ? w2.ApplyCaptureSiteRule(site, block)
+                : new CaptureSiteRuleResult(false, false, "ERR_APP_NOT_READY"));
         _capture.Start();
         try
         {

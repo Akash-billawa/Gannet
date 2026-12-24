@@ -1550,6 +1550,18 @@ public sealed class DownloadRow : INotifyPropertyChanged
         ConnectionSegments = Array.Empty<DownloadSegment>();
     }
     public string SpeedText { get; private set; } = "--";
+    public long SpeedBytesPerSec
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return State == DownloadState.Running
+                    ? Math.Max(_rateBytesPerSec, TorrentDownloadSpeedBytes)
+                    : 0;
+            }
+        }
+    }
     private long _rateBytesPerSec;
 
     private double ActiveSeconds
@@ -2663,5 +2675,25 @@ public static class DownloadStore
     {
         ShellDiagnosticLog.Default.Append(AuditPath,
             $"{DateTime.UtcNow:O} pid={Environment.ProcessId} {message}{Environment.NewLine}");
+    }
+}
+
+internal static class CaptureSiteRulePolicy
+{
+    internal static bool Apply(CaptureRuleSet rules, string normalizedSite, bool block)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if (block)
+        {
+            rules.ExcludedSites ??= new List<string>();
+            if (!rules.ExcludedSites.Any(s => string.Equals(s, normalizedSite, StringComparison.OrdinalIgnoreCase)))
+            {
+                rules.ExcludedSites.Add(normalizedSite);
+            }
+            return true;
+        }
+
+        rules.ExcludedSites?.RemoveAll(s => string.Equals(s, normalizedSite, StringComparison.OrdinalIgnoreCase));
+        return false;
     }
 }

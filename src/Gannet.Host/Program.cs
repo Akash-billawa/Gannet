@@ -146,14 +146,150 @@ while (true)
 
     if (string.Equals(parsed?.Type, "gannet-status", StringComparison.OrdinalIgnoreCase))
     {
-        var pingEnvelope = CaptureIpcProtocol.CreateEnvelope("Ping", sourceBrowser, new { });
-        var connected = await TrySendShellPipeOnceAsync(pingEnvelope, 400);
-        await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
+        var statusEnvelope = CaptureIpcProtocol.CreateEnvelope("GetStatus", sourceBrowser, new { });
+        var response = await TrySendShellPipeOnceForResponseAsync(statusEnvelope, 400, 600);
+        if (response is not null && response.InReplyTo != statusEnvelope.MessageId)
         {
+            response = null;
+        }
+        var statusReply = new HostReply
+        {
+            ReqId = parsed?.ReqId,
             Ok = true,
-            Connected = connected,
-            Error = connected ? null : "Gannet desktop app is not running"
-        }, NmJson.CamelCase));
+            Connected = response is not null,
+            Error = response is not null ? null : "Gannet desktop app is not running"
+        };
+        if (response?.Payload is { ValueKind: JsonValueKind.Object } statusPayload)
+        {
+            try
+            {
+                if (statusPayload.TryGetProperty("totalSpeedBytesPerSec", out var speedEl)
+                    && speedEl.ValueKind == JsonValueKind.Number
+                    && speedEl.TryGetInt64(out var speedVal)
+                    && speedVal >= 0)
+                {
+                    statusReply.TotalSpeedBytesPerSec = speedVal;
+                }
+                if (statusPayload.TryGetProperty("activeCount", out var activeEl)
+                    && activeEl.ValueKind == JsonValueKind.Number
+                    && activeEl.TryGetInt32(out var activeVal)
+                    && activeVal >= 0)
+                {
+                    statusReply.ActiveCount = activeVal;
+                }
+                if (statusPayload.TryGetProperty("capabilities", out var capsEl)
+                    && capsEl.ValueKind == JsonValueKind.Object)
+                {
+                    var caps = new Dictionary<string, bool>(StringComparer.Ordinal);
+                    foreach (var prop in capsEl.EnumerateObject())
+                    {
+                        if (caps.Count >= 32) break;
+                        if (prop.Name.Length is 0 or > 64) continue;
+                        if (!prop.Name.All(char.IsAsciiLetterOrDigit)) continue;
+                        if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) continue;
+                        caps[prop.Name] = prop.Value.GetBoolean();
+                    }
+                    statusReply.Capabilities = caps;
+                }
+            }
+            catch
+            {
+                statusReply.TotalSpeedBytesPerSec = null;
+                statusReply.ActiveCount = null;
+                statusReply.Capabilities = null;
+            }
+        }
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(statusReply, NmJson.CamelCase));
+        continue;
+    }
+
+    if (string.Equals(parsed?.Type, "gannet-site-rule", StringComparison.OrdinalIgnoreCase))
+    {
+        string normalizedSite;
+        string normalizedRule;
+        try
+        {
+            normalizedSite = CaptureIpcProtocol.NormalizeSiteHost(parsed?.Site);
+            normalizedRule = CaptureIpcProtocol.NormalizeSiteRule(parsed?.Rule);
+        }
+        catch (CaptureProtocolException)
+        {
+            await WriteMessageAsync(stdout, JsonSerializer.Serialize(new HostReply
+            {
+                ReqId = parsed?.ReqId,
+                Ok = false,
+                Error = "ERR_INVALID_PAYLOAD"
+            }, NmJson.CamelCase));
+            continue;
+        }
+
+        var siteRuleEnvelope = CaptureIpcProtocol.CreateEnvelope(
+            "SetSiteRule",
+            sourceBrowser,
+            new { site = normalizedSite, rule = normalizedRule });
+        var response = await TrySendShellPipeOnceForResponseAsync(siteRuleEnvelope, 600, 1200);
+        HostReply siteRuleReply;
+        if (response is null || response.InReplyTo != siteRuleEnvelope.MessageId)
+        {
+            siteRuleReply = new HostReply
+            {
+                ReqId = parsed?.ReqId,
+                Ok = false,
+                Connected = false,
+                Error = "Gannet desktop app is not running"
+            };
+        }
+        else if (response.Status == "Rejected")
+        {
+            var err = response.ReasonCode is "ERR_UNKNOWN_MESSAGE_TYPE" or "ERR_UNSUPPORTED_MESSAGE_TYPE"
+                ? "ERR_UNSUPPORTED_MESSAGE_TYPE"
+                : (!string.IsNullOrWhiteSpace(response.ReasonCode) ? response.ReasonCode : "ERR_SITE_RULE_FAILED");
+            siteRuleReply = new HostReply
+            {
+                ReqId = parsed?.ReqId,
+                Ok = false,
+                Connected = true,
+                Error = err
+            };
+        }
+        else if (response.Status == "Accepted"
+            && response.Payload is { ValueKind: JsonValueKind.Object } siteRulePayload
+            && siteRulePayload.TryGetProperty("blocked", out var blockedEl)
+            && blockedEl.ValueKind is JsonValueKind.True or JsonValueKind.False
+            && (!siteRulePayload.TryGetProperty("site", out var siteEl) || siteEl.ValueKind == JsonValueKind.String)
+            && (!siteRulePayload.TryGetProperty("rule", out var ruleEl) || ruleEl.ValueKind == JsonValueKind.String))
+        {
+            siteRuleReply = new HostReply
+            {
+                ReqId = parsed?.ReqId,
+                Ok = true,
+                Connected = true,
+                Site = normalizedSite,
+                Rule = normalizedRule,
+                Blocked = blockedEl.GetBoolean()
+            };
+        }
+        else if (response.Status == "Accepted")
+        {
+            siteRuleReply = new HostReply
+            {
+                ReqId = parsed?.ReqId,
+                Ok = false,
+                Connected = true,
+                Error = "ERR_INVALID_RESPONSE"
+            };
+        }
+        else
+        {
+            siteRuleReply = new HostReply
+            {
+                ReqId = parsed?.ReqId,
+                Ok = false,
+                Connected = true,
+                Error = !string.IsNullOrWhiteSpace(response.ReasonCode) ? response.ReasonCode : "ERR_SITE_RULE_FAILED"
+            };
+        }
+        await WriteMessageAsync(stdout, JsonSerializer.Serialize(siteRuleReply, NmJson.CamelCase));
         continue;
     }
 
@@ -876,7 +1012,8 @@ static async Task<bool> ForwardStagedToShellAsync(NmCapture? message, string sou
     return await SendToShellPipeAsync(CaptureIpcProtocol.CreateEnvelope("CaptureDownloadRequest", sourceBrowser, payload));
 }
 
-static async Task<bool> TrySendShellPipeOnceAsync(CaptureEnvelope envelope, int connectTimeoutMs)
+static async Task<CaptureResponse?> TrySendShellPipeOnceForResponseAsync(
+    CaptureEnvelope envelope, int connectTimeoutMs, int ioTimeoutMs = 1500)
 {
     try
     {
@@ -884,21 +1021,26 @@ static async Task<bool> TrySendShellPipeOnceAsync(CaptureEnvelope envelope, int 
         await client.ConnectAsync(connectTimeoutMs);
         CaptureIpcProtocol.ValidateConnectedOwner(client);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(ioTimeoutMs));
         await CaptureIpcProtocol.WriteFrameAsync(client, CaptureIpcProtocol.Serialize(envelope), cts.Token);
         var responseFrame = await CaptureIpcProtocol.ReadFrameAsync(client, cts.Token);
-        if (responseFrame is null) return false;
-        var response = CaptureIpcProtocol.ParseResponse(responseFrame);
-        return response.InReplyTo == envelope.MessageId && response.Status == "Accepted";
+        if (responseFrame is null) return null;
+        return CaptureIpcProtocol.ParseResponse(responseFrame);
     }
     catch (CaptureProtocolException)
     {
-        return false;
+        return null;
     }
     catch (Exception)
     {
-        return false;
+        return null;
     }
+}
+
+static async Task<bool> TrySendShellPipeOnceAsync(CaptureEnvelope envelope, int connectTimeoutMs)
+{
+    var response = await TrySendShellPipeOnceForResponseAsync(envelope, connectTimeoutMs);
+    return response is not null && response.InReplyTo == envelope.MessageId && response.Status == "Accepted";
 }
 
 static async Task<bool> SendToShellPipeAsync(CaptureEnvelope envelope)
@@ -972,6 +1114,8 @@ internal sealed class NmCapture
     public string? Token { get; set; }
     public string? B64 { get; set; }
     public string? Error { get; set; }
+    public string? Site { get; set; }
+    public string? Rule { get; set; }
     public List<NmCookie>? Cookies { get; set; }
     public List<NmItem>? Items { get; set; }
 }
@@ -1000,6 +1144,8 @@ internal sealed class NmItem
     public string? Token { get; set; }
     public string? B64 { get; set; }
     public string? Error { get; set; }
+    public string? Site { get; set; }
+    public string? Rule { get; set; }
     public List<NmCookie>? Cookies { get; set; }
 }
 
@@ -1057,6 +1203,8 @@ internal sealed class CaptureBatch
     public string? Token { get; set; }
     public string? B64 { get; set; }
     public string? Error { get; set; }
+    public string? Site { get; set; }
+    public string? Rule { get; set; }
     public List<NmCookie>? Cookies { get; set; }
     public List<CaptureItemMessage>? Items { get; set; }
     public bool AutoStart { get; set; }
@@ -1074,6 +1222,12 @@ internal sealed class HostReply
     public string? PushUrl { get; set; }
     public string? FinishUrl { get; set; }
     public string? CancelUrl { get; set; }
+    public Dictionary<string, bool>? Capabilities { get; set; }
+    public long? TotalSpeedBytesPerSec { get; set; }
+    public int? ActiveCount { get; set; }
+    public bool? Blocked { get; set; }
+    public string? Site { get; set; }
+    public string? Rule { get; set; }
 }
 
 internal sealed class MeasureReply

@@ -17,6 +17,7 @@ public static class CaptureIpcProtocol
 {
     public const int ProtocolVersion = 1;
     public const int MaxFrameBytes = 256 * 1024;
+    public const int MaxResponsePayloadBytes = 64 * 1024;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -29,6 +30,7 @@ public static class CaptureIpcProtocol
     {
         "Ping",
         "GetStatus",
+        "SetSiteRule",
         "CaptureDownloadRequest",
         "CaptureMediaStreamRequest",
         "CaptureSiteGrabRequest",
@@ -221,18 +223,71 @@ public static class CaptureIpcProtocol
 
     }
 
-    public static byte[] CreateResponse(Guid inReplyTo, string status, string? reasonCode = null)
+    public static string NormalizeSiteHost(string? raw)
+    {
+        if (raw is null)
+            throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host is required.");
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0)
+            throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host is required.");
+        foreach (var ch in trimmed)
+        {
+            if (!char.IsAscii(ch) || char.IsWhiteSpace(ch)
+                || ch is ':' or '/' or '\\' or '?' or '#' or '@' or '%')
+                throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host contains disallowed characters.");
+        }
+
+        var normalized = trimmed.ToLowerInvariant();
+        if (normalized.EndsWith('.')) normalized = normalized[..^1];
+        if (normalized.Length is 0 or > 253)
+            throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host length is out of range.");
+
+        var labels = normalized.Split('.');
+        foreach (var label in labels)
+        {
+            if (label.Length is 0 or > 63)
+                throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host label length is out of range.");
+            if (label[0] == '-' || label[^1] == '-')
+                throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host label cannot start or end with a hyphen.");
+            foreach (var ch in label)
+            {
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-'))
+                    throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site host label contains invalid characters.");
+            }
+        }
+        return normalized;
+    }
+
+    public static string NormalizeSiteRule(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site rule must be 'allow' or 'block'.");
+        var normalized = raw.Trim().ToLowerInvariant();
+        if (normalized is "allow" or "block") return normalized;
+        throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Site rule must be 'allow' or 'block'.");
+    }
+
+    public static byte[] CreateResponse(Guid inReplyTo, string status, string? reasonCode = null, JsonElement? payload = null)
     {
         if (status is not ("Accepted" or "Rejected" or "FallbackToBrowser"))
             throw new ArgumentOutOfRangeException(nameof(status));
         if (reasonCode is { Length: > 64 } || reasonCode?.Any(char.IsControl) == true)
             throw new ArgumentException("reasonCode must be a short control-free string.", nameof(reasonCode));
+        if (payload.HasValue)
+        {
+            if (payload.Value.ValueKind != JsonValueKind.Object)
+                throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", "Response payload must be a JSON object.");
+            var payloadByteCount = StrictUtf8.GetByteCount(JsonSerializer.Serialize(payload.Value, JsonOptions));
+            if (payloadByteCount > MaxResponsePayloadBytes)
+                throw new CaptureProtocolException("ERR_INVALID_PAYLOAD", $"Response payload exceeds the {MaxResponsePayloadBytes}-byte limit.");
+        }
         return StrictUtf8.GetBytes(JsonSerializer.Serialize(new CaptureResponse
         {
             ProtocolVersion = ProtocolVersion,
             InReplyTo = inReplyTo,
             Status = status,
-            ReasonCode = reasonCode
+            ReasonCode = reasonCode,
+            Payload = payload
         }, JsonOptions));
     }
 
@@ -267,12 +322,32 @@ public static class CaptureIpcProtocol
                     throw new CaptureProtocolException("ERR_INVALID_RESPONSE", "Invalid capture response reason.");
             }
 
+            JsonElement? payload = null;
+            if (root.TryGetProperty("payload", out var payloadElement))
+            {
+                if (payloadElement.ValueKind == JsonValueKind.Null)
+                {
+                    payload = null;
+                }
+                else if (payloadElement.ValueKind == JsonValueKind.Object)
+                {
+                    if (StrictUtf8.GetByteCount(payloadElement.GetRawText()) > MaxResponsePayloadBytes)
+                        throw new CaptureProtocolException("ERR_INVALID_RESPONSE", $"Response payload exceeds the {MaxResponsePayloadBytes}-byte limit.");
+                    payload = payloadElement.Clone();
+                }
+                else
+                {
+                    throw new CaptureProtocolException("ERR_INVALID_RESPONSE", "Response payload must be a JSON object or null.");
+                }
+            }
+
             return new CaptureResponse
             {
                 ProtocolVersion = version,
                 InReplyTo = inReplyTo,
                 Status = status,
-                ReasonCode = reasonCode
+                ReasonCode = reasonCode,
+                Payload = payload
             };
         }
         catch (JsonException ex)
@@ -425,6 +500,9 @@ public sealed record CaptureResponse
     [JsonPropertyName("inReplyTo")] public Guid InReplyTo { get; init; }
     [JsonPropertyName("status")] public string Status { get; init; } = "";
     [JsonPropertyName("reasonCode")] public string? ReasonCode { get; init; }
+    [JsonPropertyName("payload")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Payload { get; init; }
 }
 
 public sealed class CaptureProtocolException : Exception

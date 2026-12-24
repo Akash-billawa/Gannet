@@ -20,6 +20,7 @@ using Gannet.Core.Engine;
 using Gannet.Core.Health;
 using Gannet.Core.Grabber;
 using Gannet.Core.Models;
+using Gannet.Core.Networking;
 using Gannet.Core.Schedules;
 using Gannet.Core.Security;
 using Gannet.Core.SoakHarness;
@@ -6356,6 +6357,50 @@ public partial class MainWindow : Window
         StatusLine.Text = dropped == 1
             ? "Ignored an old browser download replay. Restart the browser fully to load connector 0.5.4."
             : $"Ignored a replay of {dropped} old browser downloads. Restart the browser fully to load connector 0.5.4.";
+    }
+
+    internal CaptureStatusSnapshot? GetCaptureStatusSnapshot()
+    {
+        if (!Dispatcher.CheckAccess()) return null;
+        var active = 0;
+        long total = 0;
+        foreach (var row in _manager.Rows)
+        {
+            if (row.State == DownloadState.Running)
+            {
+                active++;
+                var speed = row.SpeedBytesPerSec;
+                if (speed > 0) total += speed;
+            }
+        }
+        return new CaptureStatusSnapshot(
+            Math.Max(0L, total),
+            active,
+            new Dictionary<string, bool> { ["liveSpeed"] = true });
+    }
+
+    internal CaptureSiteRuleResult ApplyCaptureSiteRule(string site, bool block)
+    {
+        string host;
+        try
+        {
+            host = CaptureIpcProtocol.NormalizeSiteHost(site);
+        }
+        catch (CaptureProtocolException)
+        {
+            return new CaptureSiteRuleResult(false, block, "ERR_INVALID_PAYLOAD");
+        }
+
+        var blocked = CaptureSiteRulePolicy.Apply(_settings.CaptureRules, host, block);
+        try
+        {
+            _settings.Save();
+        }
+        catch
+        {
+            return new CaptureSiteRuleResult(false, block, "ERR_SETTINGS_SAVE_FAILED");
+        }
+        return new CaptureSiteRuleResult(true, blocked);
     }
 
     internal void CaptureUrl(CaptureItem item)
