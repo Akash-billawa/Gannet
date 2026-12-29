@@ -524,8 +524,132 @@
     return false;
   }
 
+  const DEEP_ROOTS_TTL_MS = 1500;
+  const DEEP_ROOTS_MAX_ROOTS = 64;
+  const DEEP_ROOTS_MAX_ELEMENTS = 2500;
+  let deepRootsCache = null;
+
+  const isTopFrame = (() => {
+    try {
+      return window.top === window;
+    } catch (_) {
+      return false;
+    }
+  })();
+
+  function safeNumber(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function collectDeepRoots() {
+    const now = Date.now();
+    if (deepRootsCache && now - deepRootsCache.at < DEEP_ROOTS_TTL_MS) {
+      return deepRootsCache;
+    }
+    const roots = [document];
+    const seenRoots = new Set([document]);
+    const offsets = new Map();
+    offsets.set(document, { dx: 0, dy: 0 });
+    const queue = [{ root: document, dx: 0, dy: 0 }];
+    let visitedElements = 0;
+
+    while (queue.length && roots.length < DEEP_ROOTS_MAX_ROOTS && visitedElements < DEEP_ROOTS_MAX_ELEMENTS) {
+      const current = queue.shift();
+      const scope = current.root;
+      if (!scope || typeof scope.querySelectorAll !== "function") continue;
+      let elements;
+      try {
+        elements = scope.querySelectorAll("*");
+      } catch (_) {
+        elements = null;
+      }
+      if (!elements || !elements.length) continue;
+
+      for (let i = 0; i < elements.length && visitedElements < DEEP_ROOTS_MAX_ELEMENTS; i++) {
+        visitedElements++;
+        const el = elements[i];
+        if (!el) continue;
+
+        try {
+          const sr = el.shadowRoot;
+          if (sr && !seenRoots.has(sr) && roots.length < DEEP_ROOTS_MAX_ROOTS) {
+            seenRoots.add(sr);
+            roots.push(sr);
+            offsets.set(sr, { dx: current.dx, dy: current.dy });
+            queue.push({ root: sr, dx: current.dx, dy: current.dy });
+          }
+        } catch (_) {}
+
+        try {
+          const tag = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
+          if (tag === "IFRAME" || tag === "FRAME") {
+            const frameDoc = el.contentDocument;
+            if (frameDoc && !seenRoots.has(frameDoc) && roots.length < DEEP_ROOTS_MAX_ROOTS) {
+              let fx = 0;
+              let fy = 0;
+              try {
+                if (typeof el.getBoundingClientRect === "function") {
+                  const r = el.getBoundingClientRect();
+                  if (r) {
+                    fx = safeNumber(r.left);
+                    fy = safeNumber(r.top);
+                  }
+                }
+              } catch (_) {}
+              const dx = current.dx + fx;
+              const dy = current.dy + fy;
+              seenRoots.add(frameDoc);
+              roots.push(frameDoc);
+              offsets.set(frameDoc, { dx, dy });
+              queue.push({ root: frameDoc, dx, dy });
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    deepRootsCache = { at: now, roots, offsets };
+    return deepRootsCache;
+  }
+
+  function queryAllDeep(selector) {
+    const cache = collectDeepRoots();
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < cache.roots.length; i++) {
+      const root = cache.roots[i];
+      if (!root || typeof root.querySelectorAll !== "function") continue;
+      let list;
+      try {
+        list = root.querySelectorAll(selector);
+      } catch (_) {
+        continue;
+      }
+      if (!list || !list.length) continue;
+      for (let j = 0; j < list.length; j++) {
+        const el = list[j];
+        if (!el || seen.has(el)) continue;
+        seen.add(el);
+        out.push(el);
+      }
+    }
+    return out;
+  }
+
+  function frameOffsetFor(el) {
+    try {
+      const doc = el && el.ownerDocument;
+      if (!doc) return { dx: 0, dy: 0 };
+      const cache = collectDeepRoots();
+      return cache.offsets.get(doc) || { dx: 0, dy: 0 };
+    } catch (_) {
+      return { dx: 0, dy: 0 };
+    }
+  }
+
   function hasActiveVideoOnSearch() {
-    const vids = Array.from(document.querySelectorAll("video"));
+    const vids = Array.from(queryAllDeep("video"));
     return vids.some((v) => (!v.paused && v.currentTime > 0) || (hoveredVideo && v === hoveredVideo));
   }
 
@@ -1053,7 +1177,7 @@
 
   function findVideoByExactSrc(url) {
     if (!url) return null;
-    const videos = Array.from(document.querySelectorAll("video"));
+    const videos = Array.from(queryAllDeep("video"));
     for (const v of videos) {
       if (v.src === url || v.currentSrc === url) return v;
       const sources = typeof v.querySelectorAll === "function" ? v.querySelectorAll("source") : [];
@@ -1075,7 +1199,7 @@
 
   function findVideoForStream(url) {
     if (!url) return null;
-    const videos = Array.from(document.querySelectorAll("video"));
+    const videos = Array.from(queryAllDeep("video"));
     if (!videos.length) return null;
 
     // 1. Direct src or source match
@@ -1110,18 +1234,26 @@
     return null;
   }
 
-  function normalize(raw, hint) {
+  function normalize(raw, hint, options) {
     if (!raw) return null;
+    const opts = options && typeof options === "object" ? options : {};
+    const base = typeof opts.base === "string" && opts.base ? opts.base : location.href;
     let url;
     try {
-      url = new URL(raw, location.href).href;
+      url = new URL(raw, base).href;
     } catch (_) {
       return null;
     }
     if (!/^https?:/i.test(url)) return null;
     if (url.includes("#")) url = url.slice(0, url.indexOf("#"));
+    const mime = typeof opts.mime === "string" ? opts.mime.toLowerCase() : "";
+    let ext = extOf(url);
+    if (!ext && mime) ext = mimeToExt(mime);
+    ext = String(ext || "").toLowerCase();
+    const hasKnownExt = VIDEO_EXT.has(ext) || AUDIO_EXT.has(ext) || SUB_EXT.has(ext)
+      || DOC_EXT.has(ext) || ARCHIVE_EXT.has(ext) || PROGRAM_EXT.has(ext);
     // Disallow HTML embed or watch pages being treated as direct media files
-    if (/\/(embed|watch|v|shorts)\//i.test(url) || url.includes("/watch?")) return null;
+    if (!hasKnownExt && opts.trusted !== true && (/\/(embed|watch|v|shorts)\//i.test(url) || url.includes("/watch?"))) return null;
     try {
       const parsed = new URL(url);
       if (hostMatches(parsed.hostname, "youtube.com") || parsed.hostname === "youtu.be") {
@@ -1130,12 +1262,14 @@
         }
       }
     } catch (_) {}
-    const ext = extOf(url);
     if (SKIP_EXT.has(ext)) return null;
+    if (mime && (mime.includes("mpegurl") || mime.includes("dash+xml"))) return null;
     const kind = kindOf(url, hint);
     if (!kind) return null;
-    if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext) && !SUB_EXT.has(ext) && !DOC_EXT.has(ext) && !ARCHIVE_EXT.has(ext) && !PROGRAM_EXT.has(ext) && !url.includes("videoplayback") && !urlHostMatches(url, "cdninstagram.com") && !urlHostMatches(url, "fbcdn.net") && !isTelegramSwUrl(url)) {
-      return null;
+    if (!hasKnownExt && !url.includes("videoplayback") && !urlHostMatches(url, "cdninstagram.com") && !urlHostMatches(url, "fbcdn.net") && !isTelegramSwUrl(url)) {
+      if (!(opts.trusted === true && (kind === "video" || kind === "music"))) {
+        return null;
+      }
     }
     return { url, kind, name: cleanTitle(document.title) + (ext ? "." + ext : (kind === "music" ? ".mp3" : ".mp4")) };
   }
@@ -1330,7 +1464,7 @@
     const found = new Map();
 
     if (isWhatsAppPage) {
-      document.querySelectorAll("video").forEach((el) => {
+      queryAllDeep("video").forEach((el) => {
         const src = el.currentSrc || el.getAttribute("src");
         if (src && src.startsWith("blob:")) {
           const directKey = "whatsapp-blob:" + src;
@@ -1388,19 +1522,25 @@
     }
 
     let directIndex = 0;
-    const add = (raw, hint) => {
-      const item = normalize(raw, hint);
+    const add = (raw, hint, options) => {
+      const item = normalize(raw, hint, options);
       if (!item) return;
       const key = mediaKey(item.url, item.stream || "");
       if (found.has(key)) return;
       found.set(key, { ...item, key });
     };
 
-    document.querySelectorAll("video, audio").forEach((el) => {
+    queryAllDeep("video, audio").forEach((el) => {
       if (isSearchEngine() && el.paused && el.currentTime === 0 && (!hoveredVideo || el !== hoveredVideo)) {
         return;
       }
       const hint = el.tagName === "AUDIO" ? "audio" : "video";
+      let elBase = location.href;
+      try {
+        if (el && el.ownerDocument && el.ownerDocument.baseURI) {
+          elBase = el.ownerDocument.baseURI;
+        }
+      } catch (_) {}
       const src = el.currentSrc || el.getAttribute("src");
       const isWhatsApp = hostMatches(location.hostname, "whatsapp.com") || hostMatches(location.hostname, "whatsapp.net");
       if (src && isWhatsApp && src.startsWith("blob:")) {
@@ -1427,7 +1567,7 @@
           });
         }
       } else if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
-        const item = normalize(src, hint);
+        const item = normalize(src, hint, { trusted: true, base: elBase });
         const directKey = item ? mediaKey(item.url, item.stream || "") : "";
         if (item && !found.has(directKey)) {
           const tgInfo = parseTelegramStreamInfo(src);
@@ -1463,14 +1603,14 @@
       el.querySelectorAll("source").forEach((s) => {
         const sSrc = s.getAttribute("src");
         if (sSrc && !sSrc.startsWith("blob:") && !sSrc.startsWith("data:")) {
-          add(sSrc, hint);
+          add(sSrc, hint, { trusted: true, mime: s.getAttribute("type") || "", base: elBase });
         }
       });
       el.querySelectorAll("track").forEach((tr) => {
         const src = tr.getAttribute("src");
         if (src && !src.startsWith("blob:") && !src.startsWith("data:")) {
           try {
-            const trUrl = new URL(src, location.href).href;
+            const trUrl = new URL(src, elBase).href;
             const lang = tr.getAttribute("label") || tr.getAttribute("srclang") || "Subtitles";
             const ext = extOf(trUrl) || "srt";
             const title = getMediaTitle(el);
@@ -1568,10 +1708,11 @@
     });
 
     // Check known media platforms ONLY IF on an actual video permalink AND no direct streams were found yet
-    if (isPlatformPermalink() && document.querySelector("video") && found.size === 0) {
+    const platformVideo = queryAllDeep("video")[0];
+    if (isPlatformPermalink() && platformVideo && found.size === 0) {
       const pKey = `platform:${location.href}`;
       if (!found.has(pKey)) {
-        const title = getMediaTitle(document.querySelector("video"));
+        const title = getMediaTitle(platformVideo);
         let targetUrl = location.href;
         if (hostMatches(location.hostname, "netflix.com")) {
           const match = location.pathname.match(/\/(?:watch|title)\/(\d+)/);
@@ -1628,7 +1769,7 @@
       }
       const base = normalizeStream(raw);
       if (!base) continue;
-      if (isMediaFragment(base.url)) continue;
+      if (base.stream !== "hls" && base.stream !== "dash" && isMediaFragment(base.url)) continue;
       let basePathname = "";
       try { basePathname = new URL(base.url).pathname; } catch (_) {}
       if (knownHlsRenditionUrls.has(base.url) || (basePathname && knownHlsRenditionUrls.has(basePathname))) continue;
@@ -3098,7 +3239,8 @@
         stream: item.stream || "",
         dashVideoId: item.dashVideoId || "",
         dashAudioId: item.dashAudioId || item.audioUrl || "",
-        dashTextId: item.dashTextId || ""
+        dashTextId: item.dashTextId || "",
+        referrer: location.href
       }))
     };
     try {
@@ -3509,15 +3651,11 @@
           return;
         }
         if (!resp || !Array.isArray(resp.items)) return;
-        const policyChanged = applyMediaPolicy(resp);
+        applyMediaPolicy(resp);
         const signature = resp.items.map((item) => item.url).join("\n");
-        if (signature !== networkSignature) {
-          networkSignature = signature;
-          networkItems = resp.items;
-          scan();
-        } else if (policyChanged) {
-          scan();
-        }
+        networkSignature = signature;
+        networkItems = resp.items;
+        scan();
         probeDashManifests();
         probeHlsManifests();
       });
@@ -3591,16 +3729,26 @@
 
   function anchorRectFor(video) {
     const container = playerContainerFor(video);
+    let rect = null;
     if (container) {
-      const rect = container.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
       // YouTube parks the <video> outside a zero-height wrapper (e.g.
       // `top: -495px`), so the player container is what the viewer sees.
-      if (rect.bottom > 0 && rect.top < window.innerHeight
-        && rect.right > 0 && rect.left < window.innerWidth) {
-        return rect;
+      if (containerRect.bottom > 0 && containerRect.top < window.innerHeight
+        && containerRect.right > 0 && containerRect.left < window.innerWidth) {
+        rect = containerRect;
       }
     }
-    return video.getBoundingClientRect();
+    if (!rect) rect = video.getBoundingClientRect();
+    const offset = frameOffsetFor(video);
+    if (!offset.dx && !offset.dy) return rect;
+    const width = safeNumber(rect.width);
+    const height = safeNumber(rect.height);
+    const left = safeNumber(rect.left) + offset.dx;
+    const top = safeNumber(rect.top) + offset.dy;
+    const right = (rect.right !== undefined && rect.right !== null ? safeNumber(rect.right) : safeNumber(rect.left) + width) + offset.dx;
+    const bottom = (rect.bottom !== undefined && rect.bottom !== null ? safeNumber(rect.bottom) : safeNumber(rect.top) + height) + offset.dy;
+    return { left, top, right, bottom, width, height };
   }
 
   function visibleRectFor(video) {
@@ -3620,7 +3768,7 @@
   }
 
   function pickActiveVideo() {
-    const videos = Array.from(document.querySelectorAll("video")).filter((video) => {
+    const videos = Array.from(queryAllDeep("video")).filter((video) => {
       const visible = visibleRectFor(video);
       return visible.width >= 80 && visible.height >= 45;
     });
@@ -4515,7 +4663,7 @@
         return raw.replace(/\s*[-|]\s*(YouTube|Vimeo|Dailymotion|Twitch|Netflix|Hotstar).*$/i, "").trim() || raw;
       }
     } catch (_) {}
-    return getMediaTitle(activeVideo || document.querySelector("video")) || "video";
+    return getMediaTitle(activeVideo || queryAllDeep("video")[0]) || "video";
   }
 
   function applyMediaPolicy(raw) {
@@ -4540,7 +4688,8 @@
   }
 
   function getCandidatesForVideo(activeVideo) {
-    if (!activeVideo || !candidates.length) return candidates;    const allVideos = Array.from(document.querySelectorAll("video")).filter((v) => {
+    if (!activeVideo || !candidates.length) return candidates;
+    const allVideos = Array.from(queryAllDeep("video")).filter((v) => {
       const r = visibleRectFor(v);
       return r.width >= 80 && r.height >= 45;
     });
@@ -4644,27 +4793,29 @@
 
   function placePanel(x, y) {
     host.style.display = "block";
+    const vw = Number(window.innerWidth) || 1280;
+    const vh = Number(window.innerHeight) || 720;
     const pill = shadow.querySelector(".rea-pill");
     const popover = shadow.querySelector(".rea-popover");
-    const pillW = pill ? pill.offsetWidth : 160;
-    const pillH = pill ? pill.offsetHeight : 32;
-    const popH = popover ? popover.offsetHeight : 0;
+    const pillW = pill && Number.isFinite(pill.offsetWidth) ? pill.offsetWidth : 160;
+    const pillH = pill && Number.isFinite(pill.offsetHeight) ? pill.offsetHeight : 32;
+    const popH = popover && Number.isFinite(popover.offsetHeight) ? popover.offsetHeight : 0;
     const margin = 8;
-    const overlayWidth = expanded && popover ? Math.max(popover.offsetWidth || 0, pillW) : pillW;
-    const maxX = Math.max(margin, window.innerWidth - margin - overlayWidth);
+    const overlayWidth = expanded && popover && Number.isFinite(popover.offsetWidth) ? Math.max(popover.offsetWidth, pillW) : pillW;
+    const maxX = Math.max(margin, vw - margin - overlayWidth);
     x = Math.min(Math.max(margin, x), maxX);
 
     if (popover) {
       const below = y + pillH + 4 + popH;
       const fitsAbove = y - 4 - popH >= margin;
-      const up = Boolean(expanded) && below > window.innerHeight - margin && fitsAbove;
+      const up = Boolean(expanded) && below > vh - margin && fitsAbove;
       popover.classList.toggle("rea-up", up);
-      if (!up && expanded && below > window.innerHeight - margin) {
-        y = window.innerHeight - margin - pillH - 4 - popH;
+      if (!up && expanded && below > vh - margin) {
+        y = vh - margin - pillH - 4 - popH;
       }
     }
     y = Math.max(margin, y);
-    y = Math.min(y, Math.max(margin, window.innerHeight - margin - pillH));
+    y = Math.min(y, Math.max(margin, vh - margin - pillH));
 
     panelX = Math.round(x);
     panelY = Math.round(y);
@@ -4687,6 +4838,15 @@
     }
 
     if (!video) {
+      let hasFrames = false;
+      try {
+        hasFrames = document.querySelectorAll("iframe, frame").length > 0;
+      } catch (_) {}
+      if (isTopFrame && !hasFrames) {
+        const vw = Number(window.innerWidth) || 1280;
+        placePanel(Math.max(8, vw - 200), 16);
+        return;
+      }
       host.style.display = "none";
       return;
     }
@@ -5470,7 +5630,8 @@
 
   // Track hover over video elements and containers
   document.addEventListener("mouseover", (e) => {
-    const target = e.target;
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    const target = (path && path[0]) || e.target;
     if (!target) return;
     if (target === host || (host.contains && host.contains(target))) {
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }

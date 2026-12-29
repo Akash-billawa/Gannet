@@ -11,6 +11,7 @@
 const streamsByTab = new Map();
 const streamsByOrigin = new Map();
 const STREAM_CAP = 32;
+const ORIGIN_STREAM_TTL_MS = 10 * 60 * 1000;
 
 // Session storage recovery so Service Worker terminations in MV3 don't lose stream items
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.session) {
@@ -1146,7 +1147,8 @@ function mediaKey(url, stream) {
     const id = idMatch ? idMatch[1] : "";
     if (itag) return `yt:${id}:${itag}`;
 
-    const clean = cleanMediaUrl(url);
+    const isManifest = stream === "hls" || stream === "dash";
+    const clean = isManifest ? url : cleanMediaUrl(url);
     const cu = new URL(clean);
     return `${stream || "prog"}:${cu.origin}${cu.pathname}`;
   } catch (_) {
@@ -1312,19 +1314,24 @@ function streamKind(url) {
 function recordStream(key, store, item) {
   if (!item || !item.url) return;
   const list = store.get(key) || [];
+  const isManifest = item.stream === "hls" || item.stream === "dash";
+  const cleanedUrl = isManifest ? item.url : cleanMediaUrl(item.url);
   const targetKey = mediaKey(item.url, item.stream);
   const existing = list.find((entry) => mediaKey(entry.url, entry.stream) === targetKey);
   if (existing) {
     if (item.size && item.size > (existing.size || 0)) {
       existing.size = item.size;
     }
-    existing.url = cleanMediaUrl(item.url);
+    if (typeof item.at === "number") {
+      existing.at = item.at;
+    }
+    existing.url = cleanedUrl;
     persistStreams();
     return;
   }
   list.push({
     ...item,
-    url: cleanMediaUrl(item.url),
+    url: cleanedUrl,
     key: targetKey
   });
   store.set(key, list.slice(-STREAM_CAP));
@@ -1336,10 +1343,17 @@ function getStreamsForTab(tabId, tabUrl) {
   const origin = originOf(tabUrl || "");
   const items = [];
   const seen = new Set();
+  const now = Date.now();
   const tabStreams = (typeof tabId === "number" && tabId >= 0 ? streamsByTab.get(tabId) : null) || [];
-  const pool = tabStreams.length > 0 ? tabStreams : (origin ? streamsByOrigin.get(origin) || [] : []);
-  for (const item of pool) {
+  const originStreams = origin ? streamsByOrigin.get(origin) || [] : [];
+  for (const item of tabStreams) {
     if (!item || !item.url || seen.has(item.url)) continue;
+    seen.add(item.url);
+    items.push(item);
+  }
+  for (const item of originStreams) {
+    if (!item || !item.url || seen.has(item.url)) continue;
+    if (typeof item.at === "number" && now - item.at > ORIGIN_STREAM_TTL_MS) continue;
     seen.add(item.url);
     items.push(item);
   }
@@ -1364,16 +1378,21 @@ function record(details, item) {
     return;
   }
   const origin = originOf(details.initiator || details.documentUrl || details.url);
-  if (origin) recordStream(origin, streamsByOrigin, item);
+  if (origin) recordStream(origin, streamsByOrigin, { ...item, at: Date.now() });
 }
 
 function observeStream(details) {
   if (details.type === "main_frame") {
+    let changed = false;
     if (details.tabId >= 0) {
-      streamsByTab.delete(details.tabId);
-      persistStreams();
-      refreshBadge(details.tabId);
+      changed = streamsByTab.delete(details.tabId) || changed;
     }
+    const origin = originOf(details.url || "");
+    if (origin) {
+      changed = streamsByOrigin.delete(origin) || changed;
+    }
+    if (changed) persistStreams();
+    if (details.tabId >= 0) refreshBadge(details.tabId);
     return;
   }
   const url = details.url;
@@ -1432,7 +1451,6 @@ function observeManifestResponse(details) {
     if (tgInfo && tgInfo.size > 0) size = tgInfo.size;
   }
 
-  if (isMediaFragment(url.toLowerCase())) return;
   const mimeType = contentType.split(";")[0].trim();
   const isNonMediaMime = Boolean(mimeType) && (
     mimeType.startsWith("image/") ||
@@ -1444,13 +1462,16 @@ function observeManifestResponse(details) {
     mimeType === "application/javascript" ||
     mimeType === "application/x-javascript"
   );
+  const isHlsManifest = contentType.includes("mpegurl") || contentType.includes("vnd.apple") || (!isNonMediaMime && /\.m3u8(?:$|[?#/&=])/i.test(url));
+  const isDashManifest = contentType.includes("dash+xml") || contentType.includes("dash.mpd") || contentType.includes("application/dash") || (!isNonMediaMime && /\.mpd(?:$|[?#/&=])/i.test(url));
+  if (!isHlsManifest && !isDashManifest && isMediaFragment(url.toLowerCase())) return;
   let stream = "";
   let kind = "";
 
-  if (contentType.includes("mpegurl") || contentType.includes("vnd.apple") || (!isNonMediaMime && /\.m3u8(?:$|[?#/&=])/i.test(url))) {
+  if (isHlsManifest) {
     stream = "hls";
     kind = "stream";
-  } else if (contentType.includes("dash+xml") || contentType.includes("dash.mpd") || contentType.includes("application/dash") || (!isNonMediaMime && /\.mpd(?:$|[?#/&=])/i.test(url))) {
+  } else if (isDashManifest) {
     stream = "dash";
     kind = "stream";
   } else if (contentType.startsWith("video/") || (!isNonMediaMime && (matchUrlExt(url, VIDEO_EXT) || url.includes("videoplayback") || (urlHostMatches(url, "cdninstagram.com") && url.includes("/v/")) || (urlHostMatches(url, "fbcdn.net") && url.includes("/v/"))))) {
@@ -2468,6 +2489,18 @@ chrome.downloads.onChanged.addListener((delta) => {
 
 // Media panel batch: the panel already validated and filtered the candidates;
 // the embedding page becomes the Referer so hotlink-protected streams work.
+function normalizeHttpUrl(value) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "";
+  } catch (_) {
+    return "";
+  }
+}
+
 function normalizeItem(raw, pageUrl) {
   if (!raw || typeof raw.url !== "string") return null;
   let parsed;
@@ -2477,7 +2510,7 @@ function normalizeItem(raw, pageUrl) {
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  const referrer = typeof raw.referrer === "string" && raw.referrer ? raw.referrer : pageUrl || "";
+  const referrer = normalizeHttpUrl(raw.referrer) || normalizeHttpUrl(pageUrl);
   const stream = typeof raw.stream === "string" ? raw.stream.trim().toLowerCase() : "";
   const isDash = stream === "dash";
   const isYouTube = stream === "youtube";
@@ -2495,7 +2528,9 @@ function normalizeItem(raw, pageUrl) {
 }
 
 async function onMediaBatch(sender, items, explicitTabId) {
-  const pageUrl = (sender && sender.tab && sender.tab.url) || (sender && sender.url) || "";
+  const senderUrl = sender && typeof sender.url === "string" && /^https?:\/\//i.test(sender.url) ? sender.url : "";
+  const tabUrl = sender && sender.tab && typeof sender.tab.url === "string" ? sender.tab.url : "";
+  const pageUrl = senderUrl || tabUrl || "";
   const normalized = (Array.isArray(items) ? items : [])
     .slice(0, 64)
     .map((item) => normalizeItem(item, pageUrl))
@@ -2553,8 +2588,51 @@ async function fetchDashManifest(url, referrer) {
       response = await fetch(url, init);
     }
     if (!response.ok) return { ok: false, error: "manifest HTTP " + response.status };
+    const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
+    const rawLength = response.headers && typeof response.headers.get === "function"
+      ? response.headers.get("content-length")
+      : null;
+    if (rawLength !== null && rawLength.trim() !== "") {
+      const contentLength = Number(rawLength);
+      if (Number.isFinite(contentLength) && contentLength > MAX_MANIFEST_BYTES) {
+        return { ok: false, error: "manifest too large" };
+      }
+    }
+    if (response.body && typeof response.body.getReader === "function" && typeof TextDecoder === "function" && typeof Uint8Array === "function") {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          const chunk = value.buffer && typeof value.byteOffset === "number" && typeof value.byteLength === "number"
+            ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+            : new Uint8Array(value);
+          totalBytes += chunk.byteLength;
+          if (totalBytes > MAX_MANIFEST_BYTES) {
+            try { await reader.cancel(); } catch (_) {}
+            return { ok: false, error: "manifest too large" };
+          }
+          chunks.push(chunk);
+        }
+      } finally {
+        try {
+          if (typeof reader.releaseLock === "function") reader.releaseLock();
+        } catch (_) {}
+      }
+      const merged = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      const text = new TextDecoder().decode(merged);
+      return { ok: true, text };
+    }
     const text = await response.text();
-    if (text.length > 4 * 1024 * 1024) return { ok: false, error: "manifest too large" };
+    if (text.length > MAX_MANIFEST_BYTES) return { ok: false, error: "manifest too large" };
     return { ok: true, text };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
