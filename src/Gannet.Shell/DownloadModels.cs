@@ -1880,6 +1880,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
     {
         lock (_lock)
         {
+            // Keep scheduled rows Queued so stale cancellation or poll handlers
+            // from an earlier run cannot flip them to another state. Real
+            // clearing paths (release, Resume, Cancel, RemoveSchedule) clear
+            // ScheduledStartUtc before transitioning.
+            if (_scheduledStartUtc is not null && state != DownloadState.Queued)
+                return;
             var wasRunning = _state == DownloadState.Running;
             _state = state;
             // D-027: an engine/parse error can quote the URL it was given

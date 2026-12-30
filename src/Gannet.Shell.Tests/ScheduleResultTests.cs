@@ -178,6 +178,56 @@ public sealed class ScheduleResultTests
     }
 
     [Fact]
+    public void OnStopAll_ShowsScheduledToast_WithCount()
+    {
+        _wpf.Run(() =>
+        {
+            using var harness = new Harness();
+            var rowA = new DownloadRow
+            {
+                Url = "http://127.0.0.1:9/a.bin",
+                TargetPath = Path.Combine(harness.TempDir, "a.bin"),
+                Queue = QueueNames.MainQueueKey
+            };
+            var rowB = new DownloadRow
+            {
+                Url = "http://127.0.0.1:9/b.bin",
+                TargetPath = Path.Combine(harness.TempDir, "b.bin"),
+                Queue = QueueNames.MainQueueKey
+            };
+            harness.Manager.Rows.Add(rowA);
+            harness.Manager.Rows.Add(rowB);
+            harness.Manager.ScheduleRow(rowA, DateTime.UtcNow.AddHours(2));
+            harness.Manager.ScheduleRow(rowB, DateTime.UtcNow.AddHours(3));
+
+            var method = typeof(MainWindow).GetMethod("OnStopAll", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(method);
+            method!.Invoke(harness.Window, new object?[] { null, new RoutedEventArgs() });
+
+            Assert.Equal(Strings.Format("stop-all-scheduled-still-start-format", 2), harness.ToastMessage.Text);
+            Assert.Equal(Visibility.Visible, harness.ToastContainer.Visibility);
+            Assert.Equal(DownloadState.Queued, rowA.State);
+            Assert.Equal(DownloadState.Queued, rowB.State);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public void OnStopAll_ShowsNoScheduledToast_WhenNoneScheduled()
+    {
+        _wpf.Run(() =>
+        {
+            using var harness = new Harness();
+            var method = typeof(MainWindow).GetMethod("OnStopAll", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(method);
+            method!.Invoke(harness.Window, new object?[] { null, new RoutedEventArgs() });
+
+            Assert.Equal(Visibility.Collapsed, harness.ToastContainer.Visibility);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public void SourceContracts_ScheduleResultWiring()
     {
         var mainWindow = ReadRepoFile("src", "Gannet.Shell", "MainWindow.xaml.cs");

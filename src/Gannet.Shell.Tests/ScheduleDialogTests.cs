@@ -44,7 +44,9 @@ public sealed class ScheduleDialogTests
         "schedule-use-suggestion",
         "schedule-row-badge",
         "state-scheduled",
-        "schedule-after-action-held-format"
+        "schedule-after-action-held-format",
+        "stop-all-scheduled-still-start-format",
+        "schedule-restart-refresh-note"
     };
 
     private static DirectoryInfo FindRepoRoot()
@@ -267,6 +269,7 @@ public sealed class ScheduleDialogTests
             "ScheduleEditQueuesButton",
             "ScheduleWakeNote",
             "ScheduleAutostartWarning",
+            "ScheduleRefreshNote",
             "ScheduleMenuItem"
         };
         foreach (var name in expectedNames)

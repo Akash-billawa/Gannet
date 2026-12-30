@@ -11,6 +11,7 @@ One-off scheduling lets a user schedule an individual download from the New down
 - The Queue Scheduler **Schedule** tab shows a read-only **Scheduled starts** block for the selected queue with up to 3 lines (`<Day Time> · <file>`), a `+<N> more` overflow line when more than 3 rows exist, and a note when the queue is manual or paused.
 - The Queue Scheduler **Files in queue** tab shows `Starts <Day Time>` in the ETA column for rows with their own `ScheduledStartUtc`, and the **Properties** dialog shows the same `Starts <Day Time>` line inside the queued status block.
 - Scheduling a row shows a confirmation toast with a **View** action that focuses the scheduled row in the main window.
+- Clicking **Stop all** shows a toast counting scheduled downloads that still start at their time.
 
 ## Storage and formatting
 
@@ -36,6 +37,7 @@ One-off scheduling lets a user schedule an individual download from the New down
 - `DownloadManager.ReleaseDueScheduledRows` inspects queued rows with `ScheduledStartUtc <= nowUtc` under lock, clears both `ScheduledStartUtc` and `IsDeferred`, ensures the row is present in the internal queue, performs a single `_persist()` write, and only then calls `Pump()`.
 - Bulk and queue start paths (`PumpQueued`, `StartQueue`, `PendingScheduleRows`, `EnqueueForSchedule`, `ResumeQueue`, and `AutoResumeRows`) skip rows that still have a `ScheduledStartUtc`.
 - `DownloadManager.PauseQueue` leaves queued rows with `ScheduledStartUtc` queued so a queue pause or window end does not strand or cancel a scheduled start.
+- Magnet URL rows (magnet: link, with or without StreamType torrent) with a future ScheduledStartUtc follow the same rules: skipped by PumpQueued and StartQueue, left queued by PauseQueue, and not released before their time.
 
 ## Power actions, wake timers, and runtime rules
 
@@ -43,4 +45,6 @@ One-off scheduling lets a user schedule an individual download from the New down
 - **No wake-from-sleep timers**: Gannet does not register OS wake timers. Gannet must be running and the PC awake for a scheduled download to start on time; when "Start with Windows" is off, the dialog shows a stronger reminder.
 - **Normal start rules still apply**: concurrency limits and per-row checks (existing file, disk full, missing folder) still apply when the scheduled row starts.
 - **Expired links**: if a scheduled link has expired by start time, the row fails normally and the single failure toast offers a **Refresh link** action that calls `RefreshAddressForRow(row)`.
-- **Browser captures**: choosing Schedule applies to the current capture dialog, and accepting (or cancelling) advances the 1-of-N capture queue.
+- **Browser captures**: choosing Schedule applies to the current capture dialog, and accepting (or cancelling) advances the 1-of-N capture queue. The Schedule panel shows a note for browser captures (cookies or referrer present) that if Gannet restarts before the scheduled start, the download address may need refreshing; this round adds no new cookie or header persistence.
+- **Eager pre-transfer parking**: scheduling or deferring a row while a provisional eager probe or transfer is active cancels the old run, bumps `RunGeneration`, clears `IsPauseRequested` and `ManualPause`, and parks the row as `Queued`. `DownloadRow.SetTerminated` ignores non-`Queued` transitions while `ScheduledStartUtc` is set so stale handlers cannot flip it away; release, explicit `Resume`, `Cancel`, and `RemoveSchedule` clear `ScheduledStartUtc` first.
+- **Themed calendar popup**: `FileInfoDialog` and `RescheduleDialog` merge `ScheduleCalendarTheme.xaml` and assign `ScheduleCalendarStyle` on `ScheduleDatePickerStyle` using `DynamicResource` theme brushes for both dark and light modes, including `CalendarItem.DayTitleTemplateResourceKey`.

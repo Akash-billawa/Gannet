@@ -24,6 +24,10 @@ Combined Windows desktop and Android release aligned at version 1.1.0.
 
 ### Fixed
 
+- **Eager pre-transfers park cleanly when scheduled or deferred.** Choosing Schedule or Add Later while a provisional eager probe or transfer is active now cancels the old run, keeps the row queued, and blocks stale cancellation handlers from flipping it to Paused.
+- **Calendar popup matches the app theme.** The DatePicker popup in the New download and Change schedule dialogs now uses shared theme brushes for both dark and light modes.
+- **Stop all now notes scheduled downloads.** When scheduled downloads remain, Stop all shows a toast that they will still start at their time.
+- **Browser captures warn before a restart.** For browser captures, the New download Schedule panel notes that if Gannet restarts before then, the download address may need refreshing.
 - **Automatic update check now shows the update.** When the weekly opt-in check runs at startup and finds a signed release, Gannet opens the Updates window with that verified release instead of only writing a status-bar note.
 
 ## [1.0.8] - 2026-12-12

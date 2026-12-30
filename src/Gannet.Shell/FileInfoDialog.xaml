@@ -11,7 +11,11 @@
         KeyDown="OnDialogKeyDown"
         AutomationProperties.Name="Download File Info">
     <Window.Resources>
-        <!-- Editable URL field: the shared 34pt input shell, with a real
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ScheduleCalendarTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!-- Editable URL field: the shared 34pt input shell, with a real
              PART_EditableTextBox so history suggestions remain typeable. -->
         <Style x:Key="UrlComboBoxStyle" TargetType="{x:Type ComboBox}"
                BasedOn="{StaticResource {x:Type ComboBox}}">
@@ -350,6 +354,7 @@
             <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="CalendarStyle" Value="{StaticResource ScheduleCalendarStyle}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type DatePicker}">
@@ -393,6 +398,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Border Background="{DynamicResource GlassCanvasGradient}"
@@ -1166,6 +1172,12 @@
                                Text="{DynamicResource loc.schedule-autostart-warning}"
                                Margin="0,4,0,0" TextWrapping="Wrap"
                                Foreground="{DynamicResource AmberBrush}"
+                               Visibility="Collapsed" />
+                    <TextBlock x:Name="ScheduleRefreshNote"
+                               Text="{DynamicResource loc.schedule-restart-refresh-note}"
+                               Margin="0,4,0,0" TextWrapping="Wrap"
+                               Style="{StaticResource DialogHelperTextStyle}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
                                Visibility="Collapsed" />
                 </StackPanel>
             </Border>

@@ -604,6 +604,58 @@ public sealed class ScheduledStartEngineTests
     }
 
     [Fact]
+    public void MagnetUrlRow_WithoutStreamType_WithFutureSchedule_IsHeldLikeAnyScheduledRow()
+    {
+        var (manager, _, tempDir, _) = CreateManager(maxConcurrent: 2);
+        try
+        {
+            var row = CreateRow(
+                tempDir,
+                "magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789ABCDEF01&dn=example",
+                DownloadState.Paused,
+                streamType: "");
+            Assert.True(row.IsTorrentRow);
+            manager.Rows.Add(row);
+
+            var now = DateTime.UtcNow;
+            var futureUtc = now.AddHours(3);
+            manager.ScheduleRow(row, futureUtc);
+
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.True(row.IsDeferred);
+            Assert.Equal(futureUtc, row.ScheduledStartUtc);
+            Assert.Equal(futureUtc, manager.NextScheduledStartUtc());
+            Assert.True(manager.HasScheduledRowWithin(now, TimeSpan.FromHours(12)));
+
+            manager.PumpQueued();
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.Equal(0, manager.ActiveRuns);
+
+            var (parked, held) = manager.PauseQueue(row.Queue);
+            // Scheduled row is left queued, so PauseQueue pauses 0 running and 0 queued rows.
+            Assert.Equal(0, parked);
+            Assert.Equal(0, held);
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.Equal(futureUtc, row.ScheduledStartUtc);
+
+            Assert.Equal(0, manager.ReleaseDueScheduledRows(futureUtc.AddMinutes(-1)));
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.True(row.IsDeferred);
+
+            var updatedUtc = futureUtc.AddMinutes(30);
+            manager.ChangeSchedule(row, updatedUtc);
+            Assert.Equal(updatedUtc, row.ScheduledStartUtc);
+
+            manager.RemoveSchedule(row);
+            Assert.Null(row.ScheduledStartUtc);
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    [Fact]
     public void SourceContracts_RunQueueAfterAction_AndMainWindowOnLoaded()
     {
         var queueSchedulerSource = ReadRepoFile("src", "Gannet.Shell", "QueueScheduler.cs");
@@ -702,6 +754,122 @@ public sealed class ScheduledStartEngineTests
             Assert.Null(scheduled.ScheduledStartUtc);
             Assert.False(scheduled.IsDeferred);
             Assert.NotEqual(DownloadState.Queued, scheduled.State);
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void ScheduleRow_OnRunningRow_StopsRunAndStaysQueued_StaleHandlersIgnored()
+    {
+        using var server = new BlackholeServer();
+        var (manager, _, tempDir, _) = CreateManager(maxConcurrent: 2);
+        try
+        {
+            var row = CreateRow(tempDir, server.Url("running-sched.bin"), DownloadState.Running);
+            row.Cts = new CancellationTokenSource();
+            row.IsPauseRequested = true;
+            row.ManualPause = true;
+            var originalGeneration = row.RunGeneration;
+            manager.Rows.Add(row);
+
+            var futureUtc = new DateTime(2026, 12, 30, 18, 0, 0, DateTimeKind.Utc);
+            manager.ScheduleRow(row, futureUtc);
+
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.True(row.IsDeferred);
+            Assert.Equal(futureUtc, row.ScheduledStartUtc);
+            Assert.True(row.Cts.IsCancellationRequested);
+            Assert.False(row.IsPauseRequested);
+            Assert.False(row.ManualPause);
+            Assert.True(row.RunGeneration > originalGeneration);
+
+            // Stale completion/cancellation handlers must not knock the row out of Queued.
+            row.SetTerminated(DownloadState.Paused);
+            row.SetTerminated(DownloadState.Cancelled);
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.True(row.IsDeferred);
+            Assert.Equal(futureUtc, row.ScheduledStartUtc);
+
+            var released = manager.ReleaseDueScheduledRows(futureUtc.AddSeconds(1));
+            Assert.Equal(1, released);
+            Assert.Null(row.ScheduledStartUtc);
+            Assert.False(row.IsDeferred);
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void EnqueueDeferred_OnProbingRow_StopsProbeAndParksQueued()
+    {
+        var (manager, _, tempDir, _) = CreateManager(maxConcurrent: 2);
+        try
+        {
+            var row = CreateRow(tempDir, "http://127.0.0.1:1/probing-defer.bin", DownloadState.Probing);
+            row.Cts = new CancellationTokenSource();
+            row.IsPauseRequested = true;
+            row.ManualPause = true;
+            var originalGeneration = row.RunGeneration;
+            manager.Rows.Add(row);
+
+            manager.EnqueueDeferred(row);
+
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.True(row.IsDeferred);
+            Assert.True(row.Cts.IsCancellationRequested);
+            Assert.False(row.IsPauseRequested);
+            Assert.False(row.ManualPause);
+            Assert.True(row.RunGeneration > originalGeneration);
+
+            // Verify an active row already in _queue is still stopped and parked.
+            var alreadyQueuedRow = CreateRow(tempDir, "http://127.0.0.1:1/probing-queued.bin", DownloadState.Paused);
+            manager.Rows.Add(alreadyQueuedRow);
+            manager.EnqueueDeferred(alreadyQueuedRow);
+            alreadyQueuedRow.Cts = new CancellationTokenSource();
+            alreadyQueuedRow.IsPauseRequested = true;
+            alreadyQueuedRow.SetTerminated(DownloadState.Probing);
+            manager.EnqueueDeferred(alreadyQueuedRow);
+
+            Assert.Equal(DownloadState.Queued, alreadyQueuedRow.State);
+            Assert.True(alreadyQueuedRow.IsDeferred);
+            Assert.True(alreadyQueuedRow.Cts.IsCancellationRequested);
+            Assert.False(alreadyQueuedRow.IsPauseRequested);
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void SetTerminated_IgnoredWhileScheduled_AndCancelStillClears()
+    {
+        var (manager, _, tempDir, _) = CreateManager(maxConcurrent: 2);
+        try
+        {
+            var row = CreateRow(tempDir, "http://127.0.0.1:1/guard.bin", DownloadState.Paused);
+            manager.Rows.Add(row);
+            var futureUtc = DateTime.UtcNow.AddHours(4);
+            manager.ScheduleRow(row, futureUtc);
+
+            row.SetTerminated(DownloadState.Paused);
+            row.SetTerminated(DownloadState.Cancelled);
+            row.SetTerminated(DownloadState.Error, "stale error");
+            row.SetTerminated(DownloadState.Completed);
+
+            Assert.Equal(DownloadState.Queued, row.State);
+            Assert.Equal(futureUtc, row.ScheduledStartUtc);
+            Assert.Null(row.ErrorMessage);
+
+            manager.Cancel(row);
+
+            Assert.Equal(DownloadState.Cancelled, row.State);
+            Assert.Null(row.ScheduledStartUtc);
         }
         finally
         {

@@ -160,11 +160,24 @@ public partial class FileInfoDialog
         }
     }
 
+    internal static bool ShouldShowScheduleRefreshNote(IReadOnlyList<BrowserCookie>? cookies, string? referrer)
+        => cookies is { Count: > 0 } || !string.IsNullOrWhiteSpace(referrer);
+
+    private void RefreshScheduleRefreshNote()
+    {
+        if (ScheduleRefreshNote is null) return;
+        ScheduleRefreshNote.Visibility = ShouldShowScheduleRefreshNote(_browserCookies, _browserReferrer)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
     internal void RefreshScheduleView()
     {
         if (ScheduleStartAtRadio is null || ScheduleQueueRadio is null
             || ScheduleSummaryText is null || ScheduleQueueNoteText is null)
             return;
+
+        RefreshScheduleRefreshNote();
 
         var nowLocal = ScheduleNowLocal();
         var tz = ScheduleTimeZone;

@@ -1088,8 +1088,25 @@ public sealed class DownloadManager
             ? value.ToUniversalTime()
             : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
+    // Stops a provisional or active transfer when parking the row into a
+    // deferred or scheduled queue slot. Bumping RunGeneration before cancelling
+    // ensures stale completion and cancellation handlers ignore this park.
+    private static bool StopActiveRunForPark(DownloadRow row)
+    {
+        if (row.State is not (DownloadState.Running or DownloadState.Probing or DownloadState.Seeding))
+            return false;
+        row.IsPauseRequested = false;
+        row.ManualPause = false;
+        row.RunGeneration++;
+        try { row.Cts.Cancel(); } catch { }
+        return true;
+    }
+
     public void ScheduleRow(DownloadRow row, DateTime startUtc)
     {
+        StopActiveRunForPark(row);
+        row.IsPauseRequested = false;
+        row.ManualPause = false;
         row.IsHeld = false;
         row.IsDeferred = true;
         row.ScheduledStartUtc = NormalizeUtc(startUtc);
@@ -1165,16 +1182,22 @@ public sealed class DownloadManager
 
     public void EnqueueDeferred(DownloadRow row)
     {
+        var stoppedActive = StopActiveRunForPark(row);
         row.IsHeld = false;
         // "Add Later" parks the row in the lane queue without ever opening the
         // limiter, so it must also be immune to the periodic PumpQueued tick.
         row.IsDeferred = true;
+        var added = false;
         lock (_gate)
         {
-            if (_queue.Contains(row)) return;
-            _queue.Add(row);
+            if (!_queue.Contains(row))
+            {
+                _queue.Add(row);
+                added = true;
+            }
         }
-        row.SetTerminated(DownloadState.Queued);
+        if (!added && !stoppedActive && row.State == DownloadState.Queued) return;
+        if (row.State != DownloadState.Queued) row.SetTerminated(DownloadState.Queued);
         _persist();
     }
 
@@ -2167,6 +2190,7 @@ public sealed class DownloadManager
 
         if (row.RecoveryIntent == TorrentRecoveryIntent.UserPaused)
         {
+            if (row.RunGeneration != generation) return true;
             row.SetTerminated(DownloadState.Paused);
             _persist();
             return true;
@@ -2217,6 +2241,7 @@ public sealed class DownloadManager
             if (token.IsCancellationRequested)
             {
                 await engine.PauseAsync(gid).ConfigureAwait(false);
+                if (row.RunGeneration != generation) return true;
                 row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
                 _persist();
                 return true;
@@ -2595,6 +2620,7 @@ public sealed class DownloadManager
                 row.EngineRestartReattachPaused = false;
                 row.RecoveryIntent = TorrentRecoveryIntent.UserPaused;
                 try { await engine.PauseAsync(gid).ConfigureAwait(false); } catch { }
+                if (row.RunGeneration != generation) return;
                 row.SetTerminated(DownloadState.Paused);
                 _persist();
                 return;
@@ -2743,6 +2769,7 @@ public sealed class DownloadManager
                 if (token.IsCancellationRequested)
                 {
                     await engine.PauseAsync(gid).ConfigureAwait(false);
+                    if (row.RunGeneration != generation) return;
                     row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
                     _persist();
                     return;
@@ -2755,6 +2782,7 @@ public sealed class DownloadManager
         }
         catch (OperationCanceledException)
         {
+            if (row.RunGeneration != generation) return;
             row.SetTerminated(DownloadState.Paused);
             _persist();
         }

@@ -2068,6 +2068,7 @@ public partial class FileInfoDialog : Window
             _browserCookies = null;
             _browserReferrer = "";
             _captureHost = "";
+            RefreshScheduleRefreshNote();
         }
         _probeTarget = canonicalTarget;
         _probe = null;

@@ -6158,8 +6158,6 @@ public partial class MainWindow : Window
             // the user chose Add Later.
             var deferredQueue = ApplyResultMeta(result);
             _manager.AdoptEagerRow(deferredEager, result.Description ?? "", result.Category, deferredQueue);
-            if (deferredEager.State is DownloadState.Running or DownloadState.Probing)
-                _manager.Pause(deferredEager);
             if (deferredEager.State != DownloadState.Completed)
                 _manager.EnqueueDeferred(deferredEager);
             if (scheduleUtc is { } eagerSchedule && deferredEager.State != DownloadState.Completed)
@@ -10392,6 +10390,9 @@ public partial class MainWindow : Window
     {
         var running = _manager.Rows.Where(r => r.State == DownloadState.Running).ToList();
         foreach (var r in running) _manager.Pause(r);
+        var scheduled = _manager.Rows.Count(r => r.ScheduledStartUtc is not null);
+        if (scheduled > 0)
+            ShowToast(Strings.Format("stop-all-scheduled-still-start-format", scheduled), "\u23F0");
     }
 
     private void OnDeleteCompleted(object sender, RoutedEventArgs e)
