@@ -10,6 +10,7 @@ using Gannet.Core.Models;
 using Gannet.Core.Queues;
 using Gannet.Core.Rules;
 using Gannet.Core.Schedules;
+using Gannet.Core.ToastPreferences;
 
 namespace Gannet.Shell;
 
@@ -69,6 +70,12 @@ public partial class MainWindow
         ScheduleNextWake();
     }
 
+    private DateTime QueueNowUtc()
+    {
+        var wall = DateTime.SpecifyKind(QueueClock(), DateTimeKind.Unspecified);
+        return new DateTimeOffset(wall, QueueTimeZone.GetUtcOffset(wall)).UtcDateTime;
+    }
+
     private void OnQueueSchedulerTick(object? sender, EventArgs e)
     {
         if (_queueSchedulerTickBusy) return;
@@ -76,6 +83,7 @@ public partial class MainWindow
         try
         {
             ResumeAfterQuotaDayRoll();
+            _manager.ReleaseDueScheduledRows(QueueNowUtc());
             var now = QueueClock();
             foreach (var def in _settings.Queues.ToList())
             {
@@ -419,7 +427,7 @@ public partial class MainWindow
         QueueView.SelectedItem as NavigationItem,
         CategoryView.SelectedItem as NavigationItem);
 
-    private void OpenQueueScheduler(string? initialQueue = null)
+    private void OpenQueueScheduler(string? initialQueue = null, Window? owner = null)
     {
         EnsureQueueDefinitions();
         var dialog = new SchedulerDialog(
@@ -441,7 +449,7 @@ public partial class MainWindow
                 }
             })
         {
-            Owner = this
+            Owner = owner ?? this
         };
         if (dialog.ShowDialog() != true) return;
         dialog.Commit(_settings);
@@ -568,6 +576,7 @@ public partial class MainWindow
     private bool HasStartableWork(string queueName)
         => _manager.Rows.Any(r => string.Equals(r.Queue, queueName, StringComparison.Ordinal)
                                   && !r.IsHeld
+                                  && r.ScheduledStartUtc is null
                                   && (r.State is DownloadState.Paused or DownloadState.Cancelled
                                       or DownloadState.Queued or DownloadState.Running or DownloadState.Probing));
 
@@ -648,10 +657,31 @@ public partial class MainWindow
         LogQueueScheduler($"WAKE_AT={next:yyyy-MM-dd HH:mm}");
     }
 
+    internal static readonly TimeSpan ScheduledAfterActionHoldWindow = TimeSpan.FromHours(12);
+
+    internal static DateTime? AfterActionHoldUntil(string action, DateTime? nextScheduledUtc, DateTime nowUtc)
+    {
+        if (action is not ("sleep" or "hibernate" or "shutdown")) return null;
+        if (nextScheduledUtc is not { } next) return null;
+        return next <= nowUtc + ScheduledAfterActionHoldWindow ? next : null;
+    }
+
     private void RunQueueAfterAction(QueueDefinition def)
     {
         var action = string.IsNullOrWhiteSpace(def.AfterAction) ? "none" : def.AfterAction.Trim().ToLowerInvariant();
         if (action == "none") return;
+        if (AfterActionHoldUntil(action, _manager.NextScheduledStartUtc(), QueueNowUtc()) is { } hold)
+        {
+            LogQueueScheduler($"AFTER_ACTION_HELD action={action} queue={def.Name} next={hold:o}");
+            var message = string.Format(
+                CultureInfo.CurrentCulture,
+                Strings.GetOr("schedule-after-action-held-format", "Power action ({0}) held: a download is scheduled for {1}."),
+                action,
+                ScheduleTimeFormat.DayTime(hold));
+            StatusLine.Text = message;
+            if (ToastShouldDeliver(ToastEventType.Warning)) ShowToast(message, "⚠");
+            return;
+        }
         LogQueueScheduler($"AFTER_ACTION={action} queue={def.Name}");
         var kind = action switch
         {

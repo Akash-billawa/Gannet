@@ -48,6 +48,8 @@ public partial class FileInfoDialog : Window
 
     public sealed record MegaBatchFile(string Url, string RelativePath, long Size, string? ContentType);
 
+    public enum ScheduleSelection { None, StartAt, Queue }
+
     public record Result(string Url, string Category, string SaveDir, int Connections, string? Description,
         string FileName, string AuthUser, string AuthPass, bool SaveLogin, string Queue = "General",
         string Referrer = "", IReadOnlyList<BrowserCookie>? BrowserCookies = null, string UserAgent = "",
@@ -61,7 +63,9 @@ public partial class FileInfoDialog : Window
         IReadOnlyList<string>? MetalinkMirrors = null, string? ExpectedSha256 = null,
         IReadOnlyList<MegaBatchFile>? MegaBatchFiles = null,
         string DestinationAction = "rename",
-        bool DuplicateAcknowledged = false);
+        bool DuplicateAcknowledged = false,
+        FileInfoDialog.ScheduleSelection Schedule = ScheduleSelection.None,
+        DateTime? ScheduledStartUtc = null);
 
     private readonly AppSettings _settings;
     private readonly HttpClient _http;
@@ -306,7 +310,6 @@ public partial class FileInfoDialog : Window
     private bool _startNow;
     private bool _dialogAccepted;
     private bool IsDialogAccepted => DialogResult == true || _dialogAccepted;
-    internal Action? ScheduleRequested { get; set; }
 
     internal string CaptureQueueStatusText => CaptureQueueText.Text;
     internal bool CancelAllButtonVisible => CancelAllCapturesButton.Visibility == Visibility.Visible;
@@ -357,6 +360,12 @@ public partial class FileInfoDialog : Window
 
     private void OnDialogKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (_schedulePanelOpen && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseSchedulePanel();
+            return;
+        }
         if (e.Key == Key.Enter && FocusManager.GetFocusedElement(this) == ExistsReplaceOption)
         {
             e.Handled = true;
@@ -2059,6 +2068,7 @@ public partial class FileInfoDialog : Window
             _browserCookies = null;
             _browserReferrer = "";
             _captureHost = "";
+            RefreshScheduleRefreshNote();
         }
         _probeTarget = canonicalTarget;
         _probe = null;
@@ -3492,17 +3502,25 @@ public partial class FileInfoDialog : Window
         var folderOk = ValidateSaveFolderCached();
         var wasStartEnabled = StartButton.IsEnabled;
         var state = CurrentPrimaryState();
-        switch (state)
+        if (_schedulePanelOpen)
         {
-            case PrimaryState.Failed:
-                StartButton.Content = Strings.GetOr("retry", "Retry");
-                break;
-            case PrimaryState.LoginNeeded:
-                StartButton.Content = Strings.GetOr("sign-in", "Sign in");
-                break;
-            default:
-                StartButton.Content = Strings.GetOr("download", "Download");
-                break;
+            StartButton.Content = Strings.Get("schedule-confirm");
+            StartButton.ToolTip = string.IsNullOrWhiteSpace(ScheduleSummaryText?.Text) ? null : ScheduleSummaryText.Text;
+        }
+        else
+        {
+            switch (state)
+            {
+                case PrimaryState.Failed:
+                    StartButton.Content = Strings.GetOr("retry", "Retry");
+                    break;
+                case PrimaryState.LoginNeeded:
+                    StartButton.Content = Strings.GetOr("sign-in", "Sign in");
+                    break;
+                default:
+                    StartButton.Content = Strings.GetOr("download", "Download");
+                    break;
+            }
         }
         var canCommit = _fileNameValid && folderOk && magnetOk && !seedExistingBlock;
         StartButton.IsEnabled = state switch
@@ -3513,7 +3531,7 @@ public partial class FileInfoDialog : Window
         };
         if (StartMenuButton is not null)
         {
-            StartMenuButton.IsEnabled = state != PrimaryState.NoUrl && magnetOk && !seedExistingBlock;
+            StartMenuButton.IsEnabled = !_schedulePanelOpen && state != PrimaryState.NoUrl && magnetOk && !seedExistingBlock;
         }
         var canQueueLater = _resolutionOk && magnetOk && !seedExistingBlock && !_freeSpaceBlocked;
         if (AddToQueueMenuItem is not null) AddToQueueMenuItem.IsEnabled = canQueueLater;
@@ -4023,8 +4041,7 @@ public partial class FileInfoDialog : Window
 
     private void OnScheduleMenu(object sender, RoutedEventArgs e)
     {
-        ScheduleRequested?.Invoke();
-        OnLater(sender, e);
+        OpenSchedulePanel();
     }
 
     private static string FileTypeIconPathData(string kind) => kind switch
@@ -4233,6 +4250,12 @@ public partial class FileInfoDialog : Window
 
     private void OnStart(object sender, RoutedEventArgs e)
     {
+        if (_schedulePanelOpen)
+        {
+            OnScheduleConfirm();
+            return;
+        }
+        ResetConfirmedSchedule();
         switch (CurrentPrimaryState())
         {
             case PrimaryState.Failed:
@@ -4277,6 +4300,7 @@ public partial class FileInfoDialog : Window
     // lane without opening the limiter — deferred start.
     private void OnLater(object sender, RoutedEventArgs e)
     {
+        ResetConfirmedSchedule();
         CloseWithMode(false);
     }
 
@@ -4475,6 +4499,10 @@ public partial class FileInfoDialog : Window
         var queue = (QueueBox.SelectedValue as string)
             ?? (QueueBox.SelectedItem as QueueLaneOption)?.Key
             ?? QueueNames.MainQueueKey;
+        if (_confirmedScheduleSelection == ScheduleSelection.Queue && !string.IsNullOrWhiteSpace(_confirmedQueueKey))
+        {
+            queue = _confirmedQueueKey;
+        }
         var (finalUser, finalPass) = UseAuth
             ? _settings.ResolveLoginForUrl(uri.AbsoluteUri, AuthUserBox.Text.Trim(), AuthPassBox.Password)
             : ("", "");
@@ -4572,7 +4600,9 @@ public partial class FileInfoDialog : Window
                 : _metalinkSha256,
             megaBatchFiles,
             DestinationAction,
-            duplicateAcknowledged);
+            duplicateAcknowledged,
+            _confirmedScheduleSelection,
+            _confirmedScheduleSelection == ScheduleSelection.StartAt ? _confirmedScheduleUtc : null);
         return true;
     }
 

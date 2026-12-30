@@ -973,6 +973,31 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // (Add Later / CLI /a). A deferred row holds its place in the queue but the
     // pump must not start it: it runs only on an explicit Resume or lane Start.
     internal bool IsDeferred { get; set; }
+    private DateTime? _scheduledStartUtc;
+    public DateTime? ScheduledStartUtc
+    {
+        get => _scheduledStartUtc;
+        internal set
+        {
+            var normalized = value is { } dt
+                ? (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : DateTime.SpecifyKind(dt, DateTimeKind.Utc))
+                : (DateTime?)null;
+            if (_scheduledStartUtc == normalized) return;
+            _scheduledStartUtc = normalized;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowScheduledBadge));
+            OnPropertyChanged(nameof(ScheduledBadgeText));
+            OnPropertyChanged(nameof(StateLabel));
+            OnPropertyChanged(nameof(FileTooltipText));
+        }
+    }
+    public bool ShowScheduledBadge => _scheduledStartUtc is not null;
+    public string ScheduledBadgeText => _scheduledStartUtc is { } utc
+        ? string.Format(
+            System.Globalization.CultureInfo.CurrentCulture,
+            Strings.GetOr("schedule-row-badge", "Scheduled · {0}"),
+            ScheduleTimeFormat.DayTime(utc))
+        : "";
     // Non-persisted one-shot: set when a running row is paused only so a
     // delete or overwrite can settle it before removal. The pause sound is a
     // user-facing cue for a real pause, not for a row that is going away.
@@ -1152,7 +1177,8 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public System.Windows.Visibility MediaTypeBadgeVisibility => System.Windows.Visibility.Visible;
 
     public string FileTooltipText =>
-        $"{FileNameText}\nType: {(MediaTypeTag == "sub" ? "Subtitle file" : MediaTypeTag == "doc" ? "Document" : MediaTypeTag == "archive" ? "Archive" : MediaTypeTag == "file" ? "File" : MediaTypeTag == "audio" ? "Audio only" : MediaTypeTag == "video" ? "Video only (no audio)" : "Video + Audio")}\nSize: {SizeText}\nStatus: {StatusText}\nFolder: {SavePathText}";
+        $"{FileNameText}\nType: {(MediaTypeTag == "sub" ? "Subtitle file" : MediaTypeTag == "doc" ? "Document" : MediaTypeTag == "archive" ? "Archive" : MediaTypeTag == "file" ? "File" : MediaTypeTag == "audio" ? "Audio only" : MediaTypeTag == "video" ? "Video only (no audio)" : "Video + Audio")}\nSize: {SizeText}\nStatus: {StatusText}\nFolder: {SavePathText}"
+        + (_scheduledStartUtc is { } scheduledUtc ? $"\nStarts: {ScheduleTimeFormat.DayTime(scheduledUtc)}" : "");
 
     public string SavePathText => TargetPath;
     public string ReferrerText => Referrer;
@@ -1385,7 +1411,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public bool HasReferrer => !string.IsNullOrWhiteSpace(Referrer);
     public string ReferrerTooltipText => HasReferrer ? Referrer : Strings.Get("no-referrer");
 
-    public string StateLabel => State switch
+    public string StateLabel => State == DownloadState.Queued && _scheduledStartUtc is not null
+        ? Strings.GetOr("state-scheduled", "Scheduled")
+        : State switch
     {
         DownloadState.Probing => Strings.Get("state-probing"),
         DownloadState.Running => _errorMessage is null
@@ -1776,6 +1804,8 @@ public sealed class DownloadRow : INotifyPropertyChanged
     private string? _lastCategoryIconGeometry;
     private string? _lastCategoryColorBrush;
     private string? _lastCategoryLabel;
+    private bool? _lastShowScheduledBadge;
+    private string? _lastScheduledBadgeText;
 
     public void RefreshUi()
     {
@@ -1842,12 +1872,20 @@ public sealed class DownloadRow : INotifyPropertyChanged
             OnPropertyChanged(nameof(CategoryTileBrush));
         }
         Raise(ref _lastCategoryLabel, CategoryLabel, nameof(CategoryLabel));
+        Raise(ref _lastShowScheduledBadge, ShowScheduledBadge, nameof(ShowScheduledBadge));
+        Raise(ref _lastScheduledBadgeText, ScheduledBadgeText, nameof(ScheduledBadgeText));
     }
 
     internal void SetTerminated(DownloadState state, string? error = null)
     {
         lock (_lock)
         {
+            // Keep scheduled rows Queued so stale cancellation or poll handlers
+            // from an earlier run cannot flip them to another state. Real
+            // clearing paths (release, Resume, Cancel, RemoveSchedule) clear
+            // ScheduledStartUtc before transitioning.
+            if (_scheduledStartUtc is not null && state != DownloadState.Queued)
+                return;
             var wasRunning = _state == DownloadState.Running;
             _state = state;
             // D-027: an engine/parse error can quote the URL it was given
@@ -2044,6 +2082,45 @@ public sealed class DownloadRow : INotifyPropertyChanged
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
+internal static class ScheduleTimeFormat
+{
+    public static string DayTime(DateTime utc)
+    {
+        var normalized = utc.Kind == DateTimeKind.Local
+            ? utc.ToUniversalTime()
+            : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        var local = normalized.ToLocalTime();
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        return $"{culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek)} {local.ToString("t", culture)}";
+    }
+
+    public static string DayDateTime(DateTime utc)
+    {
+        var normalized = utc.Kind == DateTimeKind.Local
+            ? utc.ToUniversalTime()
+            : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        var local = normalized.ToLocalTime();
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var abbrevDay = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
+        var abbrevMonth = culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
+        var shortTime = local.ToString("t", culture);
+        return $"{abbrevDay} {local.Day} {abbrevMonth}, {shortTime}";
+    }
+
+    public static string StartsText(DateTime utc)
+    {
+        var normalized = utc.Kind == DateTimeKind.Local
+            ? utc.ToUniversalTime()
+            : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        var local = normalized.ToLocalTime();
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        return Strings.Format(
+            "eta-starts-format",
+            culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek),
+            local.ToString("t", culture));
+    }
+}
+
 public sealed class PersistedDownload
 {
     public string Url { get; set; } = string.Empty;
@@ -2117,6 +2194,9 @@ public sealed class PersistedDownload
     // A row added with Add Later / CLI /a: queued but not started, so it must
     // survive a restart without being pumped. Older stores omit it (false).
     public bool IsDeferred { get; set; }
+    // Optional UTC instant when a scheduled queued row should start automatically.
+    // Older stores omit it (null).
+    public DateTime? ScheduledStartUtc { get; set; }
     // Per-download thread-count policy (AB DM's "Use Global Settings"); older
     // stores omit it (false).
     public bool ConnectionsUseGlobal { get; set; }
@@ -2208,6 +2288,7 @@ public sealed class PersistedDownload
             Held = row.IsHeld,
             ManualPause = row.ManualPause,
             IsDeferred = row.IsDeferred,
+            ScheduledStartUtc = row.ScheduledStartUtc,
             ConnectionsUseGlobal = row.ConnectionsUseGlobal,
             SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
             ShutdownOnComplete = row.ShutdownOnComplete,
@@ -2281,6 +2362,9 @@ public sealed class PersistedDownload
             IsHeld = saved.Held && saved.State != DownloadState.Completed,
             ManualPause = saved.ManualPause && saved.State == DownloadState.Paused,
             IsDeferred = saved.IsDeferred && saved.State == DownloadState.Queued,
+            ScheduledStartUtc = saved.ScheduledStartUtc is { } scheduledStart
+                ? (scheduledStart.Kind == DateTimeKind.Local ? scheduledStart.ToUniversalTime() : DateTime.SpecifyKind(scheduledStart, DateTimeKind.Utc))
+                : null,
             ConnectionsUseGlobal = saved.ConnectionsUseGlobal,
             SpeedLimitKbPerSec = saved.SpeedLimitKbPerSec,
             ShutdownOnComplete = saved.ShutdownOnComplete,

@@ -1083,18 +1083,121 @@ public sealed class DownloadManager
         return true;
     }
 
+    private static DateTime NormalizeUtc(DateTime value)
+        => value.Kind == DateTimeKind.Local
+            ? value.ToUniversalTime()
+            : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    // Stops a provisional or active transfer when parking the row into a
+    // deferred or scheduled queue slot. Bumping RunGeneration before cancelling
+    // ensures stale completion and cancellation handlers ignore this park.
+    private static bool StopActiveRunForPark(DownloadRow row)
+    {
+        if (row.State is not (DownloadState.Running or DownloadState.Probing or DownloadState.Seeding))
+            return false;
+        row.IsPauseRequested = false;
+        row.ManualPause = false;
+        row.RunGeneration++;
+        try { row.Cts.Cancel(); } catch { }
+        return true;
+    }
+
+    public void ScheduleRow(DownloadRow row, DateTime startUtc)
+    {
+        StopActiveRunForPark(row);
+        row.IsPauseRequested = false;
+        row.ManualPause = false;
+        row.IsHeld = false;
+        row.IsDeferred = true;
+        row.ScheduledStartUtc = NormalizeUtc(startUtc);
+        lock (_gate)
+        {
+            if (!_queue.Contains(row)) _queue.Add(row);
+        }
+        if (row.State != DownloadState.Queued) row.SetTerminated(DownloadState.Queued);
+        _persist();
+    }
+
+    public void ChangeSchedule(DownloadRow row, DateTime startUtc)
+    {
+        if (row.ScheduledStartUtc is null) return;
+        row.ScheduledStartUtc = NormalizeUtc(startUtc);
+        _persist();
+    }
+
+    public void RemoveSchedule(DownloadRow row)
+    {
+        if (row.ScheduledStartUtc is null) return;
+        row.ScheduledStartUtc = null;
+        _persist();
+    }
+
+    public int ReleaseDueScheduledRows(DateTime utcNow)
+    {
+        var nowUtc = NormalizeUtc(utcNow);
+        var count = 0;
+        lock (_gate)
+        {
+            foreach (var row in Rows)
+            {
+                if (row.State == DownloadState.Queued
+                    && row.ScheduledStartUtc is { } scheduled
+                    && scheduled <= nowUtc)
+                {
+                    row.ScheduledStartUtc = null;
+                    row.IsDeferred = false;
+                    if (!_queue.Contains(row)) _queue.Add(row);
+                    count++;
+                }
+            }
+        }
+        if (count == 0) return 0;
+        _persist();
+        Pump();
+        return count;
+    }
+
+    public DateTime? NextScheduledStartUtc()
+    {
+        lock (_gate)
+        {
+            DateTime? earliest = null;
+            foreach (var row in Rows)
+            {
+                if (row.ScheduledStartUtc is not { } s) continue;
+                if (earliest is null || s < earliest.Value) earliest = s;
+            }
+            return earliest;
+        }
+    }
+
+    public bool HasScheduledRowWithin(DateTime utcNow, TimeSpan window)
+    {
+        var cutoff = NormalizeUtc(utcNow) + window;
+        lock (_gate)
+        {
+            return Rows.Any(r => r.ScheduledStartUtc is { } s && s <= cutoff);
+        }
+    }
+
     public void EnqueueDeferred(DownloadRow row)
     {
+        var stoppedActive = StopActiveRunForPark(row);
         row.IsHeld = false;
         // "Add Later" parks the row in the lane queue without ever opening the
         // limiter, so it must also be immune to the periodic PumpQueued tick.
         row.IsDeferred = true;
+        var added = false;
         lock (_gate)
         {
-            if (_queue.Contains(row)) return;
-            _queue.Add(row);
+            if (!_queue.Contains(row))
+            {
+                _queue.Add(row);
+                added = true;
+            }
         }
-        row.SetTerminated(DownloadState.Queued);
+        if (!added && !stoppedActive && row.State == DownloadState.Queued) return;
+        if (row.State != DownloadState.Queued) row.SetTerminated(DownloadState.Queued);
         _persist();
     }
 
@@ -1105,6 +1208,7 @@ public sealed class DownloadManager
         // enqueue is also an explicit start, so the deferred flag goes away.
         row.IsHeld = false;
         row.IsDeferred = false;
+        row.ScheduledStartUtc = null;
         lock (_gate)
         {
             if (_queue.Contains(row)) return;
@@ -1130,7 +1234,7 @@ public sealed class DownloadManager
                 }
                 // Deferred rows hold their place in line but are never started
                 // by a pump: they run only on an explicit Resume or lane Start.
-                var next = _queue.FindIndex(r => !r.IsDeferred);
+                var next = _queue.FindIndex(r => !r.IsDeferred && r.ScheduledStartUtc is null);
                 if (next < 0) break;
                 var row = _queue[next];
                 _queue.RemoveAt(next);
@@ -2086,6 +2190,7 @@ public sealed class DownloadManager
 
         if (row.RecoveryIntent == TorrentRecoveryIntent.UserPaused)
         {
+            if (row.RunGeneration != generation) return true;
             row.SetTerminated(DownloadState.Paused);
             _persist();
             return true;
@@ -2136,6 +2241,7 @@ public sealed class DownloadManager
             if (token.IsCancellationRequested)
             {
                 await engine.PauseAsync(gid).ConfigureAwait(false);
+                if (row.RunGeneration != generation) return true;
                 row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
                 _persist();
                 return true;
@@ -2514,6 +2620,7 @@ public sealed class DownloadManager
                 row.EngineRestartReattachPaused = false;
                 row.RecoveryIntent = TorrentRecoveryIntent.UserPaused;
                 try { await engine.PauseAsync(gid).ConfigureAwait(false); } catch { }
+                if (row.RunGeneration != generation) return;
                 row.SetTerminated(DownloadState.Paused);
                 _persist();
                 return;
@@ -2662,6 +2769,7 @@ public sealed class DownloadManager
                 if (token.IsCancellationRequested)
                 {
                     await engine.PauseAsync(gid).ConfigureAwait(false);
+                    if (row.RunGeneration != generation) return;
                     row.SetTerminated(row.IsPauseRequested ? DownloadState.Paused : DownloadState.Cancelled);
                     _persist();
                     return;
@@ -2674,6 +2782,7 @@ public sealed class DownloadManager
         }
         catch (OperationCanceledException)
         {
+            if (row.RunGeneration != generation) return;
             row.SetTerminated(DownloadState.Paused);
             _persist();
         }
@@ -5079,6 +5188,7 @@ public sealed class DownloadManager
         if (row.State == DownloadState.Queued)
         {
             lock (_gate) _queue.Remove(row);
+            row.ScheduledStartUtc = null;
             row.SetTerminated(DownloadState.Cancelled);
             DiscardStreamWork(row);
             _persist();
@@ -5087,6 +5197,7 @@ public sealed class DownloadManager
         if (row.State == DownloadState.Paused)
         {
             lock (_gate) _queue.Remove(row);
+            row.ScheduledStartUtc = null;
             row.SetTerminated(DownloadState.Cancelled);
             DiscardStreamWork(row);
             _persist();
@@ -5105,7 +5216,7 @@ public sealed class DownloadManager
     {
         lock (_gate)
         {
-            return [.. Rows.Where(r => r.State == DownloadState.Paused && !r.IsHeld)];
+            return [.. Rows.Where(r => r.State == DownloadState.Paused && !r.IsHeld && r.ScheduledStartUtc is null)];
         }
     }
 
@@ -5153,6 +5264,7 @@ public sealed class DownloadManager
         var candidates = Rows
             .Where(r => string.Equals(r.Queue, queue, StringComparison.Ordinal)
                         && (includeHeld || !r.IsHeld)
+                        && r.ScheduledStartUtc is null
                         && (r.State is DownloadState.Paused or DownloadState.Cancelled
                             || (includeErrors && r.State == DownloadState.Error)))
             .ToList();
@@ -5168,6 +5280,7 @@ public sealed class DownloadManager
         foreach (var row in Rows)
         {
             if (string.Equals(row.Queue, queue, StringComparison.Ordinal)
+                && row.ScheduledStartUtc is null
                 && row.State is DownloadState.Running or DownloadState.Queued or DownloadState.Probing)
             {
                 tracked.Add(row);
@@ -5179,7 +5292,7 @@ public sealed class DownloadManager
         // is marked active and then never runs.
         foreach (var row in Rows)
         {
-            if (string.Equals(row.Queue, queue, StringComparison.OrdinalIgnoreCase) && row.IsDeferred)
+            if (string.Equals(row.Queue, queue, StringComparison.OrdinalIgnoreCase) && row.IsDeferred && row.ScheduledStartUtc is null)
             {
                 row.IsDeferred = false;
             }
@@ -5279,6 +5392,8 @@ public sealed class DownloadManager
         if (row.State == DownloadState.Queued)
         {
             // An explicit resume is an explicit start: the deferred flag goes.
+            var hadSchedule = row.ScheduledStartUtc is not null;
+            row.ScheduledStartUtc = null;
             row.IsDeferred = false;
             lock (_gate)
             {
@@ -5287,6 +5402,7 @@ public sealed class DownloadManager
                 // not in the FIFO; an explicit resume must still start it.
                 else if (!_queue.Contains(row)) _queue.Insert(0, row);
             }
+            if (hadSchedule) _persist();
             Pump();
             return;
         }
@@ -5336,7 +5452,8 @@ public sealed class DownloadManager
 
     // Queue-wide pause: running rows take the normal pause request (the run
     // loop converts them to Paused), queued rows leave the pump gate
-    // immediately; finished lanes keep their terminal state untouched.
+    // immediately; scheduled rows keep their schedule across a queue pause
+    // and finished lanes keep their terminal state untouched.
     public (int running, int queued) PauseQueue(string queue)
     {
         var parked = 0;
@@ -5348,7 +5465,7 @@ public sealed class DownloadManager
                 Pause(row);
                 parked++;
             }
-            else if (row.State == DownloadState.Queued)
+            else if (row.State == DownloadState.Queued && row.ScheduledStartUtc is null)
             {
                 lock (_gate) _queue.Remove(row);
                 row.SetTerminated(DownloadState.Paused);
@@ -5365,7 +5482,7 @@ public sealed class DownloadManager
     {
         var resumed = 0;
         foreach (var row in Rows
-            .Where(r => r.Queue == queue && r.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)
+            .Where(r => r.Queue == queue && r.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error && r.ScheduledStartUtc is null)
             .ToList())
         {
             Resume(row);
