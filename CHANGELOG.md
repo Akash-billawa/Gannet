@@ -30,6 +30,10 @@ Combined Windows desktop and Android release aligned at version 1.1.0.
 - **Browser captures warn before a restart.** For browser captures, the New download Schedule panel notes that if Gannet restarts before then, the download address may need refreshing.
 - **Automatic update check now shows the update.** When the weekly opt-in check runs at startup and finds a signed release, Gannet opens the Updates window with that verified release instead of only writing a status-bar note.
 
+### Security
+
+- **Saved passwords and browser cookies are now encrypted at rest.** The download store, its backup and the legacy cookie cache now store HTTP authentication passwords and captured browser cookie values encrypted with Windows DPAPI for the current user, and existing plaintext values are migrated automatically the first time this version starts. If you go back to an older Gannet, it cannot read the encrypted values: it treats them as literal passwords, so downloads that need authentication fail on the older version until you upgrade again. The encrypted values themselves are not damaged and work again in this version.
+
 ## [1.0.8] - 2026-12-12
 
 ### Added

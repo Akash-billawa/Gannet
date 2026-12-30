@@ -913,6 +913,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // Site credentials bound to the row at add time (empty = anonymous).
     public string AuthUser { get; internal set; } = "";
     public string AuthPass { get; internal set; } = "";
+    // Transient DPAPI blob retained when an existing store entry failed to
+    // decrypt on load, so later saves do not overwrite or erase it.
+    internal string? PreservedProtectedAuthPass { get; set; }
     // Cookies scoped to the download URL. Browser captures carry their own
     // User-Agent; manual adds use AppSettings.ManualUserAgent (empty = the
     // HTTP client default). Legacy persisted rows may have neither.
@@ -2142,6 +2145,10 @@ public sealed class PersistedDownload
     public string ProxyProfile { get; set; } = "";
     public string AuthUser { get; set; } = "";
     public string AuthPass { get; set; } = "";
+    // Transient only: carries an undecryptable DPAPI blob from Load to the
+    // runtime DownloadRow so later saves preserve it verbatim.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? AuthPassPreservedProtected { get; set; }
     public string Referrer { get; set; } = "";
     public string ParentUrl { get; set; } = "";
     // Original URL before resolution; Url is the resolved one. Older stores
@@ -2240,11 +2247,11 @@ public sealed class PersistedDownload
             Description = row.Description,
             ProxyProfile = row.ProxyProfileName,
             AuthUser = row.AuthUser,
-            AuthPass = row.AuthPass,
+            AuthPass = StoredCredentialProtection.PersistAuth(row),
             Referrer = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Referrer),
             ParentUrl = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.ParentUrl),
             SourceUrl = row.SourceUrl is null ? "" : Gannet.Core.Models.TrackerSecret.ProtectUrl(row.SourceUrl),
-            BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
+            BrowserCookies = StoredCredentialProtection.PersistCookies(row),
             UserAgent = row.UserAgent,
             LastAttemptUtc = row.LastAttemptUtc,
             StartedUtc = row.StartedUtc,
@@ -2306,6 +2313,14 @@ public sealed class PersistedDownload
     internal static DownloadRow FromPersisted(PersistedDownload saved)
     {
         ArgumentNullException.ThrowIfNull(saved);
+        var authSource = new PersistedDownload
+        {
+            AuthPass = saved.AuthPass,
+            AuthPassPreservedProtected = saved.AuthPassPreservedProtected
+        };
+        var clearAuthPass = StoredCredentialProtection.UnprotectAuth(authSource);
+        var cookies = saved.BrowserCookies ?? new();
+        StoredCredentialProtection.UnprotectCookies(cookies);
         var row = new DownloadRow
         {
             Url = saved.Url,
@@ -2352,11 +2367,12 @@ public sealed class PersistedDownload
             Description = saved.Description,
             ProxyProfileName = saved.ProxyProfile ?? "",
             AuthUser = saved.AuthUser ?? "",
-            AuthPass = saved.AuthPass ?? "",
+            AuthPass = clearAuthPass,
+            PreservedProtectedAuthPass = authSource.AuthPassPreservedProtected,
             Referrer = saved.Referrer ?? "",
             ParentUrl = saved.ParentUrl ?? "",
             SourceUrl = saved.SourceUrl ?? "",
-            BrowserCookies = saved.BrowserCookies ?? new(),
+            BrowserCookies = cookies,
             UserAgent = saved.UserAgent ?? "",
             State = saved.State,
             IsHeld = saved.Held && saved.State != DownloadState.Completed,
@@ -2410,6 +2426,90 @@ public sealed class TableLayoutState
     // Sort state restored with the layout: column id + ascending flag.
     public string? SortId { get; set; }
     public bool SortAsc { get; set; } = true;
+}
+
+internal static class StoredCredentialProtection
+{
+    internal static string UnprotectAuth(PersistedDownload row) => UnprotectAuth(row, out _);
+
+    internal static string UnprotectAuth(PersistedDownload row, out bool failed)
+    {
+        failed = false;
+        var stored = row.AuthPass ?? "";
+        if (string.IsNullOrEmpty(stored) || !SecretProtector.IsProtected(stored))
+            return stored;
+        var clear = SecretProtector.Unprotect(stored);
+        if (string.IsNullOrEmpty(clear))
+        {
+            row.AuthPassPreservedProtected = stored;
+            failed = true;
+            return "";
+        }
+        row.AuthPassPreservedProtected = null;
+        return clear;
+    }
+
+    internal static int UnprotectCookies(List<BrowserCookie>? cookies)
+    {
+        if (cookies is null || cookies.Count == 0) return 0;
+        var failures = 0;
+        foreach (var cookie in cookies)
+        {
+            if (cookie is null) continue;
+            var stored = cookie.Value ?? "";
+            if (string.IsNullOrEmpty(stored) || !SecretProtector.IsProtected(stored))
+                continue;
+            try
+            {
+                var clear = SecretProtector.Unprotect(stored);
+                if (string.IsNullOrEmpty(clear))
+                {
+                    cookie.Value = "";
+                    cookie.PreservedProtectedValue = stored;
+                    failures++;
+                }
+                else
+                {
+                    cookie.Value = clear;
+                    cookie.PreservedProtectedValue = null;
+                }
+            }
+            catch
+            {
+                cookie.Value = "";
+                cookie.PreservedProtectedValue = stored;
+                failures++;
+            }
+        }
+        return failures;
+    }
+
+    internal static string PersistAuth(DownloadRow row) =>
+        string.IsNullOrEmpty(row.AuthPass)
+            ? (row.PreservedProtectedAuthPass ?? "")
+            : SecretProtector.Protect(row.AuthPass);
+
+    internal static List<BrowserCookie>? PersistCookies(DownloadRow row)
+    {
+        if (row.BrowserCookies.Count == 0) return null;
+        var result = new List<BrowserCookie>(row.BrowserCookies.Count);
+        foreach (var c in row.BrowserCookies)
+        {
+            result.Add(new BrowserCookie
+            {
+                Name = c.Name,
+                Value = string.IsNullOrEmpty(c.Value)
+                    ? (c.PreservedProtectedValue ?? "")
+                    : SecretProtector.Protect(c.Value),
+                Domain = c.Domain,
+                Path = c.Path,
+                Secure = c.Secure,
+                HttpOnly = c.HttpOnly,
+                ExpirationDate = c.ExpirationDate
+            });
+        }
+        return result;
+    }
 }
 
 public static class DownloadStore
@@ -2564,16 +2664,24 @@ public static class DownloadStore
     }
 
     /// <summary>
-    /// Restores the runtime (decrypted) URL values of restored rows.
+    /// Restores the runtime (decrypted) URL and credential values of restored rows.
     /// </summary>
     private static List<PersistedDownload> UnprotectRows(List<PersistedDownload> rows)
     {
+        var authFailures = 0;
         foreach (var row in rows)
         {
             row.Url = Gannet.Core.Models.TrackerSecret.UnprotectUrl(row.Url);
             row.Referrer = Gannet.Core.Models.TrackerSecret.UnprotectUrl(row.Referrer);
             row.ParentUrl = Gannet.Core.Models.TrackerSecret.UnprotectUrl(row.ParentUrl);
             row.SourceUrl = Gannet.Core.Models.TrackerSecret.UnprotectUrl(row.SourceUrl);
+            row.AuthPass = StoredCredentialProtection.UnprotectAuth(row, out var authFailed);
+            if (authFailed) authFailures++;
+            authFailures += StoredCredentialProtection.UnprotectCookies(row.BrowserCookies);
+        }
+        if (authFailures > 0)
+        {
+            Audit($"auth-unprotect-failed:{authFailures}");
         }
         return rows;
     }
@@ -2597,7 +2705,9 @@ public static class DownloadStore
                 if (parsed is null || parsed.Count == 0) continue;
 
                 var changed = false;
+                var authChanged = false;
                 var protectFailed = false;
+                var authProtectFailed = false;
                 foreach (var row in parsed)
                 {
                     var newUrl = ProtectField(row.Url, ref protectFailed);
@@ -2608,8 +2718,20 @@ public static class DownloadStore
                     if (newParent is not null) { row.ParentUrl = newParent; changed = true; }
                     var newSource = ProtectField(row.SourceUrl, ref protectFailed);
                     if (newSource is not null) { row.SourceUrl = newSource; changed = true; }
+
+                    var newAuth = ProtectAuthValue(row.AuthPass, ref authProtectFailed);
+                    if (newAuth is not null) { row.AuthPass = newAuth; authChanged = true; }
+                    if (row.BrowserCookies is not null)
+                    {
+                        foreach (var cookie in row.BrowserCookies)
+                        {
+                            if (cookie is null) continue;
+                            var newCookieValue = ProtectAuthValue(cookie.Value, ref authProtectFailed);
+                            if (newCookieValue is not null) { cookie.Value = newCookieValue; authChanged = true; }
+                        }
+                    }
                 }
-                if (!changed)
+                if (!changed && !authChanged)
                 {
                     if (protectFailed)
                     {
@@ -2618,6 +2740,10 @@ public static class DownloadStore
                         // diagnostic in the audit log.
                         Audit("migrate-tracker-secrets-partial");
                     }
+                    if (authProtectFailed)
+                    {
+                        Audit("migrate-auth-secrets-partial");
+                    }
                     continue;
                 }
 
@@ -2625,7 +2751,22 @@ public static class DownloadStore
                 var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 File.WriteAllText(tempPath, json);
                 File.Move(tempPath, path, overwrite: true);
-                Audit(protectFailed ? "migrated-tracker-secrets-partial" : "migrated-tracker-secrets");
+                if (changed)
+                {
+                    Audit(protectFailed ? "migrated-tracker-secrets-partial" : "migrated-tracker-secrets");
+                }
+                else if (protectFailed)
+                {
+                    Audit("migrate-tracker-secrets-partial");
+                }
+                if (authChanged)
+                {
+                    Audit(authProtectFailed ? "migrated-auth-secrets-partial" : "migrated-auth-secrets");
+                }
+                else if (authProtectFailed)
+                {
+                    Audit("migrate-auth-secrets-partial");
+                }
             }
             catch (Exception ex)
             {
@@ -2642,8 +2783,8 @@ public static class DownloadStore
             if (!File.Exists(StorePath) || !File.Exists(BackupPath)) return;
             var storeRaw = File.ReadAllText(StorePath);
             var backupRaw = File.ReadAllText(BackupPath);
-            if (!ContainsPlaintextSecret(backupRaw)) return;
-            if (ContainsPlaintextSecret(storeRaw))
+            if (!ContainsPlaintextSecret(backupRaw) && !ContainsPlaintextAuthSecrets(backupRaw)) return;
+            if (ContainsPlaintextSecret(storeRaw) || ContainsPlaintextAuthSecrets(storeRaw))
             {
                 // Store still holds plaintext (protection failed): keep the
                 // backup as-is rather than losing the only copy.
@@ -2659,6 +2800,18 @@ public static class DownloadStore
         {
             Audit("migrate-tracker-secrets-backup-failed:" + ex.GetType().Name);
         }
+    }
+
+    private static string? ProtectAuthValue(string? value, ref bool protectFailed)
+    {
+        if (string.IsNullOrEmpty(value) || Gannet.Core.Models.SecretProtector.IsProtected(value)) return null;
+        var protectedValue = Gannet.Core.Models.SecretProtector.Protect(value);
+        if (!Gannet.Core.Models.SecretProtector.IsProtected(protectedValue))
+        {
+            protectFailed = true;
+            return null;
+        }
+        return protectedValue;
     }
 
     /// <summary>
@@ -2697,6 +2850,39 @@ public static class DownloadStore
                     || Gannet.Core.Models.TrackerSecret.ContainsPlaintextSecret(row.SourceUrl))
                 {
                     return true;
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+        return false;
+    }
+
+    private static bool ContainsPlaintextAuthSecrets(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return false;
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<List<PersistedDownload>>(raw);
+            if (parsed is null) return false;
+            foreach (var row in parsed)
+            {
+                if (!string.IsNullOrEmpty(row.AuthPass)
+                    && !Gannet.Core.Models.SecretProtector.IsProtected(row.AuthPass))
+                {
+                    return true;
+                }
+                if (row.BrowserCookies is null) continue;
+                foreach (var cookie in row.BrowserCookies)
+                {
+                    if (cookie is not null
+                        && !string.IsNullOrEmpty(cookie.Value)
+                        && !Gannet.Core.Models.SecretProtector.IsProtected(cookie.Value))
+                    {
+                        return true;
+                    }
                 }
             }
         }

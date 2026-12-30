@@ -3175,12 +3175,15 @@ public sealed class DownloadManager
 
     // yt-dlp cannot read the HttpClient's CookieContainer, so hand it the
     // browser cookies in Netscape format for this run only, then delete them.
-    private static string? WriteNetscapeCookieFile(IReadOnlyList<BrowserCookie> cookies)
+    internal static string? WriteNetscapeCookieFile(IReadOnlyList<BrowserCookie> cookies)
     {
         if (cookies.Count == 0) return null;
-        var path = Path.Combine(Path.GetTempPath(), $"gannet-cookies-{Guid.NewGuid():N}.txt");
+        string? path = null;
         try
         {
+            var dir = ProfileRoot.UnderRoot("tmp");
+            Directory.CreateDirectory(dir);
+            path = Path.Combine(dir, $"gannet-cookies-{Guid.NewGuid():N}.txt");
             using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
             writer.WriteLine("# Netscape HTTP Cookie File");
             foreach (var cookie in cookies)
@@ -3200,12 +3203,31 @@ public sealed class DownloadManager
         }
         catch
         {
-            try { File.Delete(path); } catch { }
+            if (path is not null)
+            {
+                try { File.Delete(path); } catch { }
+            }
             return null;
         }
 
         static string Clean(string value) =>
             value.Replace("\t", " ").Replace("\r", "").Replace("\n", "");
+    }
+
+    internal static void SweepStaleCookieTempFiles()
+    {
+        foreach (var dir in new[] { ProfileRoot.UnderRoot("tmp"), Path.GetTempPath() })
+        {
+            try
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "gannet-cookies-*.txt"))
+                {
+                    try { File.Delete(file); } catch { }
+                }
+            }
+            catch { }
+        }
     }
 
     private async Task RunYouTubeRowAsync(DownloadRow row)
@@ -5636,6 +5658,7 @@ public sealed class DownloadManager
         row.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         row.AuthUser = authUser?.Trim() ?? "";
         row.AuthPass = authPass ?? "";
+        row.PreservedProtectedAuthPass = null;
         if (clearBrowserCapture)
         {
             row.BrowserCookies.Clear();

@@ -4418,6 +4418,7 @@ public partial class MainWindow : Window
                 ProxyProfileName = saved.ProxyProfile ?? "",
                 AuthUser = saved.AuthUser ?? "",
                 AuthPass = saved.AuthPass ?? "",
+                PreservedProtectedAuthPass = saved.AuthPassPreservedProtected,
                 Referrer = saved.Referrer ?? "",
                 ParentUrl = saved.ParentUrl ?? "",
                 SourceUrl = saved.SourceUrl ?? "",
