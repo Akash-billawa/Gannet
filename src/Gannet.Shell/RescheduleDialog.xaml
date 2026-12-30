@@ -1,0 +1,177 @@
+<Window x:Class="Gannet.Shell.RescheduleDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource loc.schedule-change-title}" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Style="{StaticResource DialogWindowStyle}" Loaded="OnLoaded"
+        AutomationProperties.Name="{DynamicResource loc.schedule-change-title}">
+    <Window.Resources>
+        <Style x:Key="ScheduleDatePickerTextBoxStyle" TargetType="{x:Type DatePickerTextBox}">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type DatePickerTextBox}">
+                        <Grid Background="Transparent">
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" />
+                            <ContentControl x:Name="PART_Watermark" Focusable="False" IsHitTestVisible="False" Visibility="Collapsed" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Content="{DynamicResource loc.schedule-date-label}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="PART_Watermark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ScheduleDatePickerStyle" TargetType="{x:Type DatePicker}">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModalInputBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type DatePicker}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
+                            <Grid x:Name="PART_Root" Margin="10,0,2,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <DatePickerTextBox x:Name="PART_TextBox" Grid.Column="0" Style="{StaticResource ScheduleDatePickerTextBoxStyle}" Focusable="{TemplateBinding Focusable}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
+                                <Button x:Name="PART_Button" Grid.Column="1" Width="26" Height="26" Focusable="False" Cursor="Hand" Background="Transparent" BorderThickness="0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="{x:Type Button}">
+                                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 1,3 H 13 V 13 H 1 Z M 1,6 H 13 M 4,1 V 4 M 10,1 V 4" />
+                                </Button>
+                                <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" StaysOpen="False" PlacementTarget="{Binding ElementName=PART_Root}" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ModalInputHoverBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource GlassCanvasGradient}"
+            BorderBrush="{DynamicResource GlassBorderBrush}"
+            BorderThickness="1" CornerRadius="18"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Liquid Glass Caption -->
+            <Grid Grid.Row="0">
+                <TextBlock Text="{DynamicResource loc.schedule-change-title}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                <Button Style="{StaticResource ModalCloseButtonStyle}"
+                        Width="28" Height="28" Margin="0,0,6,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        IsCancel="True" ToolTip="{DynamicResource loc.close}"
+                        AutomationProperties.Name="Close">
+                    <Path Data="M 3,3 L 13,13 M 13,3 L 3,13"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.2" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- Inverted Dark Block for Input -->
+            <Border Grid.Row="1" Style="{StaticResource InvertedCardStyle}" Margin="16,4,16,12">
+                <StackPanel>
+                    <TextBlock x:Name="FileNameText" FontSize="12.5" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                    <WrapPanel x:Name="PresetPanel" Margin="0,8,0,2">
+                        <RadioButton x:Name="PresetTonightRadio" GroupName="ReschedulePreset" Tag="Tonight" Content="{DynamicResource loc.schedule-preset-tonight}" Checked="OnPresetChanged" Margin="0,0,12,6" />
+                        <RadioButton x:Name="PresetTomorrowMorningRadio" GroupName="ReschedulePreset" Tag="TomorrowMorning" Content="{DynamicResource loc.schedule-preset-tomorrow-morning}" Checked="OnPresetChanged" Margin="0,0,12,6" />
+                        <RadioButton x:Name="PresetInOneHourRadio" GroupName="ReschedulePreset" Tag="InOneHour" Content="{DynamicResource loc.schedule-preset-in-one-hour}" Checked="OnPresetChanged" Margin="0,0,12,6" />
+                        <RadioButton x:Name="PresetCustomRadio" GroupName="ReschedulePreset" Tag="Custom" Content="{DynamicResource loc.schedule-preset-custom}" IsChecked="True" Checked="OnPresetChanged" Margin="0,0,12,6" />
+                    </WrapPanel>
+                    <TextBlock Text="{DynamicResource loc.schedule-date-label}"
+                               Style="{StaticResource DialogFieldLabelStyle}" Margin="0,8,0,6" />
+                    <DatePicker x:Name="DateBox" HorizontalAlignment="Stretch"
+                                Style="{StaticResource ScheduleDatePickerStyle}"
+                                SelectedDateChanged="OnDateChanged"
+                                AutomationProperties.Name="{DynamicResource loc.schedule-date-label}" />
+                    <TextBlock Text="{DynamicResource loc.schedule-time-label}"
+                               Style="{StaticResource DialogFieldLabelStyle}" Margin="0,8,0,6" />
+                    <TextBox x:Name="TimeBox" Style="{StaticResource DialogTextBoxStyle}"
+                             MaxLength="5" TextChanged="OnTextChanged"
+                             AutomationProperties.Name="{DynamicResource loc.schedule-time-label}" />
+                    <TextBlock Text="{DynamicResource loc.schedule-time-hint}"
+                               FontSize="11" Foreground="{DynamicResource InvertedTextSecondaryBrush}"
+                               Margin="0,6,0,0" />
+                    <TextBlock x:Name="ErrorText" FontSize="11" Margin="0,8,0,0"
+                               TextWrapping="Wrap" Foreground="{DynamicResource ErrorTextBrush}"
+                               Visibility="Collapsed"
+                               AutomationProperties.AutomationId="RescheduleError" />
+                    <StackPanel x:Name="SuggestionPanel" Orientation="Horizontal" Margin="0,6,0,0"
+                                Visibility="Collapsed">
+                        <TextBlock x:Name="SuggestionText" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                        <Button x:Name="UseSuggestionButton"
+                                Content="{DynamicResource loc.schedule-use-suggestion}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Margin="8,0,0,0" Click="OnUseSuggestion" />
+                    </StackPanel>
+                    <TextBlock x:Name="SummaryText" FontSize="12" FontWeight="SemiBold"
+                               Margin="0,10,0,0" TextWrapping="Wrap"
+                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                    <TextBlock x:Name="MissedNoteText" Text="{DynamicResource loc.schedule-missed-note}"
+                               FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Foreground="{DynamicResource InvertedTextSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Actions Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource ModalFooterBrush}"
+                    BorderBrush="{DynamicResource ModalDividerBrush}" BorderThickness="0,1,0,0"
+                    Padding="16,12" CornerRadius="0,0,18,18">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{DynamicResource loc.cancel}" Style="{StaticResource DialogSecondaryButtonStyle}"
+                            Width="84" Margin="0,0,8,0" IsCancel="True" />
+                    <Button x:Name="SaveButton" Content="{DynamicResource loc.gs-save-schedule}"
+                            Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Width="140" Click="OnSave" IsDefault="True" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -1282,6 +1282,20 @@ public partial class MainWindow : Window
         // Resume and Retry already live beside the trigger on the row itself.
         // TASK 0.53 (Feature F12 / B6): a Stalled or Error row gets its explicit Retry
         // entry first (spec: RowMenu_RetryStalled, enabled when the row is Stalled/Error).
+        // FF-0026: a row scheduled with "Start at" gets its scheduling actions first.
+        if (row.ScheduledStartUtc is not null && row.State == DownloadState.Queued)
+        {
+            var startNowItem = RowMenuItem(Strings.Get("start-now"), (_, _) => StartScheduledRowNow(row));
+            startNowItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_StartNow");
+            RowMenu.Items.Add(startNowItem);
+            var changeScheduleItem = RowMenuItem(Strings.Get("schedule-change"), (_, _) => ChangeRowSchedule(row));
+            changeScheduleItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_ChangeSchedule");
+            RowMenu.Items.Add(changeScheduleItem);
+            var removeScheduleItem = RowMenuItem(Strings.Get("schedule-remove"), (_, _) => RemoveRowSchedule(row));
+            removeScheduleItem.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, "RowMenu_RemoveSchedule");
+            RowMenu.Items.Add(removeScheduleItem);
+            RowMenu.Items.Add(new Separator());
+        }
         if (row.State is DownloadState.Stalled or DownloadState.Error)
         {
             var retryItem = RowMenuItem(Strings.Get("retry"), OnRowRetryMenuClick);
@@ -1316,6 +1330,27 @@ public partial class MainWindow : Window
         RowMenu.Items.Add(RowMenuItem(Strings.Get("cancel-remove"), OnRemove, "Del"));
         RowMenu.Items.Add(RowMenuItem(Strings.Get("delete-partial-file"), OnDeleteFileFromDisk,
             "Shift+Del", destructive: true));
+    }
+
+    private void StartScheduledRowNow(DownloadRow row)
+    {
+        if (!_manager.Rows.Contains(row)) return;
+        _manager.Resume(row);
+    }
+
+    private void RemoveRowSchedule(DownloadRow row)
+    {
+        if (!_manager.Rows.Contains(row) || row.ScheduledStartUtc is null) return;
+        _manager.RemoveSchedule(row);
+    }
+
+    private void ChangeRowSchedule(DownloadRow row)
+    {
+        if (!_manager.Rows.Contains(row) || row.ScheduledStartUtc is not { } current) return;
+        var dialog = new RescheduleDialog(row, current) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.ScheduledStartUtc is not { } next) return;
+        _manager.ChangeSchedule(row, next);
+        StatusLine.Text = Strings.Format("toast-scheduled-format", ScheduleTimeFormat.DayTime(next));
     }
 
     // Torrent-specific clipboard facts. Only rows that actually carry a fact
@@ -3885,7 +3920,14 @@ public partial class MainWindow : Window
             if (hidden) { _tray?.ShowBalloon("Download Failed", $"{row.FileNameText}: {(string.IsNullOrWhiteSpace(reason) ? "Download failed." : reason)}"); return; }
             if (ToastShouldDeliver(ToastEventType.Error))
             {
-                ShowToast($"Failed: {row.FileNameText}", "❌");
+                // FF-0026 (A4): an expired link offers Refresh link in the one failure toast.
+                var expiredLink = DownloadProgressDialog.IsExpiredLink(row);
+                ShowToast(
+                    $"Failed: {row.FileNameText}",
+                    "❌",
+                    expiredLink ? Strings.Get("progress-refresh-link") : null,
+                    expiredLink ? () => RefreshAddressForRow(row) : null,
+                    10);
                 MaybeEmitNativeToast($"Failed: {row.FileNameText}", "❌", row);
             }
             return;
@@ -4404,6 +4446,9 @@ public partial class MainWindow : Window
             };
             row.ManualPause = saved.ManualPause && saved.State == DownloadState.Paused;
             row.IsDeferred = saved.IsDeferred && saved.State == DownloadState.Queued;
+            row.ScheduledStartUtc = saved.ScheduledStartUtc is { } restoredSchedule && saved.State == DownloadState.Queued
+                ? (restoredSchedule.Kind == DateTimeKind.Local ? restoredSchedule.ToUniversalTime() : DateTime.SpecifyKind(restoredSchedule, DateTimeKind.Utc))
+                : null;
             row.ConnectionsUseGlobal = saved.ConnectionsUseGlobal;
             row.SpeedLimitKbPerSec = saved.SpeedLimitKbPerSec;
             row.ShutdownOnComplete = saved.ShutdownOnComplete;
@@ -4529,6 +4574,7 @@ public partial class MainWindow : Window
         // timer) now that the store has been restored into live rows -
         // duplicate-infohash protection needs the full row set.
         _watchFolderController.Reconfigure();
+        _manager.ReleaseDueScheduledRows(DateTime.UtcNow);
         if (_backgroundStartupHidden)
         {
             _windowHiddenToTray = true;
@@ -5752,8 +5798,10 @@ public partial class MainWindow : Window
         dialog.DuplicateResumeHook = r => _manager.Resume(r);
         dialog.DuplicateOpenHook = r => { Downloads.SelectedItem = r; Downloads.ScrollIntoView(r); Activate(); };
         dialog.DuplicateOpenFileHook = OpenContainingFolder;
-        var scheduleRequested = false;
-        dialog.ScheduleRequested = () => scheduleRequested = true;
+        if (!standalone && capture is null)
+        {
+            dialog.EditQueuesRequested = key => OpenQueueScheduler(key, dialog);
+        }
         if (primeDir is { Length: > 0 })
         {
             dialog.PrimeSaveDir(primeDir);
@@ -5775,23 +5823,6 @@ public partial class MainWindow : Window
                 if (dialog.TryGetResult(out var result))
                 {
                     RunFileInfoResult(result, dialog.StartNow, dialog);
-                    if (scheduleRequested)
-                    {
-                        if (PresentationSource.FromVisual(this) is not null)
-                        {
-                            OpenQueueScheduler(result.Queue);
-                        }
-                        else
-                        {
-                            EnsureQueueDefinitions();
-                            var schedDialog = new SchedulerDialog(_settings, _manager, result.Queue, StartQueueNow, StopQueueNow);
-                            if (schedDialog.ShowDialog() == true)
-                            {
-                                schedDialog.Commit(_settings);
-                                CommitQueueDefinitions();
-                            }
-                        }
-                    }
                 }
                 else
                 {
@@ -5827,10 +5858,6 @@ public partial class MainWindow : Window
             if (dialog.TryGetResult(out var result))
             {
                 RunFileInfoResult(result, dialog.StartNow, dialog);
-                if (scheduleRequested)
-                {
-                    OpenQueueScheduler(result.Queue);
-                }
             }
             return dialog;
         }
@@ -6024,6 +6051,11 @@ public partial class MainWindow : Window
     // immediately (Start) or deferred without a pump call (Add Later).
     private async void RunFileInfoResult(FileInfoDialog.Result result, bool startNow = true, FileInfoDialog? dialog = null)
     {
+        var scheduleUtc = result.Schedule == FileInfoDialog.ScheduleSelection.StartAt && result.ScheduledStartUtc is { } scheduled
+            ? scheduled
+            : (DateTime?)null;
+        var deferredByResult = !startNow || scheduleUtc.HasValue;
+
         if (result.StreamType == "mega-folder" && result.MegaBatchFiles is { Count: > 0 } megaFiles)
         {
             var megaQueue = ApplyResultMeta(result);
@@ -6032,6 +6064,7 @@ public partial class MainWindow : Window
                 ? _settings.DefaultDirectory
                 : result.SaveDir;
             var added = 0;
+            DownloadRow? firstScheduled = null;
             foreach (var mf in megaFiles)
             {
                 var relParts = mf.RelativePath.Replace('\\', '/')
@@ -6054,14 +6087,29 @@ public partial class MainWindow : Window
                     ContentType: mf.ContentType,
                     SourceUrl: result.Url,
                     TorrentExpectedBytes: mf.Size,
-                    Deferred: !startNow));
-                if (row is not null) added++;
+                    Deferred: deferredByResult));
+                if (row is not null)
+                {
+                    added++;
+                    if (scheduleUtc is { } megaSchedule)
+                    {
+                        _manager.ScheduleRow(row, megaSchedule);
+                        firstScheduled ??= row;
+                    }
+                }
             }
             if (added > 0)
             {
-                StatusLine.Text = startNow
-                    ? $"Started {added} MEGA folder download{(added == 1 ? "" : "s")}."
-                    : $"Added {added} MEGA folder download{(added == 1 ? "" : "s")} to queue.";
+                if (scheduleUtc is { } mS)
+                {
+                    ShowScheduleToast(firstScheduled ?? _manager.Rows.LastOrDefault(), mS);
+                }
+                else
+                {
+                    StatusLine.Text = startNow
+                        ? $"Started {added} MEGA folder download{(added == 1 ? "" : "s")}."
+                        : $"Added {added} MEGA folder download{(added == 1 ? "" : "s")} to queue.";
+                }
             }
             return;
         }
@@ -6100,7 +6148,7 @@ public partial class MainWindow : Window
         }
 
         DownloadRow? discardedEager = null;
-        if (dialog?.EagerRow is { } deferredEager && !startNow)
+        if (dialog?.EagerRow is { } deferredEager && deferredByResult)
         {
             // Add Later reuses the provisional row instead of discarding it and
             // re-adding a second row. The download can pause at its current
@@ -6114,6 +6162,12 @@ public partial class MainWindow : Window
                 _manager.Pause(deferredEager);
             if (deferredEager.State != DownloadState.Completed)
                 _manager.EnqueueDeferred(deferredEager);
+            if (scheduleUtc is { } eagerSchedule && deferredEager.State != DownloadState.Completed)
+            {
+                _manager.ScheduleRow(deferredEager, eagerSchedule);
+                ShowScheduleToast(deferredEager, eagerSchedule);
+                return;
+            }
             StatusLine.Text = deferredEager.State == DownloadState.Completed
                 ? $"Download completed while File Info was open ({deferredEager.Downloaded:N0} bytes)."
                 : $"Download queued for {deferredQueue}.";
@@ -6147,6 +6201,7 @@ public partial class MainWindow : Window
         // consumes it and applies the user's selection to Dash*Id fields.
         var picker = _liveSettings?.Picker;
         var pickerPending = picker is not null && picker.Config.MasterEnabled && picker.Config.ShowPickerOnDownload
+            && scheduleUtc is null
             && (result.Url.Contains(".mpd", StringComparison.OrdinalIgnoreCase)
                 || result.Url.Contains(".m3u8", StringComparison.OrdinalIgnoreCase));
         Gannet.Core.VariantPicker.VariantEnumeration? pickerEnumeration = null;
@@ -6160,7 +6215,7 @@ public partial class MainWindow : Window
                 result.Url, pickerEnumeration, AutoEagerStartBlocked: true, DateTime.Now);
             Gannet.Shell.VariantPickerHost.VariantSelectionRequested?.Invoke(result.Url, request);
         }
-        await AddDownloadAsync(new AddDownloadRequest(
+        var addedRow = await AddDownloadAsync(new AddDownloadRequest(
             result.Url, result.SaveDir, result.Connections, result.Description, result.Category, result.FileName,
             result.AuthUser, result.AuthPass, queue, result.Referrer,
             BrowserCookies: result.BrowserCookies, UserAgent: result.UserAgent,
@@ -6171,7 +6226,7 @@ public partial class MainWindow : Window
             // AD-91-05: a picker-pending row is HELD (Paused/IsHeld) until the
             // user selects a variant or chooses the default — it must not be
             // Running or Queued before selection.
-            Deferred: !startNow && !pickerPending, Held: pickerPending, Except: discardedEager,
+            Deferred: deferredByResult && !pickerPending, Held: pickerPending, Except: discardedEager,
             PayloadIndex: result.PayloadIndex,
             ContentType: result.ContentType, SourceUrl: result.SourceUrl,
             TorrentFileSelection: result.TorrentFileSelection,
@@ -6187,6 +6242,11 @@ public partial class MainWindow : Window
             ExpectedSha256: result.ExpectedSha256,
             AllowOverwrite: result.DestinationAction == "replace",
             ForcedAction: DuplicateActionForResult(result)));
+        if (addedRow is not null && scheduleUtc is { } rowSchedule)
+        {
+            _manager.ScheduleRow(addedRow, rowSchedule);
+            ShowScheduleToast(addedRow, rowSchedule);
+        }
 
         // Interactive picker: shown only AFTER the held row exists, so the
         // choice (or a dismissal) is applied to a real row and releases the
@@ -6196,6 +6256,17 @@ public partial class MainWindow : Window
         {
             ShowVariantPicker(result.Url, pickerEnumeration);
         }
+    }
+
+    private void ShowScheduleToast(DownloadRow? row, DateTime scheduledUtc)
+    {
+        var text = Strings.Format("toast-scheduled-format", ScheduleTimeFormat.DayTime(scheduledUtc));
+        StatusLine.Text = text;
+        if (!ToastShouldDeliver(ToastEventType.Completion)) return;
+        ShowToast(text, "\u23F0", Strings.Get("view"), () =>
+        {
+            if (row is not null && _manager.Rows.Contains(row)) ShowRowInMainWindow(row);
+        });
     }
 
     private void ShowVariantPicker(string downloadId, Gannet.Core.VariantPicker.VariantEnumeration enumeration)
@@ -13197,7 +13268,7 @@ public partial class MainWindow : Window
     {
         foreach (var row in _manager.Rows)
         {
-            if (row.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error)
+            if ((row.State is DownloadState.Paused or DownloadState.Cancelled or DownloadState.Error) && row.ScheduledStartUtc is null)
             {
                 _manager.Resume(row);
             }

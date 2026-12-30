@@ -15,6 +15,7 @@ Combined Windows desktop and Android release aligned at version 1.1.0.
 ### Added
 
 - **Android app in the combined release.** The Android APK is built and published next to the desktop installer on the same GitHub release page; version 1.1.0 (versionCode from CI) with the redesigned UI, in-app update lane, pause/resume, background downloads, share/open-with and batch URL add.
+- **Schedule a download from the New download dialog.** The Download split button's Schedule… action opens an inline panel in the dialog to start the file at a chosen time or in a scheduled queue. Scheduled rows show a clock badge and a Start now / Change schedule… / Remove schedule menu, Files in queue and Properties show the start time, and if the PC was asleep or Gannet was closed the download starts when Gannet next runs.
 
 ### Changed
 

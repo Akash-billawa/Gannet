@@ -316,6 +316,83 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="ScheduleDatePickerTextBoxStyle" TargetType="{x:Type DatePickerTextBox}">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type DatePickerTextBox}">
+                        <Grid Background="Transparent">
+                            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" />
+                            <ContentControl x:Name="PART_Watermark" Focusable="False" IsHitTestVisible="False" Visibility="Collapsed" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Content="{DynamicResource loc.schedule-date-label}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="PART_Watermark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ScheduleDatePickerStyle" TargetType="{x:Type DatePicker}">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModalInputBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type DatePicker}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
+                            <Grid x:Name="PART_Root" Margin="10,0,2,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <DatePickerTextBox x:Name="PART_TextBox" Grid.Column="0" Style="{StaticResource ScheduleDatePickerTextBoxStyle}" Focusable="{TemplateBinding Focusable}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
+                                <Button x:Name="PART_Button" Grid.Column="1" Width="26" Height="26" Focusable="False" Cursor="Hand" Background="Transparent" BorderThickness="0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="{x:Type Button}">
+                                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 1,3 H 13 V 13 H 1 Z M 1,6 H 13 M 4,1 V 4 M 10,1 V 4" />
+                                </Button>
+                                <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" StaysOpen="False" PlacementTarget="{Binding ElementName=PART_Root}" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ModalInputHoverBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border Background="{DynamicResource GlassCanvasGradient}"
@@ -964,6 +1041,134 @@
                            AutomationProperties.AutomationId="TorrentSeedExistingStatusText"
                            AutomationProperties.Name="Seed existing files status" />
             </StackPanel>
+
+            <Border x:Name="SchedulePanel" Margin="0,8,0,0" Visibility="Collapsed"
+                    Background="{DynamicResource ModalCardBrush}"
+                    BorderBrush="{DynamicResource ModalCardBorderBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SchedulePanelTitle" Grid.Column="0"
+                                   Text="{DynamicResource loc.schedule-panel-title}"
+                                   FontWeight="SemiBold" FontSize="13.5"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button x:Name="ScheduleBackButton" Grid.Column="1"
+                                Content="{DynamicResource loc.schedule-back}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="26" Padding="8,0"
+                                Click="OnScheduleBackClick"
+                                AutomationProperties.Name="{DynamicResource loc.schedule-back}" />
+                    </Grid>
+
+                    <Border HorizontalAlignment="Left" Height="32" Padding="2" Margin="0,10,0,0" Background="{DynamicResource InvertedSectionBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" CornerRadius="6" SnapsToDevicePixels="True">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ScheduleStartAtRadio" GroupName="ScheduleMode" Content="{DynamicResource loc.schedule-mode-start-at}" Style="{StaticResource InvertedSegmentRadioStyle}" IsChecked="True" Checked="OnScheduleModeChanged" />
+                            <RadioButton x:Name="ScheduleQueueRadio" GroupName="ScheduleMode" Content="{DynamicResource loc.schedule-mode-queue}" Style="{StaticResource InvertedSegmentRadioStyle}" Checked="OnScheduleModeChanged" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel x:Name="ScheduleStartAtPanel" Margin="0,8,0,0">
+                        <WrapPanel x:Name="SchedulePresetsPanel">
+                            <RadioButton x:Name="SchedulePresetTonightRadio" GroupName="SchedulePreset"
+                                         Tag="Tonight"
+                                         Content="{DynamicResource loc.schedule-preset-tonight}"
+                                         Margin="0,0,12,6" Checked="OnSchedulePresetChanged" />
+                            <RadioButton x:Name="SchedulePresetTomorrowMorningRadio" GroupName="SchedulePreset"
+                                         Tag="TomorrowMorning"
+                                         Content="{DynamicResource loc.schedule-preset-tomorrow-morning}"
+                                         Margin="0,0,12,6" Checked="OnSchedulePresetChanged" />
+                            <RadioButton x:Name="SchedulePresetInOneHourRadio" GroupName="SchedulePreset"
+                                         Tag="InOneHour"
+                                         Content="{DynamicResource loc.schedule-preset-in-one-hour}"
+                                         Margin="0,0,12,6" Checked="OnSchedulePresetChanged" />
+                            <RadioButton x:Name="SchedulePresetCustomRadio" GroupName="SchedulePreset"
+                                         Tag="Custom"
+                                         Content="{DynamicResource loc.schedule-preset-custom}"
+                                         Margin="0,0,12,6" Checked="OnSchedulePresetChanged" />
+                        </WrapPanel>
+
+                        <StackPanel x:Name="ScheduleCustomPanel" Visibility="Collapsed"
+                                    Orientation="Horizontal" Margin="0,2,0,0">
+                            <DatePicker x:Name="ScheduleDatePicker" Width="135"
+                                        Style="{StaticResource ScheduleDatePickerStyle}"
+                                        VerticalContentAlignment="Center"
+                                        SelectedDateChanged="OnScheduleFieldChanged"
+                                        AutomationProperties.Name="{DynamicResource loc.schedule-date-label}" />
+                            <TextBlock Text="{DynamicResource loc.schedule-time-label}"
+                                       Style="{StaticResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBox x:Name="ScheduleTimeBox" Width="60" Margin="6,0,0,0"
+                                     VerticalContentAlignment="Center"
+                                     TextChanged="OnScheduleFieldChanged" MaxLength="5"
+                                     ToolTip="{DynamicResource loc.schedule-time-hint}"
+                                     AutomationProperties.Name="{DynamicResource loc.schedule-time-label}" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="ScheduleSummaryText" Margin="0,8,0,0"
+                                   TextWrapping="Wrap" Style="{StaticResource DialogHelperTextStyle}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBlock x:Name="ScheduleErrorText" Margin="0,4,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource ErrorTextBrush}"
+                                   Visibility="Collapsed" />
+                        <StackPanel x:Name="ScheduleSuggestionPanel" Orientation="Horizontal"
+                                    Margin="0,4,0,0" Visibility="Collapsed">
+                            <TextBlock x:Name="ScheduleSuggestionText"
+                                       Style="{StaticResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <Button x:Name="ScheduleUseSuggestionButton"
+                                    Content="{DynamicResource loc.schedule-use-suggestion}"
+                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                    Height="24" Padding="8,0" Margin="8,0,0,0"
+                                    Click="OnScheduleUseSuggestionClick"
+                                    AutomationProperties.Name="{DynamicResource loc.schedule-use-suggestion}" />
+                        </StackPanel>
+                        <TextBlock x:Name="ScheduleMissedNote"
+                                   Text="{DynamicResource loc.schedule-missed-note}"
+                                   Margin="0,8,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource DialogHelperTextStyle}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="ScheduleQueuePanel" Visibility="Collapsed" Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{DynamicResource loc.schedule-queue-label}"
+                                       VerticalAlignment="Center" />
+                            <ComboBox x:Name="ScheduleQueueBox" Width="190" Margin="8,0,0,0"
+                                      SelectionChanged="OnScheduleQueueChanged"
+                                      DisplayMemberPath="Label" SelectedValuePath="Key"
+                                      AutomationProperties.Name="{DynamicResource loc.schedule-queue-label}" />
+                        </StackPanel>
+                        <TextBlock x:Name="ScheduleQueueNoteText" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" Style="{StaticResource DialogHelperTextStyle}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Button x:Name="ScheduleEditQueuesButton"
+                                Content="{DynamicResource loc.schedule-edit-queues}"
+                                Style="{StaticResource DialogSecondaryButtonStyle}"
+                                Height="24" Padding="8,0" Margin="0,6,0,0"
+                                HorizontalAlignment="Left"
+                                Visibility="Collapsed"
+                                Click="OnScheduleEditQueuesClick"
+                                AutomationProperties.Name="{DynamicResource loc.schedule-edit-queues}" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="ScheduleWakeNote"
+                               Text="{DynamicResource loc.schedule-wake-note}"
+                               Margin="0,10,0,0" TextWrapping="Wrap"
+                               Style="{StaticResource DialogHelperTextStyle}"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock x:Name="ScheduleAutostartWarning"
+                               Text="{DynamicResource loc.schedule-autostart-warning}"
+                               Margin="0,4,0,0" TextWrapping="Wrap"
+                               Foreground="{DynamicResource AmberBrush}"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
 
             <!-- 5. More options expander -->
             <Expander x:Name="MoreOptionsExpander" Header="{DynamicResource loc.more-options}"

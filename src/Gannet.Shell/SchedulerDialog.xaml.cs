@@ -107,6 +107,11 @@ public partial class SchedulerDialog : Window
         {
             get
             {
+                if (Row.ScheduledStartUtc is { } rowScheduled
+                    && Row.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled)
+                {
+                    return ScheduleTimeFormat.StartsText(rowScheduled);
+                }
                 if (!QueueActive
                     && !Row.IsHeld
                     && Row.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled
@@ -1726,8 +1731,96 @@ public partial class SchedulerDialog : Window
         QueueSummaryLine.Visibility = Visibility.Collapsed;
     }
 
+    private void RefreshScheduledStarts()
+    {
+        if (ScheduledStartsPanel is null
+            || ScheduledStartsTitle is null
+            || ScheduledStartsRow1 is null
+            || ScheduledStartsRow2 is null
+            || ScheduledStartsRow3 is null
+            || ScheduledStartsOverflowText is null
+            || ScheduledStartsNote is null)
+        {
+            return;
+        }
+
+        var rowSlots = new[] { ScheduledStartsRow1, ScheduledStartsRow2, ScheduledStartsRow3 };
+        var selectedItem = Selected;
+        var rows = selectedItem is not null
+            ? _manager.Rows
+                .Where(r => r.ScheduledStartUtc is not null
+                    && string.Equals(QueueNames.NormalizeKey(r.Queue), QueueNames.NormalizeKey(selectedItem.Def.Name), StringComparison.Ordinal))
+                .OrderBy(r => r.ScheduledStartUtc)
+                .ToList()
+            : new List<DownloadRow>();
+
+        if (selectedItem is null || rows.Count == 0)
+        {
+            ScheduledStartsPanel.Visibility = Visibility.Collapsed;
+            ScheduledStartsTitle.Text = "";
+            foreach (var slot in rowSlots)
+            {
+                slot.Text = "";
+                slot.ToolTip = null;
+                slot.Visibility = Visibility.Collapsed;
+            }
+            ScheduledStartsOverflowText.Text = "";
+            ScheduledStartsOverflowText.Visibility = Visibility.Collapsed;
+            ScheduledStartsNote.Text = "";
+            ScheduledStartsNote.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var culture = CultureInfo.CurrentCulture;
+        ScheduledStartsTitle.Text = LocFmt("schedule-oneoff-title-format", "Scheduled starts ({0})", culture, rows.Count);
+
+        for (var i = 0; i < rowSlots.Length; i++)
+        {
+            if (i < rows.Count && rows[i].ScheduledStartUtc is { } utc)
+            {
+                var line = ScheduleTimeFormat.DayTime(utc) + " \u00B7 " + rows[i].FileNameText;
+                rowSlots[i].Text = line;
+                rowSlots[i].ToolTip = line;
+                rowSlots[i].Visibility = Visibility.Visible;
+            }
+            else
+            {
+                rowSlots[i].Text = "";
+                rowSlots[i].ToolTip = null;
+                rowSlots[i].Visibility = Visibility.Collapsed;
+            }
+        }
+
+        if (rows.Count > 3)
+        {
+            ScheduledStartsOverflowText.Text = LocFmt("schedule-oneoff-more-format", "+{0} more", culture, rows.Count - 3);
+            ScheduledStartsOverflowText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ScheduledStartsOverflowText.Text = "";
+            ScheduledStartsOverflowText.Visibility = Visibility.Collapsed;
+        }
+
+        if (ManualModeRadio.IsChecked == true || selectedItem.Def.SchedulePaused)
+        {
+            ScheduledStartsNote.Text = Strings.GetOr(
+                "schedule-oneoff-note",
+                "Scheduled starts still run at their time even while this queue is manual or paused.");
+            ScheduledStartsNote.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ScheduledStartsNote.Text = "";
+            ScheduledStartsNote.Visibility = Visibility.Collapsed;
+        }
+
+        ScheduledStartsPanel.Visibility = Visibility.Visible;
+    }
+
     private void RefreshPreview()
     {
+        RefreshScheduledStarts();
         RefreshSummary();
 
         if (ManualModeRadio.IsChecked == true || Selected is not { } item)
@@ -2435,7 +2528,8 @@ public partial class SchedulerDialog : Window
 
         var anyActive = queueRows.Any(r => FileCategory(r.State) == "active");
         var etaVisible = anyActive || (scheduledStartsText is not null
-            && queueRows.Any(r => r.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled));
+            && queueRows.Any(r => r.State is DownloadState.Paused or DownloadState.Queued or DownloadState.Cancelled))
+            || queueRows.Any(r => r.ScheduledStartUtc is not null);
         ApplyColumnVisibility(anyActive, etaVisible);
         RefreshDiskWarning(queueRows);
     }

@@ -351,10 +351,18 @@
                             Background="{DynamicResource ModalCardBrush}"
                             BorderBrush="{DynamicResource ModalCardBorderBrush}"
                             BorderThickness="1" CornerRadius="8" Padding="10,8">
-                        <TextBlock x:Name="QueuedDetailText"
-                                   Style="{StaticResource DialogHelperTextStyle}"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   AutomationProperties.Name="Queue status" />
+                        <StackPanel>
+                            <TextBlock x:Name="QueuedDetailText"
+                                       Style="{StaticResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       AutomationProperties.Name="Queue status" />
+                            <TextBlock x:Name="ScheduledStartText"
+                                       Style="{StaticResource DialogHelperTextStyle}"
+                                       Foreground="{DynamicResource AmberBrush}"
+                                       Margin="0,4,0,0"
+                                       Visibility="Collapsed"
+                                       AutomationProperties.Name="Scheduled start" />
+                        </StackPanel>
                     </Border>
 
                     <!-- Missing File Notice (Completed + missing) -->
