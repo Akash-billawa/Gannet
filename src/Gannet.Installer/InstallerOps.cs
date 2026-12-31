@@ -151,7 +151,20 @@ namespace Gannet.Installer
                     return null;
                 }
                 string root = Path.Combine(Path.GetTempPath(), "gannet-payload-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                ZipFile.ExtractToDirectory(rs, root);
+                try
+                {
+                    ZipFile.ExtractToDirectory(rs, root);
+                }
+                catch
+                {
+                    try
+                    {
+                        if (Directory.Exists(root))
+                            Directory.Delete(root, recursive: true);
+                    }
+                    catch { }
+                    throw;
+                }
                 log.Add("embedded payload extracted to " + root);
                 return root;
             }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Gannet.Core.Schedules;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -70,8 +71,8 @@ public sealed class ScheduleEditorUiTests
     [SkippableFact]
     public void ScheduleStore_CreateSaveEditReloadRoundTrip_PreservesAllWindowFields()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "gannet-sched-rt-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var temp = new TempDir("sched-rt");
+        var dir = temp.Path;
         try
         {
             var path = Path.Combine(dir, "schedules.json");
@@ -130,7 +131,7 @@ public sealed class ScheduleEditorUiTests
         }
         finally
         {
-            try { Directory.Delete(dir, true); } catch { }
+            temp.Dispose();
         }
     }
 
@@ -164,8 +165,8 @@ public sealed class ScheduleEditorUiTests
     [SkippableFact]
     public void ScheduleStore_DeleteWindowRoundTrip_RemovesOnlySelectedWindow()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "gannet-sched-del-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var temp = new TempDir("sched-del");
+        var dir = temp.Path;
         try
         {
             var path = Path.Combine(dir, "schedules.json");
@@ -202,7 +203,7 @@ public sealed class ScheduleEditorUiTests
         }
         finally
         {
-            try { Directory.Delete(dir, true); } catch { }
+            temp.Dispose();
         }
     }
 

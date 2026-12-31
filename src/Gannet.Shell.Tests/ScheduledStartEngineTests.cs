@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Gannet.Core.Queues;
 using Gannet.Core.Schedules;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -16,8 +17,7 @@ public sealed class ScheduledStartEngineTests
     private static (DownloadManager manager, AppSettings settings, string tempDir, List<Action> persistHooks)
         CreateManager(int maxConcurrent = 4, Action? onPersist = null)
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-start-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        var tempDir = new TempDir("sched-start").Path;
         var settings = new AppSettings
         {
             DefaultDirectory = tempDir,
@@ -59,11 +59,7 @@ public sealed class ScheduledStartEngineTests
 
     private static void CleanupDir(string path)
     {
-        try
-        {
-            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
-        }
-        catch { }
+        TempDir.TryDelete(path);
     }
 
     private static string ReadRepoFile(params string[] parts)
@@ -101,8 +97,7 @@ public sealed class ScheduledStartEngineTests
     [Fact]
     public void PersistedDownload_RoundTripsScheduledStartUtc_AndLegacyNullStaysNull()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-start-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        var tempDir = new TempDir("sched-start").Path;
         try
         {
             var targetUtc = new DateTime(2026, 12, 30, 14, 30, 0, DateTimeKind.Utc);
@@ -150,8 +145,7 @@ public sealed class ScheduledStartEngineTests
     [Fact]
     public void ComputedProperties_AndPropertyChanged_ReflectScheduledState()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-start-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        var tempDir = new TempDir("sched-start").Path;
         try
         {
             var row = CreateRow(tempDir, "http://127.0.0.1:1/badge.bin", DownloadState.Queued);
@@ -455,8 +449,7 @@ public sealed class ScheduledStartEngineTests
     public void RestartAndCrashShapes_RestoreCorrectly()
     {
         using var server = new BlackholeServer();
-        var tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-restart-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        var tempDir = new TempDir("sched-restart").Path;
         try
         {
             var now = new DateTime(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
@@ -1059,15 +1052,14 @@ public sealed class ScheduledStartEngineRuntimeTests
 
     private sealed class Harness : IDisposable
     {
-        private readonly string _tempDir;
+        private readonly TempDir _tempDir;
         public MainWindow Window { get; }
         public DownloadManager Manager { get; }
         public AppSettings Settings { get; }
 
         public Harness()
         {
-            _tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-rt-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_tempDir);
+            _tempDir = new TempDir("sched-rt");
 
             Window = new MainWindow();
             Application.Current!.MainWindow = Window;
@@ -1093,7 +1085,7 @@ public sealed class ScheduledStartEngineRuntimeTests
 
         public DownloadRow AddRow(string queueName, string url, DownloadState state)
         {
-            var target = Path.Combine(_tempDir, Guid.NewGuid().ToString("N") + ".bin");
+            var target = Path.Combine(_tempDir.Path, Guid.NewGuid().ToString("N") + ".bin");
             File.WriteAllBytes(target, Array.Empty<byte>());
             var row = new DownloadRow
             {
@@ -1125,12 +1117,7 @@ public sealed class ScheduledStartEngineRuntimeTests
             }
             catch { }
 
-            try
-            {
-                if (Directory.Exists(_tempDir))
-                    Directory.Delete(_tempDir, recursive: true);
-            }
-            catch { }
+            _tempDir.Dispose();
         }
 
         private static object? GetField(object target, string name)

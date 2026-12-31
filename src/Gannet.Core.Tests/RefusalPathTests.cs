@@ -1,4 +1,5 @@
 using Gannet.Core.Engine;
+using Gannet.TestSupport;
 using System.Text.Json;
 using Xunit;
 
@@ -14,6 +15,7 @@ namespace Gannet.Core.Tests;
 public sealed class RefusalPathTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "gannet-refusal-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> _isolationRoots = new();
     private string Prod => Path.Combine(_root, "prod");
 
     public RefusalPathTests()
@@ -26,7 +28,11 @@ public sealed class RefusalPathTests : IDisposable
     public void Dispose()
     {
         ProfileRoot.ResetForTesting();
-        try { Directory.Delete(_root, recursive: true); } catch { }
+        foreach (var root in _isolationRoots)
+        {
+            TempDir.TryDelete(root);
+        }
+        TempDir.TryDelete(_root);
     }
 
     private static string[] ArgsFor(string profile) => new[]
@@ -64,11 +70,12 @@ public sealed class RefusalPathTests : IDisposable
             JsonSerializer.Serialize(marker));
     }
 
-    private static (string root, string runId) MakeRunRoot()
+    private (string root, string runId) MakeRunRoot()
     {
         var runId = Guid.NewGuid().ToString("N");
         var root = Path.Combine(IsolationGuard.AuthorizedTestRoot, runId);
         Directory.CreateDirectory(root);
+        _isolationRoots.Add(root);
         return (root, runId);
     }
 
@@ -253,6 +260,7 @@ public sealed class RefusalPathTests : IDisposable
     public void ValidIsolatedProfile_EnablesTestModeAndIsolatedRoot()
     {
         var profile = IsolationGuard.CreateIsolatedProfile(Guid.NewGuid().ToString("N"), "refusal-tests-positive").ProfileRoot;
+        _isolationRoots.Add(profile);
         var ok = ProfileRoot.TryEnableFromCommandLine(ArgsFor(profile), out var ctx, out var diagnostic);
         Assert.True(ok, diagnostic);
         Assert.NotNull(ctx);

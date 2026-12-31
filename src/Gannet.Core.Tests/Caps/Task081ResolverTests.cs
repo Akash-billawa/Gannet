@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Gannet.Core.Caps;
 using Gannet.Core.Journal;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Caps;
@@ -9,13 +10,14 @@ namespace Gannet.Core.Tests.Caps;
 // TASK 0.81 §5 — semantics / resolver algorithm / debounce pins.
 public sealed class Task081ResolverTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     public Task081ResolverTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j081-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j081");
+        _dir = _temp.Path;
     }
-    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _temp.Dispose(); }
 
     private static readonly DateTimeOffset T0 = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
     private static SyntheticContributorProvider P(string id, ContributorPriorityClass c,

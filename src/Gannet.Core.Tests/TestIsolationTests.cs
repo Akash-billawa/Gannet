@@ -1,4 +1,5 @@
 using Gannet.Core.Engine;
+using Gannet.TestSupport;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -11,9 +12,23 @@ namespace Gannet.Core.Tests;
 public sealed class TestIsolationTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "gannet-isolation-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> _isolationRoots = new();
 
     public TestIsolationTests() { Directory.CreateDirectory(_root); }
-    public void Dispose() { try { Directory.Delete(_root, recursive: true); } catch { } }
+    public void Dispose()
+    {
+        foreach (var root in _isolationRoots)
+        {
+            TempDir.TryDelete(root);
+        }
+        TempDir.TryDelete(_root);
+    }
+
+    private string Track(string path)
+    {
+        _isolationRoots.Add(path);
+        return path;
+    }
 
     private static string[] ArgsFor(string profile) => new[]
     {
@@ -25,7 +40,7 @@ public sealed class TestIsolationTests : IDisposable
     private string MakeProfile(string? runId = null)
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(runId ?? Guid.NewGuid().ToString("N"), "isolation-tests");
-        return ctx.ProfileRoot;
+        return Track(ctx.ProfileRoot);
     }
 
     [Fact] // ISOLATION-01
@@ -43,7 +58,7 @@ public sealed class TestIsolationTests : IDisposable
     public void MissingMarker_Refuses()
     {
         var runId = Guid.NewGuid().ToString("N");
-        var root = Path.Combine(IsolationGuard.AuthorizedTestRoot, runId);
+        var root = Track(Path.Combine(IsolationGuard.AuthorizedTestRoot, runId));
         Directory.CreateDirectory(root); // no sentinel file
         var ok = ProfileRoot.TryEnableFromCommandLine(ArgsFor(root), out var ctx, out var diagnostic);
         Assert.False(ok);
@@ -68,6 +83,7 @@ public sealed class TestIsolationTests : IDisposable
     public void DownloadDestinationInsideUserDownloads_Refuses()
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(null!, "isolation-tests");
+        Track(ctx.ProfileRoot);
         RewriteMarker(Path.Combine(ctx.ProfileRoot, ProfileRoot.SentinelFileName),
             m => m["DownloadsRoot"] = UserDownloads());
         var ok = ProfileRoot.TryEnableFromCommandLine(ArgsFor(ctx.ProfileRoot), out var context, out var diagnostic);
@@ -80,6 +96,7 @@ public sealed class TestIsolationTests : IDisposable
     public void ProfileOutsideAuthorizedTestRoot_Refuses()
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(null!, "isolation-tests");
+        Track(ctx.ProfileRoot);
         // Duplicate the marker into a folder outside the authorized root; the
         // runId equality check must reject it.
         var elsewhere = Path.Combine(_root, "elsewhere");
@@ -96,6 +113,7 @@ public sealed class TestIsolationTests : IDisposable
     public void ReparsePointSegment_Refuses()
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(null!, "isolation-tests");
+        Track(ctx.ProfileRoot);
         var link = Path.Combine(_root, "link-to-profile");
         try
         {
@@ -120,6 +138,7 @@ public sealed class TestIsolationTests : IDisposable
     public void SentinelDeclaresSessionsRootOutsideProfile_Refuses()
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(null!, "isolation-tests");
+        Track(ctx.ProfileRoot);
         RewriteMarker(Path.Combine(ctx.ProfileRoot, ProfileRoot.SentinelFileName),
             m => m["SessionsRoot"] = Path.Combine(Path.GetTempPath(), "foreign-sessions-" + Guid.NewGuid().ToString("N")));
         var ok = ProfileRoot.TryEnableFromCommandLine(ArgsFor(ctx.ProfileRoot), out var context, out var diagnostic);
@@ -161,6 +180,7 @@ public sealed class TestIsolationTests : IDisposable
         // resolve from the isolated root). Attempting to declare an outside
         // cache wins is refused by the sentinel validation:
         var ctx = IsolationGuard.CreateIsolatedProfile(null!, "isolation-tests");
+        Track(ctx.ProfileRoot);
         RewriteMarker(Path.Combine(ctx.ProfileRoot, ProfileRoot.SentinelFileName),
             m => m["MetadataCacheRoot"] = Path.Combine(Path.GetTempPath(), "foreign-cache-" + Guid.NewGuid().ToString("N")));
         var ok = ProfileRoot.TryEnableFromCommandLine(ArgsFor(ctx.ProfileRoot), out var context, out var diagnostic);
@@ -173,6 +193,7 @@ public sealed class TestIsolationTests : IDisposable
     public void CorruptMarker_Refuses()
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(null!, "isolation-tests");
+        Track(ctx.ProfileRoot);
         File.WriteAllText(Path.Combine(ctx.ProfileRoot, ProfileRoot.SentinelFileName), "{ not valid json ]");
         var ok = ProfileRoot.TryEnableFromCommandLine(ArgsFor(ctx.ProfileRoot), out var context, out var diagnostic);
         Assert.False(ok);

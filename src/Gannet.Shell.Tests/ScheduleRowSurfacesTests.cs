@@ -8,6 +8,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Gannet.Core.Queues;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -266,7 +267,8 @@ public sealed class ScheduleRowMenuTests
 
     private sealed class Harness : IDisposable
     {
-        public string TempDir { get; }
+        private readonly TempDir _temp;
+        public string TempDir => _temp.Path;
         public MainWindow Window { get; }
         public DownloadManager Manager { get; }
         public AppSettings Settings { get; }
@@ -274,8 +276,7 @@ public sealed class ScheduleRowMenuTests
 
         public Harness()
         {
-            TempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-menu-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(TempDir);
+            _temp = new TempDir("sched-menu");
 
             Window = new MainWindow();
             Application.Current!.MainWindow = Window;
@@ -335,12 +336,7 @@ public sealed class ScheduleRowMenuTests
             }
             catch { }
 
-            try
-            {
-                if (Directory.Exists(TempDir))
-                    Directory.Delete(TempDir, recursive: true);
-            }
-            catch { }
+            _temp.Dispose();
         }
 
         private static object? GetField(object target, string name)

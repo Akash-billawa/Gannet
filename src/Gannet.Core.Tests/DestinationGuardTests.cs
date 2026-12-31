@@ -1,4 +1,5 @@
 using Gannet.Core.Engine;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests;
@@ -14,6 +15,7 @@ public sealed class DestinationGuardTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "destination-guard-tests-" + Guid.NewGuid().ToString("N"));
     private readonly string _profile;
     private readonly string _downloads;
+    private readonly string _isolationProfileRoot;
 
     public DestinationGuardTests()
     {
@@ -25,6 +27,7 @@ public sealed class DestinationGuardTests : IDisposable
         // Build a synthetic test profile via the same validator the app uses.
         ProfileRoot.ResetForTesting();
         var ctx = IsolationGuard.CreateIsolatedProfile(Guid.NewGuid().ToString("N"), "destination-guard-tests");
+        _isolationProfileRoot = ctx.ProfileRoot;
         _profile = ctx.ProfileRoot;
         _downloads = ctx.DownloadsRoot;
     }
@@ -32,7 +35,8 @@ public sealed class DestinationGuardTests : IDisposable
     public void Dispose()
     {
         ProfileRoot.ResetForTesting();
-        try { Directory.Delete(_root, recursive: true); } catch { }
+        TempDir.TryDelete(_isolationProfileRoot);
+        TempDir.TryDelete(_root);
     }
 
     [Fact] // 1. Valid destination inside authorized Downloads

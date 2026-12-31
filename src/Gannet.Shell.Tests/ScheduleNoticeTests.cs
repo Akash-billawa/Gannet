@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Windows;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -35,34 +36,22 @@ public sealed class ScheduleNoticeTests
     {
         _wpf.Run(() =>
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-note-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(tempDir);
-            try
+            using var temp = new TempDir("sched-note");
+            var tempDir = temp.Path;
+            var settings = new AppSettings
             {
-                var settings = new AppSettings
-                {
-                    DefaultDirectory = tempDir,
-                    TempDirectory = tempDir
-                };
-                var cookies = new List<BrowserCookie>
-                {
-                    new BrowserCookie { Name = "session", Value = "x", Domain = "example.test", Path = "/" }
-                };
+                DefaultDirectory = tempDir,
+                TempDirectory = tempDir
+            };
+            var cookies = new List<BrowserCookie>
+            {
+                new BrowserCookie { Name = "session", Value = "x", Domain = "example.test", Path = "/" }
+            };
 
-                using var http = new HttpClient();
-                AssertVisibility(settings, http, cookies, null, Visibility.Visible);
-                AssertVisibility(settings, http, null, "https://example.test/page", Visibility.Visible);
-                AssertVisibility(settings, http, null, null, Visibility.Collapsed);
-            }
-            finally
-            {
-                try
-                {
-                    if (Directory.Exists(tempDir))
-                        Directory.Delete(tempDir, recursive: true);
-                }
-                catch { }
-            }
+            using var http = new HttpClient();
+            AssertVisibility(settings, http, cookies, null, Visibility.Visible);
+            AssertVisibility(settings, http, null, "https://example.test/page", Visibility.Visible);
+            AssertVisibility(settings, http, null, null, Visibility.Collapsed);
             return Task.CompletedTask;
         });
     }

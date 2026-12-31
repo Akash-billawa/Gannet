@@ -7,6 +7,7 @@ using Gannet.Core.Engine;
 using Gannet.Core.Journal;
 using Gannet.Core.Linter;
 using Gannet.Core.Overrides;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Linter;
@@ -15,6 +16,7 @@ namespace Gannet.Core.Tests.Linter;
 // clock + injected engine seams; no live engine in these tests.
 public sealed class Task075Tests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     private readonly OverrideRepository _repo;
@@ -24,13 +26,13 @@ public sealed class Task075Tests : IDisposable
 
     public Task075Tests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j075-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j075");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
         _repo = new OverrideRepository(_journal.Path);
         _store = new OverrideStore(_repo, _journal);
     }
-    public void Dispose() { _repo.Dispose(); _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _repo.Dispose(); _journal.Dispose(); _temp.Dispose(); }
 
     private OverrideReceipt Apply(string option, string value, string? readBack = null,
         int changeCalls = 1, bool active = true, bool locked = false, bool priv = false,

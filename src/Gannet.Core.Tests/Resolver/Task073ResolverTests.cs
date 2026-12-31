@@ -7,6 +7,7 @@ using Gannet.Core.Engine;
 using Gannet.Core.Identity;
 using Gannet.Core.Journal;
 using Gannet.Core.Resolver;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Resolver;
@@ -15,6 +16,7 @@ namespace Gannet.Core.Tests.Resolver;
 // explicit clock, an isolated temp profile root, and no network/engine IO.
 public sealed class Task073ResolverTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     private readonly ResolverStore _store;
@@ -28,8 +30,8 @@ public sealed class Task073ResolverTests : IDisposable
 
     public Task073ResolverTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j073-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j073");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
         _store = new ResolverStore(Path.Combine(_dir, "resolver"));
         _cache = new MetadataCacheStore(Path.Combine(_dir, "cache"));
@@ -40,7 +42,7 @@ public sealed class Task073ResolverTests : IDisposable
         _magnet = "magnet:?xt=urn:btih:" + _infohash + "&dn=fixture";
     }
 
-    public void Dispose() { _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _journal.Dispose(); _temp.Dispose(); }
 
     private MagnetAttempt Resolving(string? magnet = null, TorrentLinkFollowMode mode = TorrentLinkFollowMode.Payload)
     {

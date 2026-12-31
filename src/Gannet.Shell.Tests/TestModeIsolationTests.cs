@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using Gannet.Core.Engine;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -18,15 +19,7 @@ public sealed class TestModeIsolationTests : IDisposable
     {
         foreach (var dir in _cleanupDirs)
         {
-            try
-            {
-                if (Directory.Exists(dir))
-                    Directory.Delete(dir, recursive: true);
-            }
-            catch
-            {
-                // Best-effort cleanup of temp test profiles.
-            }
+            TempDir.TryDelete(dir);
         }
     }
 

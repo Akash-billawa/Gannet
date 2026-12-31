@@ -9,6 +9,7 @@ using Gannet.Core.Doctor;
 using Gannet.Core.Engine;
 using Gannet.Core.Journal;
 using Gannet.Core.Resolver;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Doctor;
@@ -16,15 +17,16 @@ namespace Gannet.Core.Tests.Doctor;
 // TASK 0.76 §5 — Phase A wiring, soak and Doctor (F1) unit pins.
 public sealed class Task076DoctorTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     public Task076DoctorTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j076-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j076");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
     }
-    public void Dispose() { _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _journal.Dispose(); _temp.Dispose(); }
 
     private static DoctorContext Ctx(string state = "Stalled", int code = 0, bool disk = false,
         bool engine = false, bool adapterDown = false, int simul = 1, double? minInterval = null,
@@ -44,7 +46,8 @@ public sealed class Task076DoctorTests : IDisposable
     public void ProdWiringActive_RestartResumeRefusedOnActiveTorrent()
     {
         var calls = 0;
-        var applier = new Gannet.Core.Overrides.OverrideApplier(new Gannet.Core.Overrides.OverrideStore(new Gannet.Core.Overrides.OverrideRepository(Path.Combine(_dir, "ov.db"))), _journal);
+        using var repo = new Gannet.Core.Overrides.OverrideRepository(Path.Combine(_dir, "ov.db"));
+        var applier = new Gannet.Core.Overrides.OverrideApplier(new Gannet.Core.Overrides.OverrideStore(repo), _journal);
         applier.Apply("bt:x", "gid", "bt-tracker", "v", true, false, TorrentAutonomyLevel.Automatic,
             DateTimeOffset.UtcNow, null, 0, (k, o) => false,
             (g, o, v) => { calls++; return true; }, (g, o) => "x");
@@ -55,7 +58,8 @@ public sealed class Task076DoctorTests : IDisposable
     public void ProdWiringActive_RestartFreshRefusedOnActiveTorrent()
     {
         var calls = 0;
-        var applier = new Gannet.Core.Overrides.OverrideApplier(new Gannet.Core.Overrides.OverrideStore(new Gannet.Core.Overrides.OverrideRepository(Path.Combine(_dir, "ov.db"))), _journal);
+        using var repo = new Gannet.Core.Overrides.OverrideRepository(Path.Combine(_dir, "ov.db"));
+        var applier = new Gannet.Core.Overrides.OverrideApplier(new Gannet.Core.Overrides.OverrideStore(repo), _journal);
         applier.Apply("bt:x", "gid", "dir", @"C:\x", true, false, TorrentAutonomyLevel.Automatic,
             DateTimeOffset.UtcNow, null, 0, (k, o) => false,
             (g, o, v) => { calls++; return true; }, (g, o) => "x");

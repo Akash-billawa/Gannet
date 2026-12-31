@@ -1,4 +1,5 @@
 using Gannet.Core.Engine;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests;
@@ -14,6 +15,7 @@ namespace Gannet.Core.Tests;
 public sealed class StartupRegistrationTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "startup-registration-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> _isolationRoots = new();
     private readonly string _installedExe;
 
     private sealed class FakeStartupRegistrationStore : IStartupRegistrationStore
@@ -63,7 +65,11 @@ public sealed class StartupRegistrationTests : IDisposable
     public void Dispose()
     {
         ProfileRoot.ResetForTesting();
-        try { Directory.Delete(_root, recursive: true); } catch { }
+        foreach (var root in _isolationRoots)
+        {
+            TempDir.TryDelete(root);
+        }
+        TempDir.TryDelete(_root);
     }
 
     private StartupRegistrationService Service(
@@ -81,6 +87,7 @@ public sealed class StartupRegistrationTests : IDisposable
     private TestIsolationContext ValidContext()
     {
         var ctx = IsolationGuard.CreateIsolatedProfile(Guid.NewGuid().ToString("N"), "startup-registration-tests");
+        _isolationRoots.Add(ctx.ProfileRoot);
         ProfileRoot.EnableTestModeForTests(ctx);
         return ctx;
     }

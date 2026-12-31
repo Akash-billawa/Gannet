@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -13,7 +14,8 @@ public sealed class QrFileShareServerTests
     [Fact]
     public async Task RegisterFileAndGet_ServesExactBytesAndExpectedHeaders()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-test-{Guid.NewGuid():N}.bin");
+        using var temp = new TempDir("qr-test");
+        var tempFile = Path.Combine(temp.Path, "clip-test.bin");
         var payload = new byte[150 * 1024];
         for (var i = 0; i < payload.Length; i++)
         {
@@ -44,14 +46,15 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public async Task UnknownToken_ReturnsNotFound()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-404-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-404");
+        var tempFile = Path.Combine(temp.Path, "video.mp4");
         await File.WriteAllBytesAsync(tempFile, new byte[] { 1, 2, 3, 4 });
         try
         {
@@ -65,14 +68,15 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public async Task HeadRequest_ReturnsOkWithContentLengthAndEmptyBody()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-head-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-head");
+        var tempFile = Path.Combine(temp.Path, "preview.mp4");
         var payload = new byte[] { 10, 20, 30, 40, 50, 60 };
         await File.WriteAllBytesAsync(tempFile, payload);
         try
@@ -91,14 +95,15 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public async Task PostMethod_ReturnsMethodNotAllowedWithAllowHeader()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-405-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-405");
+        var tempFile = Path.Combine(temp.Path, "video.mp4");
         await File.WriteAllBytesAsync(tempFile, new byte[] { 1, 2, 3 });
         try
         {
@@ -115,14 +120,15 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public void CanShareRow_EnforcesStateFileAndUrlShareabilityRules()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-row-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-row");
+        var tempFile = Path.Combine(temp.Path, "row.mp4");
         File.WriteAllBytes(tempFile, new byte[] { 1, 2, 3 });
         try
         {
@@ -164,14 +170,15 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public async Task Dispose_StopsAcceptingConnections()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-dispose-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-dispose");
+        var tempFile = Path.Combine(temp.Path, "clip.mp4");
         await File.WriteAllBytesAsync(tempFile, new byte[] { 7, 8, 9 });
         try
         {
@@ -186,7 +193,7 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
@@ -228,7 +235,8 @@ public sealed class QrFileShareServerTests
     [Fact]
     public void SetPublicBaseUrl_BeforeRegistration_UpdatesBaseUrlAndRegisterFileUrl()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-public-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-public");
+        var tempFile = Path.Combine(temp.Path, "clip.mp4");
         File.WriteAllBytes(tempFile, new byte[] { 1, 2, 3, 4 });
         try
         {
@@ -249,14 +257,15 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public void SetPublicBaseUrl_AfterRegistration_ThrowsInvalidOperationException()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"gannet-qr-after-{Guid.NewGuid():N}.mp4");
+        using var temp = new TempDir("qr-after");
+        var tempFile = Path.Combine(temp.Path, "clip.mp4");
         File.WriteAllBytes(tempFile, new byte[] { 1, 2, 3 });
         try
         {
@@ -269,7 +278,7 @@ public sealed class QrFileShareServerTests
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            temp.Dispose();
         }
     }
 }

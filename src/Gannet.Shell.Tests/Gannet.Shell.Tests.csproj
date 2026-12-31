@@ -22,5 +22,7 @@
   <ItemGroup>
     <Compile Include="..\Gannet.Core.Tests\Updates\Ed25519TestSigner.cs"
              Link="Ed25519TestSigner.cs" />
+    <Compile Include="..\Gannet.Core.Tests\TestSupport\TempDir.cs"
+             Link="TestSupport\TempDir.cs" />
   </ItemGroup>
 </Project>
