@@ -5,6 +5,7 @@ using System.Linq;
 using Gannet.Core.Caps;
 using Gannet.Core.Journal;
 using Gannet.Core.Schedules;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Scheduling;
@@ -13,18 +14,29 @@ namespace Gannet.Core.Tests.Scheduling;
 // Integration set lives in Task082IntegrationTests.cs (24 pins).
 public sealed class Task082SchedulerTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
+    private readonly List<TorrentJournal> _journals = new();
     private static readonly TimeZoneInfo UTC = TimeZoneInfo.Utc;
 
     public Task082SchedulerTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j082-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j082");
+        _dir = _temp.Path;
     }
-    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose()
+    {
+        foreach (var j in _journals) j.Dispose();
+        _temp.Dispose();
+    }
 
     private static readonly DateTimeOffset T0 = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero); // Monday
-    private static TorrentJournal J() => new(Path.Combine(Path.GetTempPath(), "gannet-j082-j-" + Guid.NewGuid().ToString("N") + ".db"));
+    private TorrentJournal J()
+    {
+        var j = new TorrentJournal(Path.Combine(_dir, "gannet-j082-j-" + Guid.NewGuid().ToString("N") + ".db"));
+        _journals.Add(j);
+        return j;
+    }
     private ScheduleStore S() => new(Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json"), J());
 
     private static ScheduleWindow W(string id, string start = "00:00", string end = "23:59",
@@ -389,7 +401,7 @@ public sealed class Task082SchedulerTests : IDisposable
     [Fact] public void Scheduler_JournalRedactionZeroHits()
     {
         var path = Path.Combine(_dir, "r.db");
-        var j = new TorrentJournal(path);
+        using var j = new TorrentJournal(path);
         var hostile = "secret?passkey=ABCDEF123456";
         var redacted = JournalRedactor.RedactPath(hostile);
         Assert.DoesNotContain("passkey", redacted, StringComparison.OrdinalIgnoreCase);
@@ -434,7 +446,7 @@ public sealed class Task082SchedulerTests : IDisposable
         return new ScheduleWindowEngine(s, c, J(), UTC, () => at ?? T0);
     }
     private sealed class ClockBox { public DateTimeOffset Now; }
-    private static (ScheduleWindowEngine, ClockBox) EngineWithClock(ScheduleStore s, DateTimeOffset at)
+    private (ScheduleWindowEngine, ClockBox) EngineWithClock(ScheduleStore s, DateTimeOffset at)
     {
         var box = new ClockBox { Now = at };
         return (new ScheduleWindowEngine(s, new SchedulerCapContributor(), J(), UTC, () => box.Now), box);

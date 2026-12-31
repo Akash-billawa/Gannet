@@ -5,14 +5,14 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Gannet.Core.Engine;
+using Gannet.Core.Models;
 
 namespace Gannet.Shell;
 
 /// <summary>
-/// Persistent domain-scoped browser cookie cache. When the browser extension
-/// passes authenticated cookies for a capture, they are recorded here so that
-/// future downloads or manually pasted stream links for the same domain
-/// automatically inherit valid authorization without requiring re-authentication.
+/// Legacy domain-scoped browser cookie cache reader. Plaintext cookie values
+/// discovered on disk are migrated in place to DPAPI-protected values on first
+/// read while returning clear values to callers.
 /// </summary>
 public static class BrowserCookieStore
 {
@@ -22,38 +22,12 @@ public static class BrowserCookieStore
 
     private static string StorePath => Path.Combine(ProfileRoot.Root, "cookie-cache.json");
 
-    public static void SaveCookies(IEnumerable<BrowserCookie>? cookies)
+    internal static void ResetForTesting()
     {
-        if (cookies is null) return;
         lock (_gate)
         {
-            EnsureLoaded();
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var changed = false;
-            foreach (var cookie in cookies)
-            {
-                if (string.IsNullOrWhiteSpace(cookie.Domain) || string.IsNullOrWhiteSpace(cookie.Name)) continue;
-                if (cookie.ExpirationDate is { } exp && exp < now) continue;
-
-                var domain = NormalizeDomain(cookie.Domain);
-                if (!_domainCookies.TryGetValue(domain, out var list))
-                {
-                    list = new List<BrowserCookie>();
-                    _domainCookies[domain] = list;
-                }
-                var existing = list.FindIndex(c => string.Equals(c.Name, cookie.Name, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(c.Path, cookie.Path, StringComparison.OrdinalIgnoreCase));
-                if (existing >= 0)
-                {
-                    list[existing] = cookie;
-                }
-                else
-                {
-                    list.Add(cookie);
-                }
-                changed = true;
-            }
-            if (changed) Persist();
+            _domainCookies.Clear();
+            _loaded = false;
         }
     }
 
@@ -95,37 +69,102 @@ public static class BrowserCookieStore
         _loaded = true;
         try
         {
-            if (File.Exists(StorePath))
+            if (!File.Exists(StorePath)) return;
+            var text = File.ReadAllText(StorePath);
+            var items = JsonSerializer.Deserialize<List<BrowserCookie>>(text);
+            if (items is null) return;
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var toPersist = new List<BrowserCookie>(items.Count);
+            var hadPlaintext = false;
+            var protectFailed = false;
+
+            foreach (var c in items)
             {
-                var text = File.ReadAllText(StorePath);
-                var items = JsonSerializer.Deserialize<List<BrowserCookie>>(text);
-                if (items is not null)
+                if (c is null) continue;
+                var rawValue = c.Value ?? "";
+                var persistedValue = rawValue;
+                if (!string.IsNullOrEmpty(rawValue) && !SecretProtector.IsProtected(rawValue))
                 {
-                    var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                    foreach (var c in items)
+                    hadPlaintext = true;
+                    var protectedValue = SecretProtector.Protect(rawValue);
+                    if (SecretProtector.IsProtected(protectedValue))
                     {
-                        if (c.ExpirationDate is { } exp && exp < now) continue;
-                        var domain = NormalizeDomain(c.Domain);
-                        if (!_domainCookies.TryGetValue(domain, out var list))
+                        persistedValue = protectedValue;
+                    }
+                    else
+                    {
+                        protectFailed = true;
+                    }
+                }
+
+                toPersist.Add(new BrowserCookie
+                {
+                    Name = c.Name,
+                    Value = persistedValue,
+                    Domain = c.Domain,
+                    Path = c.Path,
+                    Secure = c.Secure,
+                    HttpOnly = c.HttpOnly,
+                    ExpirationDate = c.ExpirationDate
+                });
+
+                if (c.ExpirationDate is { } exp && exp < now) continue;
+                if (string.IsNullOrWhiteSpace(c.Domain)) continue;
+
+                var runtimeValue = rawValue;
+                if (SecretProtector.IsProtected(rawValue))
+                {
+                    var clear = SecretProtector.Unprotect(rawValue);
+                    if (string.IsNullOrEmpty(clear))
+                    {
+                        // Corrupt or foreign-user blob: drop from memory only,
+                        // leaving the file entry untouched.
+                        continue;
+                    }
+                    runtimeValue = clear;
+                }
+
+                c.Value = runtimeValue;
+                var domain = NormalizeDomain(c.Domain);
+                if (!_domainCookies.TryGetValue(domain, out var list))
+                {
+                    list = new List<BrowserCookie>();
+                    _domainCookies[domain] = list;
+                }
+                list.Add(c);
+            }
+
+            if (hadPlaintext)
+            {
+                if (protectFailed)
+                {
+                    DownloadStore.Audit("migrated-cookie-cache-failed:ProtectUnavailable");
+                }
+                else
+                {
+                    string? tempPath = null;
+                    try
+                    {
+                        var json = JsonSerializer.Serialize(toPersist, new JsonSerializerOptions { WriteIndented = true });
+                        tempPath = StorePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        File.WriteAllText(tempPath, json);
+                        File.Move(tempPath, StorePath, overwrite: true);
+                        DownloadStore.Audit("migrated-cookie-cache");
+                    }
+                    catch (Exception ex)
+                    {
+                        DownloadStore.Audit("migrated-cookie-cache-failed:" + ex.GetType().Name);
+                    }
+                    finally
+                    {
+                        if (tempPath is not null)
                         {
-                            list = new List<BrowserCookie>();
-                            _domainCookies[domain] = list;
+                            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
                         }
-                        list.Add(c);
                     }
                 }
             }
-        }
-        catch { }
-    }
-
-    private static void Persist()
-    {
-        try
-        {
-            var all = _domainCookies.Values.SelectMany(x => x).ToList();
-            var json = JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(StorePath, json);
         }
         catch { }
     }

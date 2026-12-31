@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Gannet.Core.Queues;
 using Gannet.Core.Schedules;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -318,15 +319,14 @@ public sealed class QueueSchedulerRuntimeTests
 
     private sealed class SchedulerTestHarness : IDisposable
     {
-        private readonly string _tempDir;
+        private readonly TempDir _tempDir;
         public MainWindow Window { get; }
         public DownloadManager Manager { get; }
         public AppSettings Settings { get; }
 
         public SchedulerTestHarness()
         {
-            _tempDir = Path.Combine(Path.GetTempPath(), "gannet-sched-test-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_tempDir);
+            _tempDir = new TempDir("sched-test");
 
             Window = new MainWindow();
             Application.Current!.MainWindow = Window;
@@ -352,7 +352,7 @@ public sealed class QueueSchedulerRuntimeTests
 
         public DownloadRow AddPausedRow(string queueName, string url)
         {
-            var target = Path.Combine(_tempDir, Guid.NewGuid().ToString("N") + ".bin");
+            var target = Path.Combine(_tempDir.Path, Guid.NewGuid().ToString("N") + ".bin");
             File.WriteAllBytes(target, Array.Empty<byte>());
             var row = new DownloadRow
             {
@@ -383,12 +383,7 @@ public sealed class QueueSchedulerRuntimeTests
             }
             catch { }
 
-            try
-            {
-                if (Directory.Exists(_tempDir))
-                    Directory.Delete(_tempDir, recursive: true);
-            }
-            catch { }
+            _tempDir.Dispose();
         }
     }
 

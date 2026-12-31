@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
@@ -15,8 +16,8 @@ public sealed class BrowserStreamServerTests
     [Fact]
     public async Task StreamOpenPushFinishAndDownload_DeliversFullPayloadWithoutPrematureEnd()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "gannet-bs-test-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempRoot);
+        using var temp = new TempDir("bs-test");
+        var tempRoot = temp.Path;
         try
         {
             CaptureItem? captured = null;
@@ -77,15 +78,15 @@ public sealed class BrowserStreamServerTests
         }
         finally
         {
-            try { Directory.Delete(tempRoot, true); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public async Task FinishedZeroByteStream_ReturnsBadGatewayInsteadOfEmpty200WithContentLength()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "gannet-bs-empty-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempRoot);
+        using var temp = new TempDir("bs-empty");
+        var tempRoot = temp.Path;
         try
         {
             CaptureItem? captured = null;
@@ -123,7 +124,7 @@ public sealed class BrowserStreamServerTests
         }
         finally
         {
-            try { Directory.Delete(tempRoot, true); } catch { }
+            temp.Dispose();
         }
     }
 
@@ -175,8 +176,8 @@ public sealed class BrowserStreamServerTests
     [Fact]
     public async Task CompletedSession_SupportsHeadRangeAndSatisfiableAndUnsatisfiableRanges()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "gannet-bs-range-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempRoot);
+        using var temp = new TempDir("bs-range");
+        var tempRoot = temp.Path;
         try
         {
             CaptureItem? captured = null;
@@ -270,15 +271,15 @@ public sealed class BrowserStreamServerTests
         }
         finally
         {
-            try { Directory.Delete(tempRoot, true); } catch { }
+            temp.Dispose();
         }
     }
 
     [Fact]
     public async Task IncompleteUnknownSizeSession_Preserves200AcceptRangesNoneFallback()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "gannet-bs-unknown-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempRoot);
+        using var temp = new TempDir("bs-unknown");
+        var tempRoot = temp.Path;
         try
         {
             CaptureItem? captured = null;
@@ -301,7 +302,7 @@ public sealed class BrowserStreamServerTests
         }
         finally
         {
-            try { Directory.Delete(tempRoot, true); } catch { }
+            temp.Dispose();
         }
     }
 }

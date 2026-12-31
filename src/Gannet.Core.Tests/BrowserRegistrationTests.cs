@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gannet.Core.Engine;
 using Gannet.Core.Networking;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests;
@@ -40,9 +41,9 @@ public sealed class BrowserRegistrationTests : IDisposable
         BrowserRegistrationService.ResetResolversForTests();
         foreach (var root in _isolationRoots)
         {
-            try { Directory.Delete(root, recursive: true); } catch { }
+            TempDir.TryDelete(root);
         }
-        try { Directory.Delete(_root, recursive: true); } catch { }
+        TempDir.TryDelete(_root);
     }
 
     private string ManifestChromium(string hostPath) =>
@@ -129,7 +130,7 @@ public sealed class BrowserRegistrationTests : IDisposable
         }
         finally
         {
-            try { Directory.Delete(badRoot, recursive: true); } catch { }
+            TempDir.TryDelete(badRoot);
         }
     }
 

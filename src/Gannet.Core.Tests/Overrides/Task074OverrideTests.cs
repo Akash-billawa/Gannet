@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Gannet.Core.Engine;
 using Gannet.Core.Journal;
 using Gannet.Core.Overrides;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Overrides;
@@ -15,6 +16,7 @@ namespace Gannet.Core.Tests.Overrides;
 // profile; no live engine calls (injected seams).
 public sealed class Task074OverrideTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     private readonly OverrideRepository _repo;
@@ -25,13 +27,13 @@ public sealed class Task074OverrideTests : IDisposable
 
     public Task074OverrideTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j074-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j074");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
         _repo = new OverrideRepository(_journal.Path);
         _store = new OverrideStore(_repo, _journal);
     }
-    public void Dispose() { _repo.Dispose(); _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _repo.Dispose(); _journal.Dispose(); _temp.Dispose(); }
 
     private OverrideRow Set(string option, string value, OverrideMode mode = OverrideMode.Set,
         string? key = null, DateTimeOffset? now = null)

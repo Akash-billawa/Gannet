@@ -5,6 +5,7 @@ using System.Linq;
 using Gannet.Core.Journal;
 using Gannet.Core.Queue;
 using Gannet.Core.Resolver;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Queue;
@@ -12,6 +13,7 @@ namespace Gannet.Core.Tests.Queue;
 // TASK 0.77 §5 — full queue unit-test name list.
 public sealed class Task077QueueTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     private readonly QueueRepository _repo;
@@ -20,13 +22,13 @@ public sealed class Task077QueueTests : IDisposable
 
     public Task077QueueTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j077-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j077");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
         _repo = new QueueRepository(Path.Combine(_dir, "queue.db"));
         _store = new QueueStore(_repo, _journal);
     }
-    public void Dispose() { _repo.Dispose(); _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _repo.Dispose(); _journal.Dispose(); _temp.Dispose(); }
 
     private static QueueEngineSnapshot Snap(params (bool seeder, string status)[] rows)
         => new() { Rows = rows.Select((r, i) => new QueueEngineRow("g" + i, r.seeder, r.status, i)).ToList(), MaxConcurrent = 3 };
@@ -49,7 +51,7 @@ public sealed class Task077QueueTests : IDisposable
     [Fact] public void QueueStore_SurvivesRestart()
     {
         _store.Add("r1", QueueLane.high_priority, 9, 0, now: Now);
-        var repo2 = new QueueRepository(Path.Combine(_dir, "queue.db"));
+        using var repo2 = new QueueRepository(Path.Combine(_dir, "queue.db"));
         Assert.Equal(QueueLane.high_priority, new QueueStore(repo2).Get("r1")!.Lane);
     }
 

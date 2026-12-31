@@ -140,7 +140,8 @@ public partial class App : Application
 
         var startupLogPath = Gannet.Core.Engine.ProfileRoot.UnderRoot("startup.log");
         ShellDiagnosticLog.Default.Append(startupLogPath,
-            $"[{DateTime.Now}] OnStartup started. Args: {string.Join(" ", e.Args)}{Environment.NewLine}");
+            $"[{DateTime.Now}] OnStartup started. Args: {StartupLogArgs.Mask(e.Args)}{Environment.NewLine}");
+        try { DownloadManager.SweepStaleCookieTempFiles(); } catch { }
         AppDomain.CurrentDomain.UnhandledException += (s, ev) =>
         {
             ShellDiagnosticLog.Default.Append(startupLogPath, $"Unhandled: {ev.ExceptionObject}{Environment.NewLine}");

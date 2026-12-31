@@ -5,6 +5,7 @@ using System.Linq;
 using Gannet.Core.Caps;
 using Gannet.Core.Journal;
 using Gannet.Core.Schedules;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Scheduling;
@@ -15,15 +16,29 @@ namespace Gannet.Core.Tests.Scheduling;
 // the zero-direct-engine-call invariant. No real RPC here (that is DP/soak evidence).
 public sealed class Task082IntegrationTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
+    private readonly List<TorrentJournal> _journals = new();
     private static readonly TimeZoneInfo UTC = TimeZoneInfo.Utc;
     private static readonly DateTimeOffset T0 = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
 
     public Task082IntegrationTests()
-    { _dir = Path.Combine(Path.GetTempPath(), "gannet-j082i-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(_dir); }
-    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+    {
+        _temp = new TempDir("j082i");
+        _dir = _temp.Path;
+    }
+    public void Dispose()
+    {
+        foreach (var j in _journals) j.Dispose();
+        _temp.Dispose();
+    }
 
-    private TorrentJournal J(string? name = null) => new(Path.Combine(_dir, (name ?? Guid.NewGuid().ToString("N")) + ".db"));
+    private TorrentJournal J(string? name = null)
+    {
+        var j = new TorrentJournal(Path.Combine(_dir, (name ?? Guid.NewGuid().ToString("N")) + ".db"));
+        _journals.Add(j);
+        return j;
+    }
     private ScheduleStore S() => new(Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json"), J());
     private static ScheduleWindow W(string id, long dl = 0, long ul = 0, int mc = 0, bool enabled = true)
         => new() { Id = id, Name = id, Enabled = enabled, AllDay = true, Days = ScheduleDays.Monday,

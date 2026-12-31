@@ -4,31 +4,25 @@ using System.Linq;
 using Gannet.Core.Caps;
 using Gannet.Core.Journal;
 using Gannet.Core.Watchdog;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Shell.Tests;
 
 public sealed class WatchdogHostTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _root;
 
     public WatchdogHostTests()
     {
-        _root = Path.Combine(Path.GetTempPath(), "gannet-watchdog-host-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
+        _temp = new TempDir("watchdog-host");
+        _root = _temp.Path;
     }
 
     public void Dispose()
     {
-        try
-        {
-            if (Directory.Exists(_root))
-                Directory.Delete(_root, recursive: true);
-        }
-        catch
-        {
-            // Best-effort temp cleanup.
-        }
+        _temp.Dispose();
     }
 
     [Fact]

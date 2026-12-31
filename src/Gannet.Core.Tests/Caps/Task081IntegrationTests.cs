@@ -7,6 +7,7 @@ using Gannet.Core.Journal;
 using Gannet.Core.Overrides;
 using Gannet.Core.Queue;
 using Gannet.Core.Settings;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Caps;
@@ -15,6 +16,7 @@ namespace Gannet.Core.Tests.Caps;
 public sealed class Task081IntegrationTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     private readonly SettingsStore _settings;
@@ -23,15 +25,15 @@ public sealed class Task081IntegrationTests : IDisposable
 
     public Task081IntegrationTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j081i-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j081i");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
         _settings = new SettingsStore(Path.Combine(_dir, "settings.db")); _settings.Open();
         _caps = new CapResolverStore(Path.Combine(_dir, "caps.db")); _caps.Open();
         _apply = new CapApplyService(_settings, _caps, _journal);
     }
     public void Dispose()
-    { _settings.Dispose(); _caps.Dispose(); _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    { _settings.Dispose(); _caps.Dispose(); _journal.Dispose(); _temp.Dispose(); }
 
     private static SettingApplyReceipt Ok(string o, string v) => SettingApplyReceipt.Applied(o, v, v, 0, T0, false);
     private static string? Get(string o) => o == "max-overall-upload-limit" ? "1000" : "0";

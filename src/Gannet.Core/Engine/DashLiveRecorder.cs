@@ -57,6 +57,8 @@ public sealed class DashLiveRecorder
         FileStream? audioOut = null;
         try
         {
+        try
+        {
             videoOut = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             while (!ct.IsCancellationRequested)
             {
@@ -281,11 +283,14 @@ public sealed class DashLiveRecorder
         if (skipped > 0)
             note = (note.Length > 0 ? note + "; " : "") + skipped + " segment(s) left the window before they could be fetched";
 
-        try { Directory.Delete(work, true); } catch { }
-
         var finalBytes = File.Exists(targetPath) ? new FileInfo(targetPath).Length : bytes;
         return new LiveRecordingResult(finalBytes, segments, stop, DateTimeOffset.UtcNow - started,
             targetPath, "dash", note);
+        }
+        finally
+        {
+            try { Directory.Delete(work, true); } catch { }
+        }
     }
 
     // The chosen rendition is looked up by id in each refreshed window; a

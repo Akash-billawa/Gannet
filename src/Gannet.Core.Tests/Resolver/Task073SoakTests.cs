@@ -7,6 +7,7 @@ using System.Text;
 using Gannet.Core.Engine;
 using Gannet.Core.Journal;
 using Gannet.Core.Resolver;
+using Gannet.TestSupport;
 using Xunit;
 
 namespace Gannet.Core.Tests.Resolver;
@@ -17,6 +18,7 @@ namespace Gannet.Core.Tests.Resolver;
 // per-second journal rate, cache completeness and absence of stuck resolutions.
 public sealed class Task073SoakTests : IDisposable
 {
+    private readonly TempDir _temp;
     private readonly string _dir;
     private readonly TorrentJournal _journal;
     private readonly MagnetResolver _resolver;
@@ -24,8 +26,8 @@ public sealed class Task073SoakTests : IDisposable
 
     public Task073SoakTests()
     {
-        _dir = Path.Combine(Path.GetTempPath(), "gannet-j073-soak-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_dir);
+        _temp = new TempDir("j073-soak");
+        _dir = _temp.Path;
         _journal = new TorrentJournal(Path.Combine(_dir, "journal.db"));
         _cache = new MetadataCacheStore(Path.Combine(_dir, "cache"));
         var store = new ResolverStore(Path.Combine(_dir, "resolver"));
@@ -33,7 +35,7 @@ public sealed class Task073SoakTests : IDisposable
         _resolver = new MagnetResolver(store, _cache, timer, _journal);
     }
 
-    public void Dispose() { _journal.Dispose(); try { Directory.Delete(_dir, true); } catch { } }
+    public void Dispose() { _journal.Dispose(); _temp.Dispose(); }
 
     [Fact]
     public void Soak_100Magnets_WithinBudget_NoStuckResolving()

@@ -14,6 +14,9 @@ public sealed class BrowserCookie
 {
     public string Name { get; set; } = "";
     public string Value { get; set; } = "";
+    // Transient only: carries an undecryptable DPAPI blob from load to save.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? PreservedProtectedValue { get; set; }
     public string Domain { get; set; } = "";
     public string Path { get; set; } = "/";
     public bool Secure { get; set; }

@@ -3,6 +3,7 @@ using Gannet.Core.Engine;
 using Gannet.Core.Networking;
 using Gannet.Core.Persistence;
 using Gannet.Core.Security;
+using Gannet.TestSupport;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -12,25 +13,27 @@ namespace Gannet.Core.Tests;
 /// Permanent regression coverage for the WP-M7 stale .rdmpart resume defect.
 /// Invalid partial state must be discarded and re-downloaded, never finalized.
 /// </summary>
-public class StalePartResumeReproTests
+public class StalePartResumeReproTests : IDisposable
 {
     private const int PayloadBytes = 1024 * 1024;
     private readonly ITestOutputHelper _output;
-    public StalePartResumeReproTests(ITestOutputHelper output) => _output = output;
-
-    private static readonly string DetailFile = Path.Combine(Path.GetTempPath(), "gannet-repro-details.txt");
-    private static readonly object DetailGate = new();
-    private static void Detail(string line)
+    private readonly TempDir _detailTemp = new("repro-details");
+    private readonly string _detailFile;
+    public StalePartResumeReproTests(ITestOutputHelper output)
     {
-        lock (DetailGate) File.AppendAllText(DetailFile, line + Environment.NewLine);
+        _output = output;
+        _detailFile = Path.Combine(_detailTemp.Path, "gannet-repro-details.txt");
     }
 
-    private static string NewRoot()
+    public void Dispose() => _detailTemp.Dispose();
+
+    private readonly object _detailGate = new();
+    private void Detail(string line)
     {
-        var root = Path.Combine(Path.GetTempPath(), "gannet-regression-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        return root;
+        lock (_detailGate) File.AppendAllText(_detailFile, line + Environment.NewLine);
     }
+
+    private static TempDir NewRoot() => new("regression");
 
     private static string Sha256(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
@@ -68,13 +71,13 @@ public class StalePartResumeReproTests
         return (id, result, path, hash, zone, length);
     }
 
-    private static void Report(string worker, Guid id, long preexistingLength, string expected,
+    private void Report(string worker, Guid id, long preexistingLength, string expected,
         (Guid Id, DownloadExecutionResult Result, string? Path, string Hash, int? Zone, long Length) r)
         => Detail($"worker={worker} transfer={id:N} expected={expected} actual={r.Hash} " +
                   $"size={r.Length} zone={r.Zone} state={r.Result.State} " +
                   $"preexistingPartBytes={preexistingLength} final={r.Path}");
 
-    private static void AssertClean(string worker, Guid id, string expected,
+    private void AssertClean(string worker, Guid id, string expected,
         (Guid Id, DownloadExecutionResult Result, string? Path, string Hash, int? Zone, long Length) r,
         long preexistingLength)
     {
@@ -89,7 +92,8 @@ public class StalePartResumeReproTests
     [Fact]
     public async Task StaleFullLengthWrongBytes_IsRejectedAndRedownloaded()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -102,14 +106,15 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest);
             AssertClean("A-stale-full", r.Id, expected, r, PayloadBytes);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // B
     [Fact]
     public async Task SparseFullLength_IsRejectedAndRedownloaded()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -123,14 +128,15 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest);
             AssertClean("B-sparse", r.Id, expected, r, PayloadBytes);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // C
     [Fact]
     public async Task FailedCleanupStalePart_IsRejectedAndRedownloaded()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -143,14 +149,15 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest);
             AssertClean("C-cleanup-fail", r.Id, expected, r, PayloadBytes);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // D
     [Fact]
     public async Task CancelledMidwayWithoutCheckpoint_IsRejectedAndRedownloaded()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -163,14 +170,15 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest);
             AssertClean("D-cancel-no-journal", r.Id, expected, r, PayloadBytes / 2);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // E
     [Fact]
     public async Task StaleCheckpointWithEtagRotation_IsRejectedAndRedownloaded()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -190,14 +198,15 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest, journal, downloadId);
             AssertClean("E-etag-rotation", r.Id, expected, r, half.Length);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // F
     [Fact]
     public async Task ValidCheckpointWithCorrectBytes_ResumesAndKeepsExactHash()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -223,14 +232,15 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest, journal, downloadId);
             AssertClean("F-valid-resume", r.Id, expected, r, half.Length);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // G — concurrency
     [Fact]
     public async Task TenWorkersWithStaleParts_AllRejectedAndRedownloaded()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -249,14 +259,15 @@ public class StalePartResumeReproTests
             Assert.Equal(10, results.Length);
             foreach (var r in results) AssertClean("G-concurrent", r.Id, expected, r, PayloadBytes);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // Durable reset must invalidate an otherwise valid checkpoint
     [Fact]
     public async Task DurableCheckpointReset_ForcesFullRestart()
     {
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(PayloadBytes, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(payload.Length, 23);
@@ -277,7 +288,7 @@ public class StalePartResumeReproTests
             var r = await RunAsync(root, server.Url, payload, "file.bin", dest, journal, downloadId);
             AssertClean("H-durable-reset", r.Id, expected, r, half.Length);
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 
     // Segmented valid resume (above the 2 MiB threshold) must send a Range request
@@ -285,7 +296,8 @@ public class StalePartResumeReproTests
     public async Task SegmentedValidCheckpoint_ResumesFromVerifiedOffsetWithRange()
     {
         const int size = 3 * 1024 * 1024;
-        var root = NewRoot();
+        using var rootTemp = NewRoot();
+        var root = rootTemp.Path;
         var payload = TestContent.MakeContent(size, 23);
         var expected = Sha256(payload);
         using var server = new LoopbackHttpServer(size, 23);
@@ -312,6 +324,6 @@ public class StalePartResumeReproTests
             Assert.Equal(3, r.Zone);
             Assert.True(resumed, "segmented valid resume should send a Range request");
         }
-        finally { try { Directory.Delete(root, true); } catch { } }
+        finally { }
     }
 }
