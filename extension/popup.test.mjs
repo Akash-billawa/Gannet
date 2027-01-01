@@ -32,7 +32,7 @@ function makeBgSandbox({ connected = true, stored = {} } = {}) {
     chrome: {
       runtime: {
         lastError: null,
-        getManifest: () => ({ version: "1.2.0" }),
+        getManifest: () => ({ version: "1.2.1" }),
         onMessage: { addListener: (fn) => messageListeners.push(fn) },
         onInstalled: { addListener: () => {} },
         onStartup: { addListener: () => {} },
@@ -257,7 +257,7 @@ function makePopupSandbox({
   };
 
   // Seed initial hidden states matching popup.html defaults.
-  doc.getElementById("version-badge").textContent = "v1.2.0";
+  doc.getElementById("version-badge").textContent = "v1.2.1";
   doc.getElementById("status-speed").hidden = true;
   doc.getElementById("update-notice").hidden = true;
   doc.getElementById("settings-panel").hidden = true;
@@ -271,7 +271,7 @@ function makePopupSandbox({
     ok: true,
     connected: true,
     paused: false,
-    version: "1.2.0",
+    version: "1.2.1",
     streams: [],
     mediaPanelMinSizeMb: 1,
     mediaPanelAllowTs: true,
@@ -385,7 +385,7 @@ function makePopupSandbox({
 
 // --- Background sandbox scenarios (1-4) ---
 
-// 1. gannet-popup-state reports host connection, paused flag, version 1.2.0, site arrays, and tab streams
+// 1. gannet-popup-state reports host connection, paused flag, version 1.2.1, site arrays, and tab streams
 {
   const s = makeBgSandbox({ connected: true });
   s.record({ tabId: 7 }, {
@@ -399,7 +399,7 @@ function makePopupSandbox({
   assert.equal(state.ok, true);
   assert.equal(state.connected, true);
   assert.equal(state.paused, false);
-  assert.equal(state.version, "1.2.0");
+  assert.equal(state.version, "1.2.1");
   assert.ok(Array.isArray(state.excludedSites), "excludedSites must be an array");
   assert.ok(Array.isArray(state.sessionBrowserSites), "sessionBrowserSites must be an array");
   assert.equal(state.streams.length, 1);
@@ -503,10 +503,10 @@ function makePopupSandbox({
 // a) Init: version, no gannet-show-app, paused switch, cookies visibility, no native messaging
 {
   const p1 = makePopupSandbox({
-    state: { version: "1.2.0", paused: true, hasCookiesPermission: false, connected: false }
+    state: { version: "1.2.1", paused: true, hasCookiesPermission: false, connected: false }
   });
   await p1.flush();
-  assert.equal(p1.getEl("version-badge").textContent, "v1.2.0");
+  assert.equal(p1.getEl("version-badge").textContent, "v1.2.1");
   assert.equal(p1.getEl("pause-toggle").getAttribute("aria-checked"), "false");
   assert.equal(p1.getEl("cookies-btn").hidden, false);
   assert.equal(p1.getEl("open-app-btn").textContent, "Start Gannet");
@@ -524,7 +524,7 @@ function makePopupSandbox({
   assert.equal(p1.ports[0].posted.length, 0);
 
   const p2 = makePopupSandbox({
-    state: { version: "1.2.0", paused: false, hasCookiesPermission: true, connected: true }
+    state: { version: "1.2.1", paused: false, hasCookiesPermission: true, connected: true }
   });
   await p2.flush();
   assert.equal(p2.getEl("pause-toggle").getAttribute("aria-checked"), "true");
@@ -895,7 +895,7 @@ function makePopupSandbox({
   for (const id of requiredIds) {
     assert.ok(popupHtml.includes(`id="${id}"`), `popup.html missing id="${id}"`);
   }
-  assert.match(popupHtml, /id="version-badge"[^>]*>v1\.2\.0</, "popup.html default version must be v1.2.0");
+  assert.match(popupHtml, /id="version-badge"[^>]*>v1\.2\.1</, "popup.html default version must be v1.2.1");
   assert.equal(/<(?:script|img|link)[^>]+(?:src|href)\s*=\s*["']https?:\/\//i.test(popupHtml), false, "no external http(s) assets in popup.html");
 
   assert.match(popupCss, /\.content\s*\{[^}]*overflow-y:\s*auto/s, "popup.css must set overflow-y: auto on .content");

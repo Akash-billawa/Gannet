@@ -8,6 +8,19 @@ This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**. The section for the running version also
 opens by itself the first time a new version starts.
 
+## [1.2.1] - 2027-01-01
+
+Maintenance release fixing the in-app update on Windows. Desktop app, Android app and browser connector are aligned at 1.2.1.
+
+### Changed
+
+- **Versions aligned at 1.2.1.** App, installer and crash reporter assemblies, the Android app and the browser connector now all read 1.2.1.
+
+### Fixed
+
+- **In-app update no longer fails with ERR_INTERRUPTED_UPGRADE.** Apps opened from Gannet (PowerPoint, PDF or media viewers) inherited a working directory inside the install folder, which made Windows refuse to rename it during an update. Newly launched apps now start in a neutral folder, the installer retries the folder swap and replaces files in place when the folder is still busy, and only Gannet's own processes inside the install folder are stopped (aria2c shuts down cleanly so torrent state is saved).
+- **Retry now keeps the update going.** Clicking Retry on the installer error page re-runs the same update instead of dropping back to the ready page, and the message tells you to close apps you opened from Gannet (PowerPoint, PDF or media viewers), then click Retry.
+
 ## [1.2.0] - 2027-01-01
 
 Combined Windows desktop and Android release aligned at version 1.2.0.

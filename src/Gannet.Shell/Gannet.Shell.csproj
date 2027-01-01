@@ -9,8 +9,8 @@
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.2.0</Version>
-    <BuildNumber>12</BuildNumber>
+    <Version>1.2.1</Version>
+    <BuildNumber>13</BuildNumber>
     <AssemblyVersion>$(Version).$(BuildNumber)</AssemblyVersion>
     <FileVersion>$(Version).$(BuildNumber)</FileVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
