@@ -240,7 +240,10 @@ void main() {
         ),
       );
 
-    final service = UpdateService(fetcher: fetcher);
+    final service = UpdateService(
+      fetcher: fetcher,
+      currentVersion: const AppVersion(1, 0, 0),
+    );
     final result = await service.check();
 
     expect(result.status, UpdateCheckStatus.updateAvailable);

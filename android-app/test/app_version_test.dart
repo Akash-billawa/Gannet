@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:readm/src/core/app_version.dart';
 
 void main() {
-  test('constants expose expected 1.1.0+10 app metadata', () {
-    expect(appVersionName, '1.1.0');
-    expect(appVersionBuild, 10);
-    expect(appVersionFull, '1.1.0+10');
-    expect(appVersionLabel, 'Version 1.1.0 (10)');
-    expect(currentAppVersion, const AppVersion(1, 1, 0));
+  test('constants expose expected 1.2.0+11 app metadata', () {
+    expect(appVersionName, '1.2.0');
+    expect(appVersionBuild, 11);
+    expect(appVersionFull, '1.2.0+11');
+    expect(appVersionLabel, 'Version 1.2.0 (11)');
+    expect(currentAppVersion, const AppVersion(1, 2, 0));
   });
 
   test('tryParse accepts supported tags, prefixes, metadata, and 2-part versions', () {

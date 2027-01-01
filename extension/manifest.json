@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Gannet Connector",
   "description": "Dives fast. Brings it back. Automatic download takeover, page media capture, and authenticated handoff to Gannet Download Manager.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "permissions": [
     "activeTab",
     "contextMenus",
