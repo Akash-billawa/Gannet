@@ -740,6 +740,15 @@ public partial class PropertiesDialog : Window
                 QueuedDetailText.Text = !string.IsNullOrWhiteSpace(_stateDetailText)
                     ? _stateDetailText
                     : _row.QueueDisplayShort;
+                if (_row.ScheduledStartUtc is { } scheduledStart)
+                {
+                    ScheduledStartText.Text = ScheduleTimeFormat.StartsText(scheduledStart);
+                    ScheduledStartText.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    ScheduledStartText.Visibility = Visibility.Collapsed;
+                }
             }
             else
             {

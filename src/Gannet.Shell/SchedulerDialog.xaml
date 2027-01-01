@@ -528,6 +528,30 @@
                                 <TextBlock x:Name="QueueSummaryText"
                                            Style="{StaticResource DialogHelperTextStyle}"
                                            TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <StackPanel x:Name="ScheduledStartsPanel" Margin="0,0,0,10" Visibility="Collapsed">
+                                    <TextBlock x:Name="ScheduledStartsTitle"
+                                               Style="{StaticResource DialogSubsectionTitleStyle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="ScheduledStartsRow1"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="ScheduledStartsRow2"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="ScheduledStartsRow3"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="ScheduledStartsOverflowText"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               Margin="0,2,0,0" Visibility="Collapsed" />
+                                    <TextBlock x:Name="ScheduledStartsNote"
+                                               Style="{StaticResource DialogHelperTextStyle}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Visibility="Collapsed" />
+                                </StackPanel>
                                 <!-- When to run section -->
                                 <StackPanel x:Name="RunModePanel">
                                     <TextBlock Text="{DynamicResource loc.when-to-run}"

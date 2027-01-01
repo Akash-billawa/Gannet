@@ -160,6 +160,11 @@
                                    MouseLeftButtonDown="OnPieceBadgeClick"
                                    Visibility="{DynamicResource OptionalRowBadgeVisibility}"
                                    AutomationProperties.AutomationId="PieceModeBadge" />
+                        <!-- FF-0026: scheduled start badge for rows scheduled with Start at. -->
+                        <TextBlock x:Name="ScheduledBadge" FontSize="10" FontWeight="SemiBold" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource AmberBrush}"
+                                   Visibility="{Binding ShowScheduledBadge, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   AutomationProperties.AutomationId="ScheduledBadge"><Run Text="&#x23F0;" /><Run Text=" " /><Run Text="{Binding ScheduledBadgeText, Mode=OneWay}" /></TextBlock>
                     </StackPanel>
                 </Grid>
 
