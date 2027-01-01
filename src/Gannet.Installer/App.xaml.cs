@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
+using Gannet.Core.Updates;
 using Microsoft.Win32;
 
 namespace Gannet.Installer
@@ -47,7 +48,7 @@ namespace Gannet.Installer
 
         protected override void OnStartup(StartupEventArgs e)
         {
-            try { Environment.CurrentDirectory = Path.GetTempPath(); } catch { }
+            try { Environment.CurrentDirectory = Gannet.Core.Processes.SafeChildWorkingDirectory.Resolve(null); } catch { }
             // WP-M5 / REQ-SEC-013: harden DLL search order before any load.
             Gannet.Core.Security.ProcessHardening.ApplySafeDllSearchOrder();
             base.OnStartup(e);
@@ -91,6 +92,7 @@ namespace Gannet.Installer
             string toVersion = Opt("--to-version") ?? OptEq("--to-version");
             bool restart = Flag("--restart");
             string reportPath = Opt("--report");
+            string updateSandboxRoot = Opt("--sandbox-root");
             string diagFinalPage = OptEq("--diag-final-page") ?? Opt("--diag-final-page");
             string diagBrowsers = OptEq("--diag-browsers") ?? Opt("--diag-browsers");
             bool hasDiagFinalPage = !string.IsNullOrWhiteSpace(diagFinalPage);
@@ -157,6 +159,11 @@ namespace Gannet.Installer
                 Shutdown(fail ? 1 : 0);
                 return;
             }
+            if (!hasDiagFinalPage && update && updateSandboxRoot != null)
+            {
+                RunSandboxUpdate(updateSandboxRoot, fromVersion, toVersion, restart, reportPath);
+                return;
+            }
             if (!hasDiagFinalPage && uninstall)
             {
                 var log = new List<string>();
@@ -198,6 +205,118 @@ namespace Gannet.Installer
             {
                 w.RunUpdateInstallAsync(fromVersion, toVersion, restart, reportPath);
             }
+        }
+
+        private sealed class SyncLogProgress : IProgress<InstallerProgress>
+        {
+            private readonly List<string> _log;
+            private InstallerStage? _lastStage;
+            private int _lastPercent = -100;
+
+            public SyncLogProgress(List<string> log) => _log = log;
+
+            public void Report(InstallerProgress p)
+            {
+                if (_lastStage != p.Stage || p.Percent - _lastPercent >= 10)
+                {
+                    _log.Add("PROGRESS " + p.Percent + "% " + p.Stage + " " + p.Message);
+                    _lastStage = p.Stage;
+                    _lastPercent = p.Percent;
+                }
+            }
+        }
+
+        private void RunSandboxUpdate(string sandboxRoot, string fromVersion, string toVersion, bool restart, string reportPath)
+        {
+            var log = new List<string>();
+            var failed = false;
+            string report;
+            if (!string.IsNullOrWhiteSpace(reportPath))
+            {
+                report = reportPath;
+            }
+            else
+            {
+                try
+                {
+                    report = Path.Combine(Path.GetFullPath(sandboxRoot), "update-report.txt");
+                }
+                catch
+                {
+                    report = Path.Combine(Path.GetTempPath(), "gannet-sandbox-update-report.txt");
+                }
+            }
+
+            try
+            {
+                if (!InstallerOps.TryResolveUpdateSandbox(sandboxRoot, out var paths, out var sandboxError))
+                {
+                    log.Add("UPDATE-FAIL: sandbox refused: " + sandboxError);
+                    failed = true;
+                }
+                else
+                {
+                    log.Add("sandbox root: " + paths.SandboxRoot);
+                    log.Add("sandbox install root: " + paths.InstallRoot);
+                    log.Add("sandbox data root: " + paths.DataRoot);
+                    if (!EnsureLayout(log))
+                    {
+                        log.Add("UPDATE-FAIL: no usable layout");
+                        failed = true;
+                    }
+                    else
+                    {
+                        SemanticVersion installedOverride = InstallerOps.TryParseVersion(fromVersion, out var parsedFrom)
+                            ? parsedFrom
+                            : null;
+                        SemanticVersion targetOverride = InstallerOps.TryParseVersion(toVersion, out var parsedTo)
+                            ? parsedTo
+                            : null;
+                        var progress = new SyncLogProgress(log);
+                        var tx = InstallerOps.InstallTransactional(LayoutApp, LayoutHost, log, progress,
+                            installedOverride, targetOverride, paths);
+                        if (!tx.Succeeded)
+                        {
+                            log.Add("UPDATE-FAIL: " + tx.ErrorCode + " " + tx.Reason);
+                            failed = true;
+                        }
+                        else
+                        {
+                            InstallerOps.VerifyInstall(log, new InstallerOps.InstallOptions(
+                                InstallRoot: paths.InstallRoot,
+                                DataRoot: paths.DataRoot,
+                                SkipProcessKill: true,
+                                SkipShellIntegration: true));
+                            if (log.Exists(l => l.Contains("FAIL", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                log.Add("UPDATE-FAIL: verification reported failures");
+                                failed = true;
+                            }
+                            else
+                            {
+                                log.Add("restart skipped (sandbox)");
+                                log.Add("UPDATE-OK (sandbox)");
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Add("UPDATE-FAIL: " + ex.Message);
+                failed = true;
+            }
+
+            try
+            {
+                var dir = Path.GetDirectoryName(report);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+                File.WriteAllLines(report, log);
+            }
+            catch { }
+
+            Shutdown(failed ? 1 : 0);
         }
 
         private async Task RunSilentWithProgressInstallAsync(List<string> log, string report, string sandboxRoot, string smokeInstallDir)

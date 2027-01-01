@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 using Gannet.Core.Diagnostics.CrashReporting;
 using Gannet.Core.Engine;
 using Gannet.Core.Networking;
+using Gannet.Core.Processes;
 using Gannet.Core.Updates;
 
 [assembly: InternalsVisibleTo("Gannet.Installer.Tests")]
@@ -177,6 +178,68 @@ namespace Gannet.Installer
             => Install(appLayoutDir, hostLayoutDir, log, null);
 
 #nullable enable
+        public sealed record UpdateSandboxPaths(string SandboxRoot, string InstallRoot, string DataRoot);
+
+        internal static bool TryResolveUpdateSandbox(string? sandboxRoot, out UpdateSandboxPaths? paths, out string? error)
+        {
+            paths = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(sandboxRoot))
+            {
+                error = "sandbox root is empty";
+                return false;
+            }
+
+            string full;
+            try
+            {
+                full = Path.GetFullPath(sandboxRoot);
+            }
+            catch
+            {
+                error = "sandbox root is not a valid path";
+                return false;
+            }
+
+            full = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var tempRoot = Path.GetFullPath(Path.GetTempPath())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            if (full.Length <= tempRoot.Length || !full.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "sandbox root must be inside the temp directory";
+                return false;
+            }
+
+            static bool Overlaps(string a, string b)
+            {
+                var trimA = a.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                var trimB = b.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return trimA.StartsWith(trimB, StringComparison.OrdinalIgnoreCase)
+                    || trimB.StartsWith(trimA, StringComparison.OrdinalIgnoreCase);
+            }
+
+            var prodInstall = Path.GetFullPath(InstallRoot);
+            var prodData = Path.GetFullPath(DataRoot);
+            var programs = Path.GetFullPath(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Programs"));
+            if (Overlaps(full, prodInstall) || Overlaps(full, prodData) || Overlaps(full, programs))
+            {
+                error = "sandbox root overlaps a production install or data location";
+                return false;
+            }
+
+            if (File.Exists(full))
+            {
+                error = "sandbox root must be a directory, not an existing file";
+                return false;
+            }
+
+            paths = new UpdateSandboxPaths(full, Path.Combine(full, "install"), Path.Combine(full, "data"));
+            return true;
+        }
+
         internal static bool TryParseVersion(string? text, out SemanticVersion version)
             => SemanticVersion.TryParse(text, out version);
 
@@ -236,46 +299,76 @@ namespace Gannet.Installer
             List<string> log, IProgress<InstallerProgress>? progress = null)
             => InstallTransactional(appLayoutDir, hostLayoutDir, log, progress, null, null);
 
+        private static readonly HashSet<string> RootExcludedPayloadFiles = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "payload.zip",
+            "unpack-progress.ps1",
+            "unpack.done"
+        };
+
+        private static bool IsExcludedRootArtifact(string relativePath)
+            => relativePath.IndexOf('/') < 0 && RootExcludedPayloadFiles.Contains(relativePath);
+
+        internal static Dictionary<string, string> ComputePayloadHashes(string payloadRoot,
+            Action<int, string>? onProgress = null)
+        {
+            var hashes = new Dictionary<string, string>();
+            var allFiles = Directory.GetFiles(payloadRoot, "*", SearchOption.AllDirectories);
+            var payloadFiles = new List<(string File, string Relative)>(allFiles.Length);
+            foreach (var file in allFiles)
+            {
+                var relative = Path.GetRelativePath(payloadRoot, file).Replace('\\', '/');
+                if (!IsExcludedRootArtifact(relative))
+                    payloadFiles.Add((file, relative));
+            }
+            for (var i = 0; i < payloadFiles.Count; i++)
+            {
+                var entry = payloadFiles[i];
+                var percent = payloadFiles.Count <= 1
+                    ? 8
+                    : 1 + (int)(i * 7L / (payloadFiles.Count - 1));
+                onProgress?.Invoke(percent, entry.Relative);
+                hashes[entry.Relative] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry.File)));
+            }
+            return hashes;
+        }
+
         /// <summary>
         /// WP-M5 entry point used by the WPF UI and update mode: runs the §5.8 transactional engine
         /// with the extracted payload hashed before any binary is touched.
         /// </summary>
         public static InstallTransactionResult InstallTransactional(string appLayoutDir, string hostLayoutDir,
             List<string> log, IProgress<InstallerProgress>? progress,
-            SemanticVersion? installedOverride, SemanticVersion? targetOverride)
+            SemanticVersion? installedOverride, SemanticVersion? targetOverride,
+            UpdateSandboxPaths? sandbox = null)
         {
+            var installRoot = sandbox?.InstallRoot ?? InstallRoot;
+            var dataRoot = sandbox?.DataRoot ?? DataRoot;
             var payloadRoot = Directory.GetParent(Path.GetFullPath(appLayoutDir))!.FullName;
             Report(progress, InstallerStage.Preparing, 0, "Preparing installation files");
-            var hashes = new Dictionary<string, string>();
-            var payloadFiles = Directory.GetFiles(payloadRoot, "*", SearchOption.AllDirectories);
-            for (var i = 0; i < payloadFiles.Length; i++)
-            {
-                var file = payloadFiles[i];
-                var relative = Path.GetRelativePath(payloadRoot, file).Replace('\\', '/');
-                var percent = payloadFiles.Length <= 1
-                    ? 8
-                    : 1 + (int)(i * 7L / (payloadFiles.Length - 1));
-                Report(progress, InstallerStage.Preparing, percent, "Preparing installation files", relative);
-                hashes[relative] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
-            }
-            var installed = installedOverride ?? (TryGetInstalledVersion(out var foundVersion)
+            var hashes = ComputePayloadHashes(payloadRoot, (percent, relative) =>
+                Report(progress, InstallerStage.Preparing, percent, "Preparing installation files", relative));
+            var installed = installedOverride ?? (TryGetInstalledVersion(installRoot, out var foundVersion)
                 ? foundVersion
                 : new SemanticVersion(0, 0, 0));
             var target = targetOverride ?? (SemanticVersion.TryParse(VersionText, out var parsedTarget)
                 ? parsedTarget
                 : new SemanticVersion(1, 0, 1));
+            var integrator = sandbox is null
+                ? (IInstallerSystemIntegrator)new WindowsInstallerSystemIntegrator()
+                : new SandboxInstallerSystemIntegrator();
             var engine = new TransactionalInstallerEngine(
                 new WindowsRunningAppCoordinator(),
-                new WindowsInstallerSystemIntegrator());
+                integrator);
             IProgress<InstallerProgress>? engineProgress = progress is null
                 ? null
                 : new MappedProgress(progress, 8, 100);
-            MarkSessionCleanIfRunning(InstallRoot, DataRoot, log);
+            MarkSessionCleanIfRunning(installRoot, dataRoot, log);
             var result = engine.InstallAsync(new InstallTransactionConfig(
-                InstallRoot, DataRoot, payloadRoot, installed, target, hashes,
+                installRoot, dataRoot, payloadRoot, installed, target, hashes,
                 RequireAuthenticode: false), System.Threading.CancellationToken.None, engineProgress).GetAwaiter().GetResult();
             if (result.Succeeded)
-                TryCopyInstallerLauncher(payloadRoot, InstallRoot, Environment.ProcessPath, log);
+                TryCopyInstallerLauncher(payloadRoot, installRoot, Environment.ProcessPath, log);
             log.Add(result.Succeeded ? "TRANSACTION-COMMIT" : "TRANSACTION-" + result.ErrorCode + ": " + result.Reason);
             return result;
         }
@@ -479,11 +572,11 @@ namespace Gannet.Installer
             }
             else
             {
-                var psi = new ProcessStartInfo("cmd.exe", BuildDeferredDeleteCommand(InstallRoot))
+                var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo("cmd.exe", BuildDeferredDeleteCommand(InstallRoot))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true
-                };
+                });
                 Process.Start(psi);
             }
             Report(progress, InstallerStage.Removed, 100, "Uninstall complete");
@@ -578,7 +671,10 @@ namespace Gannet.Installer
             {
                 log.Add("PASS-SKIP browser connector (legacy/dev layout without connector/)");
             }
-            Check(log, File.Exists(recoveryDoc), "recovery guide shipped");
+            if (skipIntegration && !File.Exists(recoveryDoc))
+                log.Add("PASS-SKIP recovery guide (sandbox - integrator skipped)");
+            else
+                Check(log, File.Exists(recoveryDoc), "recovery guide shipped");
         }
 
         public static void VerifyUninstall(List<string> log)
