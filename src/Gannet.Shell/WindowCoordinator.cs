@@ -156,7 +156,18 @@ internal sealed class WindowCoordinator
             if (!allRows.Contains(row) ||
                 row.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Error)
             {
-                pair.Value.CloseForTerminal();
+                var dialog = pair.Value;
+                if (allRows.Contains(row)
+                    && dialog.IsVisible
+                    && dialog.WindowState != System.Windows.WindowState.Minimized
+                    && !(row.State == DownloadState.Completed && row.CloseProgressOnComplete))
+                {
+                    dialog.KeepForTerminal();
+                }
+                else
+                {
+                    dialog.CloseForTerminal();
+                }
             }
         }
     }

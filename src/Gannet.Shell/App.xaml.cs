@@ -153,6 +153,12 @@ public partial class App : Application
         var appVersion = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "unavailable";
         SmokeMode = HasSmokeArgs(e.Args);
         DialogSmoke = e.Args.Contains("--smoke-dialogs-report");
+#if DEBUG
+        if (e.Args.Contains("--smoke-state-preview"))
+        {
+            DialogSmoke = true;
+        }
+#endif
         _crashReporting = new CrashReportingHost(
             Gannet.Core.Engine.ProfileRoot.Root,
             appVersion,
@@ -250,6 +256,13 @@ public partial class App : Application
             Task.Run(async () =>
             {
                 Core = new ShellCoreServices();
+#if DEBUG
+                // DEBUG ONLY test logger, never in Release.
+                if (Environment.GetEnvironmentVariable("GANNET_TEST_POWER_LOGGER") == "1")
+                {
+                    Core.PowerExecutorOverride = new TestPowerLoggerExecutor();
+                }
+#endif
                 await Core.InitializeAsync(ProfileRoot.Root).ConfigureAwait(false);
             }).GetAwaiter().GetResult();
             StartupRecoveryReport = Core!.RecoveryReport;
@@ -417,6 +430,12 @@ public partial class App : Application
         string? resumeGuardReport = null, resumeGuardDir = null, resumeGuardSource = null;
         string? smokeUrlHistoryFile = null;
         string? mainShotReport = null, mainShotPath = null;
+#if DEBUG
+        string? previewState = null, previewPng = null;
+        int previewDpi = 96;
+        bool previewExpanded = false;
+        bool previewHold = false;
+#endif
         for (var i = 0; i < e.Args.Length; i++)
         {
             switch (e.Args[i])
@@ -674,6 +693,20 @@ public partial class App : Application
                 case "--smoke-resume-guard-source" when i + 1 < e.Args.Length: resumeGuardSource = e.Args[++i]; break;
                 case "--smoke-main-shot-report" when i + 1 < e.Args.Length: mainShotReport = e.Args[++i]; break;
                 case "--smoke-main-shot" when i + 1 < e.Args.Length: mainShotPath = e.Args[++i]; break;
+#if DEBUG
+                case "--smoke-state-preview" when i + 4 < e.Args.Length:
+                    previewState = e.Args[++i];
+                    if (!int.TryParse(e.Args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out previewDpi) || previewDpi <= 0)
+                    {
+                        previewDpi = 96;
+                    }
+                    previewPng = e.Args[++i];
+                    previewExpanded = e.Args[++i] == "1";
+                    break;
+                case "--smoke-state-preview-hold":
+                    previewHold = true;
+                    break;
+#endif
             }
         }
         string? crashTestKind = null;
@@ -756,7 +789,11 @@ public partial class App : Application
         }, dropped =>
         {
             if (MainWindow is MainWindow window) window.ShowCaptureReplayNotice(dropped);
-        }, Core?.HeaderSanitizer);
+        }, Core?.HeaderSanitizer,
+            statusSnapshot: () => MainWindow is MainWindow w ? w.GetCaptureStatusSnapshot() : null,
+            siteRuleHandler: (site, block) => MainWindow is MainWindow w2
+                ? w2.ApplyCaptureSiteRule(site, block)
+                : new CaptureSiteRuleResult(false, false, "ERR_APP_NOT_READY"));
         _capture.Start();
         try
         {
@@ -1252,6 +1289,16 @@ public partial class App : Application
                     window.AutoSmokeDialogs(dialogsReport!, dialogsUrl!, dialogsDir);
             }));
         }
+#if DEBUG
+        if (previewPng is not null)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (MainWindow is MainWindow window)
+                    window.AutoSmokeStatePreview(previewState ?? "downloading", previewDpi, previewPng!, previewExpanded, previewHold);
+            }));
+        }
+#endif
         if (clipboardPopupReport is not null)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>

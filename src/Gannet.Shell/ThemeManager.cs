@@ -42,6 +42,13 @@ internal static class ThemeManager
         ["ErrorTintBrush"] = ("#22F17A82", "#18C42131"),
         ["StalledStateBrush"] = ("#FFF2A93A", "#FF8F5400"),
         ["StalledTintBrush"] = ("#22F2A93A", "#188F5400"),
+        ["ProgressPausedBrush"] = ("#FFE7B45C", "#FF8A5A00"),
+        ["ProgressReconnectingBrush"] = ("#FFE7B45C", "#FF8A5A00"),
+        ["ProgressVerifyingBrush"] = ("#FFF2F4F7", "#FF1D4ED8"),
+        ["ProgressFailedBrush"] = ("#FFF17A82", "#FFC42131"),
+        ["ProgressCompleteBrush"] = ("#FF34D399", "#FF047857"),
+        ["ProgressStalledBrush"] = ("#FFF2A93A", "#FF8F5400"),
+        ["ProgressUploadBrush"] = ("#FF6FD9B4", "#FF047857"),
         ["MutedStateBrush"] = ("#FF8A93A0", "#FF5E6774"),
         ["MutedTintBrush"] = ("#188A93A0", "#145E6774"),
         ["MetaDomainBrush"] = ("#FF828B98", "#FF5F6874"),
@@ -52,6 +59,7 @@ internal static class ThemeManager
         ["RowActionMutedBrush"] = ("#FF828B98", "#FF5F6874"),
         ["AccentSelectionBrush"] = ("#1EFFFFFF", "#0D000000"),
         ["AccentSelectionStrongBrush"] = ("#2EFFFFFF", "#16000000"),
+        ["GraphLineBrush"] = ("#FFF2F4F7", "#FF1D4ED8"),
         ["VioletBrush"] = ("#FFB9C0CA", "#FF59616B"),
         // Schedule lane hues: the canvas blocks and the header legend read the
         // same tokens, so the two cannot drift apart.
@@ -131,7 +139,9 @@ internal static class ThemeManager
         ["InvertedCardBorderBrush"] = ("#3AFFFFFF", "#26000000"),
         ["InvertedTextPrimaryBrush"] = ("#FFF8FAFC", "#FF0D0F13"),
         ["InvertedTextSecondaryBrush"] = ("#FFA0AAB8", "#FF525B67"),
-        ["InvertedTextMutedBrush"] = ("#FF64748B", "#FF6B7480")
+        ["InvertedTextMutedBrush"] = ("#FF64748B", "#FF6B7480"),
+        ["WarningTextBrush"] = ("#FFE7B45C", "#FF8A5A00"),
+        ["ErrorTextBrush"] = ("#FFF17A82", "#FFC42131")
     };
 
     private static ResourceDictionary? _theme;
@@ -152,7 +162,6 @@ internal static class ThemeManager
         ["AmberMutedBrush"] = "#1FE7B45C",
         ["CrimsonBrush"] = "#FFF17A82",
         ["CrimsonMutedBrush"] = "#22F17A82",
-        ["ErrorTextBrush"] = "#FFF17A82",
         ["ErrorHoverBrush"] = "#1AF17A82",
         ["ErrorTrackBrush"] = "#29F17A82",
         ["ModeSwitchSurfaceBrush"] = "#FF12151A",

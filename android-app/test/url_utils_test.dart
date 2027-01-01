@@ -2,6 +2,54 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:readm/src/core/url_utils.dart';
 
 void main() {
+  group('normalizeLinkInput', () {
+    test('decodes single-encoded https link', () {
+      expect(
+        normalizeLinkInput('https%3A%2F%2Fexample.com%2Ffiles%2Fapp.zip'),
+        'https://example.com/files/app.zip',
+      );
+    });
+
+    test('decodes uppercase HTTP%3A link', () {
+      expect(
+        normalizeLinkInput('HTTP%3A%2F%2Fexample.com%2Ffile.bin'),
+        'HTTP://example.com/file.bin',
+      );
+    });
+
+    test('decodes double-encoded link exactly once', () {
+      final result = normalizeLinkInput(
+        'https%253A%252F%252Fexample.com%252Ffile.zip',
+      );
+
+      expect(result, 'https%3A%2F%2Fexample.com%2Ffile.zip');
+      expect(result.startsWith('https%3A'), isTrue);
+      expect(parseDownloadUri(result), isNull);
+    });
+
+    test('leaves malformed percent-encoding unchanged', () {
+      expect(normalizeLinkInput('%E0%A4%A'), '%E0%A4%A');
+      expect(
+        normalizeLinkInput('https%3A%2F%2Fexample.com%2F%E0%A4%A'),
+        'https%3A%2F%2Fexample.com%2F%E0%A4%A',
+      );
+    });
+
+    test('leaves encoded ftp link unchanged', () {
+      const encodedFtp = 'ftp%3A%2F%2Fexample.com%2Ffile.zip';
+      expect(normalizeLinkInput(encodedFtp), encodedFtp);
+    });
+
+    test('leaves plain link unchanged and trims surrounding whitespace', () {
+      const plain = 'https://example.com/file.zip?q=a%20b';
+      expect(normalizeLinkInput(plain), plain);
+      expect(
+        normalizeLinkInput('  \t https://example.com/file.zip \n '),
+        'https://example.com/file.zip',
+      );
+    });
+  });
+
   group('parseDownloadUri', () {
     test('accepts valid http and https URIs case-insensitively', () {
       final httpUri = parseDownloadUri('HTTP://example.com/file.bin');

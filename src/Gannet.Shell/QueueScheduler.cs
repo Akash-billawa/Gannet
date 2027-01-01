@@ -1,11 +1,15 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Gannet.Core.Engine;
 using Gannet.Core.Models;
+using Gannet.Core.Queues;
+using Gannet.Core.Rules;
+using Gannet.Core.Schedules;
 
 namespace Gannet.Shell;
 
@@ -22,6 +26,8 @@ public partial class MainWindow
         public DateTime StartedLocal;
         public DateTime? StopAt;
         public DateTime? LastPeriodicStart;
+        public int StartCount;
+        public DateTimeOffset? LastSlotStartUtc;
         public bool AfterActionAllowed;
         public bool AfterActionDone;
         public int Retries;
@@ -30,11 +36,24 @@ public partial class MainWindow
         public Dictionary<DownloadRow, DateTime> RetryDue = new();
     }
 
+    internal Func<DateTime> QueueClock { get; set; } = () => DateTime.Now;
+    internal TimeZoneInfo QueueTimeZone { get; set; } = TimeZoneInfo.Local;
+    internal void EvaluateQueueForTests(QueueDefinition def, DateTime now) => EvaluateQueue(def, now);
+    internal bool IsQueueActiveForTests(string queueName) => _queueRuntime.TryGetValue(queueName, out var rt) && rt.Active;
+    internal int QueueStartCountForTests(string queueName) => _queueRuntime.TryGetValue(queueName, out var rt) ? rt.StartCount : 0;
+    internal void SetRunStartedUtcForTests(DateTime utc) => _runStartedUtc = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+
     private readonly Dictionary<string, QueueRuntime> _queueRuntime = new(StringComparer.Ordinal);
     private DispatcherTimer? _queueSchedulerTimer;
     private bool _queueSchedulerTickBusy;
-    private int _queueRetryDelaySeconds = 30;
     private WakeTimerService? _wakeTimer;
+    private WindowsEnvironmentFactProvider? _envFactProvider;
+
+    private const uint EsContinuous = 0x80000000u;
+    private const uint EsSystemRequired = 0x00000001u;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint esFlags);
 
     private void InitializeQueueScheduler()
     {
@@ -57,11 +76,12 @@ public partial class MainWindow
         try
         {
             ResumeAfterQuotaDayRoll();
-            var now = DateTime.Now;
+            var now = QueueClock();
             foreach (var def in _settings.Queues.ToList())
             {
                 EvaluateQueue(def, now);
             }
+            RefreshKeepAwake();
         }
         finally
         {
@@ -144,11 +164,44 @@ public partial class MainWindow
             return;
         }
 
+        if (def.SchedulePaused) return;
         if (!TryParseClock(def.StartTime, out var start)) return;
-        TryParseClock(def.StopTime, out var stop);
-        if (stop == start) stop = TimeSpan.Zero;
-        var hasStop = stop > TimeSpan.Zero && stop != start;
-        if (!InStartWindow(start, hasStop ? stop : null, now)) return;
+        var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
+
+        var tz = QueueTimeZone;
+        var wallNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+        var nowUtc = new DateTimeOffset(wallNow, tz.GetUtcOffset(wallNow));
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+        var windows = QueueWindowCalculator.GetWindows(
+            days,
+            TimeOnly.FromTimeSpan(start),
+            hasStop ? TimeOnly.FromTimeSpan(stop) : null,
+            nowUtc.AddDays(-2),
+            nowUtc.AddDays(2),
+            tz);
+        var window = windows.FirstOrDefault(occ => occ.StartUtc <= nowUtc && nowUtc < occ.EndUtc);
+        if (window is null) return;
+
+        var slotKey = window.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (!string.IsNullOrEmpty(def.OneTimeDate) && !string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal)) return;
+        if (string.Equals(def.MissedPolicy, "skip", StringComparison.OrdinalIgnoreCase)
+            && window.StartUtc < new DateTimeOffset(_runStartedUtc, TimeSpan.Zero).AddSeconds(1))
+        {
+            if (!def.IsPeriodic)
+            {
+                def.LastStartDay = slotKey;
+                _settings.Save();
+            }
+            LogQueueScheduler($"SKIP_MISSED queue={def.Name} slot={slotKey}");
+            return;
+        }
+
+        if (def.DontRunOnMetered && IsMeteredNow())
+        {
+            LogQueueScheduler($"METERED_SKIP queue={def.Name}");
+            return;
+        }
+
         if (!HasStartableWork(def.Name)) return;
 
         if (def.IsPeriodic)
@@ -158,19 +211,62 @@ public partial class MainWindow
             if (StartQueueInternal(def, now, includeErrors: false, includeHeld: false))
             {
                 rt.LastPeriodicStart = now;
+                rt.StartCount++;
+                rt.LastSlotStartUtc = window.StartUtc;
+                if (string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal))
+                {
+                    def.OneTimeDate = "";
+                    _settings.Save();
+                }
                 LogQueueScheduler($"START periodic queue={def.Name} rows={rt.Tracked.Count}");
             }
             return;
         }
 
-        var today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (string.Equals(def.LastStartDay, today, StringComparison.Ordinal)) return;
+        if (rt.LastSlotStartUtc == window.StartUtc) return;
+        if (string.Equals(def.LastStartDay, slotKey, StringComparison.Ordinal)) return;
         if (StartQueueInternal(def, now, includeErrors: false, includeHeld: false))
         {
-            def.LastStartDay = today;
+            rt.StartCount++;
+            rt.LastSlotStartUtc = window.StartUtc;
+            def.LastStartDay = slotKey;
+            if (string.Equals(def.OneTimeDate, slotKey, StringComparison.Ordinal))
+                def.OneTimeDate = "";
             _settings.Save();
             LogQueueScheduler($"START daily queue={def.Name} rows={rt.Tracked.Count}");
         }
+    }
+
+    private bool IsMeteredNow()
+    {
+        try
+        {
+            return (_envFactProvider ??= new WindowsEnvironmentFactProvider())
+                .Read(DateTimeOffset.UtcNow).Metered == TriBool.True;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void RefreshKeepAwake()
+    {
+        var awake = false;
+        try
+        {
+            awake = _settings.Queues.Any(d =>
+                d.KeepAwakeWhileRunning
+                && !string.IsNullOrWhiteSpace(d.Name)
+                && _queueRuntime.TryGetValue(d.Name, out var rt)
+                && rt.Active);
+        }
+        catch { }
+        try
+        {
+            SetThreadExecutionState(awake ? (EsContinuous | EsSystemRequired) : EsContinuous);
+        }
+        catch { }
     }
 
     private void ProcessRetries(QueueDefinition def, QueueRuntime rt, DateTime now)
@@ -227,11 +323,13 @@ public partial class MainWindow
 
         var def = FindQueueDefinition(row.Queue);
         var attempts = rt.RetryAttempts.GetValueOrDefault(row);
-        if (def is not null && (def.RetryLimit <= 0 || attempts < def.RetryLimit))
+        // 0 = retry until it works; >0 = that many retries; <0 = do not retry.
+        if (def is not null && (def.RetryLimit == 0 || (def.RetryLimit > 0 && attempts < def.RetryLimit)))
         {
             rt.RetryAttempts[row] = attempts + 1;
             rt.Retries++;
-            rt.RetryDue[row] = DateTime.Now.AddSeconds(_queueRetryDelaySeconds);
+            var delaySeconds = Math.Clamp(def.RetryDelaySeconds >= 1 ? def.RetryDelaySeconds : 30, 1, 3600);
+            rt.RetryDue[row] = QueueClock().AddSeconds(delaySeconds);
             LogQueueScheduler($"RETRY_WAIT queue={row.Queue} attempt={attempts + 1} file={row.FileNameText}");
         }
         else
@@ -295,6 +393,7 @@ public partial class MainWindow
         rt.RetryDue.Clear();
         LogQueueScheduler($"STOP queue={queueName} manual={manual}");
         SoundService.Play(_settings.Sounds.QueueStopped, System.Media.SystemSounds.Beep, "QueueStopped");
+        RefreshKeepAwake();
     }
 
     // Pure target selection shared by the toolbar and context-menu queue
@@ -323,7 +422,24 @@ public partial class MainWindow
     private void OpenQueueScheduler(string? initialQueue = null)
     {
         EnsureQueueDefinitions();
-        var dialog = new SchedulerDialog(_settings, _manager, initialQueue ?? SelectedQueueLane(), StartQueueNow, StopQueueNow)
+        var dialog = new SchedulerDialog(
+            _settings,
+            _manager,
+            initialQueue ?? SelectedQueueLane(),
+            StartQueueNow,
+            StopQueueNow,
+            isRunning: name => _queueRuntime.TryGetValue(QueueNames.NormalizeKey(name), out var rt) && rt.Active,
+            isPaused: name => FindQueueDefinition(name)?.SchedulePaused == true,
+            setPaused: (name, paused) =>
+            {
+                var def = FindQueueDefinition(name);
+                if (def is not null)
+                {
+                    def.SchedulePaused = paused;
+                    _settings.Save();
+                    ScheduleNextWake();
+                }
+            })
         {
             Owner = this
         };
@@ -463,27 +579,50 @@ public partial class MainWindow
         return value >= TimeSpan.Zero && value < TimeSpan.FromDays(1);
     }
 
-    private static bool InStartWindow(TimeSpan start, TimeSpan? stop, DateTime now)
-    {
-        if (stop is not { } end) return now.TimeOfDay >= start;
-        if (end > start) return now.TimeOfDay >= start && now.TimeOfDay < end;
-        return now.TimeOfDay >= start || now.TimeOfDay < end;
-    }
-
-    private static DateTime? NextStop(QueueDefinition def, DateTime now)
+    private DateTime? NextStop(QueueDefinition def, DateTime now)
     {
         if (!TryParseClock(def.StopTime, out var stop)) return null;
+        if (TryParseClock(def.StartTime, out var start))
+        {
+            var tz = QueueTimeZone;
+            var wallNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+            var nowUtc = new DateTimeOffset(wallNow, tz.GetUtcOffset(wallNow));
+            var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+            var windows = QueueWindowCalculator.GetWindows(
+                days,
+                TimeOnly.FromTimeSpan(start),
+                TimeOnly.FromTimeSpan(stop),
+                nowUtc.AddDays(-1),
+                nowUtc.AddDays(2),
+                tz);
+            var window = windows.FirstOrDefault(occ => occ.StartUtc <= nowUtc && nowUtc < occ.EndUtc);
+            if (window is not null)
+            {
+                return TimeZoneInfo.ConvertTime(window.EndUtc, tz).DateTime;
+            }
+        }
         var candidate = now.Date + stop;
         if (candidate <= now) candidate = candidate.AddDays(1);
         return candidate;
     }
 
-    private static DateTime? NextStart(QueueDefinition def, DateTime now)
+    private DateTime? NextStart(QueueDefinition def, DateTime now)
     {
-        if (!TryParseClock(def.StartTime, out var start)) return null;
-        var candidate = now.Date + start;
-        if (candidate <= now) candidate = candidate.AddDays(1);
-        return candidate;
+        if (def.SchedulePaused || !TryParseClock(def.StartTime, out var start)) return null;
+        var hasStop = TryParseClock(def.StopTime, out var stop) && stop != start;
+        var tz = QueueTimeZone;
+        var wallNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+        var nowUtc = new DateTimeOffset(wallNow, tz.GetUtcOffset(wallNow));
+        var days = (ScheduleDays)def.Days & ScheduleDays.EveryDay;
+        var windows = QueueWindowCalculator.GetWindows(
+            days,
+            TimeOnly.FromTimeSpan(start),
+            hasStop ? TimeOnly.FromTimeSpan(stop) : null,
+            nowUtc,
+            nowUtc.AddDays(8),
+            tz);
+        var next = windows.FirstOrDefault(occ => occ.StartUtc > nowUtc);
+        return next is null ? null : TimeZoneInfo.ConvertTime(next.StartUtc, tz).DateTime;
     }
 
     private void ScheduleNextWake()
@@ -491,8 +630,8 @@ public partial class MainWindow
         DateTime? next = null;
         foreach (var def in _settings.Queues)
         {
-            if (!def.WakeToStart) continue;
-            if (NextStart(def, DateTime.Now) is not { } at) continue;
+            if (def.SchedulePaused || !def.WakeToStart) continue;
+            if (NextStart(def, QueueClock()) is not { } at) continue;
             if (next is null || at < next) next = at;
         }
         if (next is null)
@@ -501,7 +640,11 @@ public partial class MainWindow
             return;
         }
         _wakeTimer ??= new WakeTimerService();
-        _wakeTimer.Schedule(next.Value);
+        if (!_wakeTimer.Schedule(next.Value))
+        {
+            LogQueueScheduler($"WAKE_BLOCKED at={next.Value:yyyy-MM-dd HH:mm}");
+            return;
+        }
         LogQueueScheduler($"WAKE_AT={next:yyyy-MM-dd HH:mm}");
     }
 
@@ -510,6 +653,26 @@ public partial class MainWindow
         var action = string.IsNullOrWhiteSpace(def.AfterAction) ? "none" : def.AfterAction.Trim().ToLowerInvariant();
         if (action == "none") return;
         LogQueueScheduler($"AFTER_ACTION={action} queue={def.Name}");
+        var kind = action switch
+        {
+            "sleep" => PostQueueActionKind.SleepSystem,
+            "hibernate" => PostQueueActionKind.HibernateSystem,
+            "shutdown" => PostQueueActionKind.ShutdownSystem,
+            _ => PostQueueActionKind.None
+        };
+        if (kind != PostQueueActionKind.None)
+        {
+            // PowerGuard's executor always forces shutdown (ForceClose has no
+            // effect on the countdown path); RunAfterActionCore below is only
+            // the no-core fallback for tests and smoke runs.
+            var guard = App.Core?.PowerGuard;
+            if (guard is not null)
+            {
+                _ = guard.RequestPowerActionAsync(kind, $"Queue \"{def.Name}\" finished.", null, CancellationToken.None);
+                LogQueueScheduler($"AFTER_ACTION_COUNTDOWN={action} queue={def.Name}");
+                return;
+            }
+        }
         try
         {
             RunAfterActionCore(action, def.AfterActionFile, def.ForceClose);
@@ -601,7 +764,6 @@ public partial class MainWindow
         int retrySeconds, int max)
     {
         _smokeQueueSchedulerReport = report;
-        _queueRetryDelaySeconds = Math.Clamp(retrySeconds, 1, 60);
         _settings.MaxConcurrentDownloads = Math.Clamp(max, 1, 20);
         EnsureQueue(queueName);
         var def = EnsureQueueDefinition(queueName, custom: true);
@@ -610,6 +772,8 @@ public partial class MainWindow
         def.StartTime = "00:00";
         def.StopTime = "";
         def.RetryLimit = 0;
+        def.RetryDelaySeconds = Math.Clamp(retrySeconds, 1, 60);
+        def.SchedulePaused = false;
         def.AfterAction = "none";
         def.LastStartDay = "";
         _settings.Save();

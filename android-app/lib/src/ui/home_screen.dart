@@ -1,72 +1,269 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/url_utils.dart';
+import '../core/shared_link.dart';
 import '../data/download_manager.dart';
+import '../data/download_settings_store.dart';
+import '../data/download_store.dart';
+import '../data/share_intent_bridge.dart';
+import '../data/theme_settings_store.dart';
+import '../data/update_controller.dart';
+import '../data/update_installer.dart';
+import '../data/update_service.dart';
+import 'add_url_sheet.dart';
+import 'download_details_sheet.dart';
+import 'download_list_filter.dart';
+import 'download_row.dart';
 import 'qr_tools_screen.dart';
+import 'settings_screen.dart';
 import 'support_card.dart';
+import 'theme/gannet_components.dart';
+import 'theme/gannet_tokens.dart';
+import 'update_banner.dart';
 
-/// Main screen for entering download URLs, launching QR tools, and viewing downloads.
+/// Main screen for adding download URLs, filtering downloads, and launching QR tools.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.manager,
     this.scannerBuilder,
+    this.themeController,
+    this.concurrencyController,
+    this.updateController,
+    this.updateDownloads,
+    this.launcher,
+    this.shareIntents,
   });
 
   final DownloadManager manager;
   final ScannerBuilder? scannerBuilder;
+  final ThemeModeController? themeController;
+  final DownloadConcurrencyController? concurrencyController;
+  final UpdateController? updateController;
+  final UpdateDownloadController? updateDownloads;
+  final UrlLauncher? launcher;
+  final ShareIntentBridge? shareIntents;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final TextEditingController _urlController = TextEditingController();
-  final UrlLauncher _urlLauncher = UrlLauncherImpl();
-  String? _urlError;
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _listController = ScrollController();
+  bool _searchVisible = false;
+  String _query = '';
+  HomeStatusFilter _statusFilter = HomeStatusFilter.all;
+  GFileCategory? _categoryFilter;
+  String? _lastPruneKey;
+  UpdateDownloadPhase _lastUpdateDownloadPhase = UpdateDownloadPhase.idle;
+  StreamSubscription<SharedLinkPayload>? _shareSubscription;
+  bool _isAddUrlSheetOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final concurrency = widget.concurrencyController;
+    if (concurrency != null) {
+      widget.manager.setMaxConcurrent(concurrency.value);
+      concurrency.addListener(_onConcurrencyChanged);
+    }
+    widget.updateDownloads?.addListener(_onUpdateDownloadsChanged);
+    widget.updateController?.addListener(_syncUpdatePruning);
+    final controller = widget.updateController;
+    if (controller != null && controller.phase == UpdateCheckPhase.idle) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        if (controller.phase == UpdateCheckPhase.idle) {
+          unawaited(controller.check().catchError((_) {}));
+        }
+      });
+    }
+    final shareIntents = widget.shareIntents;
+    if (shareIntents != null) {
+      _shareSubscription = shareIntents.links.listen(_handleSharedPayload);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        unawaited(_consumeInitialShare(shareIntents));
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.concurrencyController != oldWidget.concurrencyController) {
+      oldWidget.concurrencyController?.removeListener(_onConcurrencyChanged);
+      final next = widget.concurrencyController;
+      if (next != null) {
+        widget.manager.setMaxConcurrent(next.value);
+        next.addListener(_onConcurrencyChanged);
+      }
+    }
+    if (widget.shareIntents != oldWidget.shareIntents) {
+      unawaited(_shareSubscription?.cancel());
+      _shareSubscription =
+          widget.shareIntents?.links.listen(_handleSharedPayload);
+    }
+  }
 
   @override
   void dispose() {
-    _urlController.dispose();
+    unawaited(_shareSubscription?.cancel());
+    _shareSubscription = null;
+    widget.concurrencyController?.removeListener(_onConcurrencyChanged);
+    widget.updateDownloads?.removeListener(_onUpdateDownloadsChanged);
+    widget.updateController?.removeListener(_syncUpdatePruning);
+    _searchController.dispose();
+    _listController.dispose();
     super.dispose();
   }
 
-  void _showSnackBar(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  void _onConcurrencyChanged() {
+    final concurrency = widget.concurrencyController;
+    if (concurrency != null) {
+      widget.manager.setMaxConcurrent(concurrency.value);
+    }
   }
 
-  Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
+  void _syncUpdatePruning() {
+    final controller = widget.updateController;
+    final downloads = widget.updateDownloads;
+    if (controller == null || downloads == null) {
+      return;
+    }
+    final available = controller.phase == UpdateCheckPhase.updateAvailable
+        ? controller.release?.version
+        : null;
+    if (controller.phase != UpdateCheckPhase.updateAvailable &&
+        controller.phase != UpdateCheckPhase.upToDate) {
+      return;
+    }
+    final key = '${controller.phase.name}:${available?.display}';
+    if (key == _lastPruneKey) {
+      return;
+    }
+    _lastPruneKey = key;
+    unawaited(
+      downloads.pruneTo(
+        controller.phase == UpdateCheckPhase.updateAvailable ? available : null,
+      ),
+    );
+  }
+
+  void _onUpdateDownloadsChanged() {
     if (!mounted) {
       return;
     }
-    final text = data?.text;
-    if (text != null) {
-      setState(() {
-        _urlController.text = text;
-        _urlError = null;
-      });
+    final d = widget.updateDownloads!;
+    if (d.phase == _lastUpdateDownloadPhase) {
+      return;
+    }
+    _lastUpdateDownloadPhase = d.phase;
+    if (d.phase == UpdateDownloadPhase.ready) {
+      final version = d.release?.version.display;
+      if (version != null) {
+        GSnackbar.show(context, 'Gannet $version is ready to install');
+      }
+    } else if (d.phase == UpdateDownloadPhase.failed &&
+        d.errorMessage != null) {
+      GSnackbar.show(context, d.errorMessage!, isError: true);
     }
   }
 
-  void _startFromInput() {
-    final uri = parseDownloadUri(_urlController.text);
-    if (uri == null) {
-      setState(() {
-        _urlError = 'Enter a valid http(s) link';
-      });
+  Future<void> _consumeInitialShare(ShareIntentBridge shareIntents) async {
+    final payload = await shareIntents.consumeInitial();
+    if (!mounted || payload == null) {
       return;
     }
+    _handleSharedPayload(payload);
+  }
 
-    widget.manager.start(uri);
-    _urlController.clear();
+  void _handleSharedPayload(SharedLinkPayload payload) {
+    if (!mounted) {
+      return;
+    }
+    final link = extractSharedLink(payload.text);
+    if (link == null) {
+      return;
+    }
+    unawaited(_openAddUrlSheet(initialText: link));
+  }
+
+  bool _isSheetOrModalOpen() {
+    if (_isAddUrlSheetOpen) {
+      return true;
+    }
+    final route = ModalRoute.of(context);
+    return route != null && !route.isCurrent;
+  }
+
+  Future<void> _openAddUrlSheet({String? initialText}) async {
+    if (_isSheetOrModalOpen()) {
+      return;
+    }
+    _isAddUrlSheetOpen = true;
+    final List<Uri>? uris;
+    try {
+      uris = await showAddUrlSheet(context, initialText: initialText);
+    } finally {
+      _isAddUrlSheetOpen = false;
+    }
+    if (!mounted || uris == null || uris.isEmpty) {
+      return;
+    }
+    for (final uri in uris) {
+      _startDownload(uri, resetAndScroll: false);
+    }
+    _resetFiltersAndScrollToBottom();
+  }
+
+  Future<void> _promptAddUrl() => _openAddUrlSheet();
+
+  void _startDownload(
+    Uri uri, {
+    String? preferredFileName,
+    bool resetAndScroll = true,
+  }) {
+    widget.manager.start(uri, preferredFileName: preferredFileName);
+    if (resetAndScroll) {
+      _resetFiltersAndScrollToBottom();
+    }
+  }
+
+  void _resetFiltersAndScrollToBottom() {
     setState(() {
-      _urlError = null;
+      _statusFilter = HomeStatusFilter.all;
+      _categoryFilter = null;
+      _searchController.clear();
+      _query = '';
     });
-    _showSnackBar('Download started');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_listController.hasClients) {
+        return;
+      }
+      _listController.animateTo(
+        _listController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searchVisible = !_searchVisible;
+      if (!_searchVisible) {
+        _query = '';
+        _searchController.clear();
+      }
+    });
   }
 
   Future<void> _openQrTools() async {
@@ -74,7 +271,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<QrScanResult>(
         builder: (_) => QrToolsScreen(
           initialIndex: 0,
-          initialUrl: _urlController.text,
+          initialUrl: '',
           scannerBuilder: widget.scannerBuilder,
         ),
       ),
@@ -84,14 +281,14 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    setState(() {
-      _urlController.text = result.items.first.url.toString();
-      _urlError = null;
-    });
-
     for (final item in result.items) {
-      widget.manager.start(item.url, preferredFileName: item.fileName);
+      _startDownload(
+        item.url,
+        preferredFileName: item.fileName,
+        resetAndScroll: false,
+      );
     }
+    _resetFiltersAndScrollToBottom();
 
     final String message;
     if (!result.fromGannet) {
@@ -102,345 +299,689 @@ class _HomeScreenState extends State<HomeScreen> {
       final base = 'Gannet QR: $count $noun added';
       message = result.skipped > 0 ? '$base, ${result.skipped} skipped' : base;
     }
-    _showSnackBar(message);
+    GSnackbar.show(context, message);
+  }
+
+  Future<void> _openSaved(String id) async {
+    try {
+      await widget.manager.openSavedFile(id);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final message = error is DownloadStorageException
+          ? error.message
+          : 'Could not open the file.';
+      GSnackbar.show(context, message, isError: true);
+    }
+  }
+
+  Future<void> _shareSaved(String id) async {
+    try {
+      await widget.manager.shareSavedFile(id);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final message = error is DownloadStorageException
+          ? error.message
+          : 'Could not share the file.';
+      GSnackbar.show(context, message, isError: true);
+    }
+  }
+
+  Future<void> _copyLink(DownloadItem item) async {
+    await Clipboard.setData(ClipboardData(text: item.url));
+    if (!mounted) {
+      return;
+    }
+    GSnackbar.show(context, 'Link copied');
+  }
+
+  void _showQr(DownloadItem item) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => QrToolsScreen(
+          initialIndex: 1,
+          initialUrl: item.url,
+          scannerBuilder: widget.scannerBuilder,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _removeWithConfirm(String id) async {
+    final confirmed = await confirmRemoveDownload(context);
+    if (!confirmed || !mounted) {
+      return;
+    }
+    final record = widget.manager.remove(id);
+    if (record == null) {
+      return;
+    }
+    GSnackbar.show(
+      context,
+      'Download removed',
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => widget.manager.restoreEntries(
+          <({int index, DownloadItem item})>[record],
+        ),
+      ),
+    );
+  }
+
+  void _clearFinishedWithUndo() {
+    final removed = widget.manager.removeFinishedEntries();
+    if (removed.isEmpty) {
+      return;
+    }
+    GSnackbar.show(
+      context,
+      removed.length == 1
+          ? '1 download removed'
+          : '${removed.length} downloads removed',
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => widget.manager.restoreEntries(removed),
+      ),
+    );
+  }
+
+  Future<void> _openCategorySheet() async {
+    final items = widget.manager.items;
+    final counts = <GFileCategory, int>{};
+    for (final item in items) {
+      final category = classifyFileExtension(item.fileName);
+      counts[category] = (counts[category] ?? 0) + 1;
+    }
+
+    const categoryOptions = <(GFileCategory?, String, Key)>[
+      (null, 'All', Key('category-option-all')),
+      (GFileCategory.general, 'General', Key('category-option-general')),
+      (GFileCategory.documents, 'Documents', Key('category-option-documents')),
+      (GFileCategory.music, 'Music', Key('category-option-music')),
+      (GFileCategory.video, 'Video', Key('category-option-video')),
+      (GFileCategory.programs, 'Programs', Key('category-option-programs')),
+      (
+        GFileCategory.compressed,
+        'Compressed',
+        Key('category-option-compressed'),
+      ),
+    ];
+
+    await GBottomSheet.show<void>(
+      context: context,
+      builder: (BuildContext sheetContext) {
+        final colors = GannetColors.of(sheetContext);
+        final textTheme = Theme.of(sheetContext).textTheme;
+
+        return GBottomSheetFrame(
+          title: 'Category',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: categoryOptions.map(((GFileCategory?, String, Key) option) {
+              final (category, label, key) = option;
+              final selected = _categoryFilter == category;
+              final count =
+                  category == null ? items.length : (counts[category] ?? 0);
+
+              return InkWell(
+                key: key,
+                borderRadius: GannetRadii.buttonBorder,
+                onTap: () {
+                  setState(() {
+                    _categoryFilter = category;
+                  });
+                  Navigator.of(sheetContext).pop();
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: GannetSpacing.minTouchTarget,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: GannetSpacing.md,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        if (selected)
+                          Icon(
+                            Icons.check,
+                            size: 18,
+                            color: colors.textPrimary,
+                          )
+                        else
+                          const SizedBox(width: 18),
+                        const SizedBox(width: GannetSpacing.md),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: textTheme.bodyLarge?.copyWith(
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '$count',
+                          style: GannetTypography.mono(
+                            colors,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }).toList(growable: false),
+          ),
+        );
+      },
+    );
+  }
+
+  String _headerLabel(DownloadCounts counts) {
+    return switch (_statusFilter) {
+      HomeStatusFilter.all => 'All downloads · ${counts.total}',
+      HomeStatusFilter.downloading => 'Downloading · ${counts.running}',
+      HomeStatusFilter.finished => 'Finished · ${counts.finished}',
+      HomeStatusFilter.failed => 'Failed · ${counts.failed}',
+    };
+  }
+
+  String _filteredEmptyTitle() {
+    if (_query.trim().isNotEmpty) {
+      return 'No matches for your search';
+    }
+    if (_statusFilter == HomeStatusFilter.downloading) {
+      return 'Nothing downloading';
+    }
+    if (_statusFilter == HomeStatusFilter.finished) {
+      return 'Nothing finished yet';
+    }
+    if (_statusFilter == HomeStatusFilter.failed) {
+      return 'No failed downloads';
+    }
+    if (_categoryFilter != null) {
+      return 'Nothing in this category';
+    }
+    return 'No downloads match your filters';
+  }
+
+  void _openSettings() {
+    final controller = widget.themeController;
+    if (controller == null) {
+      return;
+    }
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          themeController: controller,
+          concurrencyController: widget.concurrencyController,
+          updateController: widget.updateController,
+          updateDownloads: widget.updateDownloads,
+          launcher: widget.launcher,
+          onGetUpdate: _startUpdateDownload,
+        ),
+      ),
+    );
+  }
+
+  void _startUpdateDownload(AppRelease release) {
+    final apkUrl = release.apkUrl;
+    if (apkUrl == null) return;
+    final downloads = widget.updateDownloads;
+    if (downloads == null) return;
+    GSnackbar.show(context, 'Downloading Gannet ${release.version.display}');
+    unawaited(downloads.start(release));
+  }
+
+  Future<void> _installUpdate() async {
+    final downloads = widget.updateDownloads;
+    if (downloads == null) return;
+    final ok = await downloads.install();
+    if (!ok && mounted) {
+      GSnackbar.show(
+        context,
+        downloads.errorMessage ?? "Couldn't start the installer.",
+        isError: true,
+      );
+    }
+  }
+
+  String _updateProgressText(UpdateDownloadController downloads) {
+    final p = downloads.progress;
+    return p == null
+        ? 'Downloading update…'
+        : 'Downloading update… ${(p * 100).round()}%';
+  }
+
+  Future<void> _openUpdateSheet(AppRelease release) {
+    final downloads = widget.updateDownloads;
+    final ready = downloads?.hasStagedFor(release.version) ?? false;
+    final downloading = downloads != null &&
+        downloads.isDownloading &&
+        downloads.release?.version.display == release.version.display;
+    return showUpdateAvailableSheet(
+      context,
+      release: release,
+      launcher: widget.launcher,
+      primaryLabel: ready ? 'Install update' : 'Get update',
+      statusText: ready
+          ? 'Update ready to install.'
+          : (downloading ? _updateProgressText(downloads) : null),
+      onPrimary: ready
+          ? _installUpdate
+          : ((release.apkUrl != null && downloads != null)
+              ? () {
+                  _startUpdateDownload(release);
+                }
+              : null),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = GannetColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gannet'),
+      appBar: GTopBar(
+        title: 'Gannet',
+        automaticallyImplyLeading: false,
         actions: <Widget>[
+          IconButton(
+            key: const Key('home-search-button'),
+            tooltip: 'Search downloads',
+            icon: Icon(_searchVisible ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
+          ),
           IconButton(
             key: const Key('qr-tools-button'),
             tooltip: 'QR code tools',
             icon: const Icon(Icons.qr_code_2),
             onPressed: _openQrTools,
           ),
+          if (widget.themeController != null)
+            PopupMenuButton<String>(
+              key: const Key('home-overflow-button'),
+              tooltip: 'More options',
+              onSelected: (String value) {
+                if (value == 'settings') {
+                  _openSettings();
+                } else if (value == 'clearFinished') {
+                  _clearFinishedWithUndo();
+                }
+              },
+              itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                const PopupMenuItem<String>(
+                  key: Key('home-menu-settings'),
+                  value: 'settings',
+                  child: Text('Settings'),
+                ),
+                if (widget.manager.hasFinished)
+                  const PopupMenuItem<String>(
+                    key: Key('home-clear-finished'),
+                    value: 'clearFinished',
+                    child: Text('Clear finished'),
+                  ),
+              ],
+            ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _buildUrlCard(),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ListenableBuilder(
-                listenable: widget.manager,
-                builder: (context, _) {
-                  final items = widget.manager.items;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: <Widget>[
-                          Text(
-                            'Downloads',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          if (widget.manager.hasFinished)
-                            TextButton(
-                              onPressed: widget.manager.clearFinished,
-                              child: const Text('Clear finished'),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Expanded(
-                        child: items.isEmpty
-                            ? ListView(
-                                children: <Widget>[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 24,
-                                    ),
-                                    child: _buildEmptyState(context),
-                                  ),
-                                  SupportAboutSection(launcher: _urlLauncher),
-                                ],
-                              )
-                            : ListView.builder(
-                                itemCount: items.length + 1,
-                                itemBuilder: (context, index) {
-                                  if (index == items.length) {
-                                    return SupportAboutSection(
-                                      launcher: _urlLauncher,
-                                    );
-                                  }
-                                  return _buildDownloadCard(
-                                    context,
-                                    items[index],
-                                  );
-                                },
-                              ),
-                      ),
-                    ],
-                  );
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              GannetSpacing.lg,
+              GannetSpacing.lg,
+              GannetSpacing.lg,
+              0,
+            ),
+            child: SizedBox(
+              height: GannetSpacing.minTouchTarget,
+              child: GPrimaryButton(
+                key: const Key('add-url-button'),
+                expanded: true,
+                borderRadius: GannetRadii.cardBorder,
+                label: 'Add URL',
+                icon: const Icon(Icons.add),
+                onPressed: _promptAddUrl,
+              ),
+            ),
+          ),
+          if (_searchVisible)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                GannetSpacing.lg,
+                GannetSpacing.md,
+                GannetSpacing.lg,
+                0,
+              ),
+              child: GInput(
+                fieldKey: const Key('home-search-field'),
+                controller: _searchController,
+                hintText: 'Search downloads',
+                prefixIcon: const Icon(Icons.search),
+                onChanged: (String value) {
+                  setState(() {
+                    _query = value;
+                  });
                 },
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUrlCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            TextField(
-              key: const Key('url-field'),
-              controller: _urlController,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => _startFromInput(),
-              onChanged: (_) {
-                if (_urlError != null) {
-                  setState(() {
-                    _urlError = null;
-                  });
+          if (widget.updateController != null)
+            ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[
+                widget.updateController!,
+                if (widget.updateDownloads != null) widget.updateDownloads!,
+              ]),
+              builder: (BuildContext context, _) {
+                final controller = widget.updateController!;
+                final release = controller.release;
+                if (!controller.hasAvailableUpdate || release == null) {
+                  return const SizedBox.shrink();
                 }
+                final downloads = widget.updateDownloads;
+                final ready = downloads?.hasStagedFor(release.version) ?? false;
+                final downloading = downloads != null &&
+                    downloads.isDownloading &&
+                    downloads.release?.version.display == release.version.display;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    GannetSpacing.lg,
+                    GannetSpacing.md,
+                    GannetSpacing.lg,
+                    0,
+                  ),
+                  child: UpdateBanner(
+                    release: release,
+                    onGetUpdate: () => _openUpdateSheet(release),
+                    onDismiss: controller.dismissCurrent,
+                    actionLabel: ready
+                        ? 'Install update'
+                        : (downloading ? 'Downloading…' : 'Get update'),
+                    actionEnabled: !downloading,
+                    onAction: ready
+                        ? () {
+                            unawaited(_installUpdate());
+                          }
+                        : null,
+                    statusText: ready
+                        ? 'Update ready to install.'
+                        : (downloading ? _updateProgressText(downloads) : null),
+                  ),
+                );
               },
-              decoration: InputDecoration(
-                labelText: 'Download link',
-                hintText: 'https://example.com/file.zip',
-                border: const OutlineInputBorder(),
-                errorText: _urlError,
-                suffixIcon: IconButton(
-                  tooltip: 'Paste',
-                  icon: const Icon(Icons.content_paste),
-                  onPressed: _pasteFromClipboard,
-                ),
-              ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: FilledButton.icon(
-                    key: const Key('download-button'),
-                    onPressed: _startFromInput,
-                    icon: const Icon(Icons.download),
-                    label: const Text('Download'),
-                  ),
+          ListenableBuilder(
+            listenable: widget.manager,
+            builder: (BuildContext context, _) {
+              final items = widget.manager.items;
+              if (items.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final counts = countDownloads(items);
+              final isLargeText =
+                  MediaQuery.textScalerOf(context).scale(1) > 1.5;
+              final statusOptions = <GSegmentOption<HomeStatusFilter>>[
+                GSegmentOption<HomeStatusFilter>(
+                  value: HomeStatusFilter.all,
+                  label: 'All',
+                  count: counts.total,
+                  itemKey: const Key('filter-all'),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const Key('scan-button'),
-                    onPressed: _openQrTools,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan QR'),
-                  ),
+                GSegmentOption<HomeStatusFilter>(
+                  value: HomeStatusFilter.downloading,
+                  label: 'Downloading',
+                  count: counts.running,
+                  itemKey: const Key('filter-downloading'),
                 ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+                GSegmentOption<HomeStatusFilter>(
+                  value: HomeStatusFilter.finished,
+                  label: 'Finished',
+                  count: counts.finished,
+                  itemKey: const Key('filter-finished'),
+                ),
+                GSegmentOption<HomeStatusFilter>(
+                  value: HomeStatusFilter.failed,
+                  label: 'Failed',
+                  count: counts.failed,
+                  itemKey: const Key('filter-failed'),
+                ),
+              ];
 
-  Widget _buildEmptyState(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(
-            Icons.folder_open,
-            size: 48,
-            color: colorScheme.outline,
+              Widget buildSegments(
+                List<GSegmentOption<HomeStatusFilter>> options,
+              ) {
+                return GFilterSegments<HomeStatusFilter>(
+                  scrollable: false,
+                  hideZeroCounts: true,
+                  selected: _statusFilter,
+                  onSelected: (HomeStatusFilter filter) {
+                    setState(() {
+                      _statusFilter = filter;
+                    });
+                  },
+                  options: options,
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      GannetSpacing.lg,
+                      GannetSpacing.md,
+                      GannetSpacing.lg,
+                      0,
+                    ),
+                    child: isLargeText
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              buildSegments(statusOptions.sublist(0, 2)),
+                              const SizedBox(height: GannetSpacing.sm),
+                              buildSegments(statusOptions.sublist(2, 4)),
+                            ],
+                          )
+                        : buildSegments(statusOptions),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      GannetSpacing.lg,
+                      GannetSpacing.md,
+                      GannetSpacing.lg,
+                      0,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (BuildContext context, BoxConstraints constraints) {
+                        return Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                _headerLabel(counts),
+                                style: textTheme.titleMedium,
+                                softWrap: true,
+                                overflow: TextOverflow.clip,
+                              ),
+                            ),
+                            const SizedBox(width: GannetSpacing.sm),
+                            if (isLargeText)
+                              IconButton(
+                                key: const Key('category-filter-button'),
+                                tooltip: 'Category',
+                                icon: const Icon(Icons.arrow_drop_down),
+                                onPressed: _openCategorySheet,
+                              )
+                            else
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth * 0.6,
+                                ),
+                                child: GSecondaryButton(
+                                  key: const Key('category-filter-button'),
+                                  label:
+                                      'Category: ${_categoryFilter == null ? 'All' : gFileCategoryLabel(_categoryFilter!)}',
+                                  icon: const Icon(Icons.arrow_drop_down),
+                                  onPressed: _openCategorySheet,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: GannetSpacing.sm),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 12),
-          Text(
-            'No downloads yet',
-            style: Theme.of(context).textTheme.titleMedium,
+          Expanded(
+            child: ListenableBuilder(
+              listenable: widget.manager,
+              builder: (BuildContext context, _) {
+                final items = widget.manager.items;
+                if (items.isEmpty) {
+                  return const SingleChildScrollView(
+                    child: Padding(
+                      padding: EdgeInsets.all(GannetSpacing.xl),
+                      child: GEmptyState(
+                        icon: Icons.folder_open_outlined,
+                        title: 'No downloads yet',
+                        subtitle: 'Tap Add URL, or the QR icon to scan.',
+                      ),
+                    ),
+                  );
+                }
+
+                final filtered = filterDownloads(
+                  items,
+                  status: _statusFilter,
+                  category: _categoryFilter,
+                  query: _query,
+                );
+                if (filtered.isEmpty) {
+                  return SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(GannetSpacing.xl),
+                      child: GEmptyState(
+                        title: _filteredEmptyTitle(),
+                        subtitle: null,
+                        icon: Icons.search_off_outlined,
+                        secondaryAction: GSecondaryButton(
+                          key: const Key('empty-show-all'),
+                          label: 'Show all',
+                          onPressed: () {
+                            setState(() {
+                              _statusFilter = HomeStatusFilter.all;
+                              _categoryFilter = null;
+                              _query = '';
+                              _searchController.clear();
+                            });
+                          },
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                return ListView.separated(
+                  controller: _listController,
+                  padding: const EdgeInsets.fromLTRB(
+                    GannetSpacing.lg,
+                    GannetSpacing.sm,
+                    GannetSpacing.lg,
+                    GannetSpacing.lg,
+                  ),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: GannetSpacing.sm),
+                  itemBuilder: (BuildContext context, int index) {
+                    final item = filtered[index];
+                    if (item.status == DownloadStatus.completed &&
+                        widget.manager.savedFileExists(item.id) == null) {
+                      unawaited(widget.manager.ensureSavedFileChecked(item.id));
+                    }
+                    return DownloadRow(
+                      item: item,
+                      savedFileExists: item.status == DownloadStatus.completed
+                          ? widget.manager.savedFileExists(item.id)
+                          : null,
+                      onTap: () => showDownloadDetails(
+                        context,
+                        widget.manager,
+                        item.id,
+                      ),
+                      onPause: () => widget.manager.pause(item.id),
+                      onResume: () => widget.manager.resume(item.id),
+                      onCancel: () => widget.manager.cancel(item.id),
+                      onRetry: () => widget.manager.retry(item.id),
+                      onOpen: () => _openSaved(item.id),
+                      onShare: () => _shareSaved(item.id),
+                      onCopyLink: () => _copyLink(item),
+                      onShowQr: () => _showQr(item),
+                      onRemove: () => _removeWithConfirm(item.id),
+                    );
+                  },
+                );
+              },
+            ),
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Paste a link or scan a QR code to begin.',
-            textAlign: TextAlign.center,
+          ListenableBuilder(
+            listenable: widget.manager,
+            builder: (BuildContext context, _) {
+              final items = widget.manager.items;
+              if (items.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final counts = countDownloads(items);
+              final parts = <String>[
+                if (counts.running > 0) '${counts.running} running',
+                if (counts.finished > 0) '${counts.finished} finished',
+                if (counts.failed > 0) '${counts.failed} failed',
+              ];
+
+              return Container(
+                decoration: BoxDecoration(
+                  color: colors.panel,
+                  border: Border(
+                    top: BorderSide(
+                      color: colors.hairline,
+                      width: GannetSpacing.hairlineWidth,
+                    ),
+                  ),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  GannetSpacing.lg,
+                  GannetSpacing.sm,
+                  GannetSpacing.lg,
+                  GannetSpacing.sm + MediaQuery.paddingOf(context).bottom,
+                ),
+                child: Center(
+                  child: Text(
+                    parts.join(' · '),
+                    key: const Key('home-status-strip'),
+                    style: GannetTypography.tabularFigures(
+                      textTheme.bodySmall!.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
     );
   }
-
-  Widget _buildDownloadCard(BuildContext context, DownloadItem item) {
-    return Card(
-      key: Key('download-item-${item.id}'),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        item.fileName,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.url,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                if (item.status == DownloadStatus.downloading)
-                  IconButton(
-                    key: Key('cancel-${item.id}'),
-                    tooltip: 'Cancel',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => widget.manager.cancel(item.id),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _buildStatusBody(context, item),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusBody(BuildContext context, DownloadItem item) {
-    final colorScheme = Theme.of(context).colorScheme;
-    switch (item.status) {
-      case DownloadStatus.downloading:
-        final fraction = item.fraction;
-        final totalBytes = item.totalBytes;
-        final sizeText = totalBytes != null
-            ? '${_formatBytes(item.receivedBytes)} / ${_formatBytes(totalBytes)}'
-            : _formatBytes(item.receivedBytes);
-        final speedText = _formatSpeed(item.bytesPerSecond);
-        final percentText =
-            fraction != null ? '${(fraction * 100).round()}%' : null;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            LinearProgressIndicator(value: fraction),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
-                Flexible(
-                  child: Text(
-                    percentText != null
-                        ? '$percentText  •  $sizeText'
-                        : sizeText,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  speedText,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ],
-        );
-
-      case DownloadStatus.saving:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const LinearProgressIndicator(),
-            const SizedBox(height: 6),
-            Text(
-              'Saving to Downloads...',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        );
-
-      case DownloadStatus.completed:
-        return Row(
-          children: <Widget>[
-            const Icon(Icons.check_circle, color: Colors.green, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Saved to ${item.savedPath ?? ''}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ],
-        );
-
-      case DownloadStatus.failed:
-        return Row(
-          children: <Widget>[
-            Icon(Icons.error, color: colorScheme.error, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                item.error ?? 'Download failed',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: colorScheme.error),
-              ),
-            ),
-          ],
-        );
-
-      case DownloadStatus.cancelled:
-        return Row(
-          children: <Widget>[
-            Icon(Icons.cancel_outlined, color: colorScheme.outline, size: 18),
-            const SizedBox(width: 8),
-            Text(
-              'Cancelled',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: colorScheme.outline),
-            ),
-          ],
-        );
-    }
-  }
 }
-
-String _formatBytes(num bytes) {
-  if (bytes <= 0) {
-    return '0 B';
-  }
-  const int kb = 1024;
-  const int mb = 1024 * 1024;
-  const int gb = 1024 * 1024 * 1024;
-
-  if (bytes < kb) {
-    return '${bytes.round()} B';
-  }
-  if (bytes < mb) {
-    return '${(bytes / kb).toStringAsFixed(1)} KB';
-  }
-  if (bytes < gb) {
-    return '${(bytes / mb).toStringAsFixed(1)} MB';
-  }
-  return '${(bytes / gb).toStringAsFixed(1)} GB';
-}
-
-String _formatSpeed(double bytesPerSecond) =>
-    '${_formatBytes(bytesPerSecond)}/s';

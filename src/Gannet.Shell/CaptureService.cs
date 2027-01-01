@@ -40,6 +40,16 @@ public sealed record CaptureItem(string Url, string Referrer, string Name, strin
 public sealed record CaptureRequest(IReadOnlyList<CaptureItem> Items, bool IsBatch, bool AutoStart = false,
     string Source = "", DateTimeOffset? BrowserStartedAt = null, long? BrowserDownloadId = null);
 
+public sealed record CaptureStatusSnapshot(
+    long TotalSpeedBytesPerSec,
+    int ActiveCount,
+    IReadOnlyDictionary<string, bool> Capabilities);
+
+public sealed record CaptureSiteRuleResult(
+    bool Ok,
+    bool Blocked,
+    string? ErrorCode = null);
+
 // Browser-capture intake: the native messaging host (spawned by the browser)
 // hands one versioned, length-prefixed envelope per connection to the running
 // shell over a SID-scoped named pipe. The loop validates the envelope and URL
@@ -78,8 +88,12 @@ public sealed class CaptureService : IDisposable
     private readonly Func<CaptureRequest, Task> _onCapture;
     private readonly Dispatcher _dispatcher;
     private readonly CliCommandHandler? _onCli;
+    private readonly Func<CaptureStatusSnapshot?>? _statusSnapshot;
+    private readonly Func<string, bool, CaptureSiteRuleResult>? _siteRuleHandler;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
+    internal TimeSpan StatusSnapshotTimeout { get; set; } = TimeSpan.FromMilliseconds(800);
+    internal TimeSpan SiteRuleTimeout { get; set; } = TimeSpan.FromMilliseconds(2000);
     public delegate void CliCommandHandler(
         string? url,
         string? savePath,
@@ -99,12 +113,16 @@ public sealed class CaptureService : IDisposable
 
     public CaptureService(Dispatcher dispatcher, Func<CaptureRequest, Task> onCapture,
         CliCommandHandler? onCli = null, Action<int>? onReplaySuppressed = null,
-        Gannet.Core.BrowserBridge.BrowserHeaderSanitizerAndHandoff? headerHandoff = null)
+        Gannet.Core.BrowserBridge.BrowserHeaderSanitizerAndHandoff? headerHandoff = null,
+        Func<CaptureStatusSnapshot?>? statusSnapshot = null,
+        Func<string, bool, CaptureSiteRuleResult>? siteRuleHandler = null)
     {
         _dispatcher = dispatcher;
         _onCapture = onCapture;
         _onCli = onCli;
         _onReplaySuppressed = onReplaySuppressed;
+        _statusSnapshot = statusSnapshot;
+        _siteRuleHandler = siteRuleHandler;
         // WP-M3b: never allow a plaintext cookie cache. Standalone/smoke hosts
         // get their own RAM-only store when no full composition root is supplied.
         _sessionHeaders = headerHandoff is null
@@ -143,20 +161,20 @@ public sealed class CaptureService : IDisposable
                         }
                         catch (CaptureProtocolException ex)
                         {
-                            await WriteResponseAsync(server, Guid.Empty, "Rejected", ex.ReasonCode, ct);
+                            await WriteResponseAsync(server, Guid.Empty, "Rejected", ex.ReasonCode, null, ct);
                             continue;
                         }
 
-                        var (status, reason) = ProcessEnvelope(envelope);
-                        await WriteResponseAsync(server, envelope.MessageId, status, reason, ct);
+                        var (status, reason, payload) = await ProcessEnvelopeAsync(envelope, ct);
+                        await WriteResponseAsync(server, envelope.MessageId, status, reason, payload, ct);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
-                        await WriteResponseAsync(server, Guid.Empty, "Rejected", "ERR_TIMEOUT", ct);
+                        await WriteResponseAsync(server, Guid.Empty, "Rejected", "ERR_TIMEOUT", null, ct);
                     }
                     catch (CaptureProtocolException ex)
                     {
-                        await WriteResponseAsync(server, Guid.Empty, "Rejected", ex.ReasonCode, ct);
+                        await WriteResponseAsync(server, Guid.Empty, "Rejected", ex.ReasonCode, null, ct);
                     }
                     catch (IOException)
                     {
@@ -177,8 +195,94 @@ public sealed class CaptureService : IDisposable
         }
     }
 
-    private (string Status, string? ReasonCode) ProcessEnvelope(CaptureEnvelope envelope)
+    private enum UiDispatchOutcome { Completed, TimedOut, Faulted, Cancelled }
+
+    private async Task<(UiDispatchOutcome Outcome, T? Value)> InvokeOnUiAsync<T>(
+        Func<T> func, TimeSpan timeout, CancellationToken ct)
     {
+        if (_dispatcher.CheckAccess())
+        {
+            try { return (UiDispatchOutcome.Completed, func()); }
+            catch { return (UiDispatchOutcome.Faulted, default); }
+        }
+
+        DispatcherOperation<T>? op = null;
+        try
+        {
+            op = _dispatcher.InvokeAsync(func);
+            var delayTask = Task.Delay(timeout, ct);
+            var finished = await Task.WhenAny(op.Task, delayTask).ConfigureAwait(false);
+            if (finished != op.Task)
+            {
+                try { op.Abort(); } catch { }
+                if (ct.IsCancellationRequested) return (UiDispatchOutcome.Cancelled, default);
+                return (UiDispatchOutcome.TimedOut, default);
+            }
+            return (UiDispatchOutcome.Completed, await op.Task.ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            try { op?.Abort(); } catch { }
+            return (UiDispatchOutcome.Cancelled, default);
+        }
+        catch
+        {
+            return (UiDispatchOutcome.Faulted, default);
+        }
+    }
+
+    internal async Task<(string Status, string? ReasonCode, JsonElement? Payload)> ProcessEnvelopeAsync(
+        CaptureEnvelope envelope, CancellationToken ct = default)
+    {
+        if (envelope.Type == "GetStatus")
+        {
+            if (_statusSnapshot is null)
+                return ("Accepted", null, null);
+
+            var (outcome, snapshot) = await InvokeOnUiAsync(
+                _statusSnapshot, StatusSnapshotTimeout, ct).ConfigureAwait(false);
+            if (outcome != UiDispatchOutcome.Completed || snapshot is null)
+                return ("Accepted", null, null);
+
+            var capabilities = SanitizeCapabilities(snapshot.Capabilities);
+            var statusPayload = JsonSerializer.SerializeToElement(new
+            {
+                totalSpeedBytesPerSec = Math.Max(0L, snapshot.TotalSpeedBytesPerSec),
+                activeCount = Math.Max(0, snapshot.ActiveCount),
+                capabilities
+            });
+            return ("Accepted", null, statusPayload);
+        }
+
+        if (envelope.Type == "SetSiteRule")
+        {
+            if (!TryParseSetSiteRulePayload(envelope.Payload, out var normalizedSite, out var normalizedRule))
+                return ("Rejected", "ERR_INVALID_PAYLOAD", null);
+
+            if (_siteRuleHandler is null)
+                return ("Rejected", "ERR_UNSUPPORTED_MESSAGE_TYPE", null);
+
+            var isBlock = normalizedRule == "block";
+            var handler = _siteRuleHandler;
+            var (outcome, result) = await InvokeOnUiAsync(
+                () => handler(normalizedSite, isBlock), SiteRuleTimeout, ct).ConfigureAwait(false);
+
+            if (outcome == UiDispatchOutcome.TimedOut)
+                return ("Rejected", "ERR_SITE_RULE_TIMEOUT", null);
+            if (outcome != UiDispatchOutcome.Completed || result is null)
+                return ("Rejected", "ERR_SITE_RULE_FAILED", null);
+            if (!result.Ok)
+                return ("Rejected", !string.IsNullOrWhiteSpace(result.ErrorCode) ? result.ErrorCode : "ERR_SITE_RULE_FAILED", null);
+
+            var siteRulePayload = JsonSerializer.SerializeToElement(new
+            {
+                site = normalizedSite,
+                rule = normalizedRule,
+                blocked = result.Blocked
+            });
+            return ("Accepted", null, siteRulePayload);
+        }
+
         CaptureMessage? message = null;
         if (envelope.Type != "BatchCaptureRequest")
         {
@@ -188,7 +292,7 @@ public sealed class CaptureService : IDisposable
             }
             catch (JsonException)
             {
-                return ("Rejected", "ERR_INVALID_PAYLOAD");
+                return ("Rejected", "ERR_INVALID_PAYLOAD", null);
             }
         }
 
@@ -200,7 +304,7 @@ public sealed class CaptureService : IDisposable
                 if (System.Windows.Application.Current.MainWindow is MainWindow window)
                     window.ShowFromTray();
             });
-            return ("Accepted", null);
+            return ("Accepted", null, null);
         }
 
         if (message is not null
@@ -233,18 +337,80 @@ public sealed class CaptureService : IDisposable
                         cli.ExitOnComplete ?? false);
                 }
             });
-            return ("Accepted", null);
+            return ("Accepted", null, null);
         }
 
-        if (envelope.Type == "GetStatus") return ("Accepted", null);
-        if (envelope.Type == "Ping" && string.IsNullOrWhiteSpace(message?.Action)) return ("Accepted", null);
-        if (envelope.Type == "CaptureSiteGrabRequest") return ("Rejected", "ERR_UNSUPPORTED_MESSAGE_TYPE");
+        if (envelope.Type == "Ping" && string.IsNullOrWhiteSpace(message?.Action)) return ("Accepted", null, null);
+        if (envelope.Type == "CaptureSiteGrabRequest") return ("Rejected", "ERR_UNSUPPORTED_MESSAGE_TYPE", null);
         if (envelope.Type is not ("CaptureDownloadRequest" or "CaptureMediaStreamRequest" or "BatchCaptureRequest"))
-            return ("Rejected", "ERR_UNKNOWN_MESSAGE_TYPE");
+            return ("Rejected", "ERR_UNKNOWN_MESSAGE_TYPE", null);
 
         if (!TryBuildEnvelopeRequest(envelope, out var request) || request is null)
-            return ("Rejected", "ERR_INVALID_PAYLOAD");
-        return Accept(request) ? ("Accepted", null) : ("Rejected", "ERR_CAPTURE_REJECTED");
+            return ("Rejected", "ERR_INVALID_PAYLOAD", null);
+        return Accept(request) ? ("Accepted", null, null) : ("Rejected", "ERR_CAPTURE_REJECTED", null);
+    }
+
+    private static Dictionary<string, bool> SanitizeCapabilities(IReadOnlyDictionary<string, bool>? raw)
+    {
+        var result = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (raw is null) return result;
+        foreach (var entry in raw)
+        {
+            if (result.Count >= 32) break;
+            var key = entry.Key;
+            if (key is null || key.Length is 0 or > 64) continue;
+            var valid = true;
+            foreach (var ch in key)
+            {
+                if (!char.IsAsciiLetterOrDigit(ch))
+                {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) continue;
+            result[key] = entry.Value;
+        }
+        return result;
+    }
+
+    private static bool TryParseSetSiteRulePayload(JsonElement payload, out string site, out string rule)
+    {
+        site = "";
+        rule = "";
+        if (payload.ValueKind != JsonValueKind.Object) return false;
+
+        string? rawSite = null;
+        string? rawRule = null;
+        foreach (var prop in payload.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "site", StringComparison.Ordinal))
+            {
+                if (prop.Value.ValueKind != JsonValueKind.String || rawSite is not null) return false;
+                rawSite = prop.Value.GetString();
+            }
+            else if (string.Equals(prop.Name, "rule", StringComparison.Ordinal))
+            {
+                if (prop.Value.ValueKind != JsonValueKind.String || rawRule is not null) return false;
+                rawRule = prop.Value.GetString();
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (rawSite is null || rawRule is null) return false;
+        try
+        {
+            site = CaptureIpcProtocol.NormalizeSiteHost(rawSite);
+            rule = CaptureIpcProtocol.NormalizeSiteRule(rawRule);
+            return true;
+        }
+        catch (CaptureProtocolException)
+        {
+            return false;
+        }
     }
 
     private bool TryBuildEnvelopeRequest(CaptureEnvelope envelope, out CaptureRequest? request)
@@ -301,12 +467,20 @@ public sealed class CaptureService : IDisposable
     }
 
     private static async Task WriteResponseAsync(NamedPipeServerStream server, Guid messageId,
-        string status, string? reasonCode, CancellationToken ct)
+        string status, string? reasonCode, JsonElement? payload, CancellationToken ct)
     {
         try
         {
-            await CaptureIpcProtocol.WriteFrameAsync(server,
-                CaptureIpcProtocol.CreateResponse(messageId, status, reasonCode), ct);
+            byte[] frame;
+            try
+            {
+                frame = CaptureIpcProtocol.CreateResponse(messageId, status, reasonCode, payload);
+            }
+            catch (CaptureProtocolException)
+            {
+                frame = CaptureIpcProtocol.CreateResponse(messageId, status, reasonCode);
+            }
+            await CaptureIpcProtocol.WriteFrameAsync(server, frame, ct);
             await server.FlushAsync(ct);
         }
         catch (IOException)

@@ -75,6 +75,7 @@
     <SolidColorBrush x:Key="PressedBrush" Color="#24FFFFFF" />
     <SolidColorBrush x:Key="RowActionMutedBrush" Color="#FF828B98" />
     <SolidColorBrush x:Key="AccentBrush" Color="#FFF2F4F7" />
+    <SolidColorBrush x:Key="GraphLineBrush" Color="#FFF2F4F7" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#FFB9BFC8" />
     <SolidColorBrush x:Key="AccentButtonBrush" Color="#FF5A6068" />
@@ -113,6 +114,13 @@
     <SolidColorBrush x:Key="ErrorTintBrush" Color="#22F17A82" />
     <SolidColorBrush x:Key="StalledStateBrush" Color="#FFF2A93A" />
     <SolidColorBrush x:Key="StalledTintBrush" Color="#22F2A93A" />
+    <SolidColorBrush x:Key="ProgressPausedBrush" Color="#FFE7B45C" />
+    <SolidColorBrush x:Key="ProgressReconnectingBrush" Color="#FFE7B45C" />
+    <SolidColorBrush x:Key="ProgressVerifyingBrush" Color="#FFF2F4F7" />
+    <SolidColorBrush x:Key="ProgressFailedBrush" Color="#FFF17A82" />
+    <SolidColorBrush x:Key="ProgressCompleteBrush" Color="#FF34D399" />
+    <SolidColorBrush x:Key="ProgressStalledBrush" Color="#FFF2A93A" />
+    <SolidColorBrush x:Key="ProgressUploadBrush" Color="#FF6FD9B4" />
     <SolidColorBrush x:Key="MutedStateBrush" Color="#FF8A93A0" />
     <SolidColorBrush x:Key="MutedTintBrush" Color="#188A93A0" />
     <SolidColorBrush x:Key="MenuSurfaceBrush" Color="#FA000000" />
@@ -1920,6 +1928,16 @@
                                           ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                                           Margin="11,0,34,0" VerticalAlignment="Center"
                                           HorizontalAlignment="Left" />
+                        <TextBox x:Name="PART_EditableTextBox"
+                                 Background="Transparent" BorderThickness="0"
+                                 Foreground="{TemplateBinding Foreground}"
+                                 CaretBrush="{TemplateBinding Foreground}"
+                                 FontFamily="{TemplateBinding FontFamily}"
+                                 FontSize="{TemplateBinding FontSize}"
+                                 VerticalContentAlignment="Center"
+                                 Margin="11,0,34,0" HorizontalAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Visibility="Collapsed" />
                         <Popup x:Name="PART_Popup" Placement="Bottom"
                                IsOpen="{TemplateBinding IsDropDownOpen}"
                                AllowsTransparency="True" Focusable="False"
@@ -1938,6 +1956,10 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsEditable" Value="True">
+                            <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ContentSite" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush"
                                     Value="{DynamicResource ModalInputHoverBorderBrush}" />

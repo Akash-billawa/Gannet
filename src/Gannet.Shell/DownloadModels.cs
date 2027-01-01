@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Media;
 using Gannet.Core.Engine;
 using Gannet.Core.Grabber;
@@ -82,6 +83,8 @@ public enum TorrentRecoveryIntent
 // ProxyProfilesDialog. The password is DPAPI-protected at rest in the local
 // settings.json (SecretProtector, CurrentUser scope); the public property still
 // yields plaintext to callers. Never written to logs, never synced anywhere.
+public sealed record ProgressWindowPlacement(double Left, double Top, double Width = 0, double Height = 0);
+
 public sealed class ProxyProfile
 {
     private string _password = string.Empty;
@@ -227,6 +230,12 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public double? SchedulerDialogLeft { get; set; }
+    public double? SchedulerDialogTop { get; set; }
+    public double? SchedulerDialogWidth { get; set; }
+    public double? SchedulerDialogHeight { get; set; }
+    // Dismisses the one-time scheduling workflow hint bar above the timeline.
+    public bool ScheduleHintDismissed { get; set; }
 
     // User-created named download queues; "General" is always implicit.
     public List<string> NamedQueues { get; set; } = new();
@@ -348,6 +357,50 @@ public sealed class AppSettings
     // Options > Torrents: typed settings, migration and defaults for the
     // v1 torrent page. Absent settings use the built-in defaults.
     public Gannet.Core.Engine.TorrentSettings Torrents { get; set; } = new();
+    // Progress dialog placement remembered per key ("progress"), and drawer/post-queue preferences.
+    public bool ProgressDetailsExpanded { get; set; }
+    public string WhenAllDownloadsFinish { get; set; } = "none";
+    [JsonIgnore]
+    public string? WhenAllFinishOneShot { get; set; }
+    public Dictionary<string, ProgressWindowPlacement>? ProgressWindowPlacements { get; set; }
+
+    internal static string EffectiveWhenAllFinish(AppSettings? settings)
+    {
+        if (settings is null) return "none";
+        if (!string.IsNullOrWhiteSpace(settings.WhenAllFinishOneShot))
+        {
+            return settings.WhenAllFinishOneShot;
+        }
+        if (!string.IsNullOrWhiteSpace(settings.WhenAllDownloadsFinish)
+            && !string.Equals(settings.WhenAllDownloadsFinish, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return settings.WhenAllDownloadsFinish;
+        }
+        return settings.ShutdownWhenAllComplete ? "shutdown" : "none";
+    }
+
+    internal static bool IsPowerActionTag(string? tag) =>
+        string.Equals(tag, "sleep", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tag, "hibernate", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(tag, "shutdown", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsLiveForPowerAction(DownloadRow? row)
+    {
+        if (row is null) return false;
+        return row.State is DownloadState.Probing or DownloadState.Running or DownloadState.Queued or DownloadState.Seeding
+            || ProgressDisplayStateMapper.Map(row) == ProgressDisplayState.Finalizing;
+    }
+
+    internal static bool HasLiveDownloads(IEnumerable<DownloadRow>? rows)
+    {
+        if (rows is null) return false;
+        foreach (var row in rows)
+        {
+            if (IsLiveForPowerAction(row)) return true;
+        }
+        return false;
+    }
+
     // "Shutdown System When All Downloads Complete" arm (AB DM semantics,
     // On Completion tab, queue-level). Fires only after every row reaching a
     // non-terminal state in this session ends in Completed (never on
@@ -560,9 +613,10 @@ public sealed class UserCategory
 }
 
 // One queue's scheduler configuration. The built-in "General" lane is the
-// main download queue; every other lane is a custom queue. Only custom queues
-// may switch to periodic synchronization (IDM rule). Times are local HH:MM;
-// empty StartTime means the queue is manual-only.
+// main download queue; every other lane is a custom queue. Any queue may run
+// periodically inside its window (repeats every PeriodMinutes while the window
+// is open); definitions default to non-periodic. Times are local HH:MM; empty
+// StartTime means the queue is manual-only.
 public sealed class QueueDefinition
 {
     public string Name { get; set; } = "";
@@ -570,7 +624,7 @@ public sealed class QueueDefinition
     public string StartTime { get; set; } = "";
     public string StopTime { get; set; } = "";
     public int PeriodMinutes { get; set; } = 60;
-    // 0 = unlimited retries (the reference defaults to endless 30 s retries).
+    // 0 = retry until it works; >0 = that many retries; <0 = do not retry.
     public int RetryLimit { get; set; }
     // none | exit | shutdown | sleep | hibernate | open-file | hangup
     public string AfterAction { get; set; } = "none";
@@ -579,6 +633,19 @@ public sealed class QueueDefinition
     public bool WakeToStart { get; set; } = true;
     // Daily guard for a one-time schedule (yyyy-MM-dd).
     public string LastStartDay { get; set; } = "";
+    // Day mask (Gannet.Core.Schedules.ScheduleDays values). Legacy settings
+    // without this field keep the old every-day behaviour.
+    public int Days { get; set; } = 127;
+    // Seconds between automatic retries of a failed row in this queue.
+    public int RetryDelaySeconds { get; set; } = 30;
+    // "start" = run when Gannet opens inside the window (legacy behaviour);
+    // "skip" = miss this occurrence entirely if Gannet was not running at its start.
+    public string MissedPolicy { get; set; } = "start";
+    public bool SchedulePaused { get; set; }
+    public bool KeepAwakeWhileRunning { get; set; }
+    public bool DontRunOnMetered { get; set; }
+    // yyyy-MM-dd of the single occurrence when set (drag-created 'this week only' schedules); empty = recurring weekly mask applies.
+    public string OneTimeDate { get; set; } = "";
 
     public QueueDefinition Clone() => new()
     {
@@ -592,7 +659,14 @@ public sealed class QueueDefinition
         AfterActionFile = AfterActionFile,
         ForceClose = ForceClose,
         WakeToStart = WakeToStart,
-        LastStartDay = LastStartDay
+        LastStartDay = LastStartDay,
+        Days = Days,
+        RetryDelaySeconds = RetryDelaySeconds,
+        MissedPolicy = MissedPolicy,
+        SchedulePaused = SchedulePaused,
+        KeepAwakeWhileRunning = KeepAwakeWhileRunning,
+        DontRunOnMetered = DontRunOnMetered,
+        OneTimeDate = OneTimeDate
     };
 }
 
@@ -758,6 +832,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     // Tri-state: null = follow the global ShowDownloadCompleteDialog
     // setting; explicit true/false overrides it for this row only.
     public bool? ShowCompletionDialog { get; internal set; }
+    // Per-download completion action override (null = use global CompletedFileAction;
+    // "none" | "open-file" | "open-folder") and whether to close the progress window on complete.
+    public string? CompletionActionOverride { get; internal set; }
+    public bool CloseProgressOnComplete { get; internal set; }
     public string DashVideoId { get; internal set; } = "";
     public string DashAudioId { get; internal set; } = "";
     public string DashTextId { get; internal set; } = "";
@@ -845,6 +923,7 @@ public sealed class DownloadRow : INotifyPropertyChanged
     private string _targetPath = string.Empty;
     private long _downloaded;
     private long _total;
+    private bool _unknownSize;
     private DownloadState _state = DownloadState.Probing;
     private string? _errorMessage;
     private List<(long ticks, long bytes)> _ticks = new();
@@ -876,7 +955,15 @@ public sealed class DownloadRow : INotifyPropertyChanged
     }
     public long TotalSize { get { lock (_lock) return _total; } }
     public long Downloaded { get { lock (_lock) return _downloaded; } }
+    public bool UnknownSize
+    {
+        get { lock (_lock) return _unknownSize; }
+        set { lock (_lock) _unknownSize = value; }
+    }
     public bool IsPauseRequested { get; internal set; }
+    public int ReconnectAttempt { get; internal set; }
+    public int ReconnectMaxAttempts { get; internal set; }
+    public DateTime? ReconnectNextRetryUtc { get; internal set; }
     // True when the user paused this row by hand (row menu / toolbar / shortcut)
     // rather than the queue scheduler or the quota limiter. A manual pause is a
     // decision that stays out of the queue's reach: the lane can drain, but the
@@ -928,7 +1015,9 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     public string FileNameText => FileName;
     public override string ToString() => FileNameText;
-    public string SizeText => (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
+    public string SizeText => UnknownSize
+        ? Strings.GetOr("size-unknown", "Unknown")
+        : (_totalIsEstimate ? "~" : "") + HumanSize(Math.Max(_total, _downloaded));
     public string PercentText => _total <= 0 && _downloaded <= 0 ? "--" : $"{Percent:F1}%";
     public double Percent
     {
@@ -1461,6 +1550,18 @@ public sealed class DownloadRow : INotifyPropertyChanged
         ConnectionSegments = Array.Empty<DownloadSegment>();
     }
     public string SpeedText { get; private set; } = "--";
+    public long SpeedBytesPerSec
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return State == DownloadState.Running
+                    ? Math.Max(_rateBytesPerSec, TorrentDownloadSpeedBytes)
+                    : 0;
+            }
+        }
+    }
     private long _rateBytesPerSec;
 
     private double ActiveSeconds
@@ -1512,8 +1613,10 @@ public sealed class DownloadRow : INotifyPropertyChanged
     public string ElapsedText => FormatSpan(ActiveSeconds);
     // HLS/DASH keep completed parts in a stable work directory, so pause and
     // restart-resume are supported for them too. yt-dlp owns its own partial
-    // files and is restarted from scratch by this app.
-    public bool CanResume => StreamType is not ("youtube" or "ytdl");
+    // files and is restarted from scratch by this app. Unknown-length direct
+    // streams (TotalSize == 0) cannot safely resume by byte offset.
+    public bool CanResume => StreamType is not ("youtube" or "ytdl")
+        && (StreamType is ("hls" or "dash") || TotalSize > 0);
     public string ResumeText => CanResume ? "Resume supported" : "Resume not supported";
 
     // Estimated time remaining from the same tick history the speed readout
@@ -1559,15 +1662,27 @@ public sealed class DownloadRow : INotifyPropertyChanged
             _downloaded = downloaded;
             if (total > 0)
             {
-                if (_total > 0 && Math.Abs(total - _total) < Math.Max(64 * 1024, _total / 100))
+                if (_unknownSize && total <= downloaded && _state != DownloadState.Completed)
                 {
-                    total = _total;
+                    _total = 0;
                 }
-                _total = Math.Max(total, downloaded);
+                else
+                {
+                    if (total > downloaded)
+                    {
+                        _unknownSize = false;
+                    }
+                    if (_total > 0 && Math.Abs(total - _total) < Math.Max(64 * 1024, _total / 100))
+                    {
+                        total = _total;
+                    }
+                    _total = Math.Max(total, downloaded);
+                }
             }
             else
             {
-                _total = total;
+                _unknownSize = true;
+                _total = 0;
             }
             _totalIsEstimate = estimate;
             if (_total > 0 && _downloaded > 0)
@@ -1626,26 +1741,70 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     private static string FormatLeft(double seconds)
     {
-        if (seconds < 0) return "--";
-        if (seconds < 10) return "<10s";
-        if (seconds < 3600) return $"{(int)seconds / 60}:{(int)seconds % 60:00}";
-        return $"{(int)seconds / 3600}:{(int)seconds % 3600 / 60:00}:{(int)seconds % 60:00}";
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) return "--";
+        return ProgressFormat.FormatDurationShort(TimeSpan.FromSeconds(seconds));
     }
 
     public void TouchLastAttempt() => LastAttemptUtc = DateTime.UtcNow;
 
+    private string? _lastPercentText;
+    private string? _lastSizeText;
+    private string? _lastStatusText;
+    private string? _lastConnectionsText;
+    private string? _lastQueueText;
+    private string? _lastQueueDisplayShort;
+    private string? _lastAttemptText;
+    private long _lastRemaining = -1;
+    private string? _lastIdentityMetaText;
+    private string? _lastPhaseText;
+    private bool? _lastIsRunning;
+    private bool? _lastIsPaused;
+    private bool? _lastIsCompleted;
+    private bool? _lastIsError;
+    private bool? _lastShowPauseAction;
+    private bool? _lastShowResumeAction;
+    private string? _lastResumeActionTooltip;
+    private bool? _lastShowRetryAction;
+    private bool? _lastShowDeleteAction;
+    private bool? _lastShowTelemetryDetail;
+    private bool? _lastShowPercentDisplay;
+    private string? _lastTimelineText;
+    private bool? _lastShowInlinePercent;
+    private string? _lastErrorLogText;
+    private string? _lastStateLabel;
+    private Brush? _lastStateBrush;
+    private Brush? _lastStateTintBrush;
+    private Brush? _lastProgressBrush;
+    private double _lastProgressValue = double.NaN;
+    private string? _lastPercentDisplayText;
+    private string? _lastCompletedAgoText;
+    private string? _lastTelemetryPrimaryText;
+    private string? _lastTelemetrySecondaryText;
+    private string? _lastDescriptionText;
+    private string? _lastMediaTypeBadgeText;
+    private Brush? _lastMediaTypeBadgeBackground;
+    private Brush? _lastMediaTypeBadgeForeground;
+    private string? _lastFileTooltipText;
+    private string? _lastCategoryIconGeometry;
+    private string? _lastCategoryColorBrush;
+    private string? _lastCategoryLabel;
+
     public void RefreshUi()
     {
-        OnPropertyChanged(nameof(PercentText));
-        OnPropertyChanged(nameof(SizeText));
-        OnPropertyChanged(nameof(StatusText));
-        OnPropertyChanged(nameof(ConnectionsText));
-        OnPropertyChanged(nameof(QueueText));
-        OnPropertyChanged(nameof(QueueDisplayShort));
-        OnPropertyChanged(nameof(LastAttemptText));
-        OnPropertyChanged(nameof(Remaining));
+        Raise(ref _lastPercentText, PercentText, nameof(PercentText));
+        Raise(ref _lastSizeText, SizeText, nameof(SizeText));
+        Raise(ref _lastStatusText, StatusText, nameof(StatusText));
+        Raise(ref _lastConnectionsText, ConnectionsText, nameof(ConnectionsText));
+        Raise(ref _lastQueueText, QueueText, nameof(QueueText));
+        Raise(ref _lastQueueDisplayShort, QueueDisplayShort, nameof(QueueDisplayShort));
+        Raise(ref _lastAttemptText, LastAttemptText, nameof(LastAttemptText));
+        Raise(ref _lastRemaining, Remaining, nameof(Remaining));
+        var wasSpeed = SpeedText;
         SpeedText = ComputeSpeed();
-        OnPropertyChanged(nameof(SpeedText));
+        if (!string.Equals(wasSpeed, SpeedText, StringComparison.Ordinal))
+        {
+            OnPropertyChanged(nameof(SpeedText));
+        }
         var wasLeft = TimeLeftText;
         TimeLeftText = State is DownloadState.Running && TotalSize > 0 && _rateBytesPerSec > 0
             ? FormatLeft(Remaining / (double)_rateBytesPerSec)
@@ -1656,40 +1815,45 @@ public sealed class DownloadRow : INotifyPropertyChanged
         }
 
         // Composite-row projections.
-        OnPropertyChanged(nameof(IdentityMetaText));
-        OnPropertyChanged(nameof(PhaseText));
-        OnPropertyChanged(nameof(IsRunning));
-        OnPropertyChanged(nameof(IsPaused));
-        OnPropertyChanged(nameof(IsCompleted));
-        OnPropertyChanged(nameof(IsError));
-        OnPropertyChanged(nameof(ShowPauseAction));
-        OnPropertyChanged(nameof(ShowResumeAction));
-        OnPropertyChanged(nameof(ResumeActionTooltip));
-        OnPropertyChanged(nameof(ShowRetryAction));
-        OnPropertyChanged(nameof(ShowDeleteAction));
-        OnPropertyChanged(nameof(ShowTelemetryDetail));
-        OnPropertyChanged(nameof(ShowPercentDisplay));
-        OnPropertyChanged(nameof(TimelineText));
-        OnPropertyChanged(nameof(ShowInlinePercent));
-        OnPropertyChanged(nameof(ErrorLogText));
-        OnPropertyChanged(nameof(StateLabel));
-        OnPropertyChanged(nameof(StateBrush));
-        OnPropertyChanged(nameof(StateTintBrush));
-        OnPropertyChanged(nameof(ProgressBrush));
-        OnPropertyChanged(nameof(ProgressValue));
-        OnPropertyChanged(nameof(PercentDisplayText));
-        OnPropertyChanged(nameof(CompletedAgoText));
-        OnPropertyChanged(nameof(TelemetryPrimaryText));
-        OnPropertyChanged(nameof(TelemetrySecondaryText));
-        OnPropertyChanged(nameof(DescriptionText));
-        OnPropertyChanged(nameof(MediaTypeBadgeText));
-        OnPropertyChanged(nameof(MediaTypeBadgeBackground));
-        OnPropertyChanged(nameof(MediaTypeBadgeForeground));
-        OnPropertyChanged(nameof(FileTooltipText));
-        OnPropertyChanged(nameof(CategoryIconGeometry));
-        OnPropertyChanged(nameof(CategoryColorBrush));
-        OnPropertyChanged(nameof(CategoryTileBrush));
-        OnPropertyChanged(nameof(CategoryLabel));
+        Raise(ref _lastIdentityMetaText, IdentityMetaText, nameof(IdentityMetaText));
+        Raise(ref _lastPhaseText, PhaseText, nameof(PhaseText));
+        Raise(ref _lastIsRunning, IsRunning, nameof(IsRunning));
+        Raise(ref _lastIsPaused, IsPaused, nameof(IsPaused));
+        Raise(ref _lastIsCompleted, IsCompleted, nameof(IsCompleted));
+        Raise(ref _lastIsError, IsError, nameof(IsError));
+        Raise(ref _lastShowPauseAction, ShowPauseAction, nameof(ShowPauseAction));
+        Raise(ref _lastShowResumeAction, ShowResumeAction, nameof(ShowResumeAction));
+        Raise(ref _lastResumeActionTooltip, ResumeActionTooltip, nameof(ResumeActionTooltip));
+        Raise(ref _lastShowRetryAction, ShowRetryAction, nameof(ShowRetryAction));
+        Raise(ref _lastShowDeleteAction, ShowDeleteAction, nameof(ShowDeleteAction));
+        Raise(ref _lastShowTelemetryDetail, ShowTelemetryDetail, nameof(ShowTelemetryDetail));
+        Raise(ref _lastShowPercentDisplay, ShowPercentDisplay, nameof(ShowPercentDisplay));
+        Raise(ref _lastTimelineText, TimelineText, nameof(TimelineText));
+        Raise(ref _lastShowInlinePercent, ShowInlinePercent, nameof(ShowInlinePercent));
+        Raise(ref _lastErrorLogText, ErrorLogText, nameof(ErrorLogText));
+        Raise(ref _lastStateLabel, StateLabel, nameof(StateLabel));
+        Raise(ref _lastStateBrush, StateBrush, nameof(StateBrush));
+        Raise(ref _lastStateTintBrush, StateTintBrush, nameof(StateTintBrush));
+        Raise(ref _lastProgressBrush, ProgressBrush, nameof(ProgressBrush));
+        Raise(ref _lastProgressValue, ProgressValue, nameof(ProgressValue));
+        Raise(ref _lastPercentDisplayText, PercentDisplayText, nameof(PercentDisplayText));
+        Raise(ref _lastCompletedAgoText, CompletedAgoText, nameof(CompletedAgoText));
+        Raise(ref _lastTelemetryPrimaryText, TelemetryPrimaryText, nameof(TelemetryPrimaryText));
+        Raise(ref _lastTelemetrySecondaryText, TelemetrySecondaryText, nameof(TelemetrySecondaryText));
+        Raise(ref _lastDescriptionText, DescriptionText, nameof(DescriptionText));
+        Raise(ref _lastMediaTypeBadgeText, MediaTypeBadgeText, nameof(MediaTypeBadgeText));
+        Raise(ref _lastMediaTypeBadgeBackground, MediaTypeBadgeBackground, nameof(MediaTypeBadgeBackground));
+        Raise(ref _lastMediaTypeBadgeForeground, MediaTypeBadgeForeground, nameof(MediaTypeBadgeForeground));
+        Raise(ref _lastFileTooltipText, FileTooltipText, nameof(FileTooltipText));
+        Raise(ref _lastCategoryIconGeometry, CategoryIconGeometry, nameof(CategoryIconGeometry));
+        var categoryColorBrush = CategoryColorBrush;
+        if (!string.Equals(_lastCategoryColorBrush, categoryColorBrush, StringComparison.Ordinal))
+        {
+            _lastCategoryColorBrush = categoryColorBrush;
+            OnPropertyChanged(nameof(CategoryColorBrush));
+            OnPropertyChanged(nameof(CategoryTileBrush));
+        }
+        Raise(ref _lastCategoryLabel, CategoryLabel, nameof(CategoryLabel));
     }
 
     internal void SetTerminated(DownloadState state, string? error = null)
@@ -1703,6 +1867,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
             // message, so it is safe in the UI, in the store and in reports.
             _errorMessage = error is null ? null : Gannet.Core.Models.TrackerSecret.RedactUrl(error);
             _ticks.Clear();
+            if (state != DownloadState.Running)
+            {
+                ReconnectAttempt = 0;
+                ReconnectMaxAttempts = 0;
+                ReconnectNextRetryUtc = null;
+            }
             if (state is DownloadState.Completed or DownloadState.Error or DownloadState.Cancelled
                 or DownloadState.Seeding or DownloadState.Stalled)
             {
@@ -1847,11 +2017,12 @@ public sealed class DownloadRow : INotifyPropertyChanged
         OnPropertyChanged(nameof(ElapsedText));
     }
 
-    private static string HumanSize(long v)
+    internal static string HumanSize(long v)
     {
         return v switch
         {
-            >= 1L << 30 => $"{v / (double)(1L << 30):F2} GB",
+            >= 1L << 40 => $"{v / (double)(1L << 40):F2} TB",
+            >= 1L << 30 => $"{v / (double)(1L << 30):F1} GB",
             >= 1L << 20 => $"{v / (double)(1L << 20):F1} MB",
             >= 1L << 10 => $"{v / (double)(1L << 10):F1} KB",
             _ => $"{v} B"
@@ -1868,10 +2039,11 @@ public sealed class DownloadRow : INotifyPropertyChanged
 
     private static string FormatSpan(double seconds)
     {
-        if (seconds < 1) return "0s";
-        if (seconds < 60) return $"{(int)seconds}s";
-        if (seconds < 3600) return $"{(int)seconds / 60}:{(int)seconds % 60:00}";
-        return $"{(int)seconds / 3600}:{(int)seconds % 3600 / 60:00}:{(int)seconds % 60:00}";
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds <= 0)
+        {
+            return ProgressFormat.FormatDurationShort(TimeSpan.Zero);
+        }
+        return ProgressFormat.FormatDurationShort(TimeSpan.FromSeconds(seconds));
     }
 
     private void Raise<T>(ref T field, T value, [CallerMemberName] string? name = null)
@@ -1893,6 +2065,7 @@ public sealed class PersistedDownload
     public string CycleId { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
     public long TotalSize { get; set; }
+    public bool UnknownSize { get; set; }
     public int Connections { get; set; }
     public string Category { get; set; } = "General";
     public string Queue { get; set; } = "General";
@@ -1968,10 +2141,186 @@ public sealed class PersistedDownload
     // Tri-state per-download override of the global ShowDownloadCompleteDialog
     // setting; null = follow the global setting.
     public bool? ShowCompletionDialog { get; set; }
+    public string? CompletionActionOverride { get; set; }
+    public bool CloseProgressOnComplete { get; set; }
     // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope): serialized
     // TorrentJobOptionsSnapshot captured at job submission. Older stores omit
     // this field (null); readers treat a missing snapshot as "no capture".
     public string? TorrentJobOptionsSnapshot { get; set; }
+
+    internal static PersistedDownload ToPersisted(DownloadRow row, long? totalSizeOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var rowSize = totalSizeOverride ?? (row.TotalSize > 0 ? row.TotalSize : row.Downloaded);
+        return new PersistedDownload
+        {
+            // D-027: tracker credentials (passkey/authkey/...) are encrypted
+            // before they reach the store; the runtime row keeps the clear
+            // value so the engine can still authenticate.
+            Url = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Url),
+            TargetPath = row.TargetPath,
+            JournalPath = row.JournalPath,
+            CycleId = row.CycleId,
+            FileName = row.FileNameText,
+            TotalSize = rowSize,
+            UnknownSize = row.UnknownSize,
+            Connections = row.Connections,
+            Category = row.Category,
+            Queue = row.Queue,
+            SourceProject = row.SourceProject,
+            AllowOverwrite = row.AllowOverwrite,
+            Description = row.Description,
+            ProxyProfile = row.ProxyProfileName,
+            AuthUser = row.AuthUser,
+            AuthPass = row.AuthPass,
+            Referrer = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Referrer),
+            ParentUrl = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.ParentUrl),
+            SourceUrl = row.SourceUrl is null ? "" : Gannet.Core.Models.TrackerSecret.ProtectUrl(row.SourceUrl),
+            BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
+            UserAgent = row.UserAgent,
+            LastAttemptUtc = row.LastAttemptUtc,
+            StartedUtc = row.StartedUtc,
+            CompletedUtc = row.CompletedUtc,
+            ActiveMilliseconds = row.ActiveMilliseconds,
+            State = row.State,
+            // TASK 0.53 (Feature F12 / B6): the Stalled diagnostic is a
+            // persisting user-facing message, not a transient error.
+            Error = row.State is DownloadState.Error or DownloadState.Stalled ? row.ErrorMessage : null,
+            StreamType = row.StreamType,
+            TorrentPayloadIndex = row.TorrentPayloadIndex,
+            TorrentFileSelection = row.TorrentFileSelection,
+            TorrentRecoveryIntent = row.RecoveryIntent.ToString(),
+            PayloadCompleteAtUtc = row.PayloadCompleteAtUtc,
+            SeedingActive = row.SeedingActive,
+            SeedingStopped = row.SeedingStopped,
+            PriorSessionUploadedBytes = row.PriorSessionUploadedBytes,
+            PayloadCompletionNotifiedAtUtc = row.PayloadCompletionNotifiedAtUtc,
+            TorrentInfoHash = row.TorrentInfoHash,
+            TorrentTrackers = row.TorrentTrackers?.Count > 0 ? new List<string>(row.TorrentTrackers) : null,
+            IsPrivateTorrent = row.TorrentIsPrivate,
+            TorrentRemoveUnselectedFiles = row.TorrentRemoveUnselectedFiles,
+            TorrentAllFiles = row.TorrentAllFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            TorrentRootFolder = row.TorrentRootFolder,
+            SeedExistingFiles = row.SeedExistingFiles,
+            Aria2Gid = row.Aria2Gid,
+            TorrentSelectedFiles = row.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            DashVideoId = row.DashVideoId,
+            DashAudioId = row.DashAudioId,
+            DashTextId = row.DashTextId,
+            Held = row.IsHeld,
+            ManualPause = row.ManualPause,
+            IsDeferred = row.IsDeferred,
+            ConnectionsUseGlobal = row.ConnectionsUseGlobal,
+            SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
+            ShutdownOnComplete = row.ShutdownOnComplete,
+            ShowCompletionDialog = row.ShowCompletionDialog,
+            CompletionActionOverride = row.CompletionActionOverride,
+            CloseProgressOnComplete = row.CloseProgressOnComplete,
+            // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope):
+            // per-row job option snapshot (see TorrentJobOptionsSnapshot).
+            TorrentJobOptionsSnapshot = row.TorrentJobOptionsSnapshotJson,
+            // TASK 0.51 (Feature F10 / B2): per-torrent overrides.
+            TorrentOverrides = row.TorrentOverrides
+        };
+    }
+
+    internal static DownloadRow FromPersisted(PersistedDownload saved)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        var row = new DownloadRow
+        {
+            Url = saved.Url,
+            TargetPath = saved.TargetPath,
+            JournalPath = saved.JournalPath,
+            CycleId = string.IsNullOrWhiteSpace(saved.CycleId) ? Guid.NewGuid().ToString("N") : saved.CycleId,
+            Connections = saved.Connections,
+            StreamType = saved.StreamType ?? "",
+            TorrentPayloadIndex = saved.TorrentPayloadIndex,
+            TorrentFileSelection = saved.TorrentFileSelection,
+            TorrentInfoHash = saved.TorrentInfoHash,
+            TorrentTrackers = saved.TorrentTrackers?.ToList(),
+            Aria2Gid = saved.Aria2Gid ?? "",
+            TorrentIsPrivate = saved.IsPrivateTorrent,
+            TorrentJobOptionsSnapshotJson = saved.TorrentJobOptionsSnapshot,
+            TorrentOverrides = saved.TorrentOverrides,
+            TorrentRootFolder = saved.TorrentRootFolder ?? "",
+            SeedExistingFiles = saved.SeedExistingFiles,
+            TorrentRemoveUnselectedFiles = saved.TorrentRemoveUnselectedFiles,
+            TorrentAllFiles = saved.TorrentAllFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            PayloadCompleteAtUtc = saved.PayloadCompleteAtUtc,
+            SeedingActive = saved.SeedingActive,
+            SeedingStopped = saved.SeedingStopped,
+            PriorSessionUploadedBytes = saved.PriorSessionUploadedBytes,
+            PayloadCompletionNotifiedAtUtc = saved.PayloadCompletionNotifiedAtUtc,
+            TorrentSelectedFiles = saved.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
+            {
+                Index = f.Index,
+                Path = f.Path,
+                Length = f.Length
+            }).ToList(),
+            DashVideoId = saved.DashVideoId ?? "",
+            DashAudioId = saved.DashAudioId ?? "",
+            DashTextId = saved.DashTextId ?? "",
+            Category = string.IsNullOrEmpty(saved.Category) ? "General" : saved.Category,
+            Queue = QueueNames.NormalizeKey(saved.Queue),
+            SourceProject = saved.SourceProject ?? "",
+            AllowOverwrite = saved.AllowOverwrite,
+            Description = saved.Description,
+            ProxyProfileName = saved.ProxyProfile ?? "",
+            AuthUser = saved.AuthUser ?? "",
+            AuthPass = saved.AuthPass ?? "",
+            Referrer = saved.Referrer ?? "",
+            ParentUrl = saved.ParentUrl ?? "",
+            SourceUrl = saved.SourceUrl ?? "",
+            BrowserCookies = saved.BrowserCookies ?? new(),
+            UserAgent = saved.UserAgent ?? "",
+            State = saved.State,
+            IsHeld = saved.Held && saved.State != DownloadState.Completed,
+            ManualPause = saved.ManualPause && saved.State == DownloadState.Paused,
+            IsDeferred = saved.IsDeferred && saved.State == DownloadState.Queued,
+            ConnectionsUseGlobal = saved.ConnectionsUseGlobal,
+            SpeedLimitKbPerSec = saved.SpeedLimitKbPerSec,
+            ShutdownOnComplete = saved.ShutdownOnComplete,
+            ShowCompletionDialog = saved.ShowCompletionDialog,
+            CompletionActionOverride = saved.CompletionActionOverride,
+            CloseProgressOnComplete = saved.CloseProgressOnComplete,
+            UnknownSize = saved.UnknownSize
+        };
+        if (Enum.TryParse<TorrentRecoveryIntent>(saved.TorrentRecoveryIntent, ignoreCase: true, out var intent))
+        {
+            row.RecoveryIntent = intent;
+        }
+        if (saved.LastAttemptUtc is { } la) row.StampLastAttempt(la);
+        row.RestoreTiming(saved.StartedUtc, saved.CompletedUtc, saved.ActiveMilliseconds);
+        if (saved.UnknownSize && saved.State != DownloadState.Completed)
+        {
+            row.NoteProgress(saved.TotalSize, 0);
+        }
+        else
+        {
+            row.NoteProgress(0, saved.TotalSize);
+        }
+        if (saved.State is DownloadState.Error or DownloadState.Stalled)
+        {
+            row.SetTerminated(saved.State, saved.Error);
+        }
+        return row;
+    }
 }
 
 // Persisted task-table layout: column order, hidden columns and widths,
@@ -2009,85 +2358,7 @@ public static class DownloadStore
             {
                 try { rowSize = new FileInfo(row.TargetPath).Length; } catch { }
             }
-            list.Add(new PersistedDownload
-            {
-                // D-027: tracker credentials (passkey/authkey/...) are encrypted
-                // before they reach the store; the runtime row keeps the clear
-                // value so the engine can still authenticate.
-                Url = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Url),
-                TargetPath = row.TargetPath,
-                JournalPath = row.JournalPath,
-                CycleId = row.CycleId,
-                FileName = row.FileNameText,
-                TotalSize = rowSize,
-                Connections = row.Connections,
-                Category = row.Category,
-                Queue = row.Queue,
-                SourceProject = row.SourceProject,
-                AllowOverwrite = row.AllowOverwrite,
-                Description = row.Description,
-                ProxyProfile = row.ProxyProfileName,
-                AuthUser = row.AuthUser,
-                AuthPass = row.AuthPass,
-                Referrer = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.Referrer),
-                ParentUrl = Gannet.Core.Models.TrackerSecret.ProtectUrl(row.ParentUrl),
-                SourceUrl = row.SourceUrl is null ? "" : Gannet.Core.Models.TrackerSecret.ProtectUrl(row.SourceUrl),
-                BrowserCookies = row.BrowserCookies.Count > 0 ? row.BrowserCookies : null,
-                UserAgent = row.UserAgent,
-                LastAttemptUtc = row.LastAttemptUtc,
-                StartedUtc = row.StartedUtc,
-                CompletedUtc = row.CompletedUtc,
-                ActiveMilliseconds = row.ActiveMilliseconds,
-                State = row.State,
-                // TASK 0.53 (Feature F12 / B6): the Stalled diagnostic is a
-                // persisting user-facing message, not a transient error.
-                Error = row.State is DownloadState.Error or DownloadState.Stalled ? row.ErrorMessage : null,
-                StreamType = row.StreamType,
-                TorrentPayloadIndex = row.TorrentPayloadIndex,
-                TorrentFileSelection = row.TorrentFileSelection,
-                TorrentRecoveryIntent = row.RecoveryIntent.ToString(),
-                PayloadCompleteAtUtc = row.PayloadCompleteAtUtc,
-                SeedingActive = row.SeedingActive,
-                SeedingStopped = row.SeedingStopped,
-                PriorSessionUploadedBytes = row.PriorSessionUploadedBytes,
-                PayloadCompletionNotifiedAtUtc = row.PayloadCompletionNotifiedAtUtc,
-                TorrentInfoHash = row.TorrentInfoHash,
-                TorrentTrackers = row.TorrentTrackers?.Count > 0 ? new List<string>(row.TorrentTrackers) : null,
-                IsPrivateTorrent = row.TorrentIsPrivate,
-                TorrentRemoveUnselectedFiles = row.TorrentRemoveUnselectedFiles,
-                TorrentAllFiles = row.TorrentAllFiles?.Select(f => new PersistedTorrentFile
-                {
-                    Index = f.Index,
-                    Path = f.Path,
-                    Length = f.Length
-                }).ToList(),
-                TorrentRootFolder = row.TorrentRootFolder,
-                SeedExistingFiles = row.SeedExistingFiles,
-                Aria2Gid = row.Aria2Gid,
-                TorrentSelectedFiles = row.TorrentSelectedFiles?.Select(f => new PersistedTorrentFile
-                {
-                    Index = f.Index,
-                    Path = f.Path,
-                    Length = f.Length
-                }).ToList(),
-                DashVideoId = row.DashVideoId,
-                DashAudioId = row.DashAudioId,
-                DashTextId = row.DashTextId,
-                Held = row.IsHeld,
-                ManualPause = row.ManualPause,
-                IsDeferred = row.IsDeferred,
-                ConnectionsUseGlobal = row.ConnectionsUseGlobal,
-                SpeedLimitKbPerSec = row.SpeedLimitKbPerSec,
-                ShutdownOnComplete = row.ShutdownOnComplete,
-                ShowCompletionDialog = row.ShowCompletionDialog,
-                // TASK 0.43 (Feature F2 / A2, AT-11 New-torrents scope):
-                // per-row job option snapshot (see TorrentJobOptionsSnapshot).
-                // Written at job submission; used to re-create the job with
-                // exactly the option map it started with until the user opts in.
-                TorrentJobOptionsSnapshot = row.TorrentJobOptionsSnapshotJson,
-                // TASK 0.51 (Feature F10 / B2): per-torrent overrides.
-                TorrentOverrides = row.TorrentOverrides
-            });
+            list.Add(PersistedDownload.ToPersisted(row, rowSize));
         }
         return SaveRows(list, allowEmpty);
     }
@@ -2404,5 +2675,25 @@ public static class DownloadStore
     {
         ShellDiagnosticLog.Default.Append(AuditPath,
             $"{DateTime.UtcNow:O} pid={Environment.ProcessId} {message}{Environment.NewLine}");
+    }
+}
+
+internal static class CaptureSiteRulePolicy
+{
+    internal static bool Apply(CaptureRuleSet rules, string normalizedSite, bool block)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if (block)
+        {
+            rules.ExcludedSites ??= new List<string>();
+            if (!rules.ExcludedSites.Any(s => string.Equals(s, normalizedSite, StringComparison.OrdinalIgnoreCase)))
+            {
+                rules.ExcludedSites.Add(normalizedSite);
+            }
+            return true;
+        }
+
+        rules.ExcludedSites?.RemoveAll(s => string.Equals(s, normalizedSite, StringComparison.OrdinalIgnoreCase));
+        return false;
     }
 }

@@ -149,7 +149,6 @@
                         <TextBlock x:Name="HealthBadge" Text="{Binding HealthBadgeText}"
                                    FontSize="10" Margin="0,3,0,0" Cursor="Hand"
                                    Foreground="{DynamicResource TextMutedBrush}"
-                                   ToolTip="{DynamicResource loc.health-badge-tooltip}"
                                    MouseLeftButtonDown="OnHealthBadgeClick"
                                    Visibility="{DynamicResource OptionalRowBadgeVisibility}"
                                    AutomationProperties.AutomationId="HealthBadge" />
@@ -459,7 +458,7 @@
                 <RowDefinition Height="66" />
                 <RowDefinition Height="62" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="36" />
+                <RowDefinition Height="Auto" MinHeight="36" />
             </Grid.RowDefinitions>
 
             <!-- Ambient light deck: a specular bloom in the upper-left and an
@@ -1063,7 +1062,7 @@
                                       Focusable="False"
                                       PreviewMouseWheel="OnRailPreviewMouseWheel">
                             <StackPanel>
-                                <controls:TrackingText Text="{DynamicResource loc.library}" Style="{StaticResource RailSectionLabel}" />
+                                <controls:TrackingText x:Name="LibrarySectionLabel" Text="{DynamicResource loc.library}" Style="{StaticResource RailSectionLabel}" />
                                 <ListBox x:Name="CategoryView"
                                          Style="{StaticResource NavListBoxStyle}"
                                          ItemTemplate="{StaticResource NavItemTemplate}"
@@ -1073,10 +1072,10 @@
                                          AutomationProperties.Name="Categories"
                                          AutomationProperties.AutomationId="CategoryView" />
 
-                                <Border Height="1" Background="{DynamicResource GlassHighlightBrush}"
+                                <Border x:Name="RailSectionDivider" Height="1" Background="{DynamicResource GlassHighlightBrush}"
                                         Margin="6,16,6,4" Opacity="0.25" SnapsToDevicePixels="True" />
 
-                                <controls:TrackingText Text="{DynamicResource loc.transfers}" Style="{StaticResource RailSectionLabel}"
+                                <controls:TrackingText x:Name="TransfersSectionLabel" Text="{DynamicResource loc.transfers}" Style="{StaticResource RailSectionLabel}"
                                                       Margin="10,10,0,8" />
                                 <ListBox x:Name="QueueView" Style="{StaticResource NavListBoxStyle}"
                                          ItemTemplate="{StaticResource NavItemTemplate}"
@@ -1084,6 +1083,70 @@
                                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                          AutomationProperties.Name="Queues"
                                          AutomationProperties.AutomationId="QueueView" />
+
+                                <controls:TrackingText x:Name="ScheduleQueuesLabel" Text="{DynamicResource loc.queues}"
+                                                       Style="{StaticResource RailSectionLabel}" Visibility="Collapsed" />
+                                <ListView x:Name="ScheduleQueueList"
+                                          Visibility="Collapsed"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          SelectionMode="Single"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                          SelectionChanged="OnScheduleQueueNavSelectionChanged"
+                                          PreviewMouseLeftButtonDown="OnScheduleQueueListPreviewMouseLeftButtonDown"
+                                          AutomationProperties.Name="Queues"
+                                          AutomationProperties.AutomationId="ScheduleQueueList">
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="{x:Type ListViewItem}">
+                                            <Setter Property="Margin" Value="3,2" />
+                                            <Setter Property="Padding" Value="8,7" />
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                                            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+                                            <Setter Property="Cursor" Value="Hand" />
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="{x:Type ListViewItem}">
+                                                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                                                BorderBrush="Transparent" BorderThickness="1"
+                                                                CornerRadius="10" SnapsToDevicePixels="True">
+                                                            <Grid>
+                                                                <Border x:Name="SpecularGlow" Height="1" VerticalAlignment="Top"
+                                                                        Margin="6,0,6,0" Background="{DynamicResource GlassHighlightBrush}"
+                                                                        Opacity="0" SnapsToDevicePixels="True" />
+                                                                <ContentPresenter VerticalAlignment="Center"
+                                                                                  Margin="{TemplateBinding Padding}" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GlassButtonHoverBrush}" />
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource GlassSubtleBorderBrush}" />
+                                                                <Setter TargetName="SpecularGlow" Property="Opacity" Value="0.25" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource GlassNavSelectedBrush}" />
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+                                                                <Setter TargetName="SpecularGlow" Property="Opacity" Value="0.55" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <ContentPresenter Content="{Binding Content}" />
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
                             </StackPanel>
                         </ScrollViewer>
 
@@ -1564,6 +1627,8 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="56" />
                             <RowDefinition Height="40" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -1583,7 +1648,7 @@
                                     <Border Background="{DynamicResource Surface2Brush}" CornerRadius="8"
                                             Padding="8,2" Margin="10,0,0,0">
                                         <TextBlock x:Name="ScheduleRangeText" Text="{DynamicResource loc.this-week}"
-                                                   FontFamily="{DynamicResource MonoFontFamily}" FontSize="10.5"
+                                                   FontSize="10.5"
                                                    Typography.NumeralAlignment="Tabular"
                                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                                     </Border>
@@ -1614,30 +1679,22 @@
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleMainLaneBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ScheduleMainQueueLegend" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource ScheduleSyncLaneBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ScheduleSyncQueueLegend" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource EmeraldBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{DynamicResource loc.grabber}" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AmberBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{DynamicResource loc.bandwidth}" Margin="6,0,0,0" FontSize="11"
-                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ScheduleBandwidthText" Text="{DynamicResource loc.unlimited}"
-                                                   Margin="5,0,0,0" FontFamily="{DynamicResource MonoFontFamily}"
-                                                   FontSize="10.5" Typography.NumeralAlignment="Tabular"
+                                    <Border Background="{DynamicResource Surface2Brush}" CornerRadius="8"
+                                            Padding="8,2" Margin="0,0,14,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ScheduleNextText" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                                    VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel x:Name="ScheduleLegendChips" Orientation="Horizontal"
+                                                VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource loc.speed-limit-label}" FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox x:Name="ScheduleSpeedBox" Width="132" Height="28"
+                                                  Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Speed limit"
+                                                  SelectionChanged="OnScheduleSpeedChanged" />
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
@@ -1646,14 +1703,17 @@
                         <!-- 7-day header strip with a 64px time gutter -->
                         <Border Grid.Row="1" Background="Transparent"
                                 BorderBrush="{DynamicResource GlassDividerBrush}" BorderThickness="0,0,0,1">
-                            <Grid>
+                            <Grid Width="{Binding ViewportWidth, ElementName=ScheduleScroll}"
+                                  HorizontalAlignment="Left">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="64" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{DynamicResource loc.local}" FontSize="9.5" FontWeight="SemiBold"
+                                <TextBlock x:Name="ScheduleZoneText" Grid.Column="0" FontSize="9" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextMutedBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                           TextWrapping="Wrap" TextAlignment="Center"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           AutomationProperties.Name="Time zone" />
                                 <ItemsControl x:Name="ScheduleDayHeaders" Grid.Column="1">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -1679,7 +1739,6 @@
                                                                    Foreground="{DynamicResource TextMutedBrush}" />
                                                         <TextBlock x:Name="DateText" Text="{Binding DateLabel}"
                                                                    Margin="7,0,0,0"
-                                                                   FontFamily="{DynamicResource MonoFontFamily}"
                                                                    FontSize="11"
                                                                    Typography.NumeralAlignment="Tabular"
                                                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -1701,8 +1760,93 @@
                             </Grid>
                         </Border>
 
+                        <!-- Empty week banner: stays slim above the timeline so empty weeks remain paintable -->
+                        <Border x:Name="ScheduleEmpty" Grid.Row="2" Visibility="Collapsed"
+                                HorizontalAlignment="Stretch" Margin="16,8,16,0" Padding="12,8"
+                                CornerRadius="8" Background="{DynamicResource ElevatedSurfaceBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource loc.no-scheduled-runs-this-week}"
+                                           FontSize="12.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="CreateScheduleButton"
+                                        Content="{DynamicResource loc.create-schedule}"
+                                        Style="{StaticResource DialogPrimaryButtonStyle}"
+                                        Height="28" Margin="12,0,0,0"
+                                        Click="OnScheduleOpenDialog"
+                                        AutomationProperties.Name="Create schedule" />
+                                <Button x:Name="HowItWorksButton"
+                                        Content="{DynamicResource loc.how-scheduling-works}"
+                                        Style="{StaticResource DialogGhostButtonStyle}"
+                                        Height="28" Margin="8,0,0,0"
+                                        Click="OnScheduleHowItWorks"
+                                        AutomationProperties.Name="How scheduling works" />
+                                <Popup x:Name="HowItWorksPopup"
+                                       Placement="Bottom"
+                                       PlacementTarget="{Binding ElementName=HowItWorksButton}"
+                                       StaysOpen="False"
+                                       AllowsTransparency="True">
+                                    <Border Background="{DynamicResource ElevatedSurfaceBrush}"
+                                            BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                                            CornerRadius="10" Padding="14" MaxWidth="340">
+                                        <StackPanel>
+                                            <TextBlock Text="{DynamicResource loc.how-scheduling-step1}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       AutomationProperties.Name="Step 1" />
+                                            <TextBlock Text="{DynamicResource loc.how-scheduling-step2}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       AutomationProperties.Name="Step 2" />
+                                            <TextBlock Text="{DynamicResource loc.how-scheduling-step3}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,0"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       AutomationProperties.Name="Step 3" />
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- First-time workflow hint bar; dismissible and persisted -->
+                        <Border x:Name="ScheduleHintBar" Grid.Row="3" Visibility="Collapsed"
+                                HorizontalAlignment="Stretch" Margin="16,8,16,0" Padding="10,6"
+                                CornerRadius="8" Background="{DynamicResource ElevatedSurfaceBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource loc.how-scheduling-step1}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.how-scheduling-step2}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource loc.how-scheduling-step3}"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button x:Name="ScheduleHintDismissButton" Grid.Column="1"
+                                        Content="×"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Width="24" Height="24" Padding="0" Margin="8,0,0,0"
+                                        Foreground="{DynamicResource TextMutedBrush}"
+                                        Click="OnDismissScheduleHint"
+                                        ToolTip="{DynamicResource loc.dismiss}"
+                                        AutomationProperties.Name="Dismiss hint" />
+                            </Grid>
+                        </Border>
+
                         <!-- 24-hour canvas; the control paints grid + blocks -->
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="4">
                             <ScrollViewer x:Name="ScheduleScroll"
                                           VerticalScrollBarVisibility="Auto"
                                           HorizontalScrollBarVisibility="Disabled"
@@ -1715,30 +1859,104 @@
                                                        CurrentTimeBrush="{DynamicResource CrimsonBrush}"
                                                        AutomationProperties.Name="Schedule timeline" />
                             </ScrollViewer>
-
-                            <!-- No background on the overlay host: clicks outside the
-                                 card must reach the ScheduleGrid so empty weeks stay
-                                 paintable. The inner card keeps hit testing. -->
-                            <Border x:Name="ScheduleEmpty" Visibility="Collapsed">
+                            <Popup x:Name="ScheduleCreatePopup"
+                                   PlacementTarget="{Binding ElementName=ScheduleGrid}"
+                                   Placement="Mouse"
+                                   AllowsTransparency="True"
+                                   StaysOpen="False">
                                 <Border Background="{DynamicResource ElevatedSurfaceBrush}"
                                         BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
-                                        CornerRadius="10" Padding="24,20"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        MaxWidth="400">
+                                        CornerRadius="10" Padding="14" MinWidth="270">
                                     <StackPanel>
-                                        <TextBlock Text="{DynamicResource loc.no-scheduled-runs-this-week}" FontSize="15"
-                                                   FontWeight="SemiBold"
+                                        <TextBlock Text="{DynamicResource loc.new-schedule}"
+                                                   FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimaryBrush}" />
-                                        <TextBlock Text="{DynamicResource loc.set-a-start-window-for-a-queue-or-a-grabber-project-and-it-will}"
-                                                   Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
+                                        <TextBlock x:Name="DragCreateRangeText" Margin="0,4,0,0"
+                                                   FontSize="11.5"
                                                    Foreground="{DynamicResource TextSecondaryBrush}" />
-                                        <Button Content="{DynamicResource loc.open-queue-scheduler}" Style="{StaticResource PrimaryButtonStyle}"
-                                                HorizontalAlignment="Left" Margin="0,16,0,0" Padding="14,0"
-                                                Click="OnScheduleOpenDialog"
-                                                AutomationProperties.Name="Open queue scheduler" />
+                                        <TextBlock Text="{DynamicResource loc.queue}" Margin="0,10,0,0"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <ComboBox x:Name="DragCreateQueueBox" Margin="0,4,0,0" Height="30"
+                                                  Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Queue" />
+                                        <RadioButton x:Name="DragCreateThisWeekRadio"
+                                                     Content="{DynamicResource loc.repeat-this-week}"
+                                                     Margin="0,8,0,0" GroupName="DragCreateRepeat" />
+                                        <RadioButton x:Name="DragCreateEveryWeekRadio"
+                                                     Content="{DynamicResource loc.repeat-every-week}"
+                                                     Margin="0,4,0,0" GroupName="DragCreateRepeat"
+                                                     IsChecked="True" />
+                                        <TextBlock x:Name="DragCreateErrorText"
+                                                   Foreground="{DynamicResource CrimsonBrush}"
+                                                   FontSize="11.5" Visibility="Collapsed"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                                            <Button Content="{DynamicResource loc.cancel}"
+                                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                                    Height="28" Margin="0,0,8,0"
+                                                    Click="OnDragCreateCancel" />
+                                            <Button x:Name="DragCreateConfirmButton"
+                                                    Content="{DynamicResource loc.create}"
+                                                    Style="{StaticResource DialogPrimaryButtonStyle}"
+                                                    Height="28" IsDefault="True"
+                                                    Click="OnDragCreateConfirm" />
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
-                            </Border>
+                            </Popup>
+                            <Popup x:Name="PaintedSlotPopup"
+                                   PlacementTarget="{Binding ElementName=ScheduleGrid}"
+                                   Placement="Mouse"
+                                   AllowsTransparency="True"
+                                   StaysOpen="False">
+                                <Border Background="{DynamicResource ElevatedSurfaceBrush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1"
+                                        CornerRadius="10" Padding="14" MinWidth="300">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource loc.painted-slot-title}"
+                                                   FontWeight="SemiBold" FontSize="13"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{DynamicResource loc.queue}" Margin="0,10,0,2"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <ComboBox x:Name="PaintedSlotQueueBox" Height="30" Margin="0,0,0,8"
+                                                  Style="{StaticResource DialogComboBoxStyle}"
+                                                  AutomationProperties.Name="Queue" />
+                                        <TextBlock x:Name="PaintedSlotDaysText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="PaintedSlotTimeText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="PaintedSlotStatusText" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock x:Name="PaintedSlotReasonText"
+                                                   Style="{StaticResource DialogHelperTextStyle}"
+                                                   TextWrapping="Wrap" Margin="0,0,0,10" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button x:Name="PaintedSlotDeleteButton"
+                                                    Content="{DynamicResource loc.delete}"
+                                                    Style="{StaticResource DialogSecondaryButtonStyle}"
+                                                    Height="30" MinWidth="76"
+                                                    Click="OnPaintedSlotDelete"
+                                                    AutomationProperties.Name="Delete painted slot" />
+                                            <Button Content="{DynamicResource loc.cancel}"
+                                                    Style="{StaticResource DialogGhostButtonStyle}"
+                                                    Height="30" MinWidth="76" Margin="8,0,0,0"
+                                                    Click="OnPaintedSlotClose" />
+                                            <Button x:Name="PaintedSlotEditButton"
+                                                    Content="{DynamicResource loc.edit}"
+                                                    Style="{StaticResource DialogPrimaryButtonStyle}"
+                                                    Height="30" MinWidth="76" Margin="8,0,0,0"
+                                                    IsDefault="True"
+                                                    Click="OnPaintedSlotEdit"
+                                                    AutomationProperties.Name="Turn painted slot into a schedule" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
                         </Grid>
                     </Grid>
                 </Grid>
@@ -1764,7 +1982,8 @@
                     </Grid>
                     <TextBlock x:Name="StatusLine" Grid.Column="1" Text="{DynamicResource loc.ready}" Margin="8,0,14,0"
                                FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="44"
+                               TextTrimming="CharacterEllipsis"
                                AutomationProperties.LiveSetting="Polite" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- Only-visible-when-needed mode switch: with the rail

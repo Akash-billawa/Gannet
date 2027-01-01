@@ -8,7 +8,22 @@ This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**. The section for the running version also
 opens by itself the first time a new version starts.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-18
+
+Combined Windows desktop and Android release aligned at version 1.1.0.
+
+### Added
+
+- **Android app in the combined release.** The Android APK is built and published next to the desktop installer on the same GitHub release page; version 1.1.0 (versionCode from CI) with the redesigned UI, in-app update lane, pause/resume, background downloads, share/open-with and batch URL add.
+
+### Changed
+
+- **Versions aligned at 1.1.0.** App, installer and crash reporter assemblies, the installer version label and the Android app now all read 1.1.0; the Android update checker also ignores prerelease tags such as v1.1.0-rc1.
+- **New Android package id.** The Android app is now `com.gannet.downloader`; it installs as a separate app from older `com.rea.readm` builds, so uninstall the old one after switching.
+
+### Fixed
+
+- **Automatic update check now shows the update.** When the weekly opt-in check runs at startup and finds a signed release, Gannet opens the Updates window with that verified release instead of only writing a status-bar note.
 
 ## [1.0.8] - 2026-12-12
 
@@ -17,6 +32,7 @@ opens by itself the first time a new version starts.
 - **New download dialog.** The footer is now just Cancel and Download, with Add to queue, Schedule..., and (for failed links) Add to queue anyway in the menu; unreachable links show a plain "Can’t reach ..." message with Details and Retry as the primary button, and link checking shows a spinner. The empty dialog focuses the URL box with a Paste button and no placeholder tile, and the window caps to the screen work area with a scrolling middle.
 - **Download Properties dialog.** Rebuilt on the shared dialog frame with carded surfaces matching the main page cards (pinned header, detail rows, and technical details).
 - **Torrent details window.** Torrents now open in a dedicated details window.
+- **Scheduling redesign.** Queue Scheduler dialog and Schedule week page redesigned around one run-window model (days, presets, live next-run preview, grouped Files tab, drag-to-create). Downloaded updates are recognised after reopening the Updates page instead of showing as available again.
 
 ### Fixed
 

@@ -331,6 +331,231 @@ public sealed class CaptureIpcProtocolTests
         Assert.Throws<Win32Exception>(() => CaptureIpcProtocol.CreateServer(pipeName));
     }
 
+    [Fact]
+    public void SetSiteRuleEnvelope_RoundTripsObjectPayload()
+    {
+        var envelope = CaptureIpcProtocol.CreateEnvelope("SetSiteRule", "chromium", new
+        {
+            site = "example.com",
+            rule = "block"
+        });
+
+        var parsed = CaptureIpcProtocol.ParseEnvelope(CaptureIpcProtocol.Serialize(envelope));
+
+        Assert.Equal("SetSiteRule", parsed.Type);
+        Assert.Equal(JsonValueKind.Object, parsed.Payload.ValueKind);
+        Assert.Equal("example.com", parsed.Payload.GetProperty("site").GetString());
+        Assert.Equal("block", parsed.Payload.GetProperty("rule").GetString());
+    }
+
+    [Fact]
+    public void SetSiteRuleEnvelope_RejectsNonObjectPayload()
+    {
+        var envelope = CaptureIpcProtocol.CreateEnvelope("SetSiteRule", "chromium", new[] { "example.com" });
+
+        var error = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.ParseEnvelope(CaptureIpcProtocol.Serialize(envelope)));
+        Assert.Equal("ERR_INVALID_ENVELOPE", error.ReasonCode);
+    }
+
+    [Theory]
+    [InlineData("example.com", "example.com")]
+    [InlineData("sub.domain.example.com", "sub.domain.example.com")]
+    [InlineData("xn--bcher-kva.example", "xn--bcher-kva.example")]
+    [InlineData("localhost", "localhost")]
+    [InlineData("Example.COM.", "example.com")]
+    [InlineData("  SUB.Example.Org.  ", "sub.example.org")]
+    public void NormalizeSiteHost_AcceptsValidHostnames(string input, string expected)
+    {
+        Assert.Equal(expected, CaptureIpcProtocol.NormalizeSiteHost(input));
+    }
+
+    [Fact]
+    public void NormalizeSiteHost_AcceptsBoundaryLengths()
+    {
+        var label63 = new string('a', 63);
+        Assert.Equal(label63, CaptureIpcProtocol.NormalizeSiteHost(label63));
+
+        // 63 + 1 + 63 + 1 + 63 + 1 + 61 = 253
+        var host253 = $"{label63}.{label63}.{label63}.{new string('b', 61)}";
+        Assert.Equal(253, host253.Length);
+        Assert.Equal(host253, CaptureIpcProtocol.NormalizeSiteHost(host253));
+        Assert.Equal(host253, CaptureIpcProtocol.NormalizeSiteHost(host253 + "."));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(".")]
+    [InlineData("https://example.com")]
+    [InlineData("http://example.com/path")]
+    [InlineData("example.com/path")]
+    [InlineData("example.com:8080")]
+    [InlineData("example.com?query=1")]
+    [InlineData("example.com#frag")]
+    [InlineData("user@example.com")]
+    [InlineData("exa mple.com")]
+    [InlineData("example%2ecom")]
+    [InlineData("example..com")]
+    [InlineData("example.com..")]
+    [InlineData(".example.com")]
+    [InlineData("-bad.example.com")]
+    [InlineData("bad-.example.com")]
+    [InlineData("example.-bad.com")]
+    [InlineData("bücher.example")]
+    [InlineData("kelvin\u212A.example")]
+    public void NormalizeSiteHost_RejectsInvalidHostnames(string? input)
+    {
+        var error = Assert.Throws<CaptureProtocolException>(() => CaptureIpcProtocol.NormalizeSiteHost(input));
+        Assert.Equal("ERR_INVALID_PAYLOAD", error.ReasonCode);
+    }
+
+    [Fact]
+    public void NormalizeSiteHost_RejectsOversizedLabelAndTotalLength()
+    {
+        var label64 = new string('a', 64);
+        var labelError = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.NormalizeSiteHost($"{label64}.com"));
+        Assert.Equal("ERR_INVALID_PAYLOAD", labelError.ReasonCode);
+
+        var label63 = new string('a', 63);
+        var host254 = $"{label63}.{label63}.{label63}.{new string('b', 62)}";
+        Assert.Equal(254, host254.Length);
+        var totalError = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.NormalizeSiteHost(host254));
+        Assert.Equal("ERR_INVALID_PAYLOAD", totalError.ReasonCode);
+    }
+
+    [Theory]
+    [InlineData("allow", "allow")]
+    [InlineData("block", "block")]
+    [InlineData("Block ", "block")]
+    [InlineData("  ALLOW\t", "allow")]
+    public void NormalizeSiteRule_AcceptsCanonicalValues(string input, string expected)
+    {
+        Assert.Equal(expected, CaptureIpcProtocol.NormalizeSiteRule(input));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("deny")]
+    [InlineData("true")]
+    [InlineData("allow-all")]
+    public void NormalizeSiteRule_RejectsInvalidValues(string? input)
+    {
+        var error = Assert.Throws<CaptureProtocolException>(() => CaptureIpcProtocol.NormalizeSiteRule(input));
+        Assert.Equal("ERR_INVALID_PAYLOAD", error.ReasonCode);
+    }
+
+    [Fact]
+    public void CreateResponse_WithNullPayload_OmitsPayloadFieldByteIdentically()
+    {
+        var id = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var withoutArg = CaptureIpcProtocol.CreateResponse(id, "Accepted", null);
+        var withNullArg = CaptureIpcProtocol.CreateResponse(id, "Accepted", null, null);
+        var legacyExpected = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = CaptureIpcProtocol.ProtocolVersion,
+            inReplyTo = id,
+            status = "Accepted",
+            reasonCode = (string?)null
+        }));
+
+        Assert.Equal(legacyExpected, withoutArg);
+        Assert.Equal(withoutArg, withNullArg);
+        Assert.DoesNotContain("\"payload\"", Encoding.UTF8.GetString(withoutArg), StringComparison.Ordinal);
+
+        var parsed = CaptureIpcProtocol.ParseResponse(withoutArg);
+        Assert.Null(parsed.Payload);
+    }
+
+    [Fact]
+    public void CreateResponse_WithObjectPayload_RoundTrips()
+    {
+        var id = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new
+        {
+            totalSpeedBytesPerSec = 1024L,
+            activeCount = 2,
+            capabilities = new { liveSpeed = true }
+        });
+
+        var frame = CaptureIpcProtocol.CreateResponse(id, "Accepted", null, payload);
+        var parsed = CaptureIpcProtocol.ParseResponse(frame);
+
+        Assert.Equal(id, parsed.InReplyTo);
+        Assert.Equal("Accepted", parsed.Status);
+        Assert.True(parsed.Payload.HasValue);
+        Assert.Equal(JsonValueKind.Object, parsed.Payload.Value.ValueKind);
+        Assert.Equal(1024L, parsed.Payload.Value.GetProperty("totalSpeedBytesPerSec").GetInt64());
+        Assert.Equal(2, parsed.Payload.Value.GetProperty("activeCount").GetInt32());
+        Assert.True(parsed.Payload.Value.GetProperty("capabilities").GetProperty("liveSpeed").GetBoolean());
+    }
+
+    [Fact]
+    public void CreateResponse_RejectsNonObjectOrOversizedPayload()
+    {
+        var id = Guid.NewGuid();
+        var arrayPayload = JsonSerializer.SerializeToElement(new[] { 1, 2, 3 });
+        var kindError = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.CreateResponse(id, "Accepted", null, arrayPayload));
+        Assert.Equal("ERR_INVALID_PAYLOAD", kindError.ReasonCode);
+
+        var oversizedPayload = JsonSerializer.SerializeToElement(new
+        {
+            data = new string('x', CaptureIpcProtocol.MaxResponsePayloadBytes)
+        });
+        var sizeError = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.CreateResponse(id, "Accepted", null, oversizedPayload));
+        Assert.Equal("ERR_INVALID_PAYLOAD", sizeError.ReasonCode);
+    }
+
+    [Fact]
+    public void ParseResponse_AcceptsExplicitNullPayload()
+    {
+        var frame = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            protocolVersion = CaptureIpcProtocol.ProtocolVersion,
+            inReplyTo = Guid.NewGuid(),
+            status = "Accepted",
+            reasonCode = (string?)null,
+            payload = (object?)null
+        }));
+
+        var parsed = CaptureIpcProtocol.ParseResponse(frame);
+        Assert.Null(parsed.Payload);
+    }
+
+    [Theory]
+    [InlineData("[1,2,3]")]
+    [InlineData("\"text\"")]
+    [InlineData("42")]
+    [InlineData("true")]
+    public void ParseResponse_RejectsNonObjectPayload(string payloadLiteral)
+    {
+        var id = Guid.NewGuid();
+        var json = $"{{\"protocolVersion\":1,\"inReplyTo\":\"{id}\",\"status\":\"Accepted\",\"payload\":{payloadLiteral}}}";
+
+        var error = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.ParseResponse(Encoding.UTF8.GetBytes(json)));
+        Assert.Equal("ERR_INVALID_RESPONSE", error.ReasonCode);
+    }
+
+    [Fact]
+    public void ParseResponse_RejectsOversizedPayloadText()
+    {
+        var id = Guid.NewGuid();
+        var bigValue = new string('a', CaptureIpcProtocol.MaxResponsePayloadBytes);
+        var json = $"{{\"protocolVersion\":1,\"inReplyTo\":\"{id}\",\"status\":\"Accepted\",\"payload\":{{\"v\":\"{bigValue}\"}}}}";
+
+        var error = Assert.Throws<CaptureProtocolException>(() =>
+            CaptureIpcProtocol.ParseResponse(Encoding.UTF8.GetBytes(json)));
+        Assert.Equal("ERR_INVALID_RESPONSE", error.ReasonCode);
+    }
+
     private sealed class TrackingStream(byte[] data) : MemoryStream(data)
     {
         public int TotalBytesRead { get; private set; }

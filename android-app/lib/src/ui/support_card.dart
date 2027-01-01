@@ -318,7 +318,7 @@ class SupportAboutSection extends StatelessWidget {
   }
 }
 
-// Translated directly from C:\Users\Akash\Downloads\buymeacoffee.svg (24x24 viewBox)
+// Translated directly from the Buy Me a Coffee SVG source (24x24 viewBox)
 // with unmodified path geometry.
 class _BuyMeACoffeeCupPainter extends CustomPainter {
   const _BuyMeACoffeeCupPainter();

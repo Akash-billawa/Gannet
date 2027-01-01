@@ -9,47 +9,92 @@
 <body>
   <main class="shell">
     <header class="header">
-      <div class="brand">
-        <picture>
-          <source srcset="icons/icon-light-32.png" media="(prefers-color-scheme: light)" />
-          <img class="brand-icon" src="icons/icon32.png" alt="Gannet" width="28" height="28" />
-        </picture>
-        <div class="brand-copy">
-          <div class="brand-title-row">
-            <h1 class="brand-title">Gannet</h1>
-            <span id="version-badge" class="version-pill">v1.0.0</span>
-          </div>
-          <div class="tagline">Dives fast. Brings it back.</div>
-          <div class="status-row">
-            <span id="status-dot" class="status-dot status-checking" aria-hidden="true"></span>
-            <span id="status-text" class="status-text">Checking Gannet app…</span>
+      <div class="header-top">
+        <div class="brand">
+          <picture>
+            <source srcset="icons/icon-light-32.png" media="(prefers-color-scheme: light)" />
+            <img class="brand-icon" src="icons/icon32.png" alt="Gannet" width="28" height="28" />
+          </picture>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1 class="brand-title">Gannet</h1>
+              <span id="version-badge" class="version-pill">v1.1.0</span>
+            </div>
+            <div class="tagline">Dives fast. Brings it back.</div>
           </div>
         </div>
+        <div class="header-actions">
+          <button
+            id="settings-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Settings"
+            aria-controls="settings-panel"
+            aria-expanded="false"
+            title="Settings"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <button id="open-app-btn" class="btn btn-secondary btn-sm" type="button" title="Start Gannet desktop app">
+            Start Gannet
+          </button>
+        </div>
       </div>
-      <button id="open-app-btn" class="btn btn-secondary btn-sm" type="button" title="Launch or bring Gannet to front">
-        Open App
-      </button>
+
+      <div class="status-row">
+        <span id="status-dot" class="status-dot status-checking" aria-hidden="true"></span>
+        <span id="status-text" class="status-text">Checking Gannet app...</span>
+        <span id="status-speed" class="status-speed" hidden></span>
+      </div>
+
+      <div id="update-notice" class="update-notice" role="status" hidden>Update Gannet to see live speed</div>
     </header>
 
-    <section class="card capture-card">
-      <div class="card-row">
-        <div class="capture-copy">
-          <div class="section-label">Browser Capture</div>
-          <div id="capture-subtext" class="muted-text">Intercepting links &amp; browser downloads</div>
-        </div>
-        <button id="pause-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle browser capture">
-          <span class="switch-thumb"></span>
-        </button>
+    <section class="card site-card" aria-label="Site capture control">
+      <div class="site-header">
+        <span class="site-label">Site</span>
+        <span id="site-host" class="site-host" title="This page">This page</span>
       </div>
+      <div id="site-radiogroup" class="site-radiogroup" role="radiogroup" aria-label="Site capture">
+        <button id="site-mode-use" class="site-radio" type="button" role="radio" aria-checked="true" tabindex="0">Use Gannet</button>
+        <button id="site-mode-restart" class="site-radio" type="button" role="radio" aria-checked="false" tabindex="-1">Browser until restart</button>
+        <button id="site-mode-always" class="site-radio" type="button" role="radio" aria-checked="false" tabindex="-1">Always browser</button>
+      </div>
+      <div id="site-hint" class="site-hint" hidden></div>
     </section>
 
-    <div id="feedback-bar" class="feedback" role="status" aria-live="polite" hidden></div>
+    <div id="content" class="content">
+      <section id="settings-panel" class="card settings-panel" aria-label="Settings" hidden>
+        <div class="settings-title">Settings</div>
+        <div class="card-row">
+          <div class="capture-copy">
+            <div class="section-label">Browser Capture</div>
+            <div id="capture-subtext" class="muted-text">Intercepting links &amp; browser downloads</div>
+          </div>
+          <button id="pause-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="Toggle browser capture">
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+        <div class="settings-actions">
+          <button id="cookies-btn" class="link-btn link-amber" type="button" hidden>Enable site cookies</button>
+          <span class="spacer"></span>
+          <button id="refresh-rules-btn" class="link-btn link-muted" type="button">Sync rules</button>
+        </div>
+      </section>
 
-    <footer class="footer">
-      <button id="cookies-btn" class="link-btn link-amber" type="button" hidden>Enable site cookies</button>
-      <span id="footer-spacer" class="spacer"></span>
-      <button id="refresh-rules-btn" class="link-btn link-muted" type="button">Sync rules</button>
-    </footer>
+      <section class="card kept-section" aria-label="Kept by browser">
+        <div class="kept-header">
+          <h2 class="section-label">Kept by browser</h2>
+        </div>
+        <div id="kept-empty" class="kept-empty">Files Gannet lets your browser keep appear here.</div>
+        <ul id="kept-list" class="kept-list" hidden></ul>
+      </section>
+    </div>
+
+    <div id="feedback-bar" class="feedback" role="status" aria-live="polite" hidden></div>
   </main>
   <script src="popup.js"></script>
 </body>

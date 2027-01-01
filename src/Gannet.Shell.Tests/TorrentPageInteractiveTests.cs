@@ -24,7 +24,7 @@ namespace Gannet.Shell.Tests;
 // parallel with the rest of the window tests (or they would be handed a
 // shutting-down Application).
 [CollectionDefinition("WpfApplication", DisableParallelization = true)]
-public sealed class WpfApplicationCollection { }
+public sealed class WpfApplicationCollection : ICollectionFixture<WpfApplicationFixture> { }
 
 public sealed class WpfApplicationFixture : IDisposable
 {
@@ -154,7 +154,7 @@ internal sealed class LiveSwarmFactAttribute : FactAttribute
 // drives the shipping windows and their real routed/click paths rather than
 // re-implementing the presentation in a fake.
 [Collection("WpfApplication")]
-public sealed class TorrentPageInteractiveTests : IClassFixture<WpfApplicationFixture>
+public sealed class TorrentPageInteractiveTests
 {
     private const string SintelMagnet = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969";
     private readonly WpfApplicationFixture _wpf;
@@ -279,7 +279,7 @@ public sealed class TorrentPageInteractiveTests : IClassFixture<WpfApplicationFi
         Assert.Contains("Tag=\"Seeding\"", main);
         Assert.Contains("MouseLeftButtonDown=\"OnHealthBadgeClick\"", main);
         Assert.Contains("MouseLeftButtonDown=\"OnPieceBadgeClick\"", main);
-        Assert.Contains("loc.health-badge-tooltip", main);
+        Assert.DoesNotContain("loc.health-badge-tooltip", main);
         Assert.Contains("loc.piece-badge-tooltip", main);
 
         var magnet = File.ReadAllText(ShellSourcePath("FileInfoDialog.xaml"));
