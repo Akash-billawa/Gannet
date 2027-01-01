@@ -619,11 +619,11 @@ void main() {
       expect(find.text('Download/Gannet'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('Version 1.1.0 (10)'),
+        find.text('Version 1.2.0 (11)'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Version 1.1.0 (10)'), findsOneWidget);
+      expect(find.text('Version 1.2.0 (11)'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('settings-licenses')),

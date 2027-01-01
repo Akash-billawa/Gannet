@@ -8,6 +8,26 @@ This changelog is bundled with the installer and shown in-app from
 **About Gannet → View changelog**. The section for the running version also
 opens by itself the first time a new version starts.
 
+## [1.2.0] - 2027-01-01
+
+Combined Windows desktop and Android release aligned at version 1.2.0.
+
+### Added
+
+- **Extension media player and stream support.** The Gannet Connector detects playable media on the page (video/audio elements, source children, Open Graph/Twitter stream metadata and direct media links) plus HLS/DASH manifests observed by the worker, renders a draggable media panel with a dropdown menu, and hands confirmed choices to Gannet as direct files or stream items; ported from the 1.0.9 line together with the batch1 media additions.
+- **Capture status and site rules (FF-0025).** The connector can read Gannet capture status without launching the app and applies per-site rules (excluded sites and browser-kept session sites). The redesigned popup has a fixed header, site control, browser-kept list, settings panel and connection/port status.
+- **Android app in the combined release.** The Android APK is built and published next to the desktop installer on the same GitHub release page; version 1.2.0 (versionCode from CI) with the redesigned UI, in-app update lane, pause/resume, background downloads, share/open-with and batch URL add.
+- **Desktop polish in this release.** Redesigned installer connect and setup pages, scheduler dialog and schedule page redesigns (disk-space warning, undo), progress window redesign, and queue scheduling windows.
+
+### Changed
+
+- **Versions aligned at 1.2.0.** App, installer and crash reporter assemblies, the Android app and the browser connector now all read 1.2.0.
+- **New Android package id.** The Android app is `com.gannet.downloader`; it installs as a separate app from older `com.rea.readm` builds, so uninstall the old one after switching.
+
+### Fixed
+
+- **Automatic update check now shows the update.** When the weekly opt-in check runs at startup and finds a signed release, Gannet opens the Updates window with that verified release instead of only writing a status-bar note.
+
 ## [1.1.0] - 2026-12-18
 
 Combined Windows desktop and Android release aligned at version 1.1.0.
