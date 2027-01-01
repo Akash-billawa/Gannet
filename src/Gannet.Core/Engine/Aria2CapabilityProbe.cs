@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Gannet.Core.Processes;
 
 namespace Gannet.Core.Engine;
 
@@ -222,7 +223,7 @@ public static class Aria2CapabilityProbe
 
     private static (int ExitCode, string StdOut, string StdErr) RunHiddenProcess(string fileName, string arguments, int timeoutMs)
     {
-        var psi = new ProcessStartInfo
+        var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo
         {
             FileName = fileName,
             Arguments = arguments,
@@ -231,7 +232,7 @@ public static class Aria2CapabilityProbe
             RedirectStandardError = true,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden
-        };
+        });
         using var process = Process.Start(psi);
         if (process is null) return (-1, string.Empty, "process start failed");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();

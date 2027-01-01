@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Gannet.Core.Processes;
 
 namespace Gannet.Core.Engine;
 
@@ -103,7 +104,7 @@ public sealed class Aria2Engine : IAsyncDisposable
             }
         }
 
-        var startInfo = new ProcessStartInfo
+        var startInfo = SafeChildWorkingDirectory.Apply(new ProcessStartInfo
         {
             FileName = options.ExecutablePath,
             Arguments = string.Join(" ", args.Select(QuoteArg)),
@@ -111,7 +112,7 @@ public sealed class Aria2Engine : IAsyncDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
-        };
+        });
 
         var process = Process.Start(startInfo) ?? throw new InvalidOperationException("aria2c failed to start.");
         try

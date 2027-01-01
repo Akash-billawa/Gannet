@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using Gannet.Core.Processes;
 
 namespace Gannet.Core.Engine;
 
@@ -72,14 +73,14 @@ public static class DashMuxer
             var ffmpeg = FindFfmpegPath();
             if (string.IsNullOrEmpty(ffmpeg) || !File.Exists(ffmpeg)) return false;
 
-            var psi = new System.Diagnostics.ProcessStartInfo
+            var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = ffmpeg,
                 UseShellExecute = false,
                 RedirectStandardOutput = false,
                 RedirectStandardError = false,
                 CreateNoWindow = true
-            };
+            });
             psi.ArgumentList.Add("-y");
             psi.ArgumentList.Add("-i");
             psi.ArgumentList.Add(videoPath);
@@ -164,14 +165,14 @@ public static class DashMuxer
         }
 
         var isMp3 = outputPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
-        var psi = new System.Diagnostics.ProcessStartInfo
+        var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
         {
             FileName = ffmpeg,
             UseShellExecute = false,
             RedirectStandardOutput = false,
             RedirectStandardError = true,
             CreateNoWindow = true
-        };
+        });
         psi.ArgumentList.Add("-hide_banner");
         psi.ArgumentList.Add("-loglevel");
         psi.ArgumentList.Add("error");
@@ -212,14 +213,14 @@ public static class DashMuxer
         if (!isMp3)
         {
             try { if (File.Exists(outputPath)) File.Delete(outputPath); } catch { }
-            var retryPsi = new System.Diagnostics.ProcessStartInfo
+            var retryPsi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = ffmpeg,
                 UseShellExecute = false,
                 RedirectStandardOutput = false,
                 RedirectStandardError = true,
                 CreateNoWindow = true
-            };
+            });
             retryPsi.ArgumentList.Add("-hide_banner");
             retryPsi.ArgumentList.Add("-loglevel");
             retryPsi.ArgumentList.Add("error");
@@ -283,13 +284,13 @@ public static class DashMuxer
             throw new InvalidOperationException(FfmpegRequiredMessage);
         }
 
-        var psi = new System.Diagnostics.ProcessStartInfo
+        var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
         {
             FileName = ffmpeg,
             UseShellExecute = false,
             RedirectStandardError = true,
             CreateNoWindow = true
-        };
+        });
         psi.ArgumentList.Add("-hide_banner");
         psi.ArgumentList.Add("-loglevel");
         psi.ArgumentList.Add("error");

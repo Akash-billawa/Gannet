@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell.Services;
 
@@ -19,7 +20,7 @@ public sealed class SystemUrlLauncher : IUrlLauncher
     {
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(url) { UseShellExecute = true }));
             return true;
         }
         catch

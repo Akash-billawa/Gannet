@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Gannet.Core.Processes;
 
 namespace Gannet.Core.Engine;
 
@@ -355,13 +356,13 @@ public static class BitTorrentDownloader
 
         var process = new Process
         {
-            StartInfo = new ProcessStartInfo(aria2cPath, argsText)
+            StartInfo = SafeChildWorkingDirectory.Apply(new ProcessStartInfo(aria2cPath, argsText)
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
-            },
+            }),
             EnableRaisingEvents = true
         };
 

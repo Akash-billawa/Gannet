@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
+using Gannet.Core.Processes;
 
 namespace Gannet.Core.Engine;
 
@@ -115,13 +116,13 @@ public static class MagnetMetadataProbe
 
             var process = new Process
             {
-                StartInfo = new ProcessStartInfo(aria2cPath, args)
+                StartInfo = SafeChildWorkingDirectory.Apply(new ProcessStartInfo(aria2cPath, args)
                 {
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
-                },
+                }),
                 EnableRaisingEvents = true
             };
             try

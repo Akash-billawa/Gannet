@@ -210,7 +210,7 @@ function makeSandbox(options = {}) {
       return state.nativeHandler(host, message);
     },
     getURL: () => "chrome-extension://test/",
-    getManifest: () => ({ version: "1.2.0" })
+    getManifest: () => ({ version: "1.2.1" })
   };
   if (fakeConnectNative) {
     runtime.connectNative = fakeConnectNative;

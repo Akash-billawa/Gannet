@@ -1,6 +1,7 @@
 #nullable enable
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32;
 using Gannet.Core.BrowserBridge;
@@ -11,43 +12,276 @@ namespace Gannet.Installer;
 
 public sealed class WindowsRunningAppCoordinator : IRunningAppCoordinator
 {
-    private static readonly string[] OwnedProcesses = { "Gannet.Shell", "Gannet.Host", "dotnet" };
+    internal static readonly string[] CandidateProcessNames =
+    {
+        "Gannet.Shell",
+        "Gannet.Host",
+        "Gannet.CrashReporter",
+        "dotnet",
+        "aria2c",
+        "ffmpeg",
+        "ffprobe",
+        "yt-dlp"
+    };
+
+    private static readonly HashSet<string> WindowCloseProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Gannet.Shell",
+        "Gannet.Host",
+        "Gannet.CrashReporter"
+    };
+
+    private const uint CtrlBreakEvent = 1;
+    private const int MinBreakWaitMs = 150;
+    private const int MaxBreakWaitMs = 2500;
+    private const int MaxWindowCloseWaitMs = 1000;
+    private const int PollIntervalMs = 50;
+    private const int MinFinalKillWaitMs = 250;
+
+    private delegate bool ConsoleCtrlDelegate(uint ctrlType);
+
+    private static readonly object ConsoleLock = new();
+    private static readonly ConsoleCtrlDelegate SwallowHandler = _ => true;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool FreeConsole();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AttachConsole(uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetConsoleCtrlHandler(ConsoleCtrlDelegate? handlerRoutine, bool add);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GenerateConsoleCtrlEvent(uint dwCtrlEvent, uint dwProcessGroupId);
+
+    internal static bool IsExecutableInsideInstallRoot(string? installDir, string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(installDir) || string.IsNullOrWhiteSpace(executablePath))
+            return false;
+
+        try
+        {
+            var root = Path.GetFullPath(installDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            var exe = Path.GetFullPath(executablePath);
+            return exe.Length > root.Length && exe.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryGracefulConsoleBreak(Process process, int waitMs)
+    {
+        lock (ConsoleLock)
+        {
+            try
+            {
+                if (process.HasExited)
+                    return true;
+
+                FreeConsole();
+                if (!AttachConsole((uint)process.Id))
+                    return false;
+
+                SetConsoleCtrlHandler(SwallowHandler, true);
+                GenerateConsoleCtrlEvent(CtrlBreakEvent, 0);
+                return process.WaitForExit(waitMs);
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try { SetConsoleCtrlHandler(SwallowHandler, false); } catch { }
+                try { FreeConsole(); } catch { }
+            }
+        }
+    }
 
     public Task<RunningAppShutdownStatus> CloseRunningInstancesAsync(string installDir, TimeSpan budget,
         CancellationToken ct = default)
     {
-        var root = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar)
-                   + Path.DirectorySeparatorChar;
-        var found = false;
-        var closeTimeoutMs = (int)Math.Clamp(budget.TotalMilliseconds / 2, 500, 1500);
-        foreach (var name in OwnedProcesses)
+        var owned = new List<(Process Process, string CandidateName)>();
+        var seenIds = new HashSet<int>();
+        var selfId = Environment.ProcessId;
+
+        try
         {
-            foreach (var process in Process.GetProcessesByName(name))
+            foreach (var name in CandidateProcessNames)
             {
+                Process[] processes;
                 try
                 {
-                    var path = process.MainModule?.FileName;
-                    if (string.IsNullOrEmpty(path) || !Path.GetFullPath(path).StartsWith(root,
-                            StringComparison.OrdinalIgnoreCase)) continue;
-                    found = true;
+                    processes = Process.GetProcessesByName(name);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var process in processes)
+                {
+                    var keep = false;
+                    try
+                    {
+                        var pid = process.Id;
+                        if (pid == selfId || seenIds.Contains(pid))
+                            continue;
+
+                        string? path;
+                        try
+                        {
+                            path = process.MainModule?.FileName;
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        if (!IsExecutableInsideInstallRoot(installDir, path))
+                            continue;
+
+                        seenIds.Add(pid);
+                        owned.Add((process, name));
+                        keep = true;
+                    }
+                    catch
+                    {
+                        // Inaccessible process is not owned by us.
+                    }
+                    finally
+                    {
+                        if (!keep)
+                            process.Dispose();
+                    }
+                }
+            }
+
+            if (owned.Count == 0)
+                return Task.FromResult(RunningAppShutdownStatus.NoneRunning);
+
+            var budgetMs = Math.Max(0, budget.TotalMilliseconds);
+            var stopwatch = Stopwatch.StartNew();
+            double RemainingMs() => Math.Max(0, budgetMs - stopwatch.Elapsed.TotalMilliseconds);
+
+            // Phase a: request graceful main-window close for owned GUI/host processes.
+            var windowTargets = new List<Process>();
+            foreach (var (process, candidateName) in owned)
+            {
+                if (!WindowCloseProcessNames.Contains(candidateName) || HasProcessExited(process))
+                    continue;
+
+                try
+                {
                     if (process.MainWindowHandle != IntPtr.Zero)
                     {
                         process.CloseMainWindow();
-                        if (process.WaitForExit(closeTimeoutMs)) continue;
+                        windowTargets.Add(process);
                     }
-                    // Close-to-tray intercepts WM_CLOSE and headless host/runtime
-                    // processes have no window; terminate owned instances cleanly.
-                    process.Kill(entireProcessTree: true);
-                    if (!process.WaitForExit(1500))
-                        return Task.FromResult(RunningAppShutdownStatus.TimedOut);
                 }
-                catch (Exception) { /* inaccessible process is not owned by us */ }
-                finally { process.Dispose(); }
+                catch
+                {
+                    // Process may have exited or denied window messaging.
+                }
+            }
+
+            if (windowTargets.Count > 0)
+            {
+                var windowCapMs = Math.Min(RemainingMs(), MaxWindowCloseWaitMs);
+                WaitForProcessesToExit(windowTargets, windowCapMs);
+            }
+
+            // Phase b: send CTRL_BREAK_EVENT to still-running owned aria2c instances so they flush sessions.
+            foreach (var (process, candidateName) in owned)
+            {
+                if (!string.Equals(candidateName, "aria2c", StringComparison.OrdinalIgnoreCase)
+                    || HasProcessExited(process))
+                {
+                    continue;
+                }
+
+                var waitMs = (int)Math.Clamp(RemainingMs(), MinBreakWaitMs, MaxBreakWaitMs);
+                TryGracefulConsoleBreak(process, waitMs);
+            }
+
+            // Phase c: terminate remaining owned processes without killing outside children.
+            var killTargets = new List<Process>();
+            foreach (var (process, _) in owned)
+            {
+                if (HasProcessExited(process))
+                    continue;
+
+                killTargets.Add(process);
+                try
+                {
+                    process.Kill(entireProcessTree: false);
+                }
+                catch
+                {
+                    // Process may have exited between check and kill.
+                }
+            }
+
+            if (killTargets.Count > 0)
+            {
+                var finalWaitMs = Math.Max(RemainingMs(), MinFinalKillWaitMs);
+                WaitForProcessesToExit(killTargets, finalWaitMs);
+            }
+
+            var allExited = owned.All(entry => HasProcessExited(entry.Process));
+            return Task.FromResult(allExited
+                ? RunningAppShutdownStatus.ClosedCleanly
+                : RunningAppShutdownStatus.TimedOut);
+        }
+        finally
+        {
+            foreach (var (process, _) in owned)
+            {
+                try { process.Dispose(); } catch { }
             }
         }
-        return Task.FromResult(found
-            ? RunningAppShutdownStatus.ClosedCleanly
-            : RunningAppShutdownStatus.NoneRunning);
+    }
+
+    private static bool HasProcessExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool WaitForProcessesToExit(List<Process> processes, double timeoutMs)
+    {
+        var remaining = processes.Where(p => !HasProcessExited(p)).ToList();
+        if (remaining.Count == 0)
+            return true;
+
+        var wait = Stopwatch.StartNew();
+        while (true)
+        {
+            remaining.RemoveAll(HasProcessExited);
+            if (remaining.Count == 0)
+                return true;
+
+            var left = timeoutMs - wait.Elapsed.TotalMilliseconds;
+            if (left <= 0)
+                return false;
+
+            Thread.Sleep((int)Math.Min(PollIntervalMs, Math.Max(1, Math.Ceiling(left))));
+        }
     }
 }
 
@@ -200,4 +434,32 @@ public sealed class WindowsInstallerSystemIntegrator : IInstallerSystemIntegrato
         try { Registry.CurrentUser.DeleteSubKeyTree(InstallerOps.UninstallKeyName, false); }
         catch { }
     }
+}
+
+public sealed class SandboxInstallerSystemIntegrator : IInstallerSystemIntegrator
+{
+    public Task RegisterAsync(InstallerRegistrationSpec spec, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(spec.StateRootDir);
+        var chromiumJson = WindowsInstallerSystemIntegrator.BuildChromiumManifestJson(
+            spec.InstallDir, spec.StateRootDir);
+        WindowsInstallerSystemIntegrator.WriteValidatedHostManifest(
+            spec.StateRootDir, "com.gannet.host.json", chromiumJson, NativeHostTargetBrowser.Chromium);
+
+        var firefoxJson = JsonSerializer.Serialize(new
+        {
+            name = "com.gannet.host",
+            description = "Gannet native messaging host (Firefox)",
+            path = Path.Combine(spec.InstallDir, "host", "Gannet.Host.exe"),
+            type = "stdio",
+            allowed_extensions = new[] { spec.FirefoxAddOnId }
+        });
+        WindowsInstallerSystemIntegrator.WriteValidatedHostManifest(
+            spec.StateRootDir, "com.gannet.host.firefox.json", firefoxJson, NativeHostTargetBrowser.Firefox);
+
+        return Task.CompletedTask;
+    }
+
+    public Task UnregisterAsync(InstallerRegistrationSpec spec, CancellationToken ct = default)
+        => Task.CompletedTask;
 }

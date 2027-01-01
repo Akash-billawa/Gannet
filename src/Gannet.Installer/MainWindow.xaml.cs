@@ -20,6 +20,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Gannet.Core.Networking;
+using Gannet.Core.Processes;
 using Gannet.Core.Updates;
 
 namespace Gannet.Installer
@@ -89,6 +90,7 @@ namespace Gannet.Installer
         private SetupPageKind _currentPage = SetupPageKind.Ready;
         private DateTime _workStartedAtUtc;
         private SemanticVersion? _preInstallVersion;
+        private (string FromVersion, string ToVersion, bool Restart, string ReportPath)? _updateContext;
         private bool _syncingDetailsExpander;
         private bool _autoStartInitial;
         private bool _autoStartApplied;
@@ -3240,6 +3242,26 @@ namespace Gannet.Installer
             return _log.FirstOrDefault(l => l.Contains("FAIL", StringComparison.OrdinalIgnoreCase))?.Trim();
         }
 
+        internal const string UpdateLockedAppsGuidance = "Close apps you opened from Gannet (PowerPoint, PDF or media viewers), then click Retry.";
+
+        internal static bool IsLockRelatedUpdateFailure(string? failureCode, string? message)
+        {
+            if (string.Equals(failureCode, "ERR_INTERRUPTED_UPGRADE", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(failureCode, "ERR_INSTALL_APP_RUNNING", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(message))
+            {
+                return false;
+            }
+
+            return message.Contains("Access to the path", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("is denied", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("being used by another process", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static string CleanFailureReason(string? raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
@@ -3337,11 +3359,11 @@ namespace Gannet.Installer
             }
             try
             {
-                Process.Start(new ProcessStartInfo("explorer.exe")
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("explorer.exe")
                 {
                     UseShellExecute = false,
                     ArgumentList = { InstallerOps.InstallRoot }
-                });
+                }));
             }
             catch { }
         }
@@ -3356,10 +3378,10 @@ namespace Gannet.Installer
             }
             try
             {
-                Process.Start(new ProcessStartInfo(url)
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(url)
                 {
                     UseShellExecute = true
-                });
+                }));
             }
             catch { }
         }
@@ -4311,11 +4333,10 @@ namespace Gannet.Installer
                 {
                     var appDir = Path.Combine(InstallerOps.InstallRoot, "app");
                     var exePath = Path.Combine(appDir, "Gannet.Shell.exe");
-                    Process.Start(new ProcessStartInfo(exePath)
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(exePath)
                     {
-                        UseShellExecute = true,
-                        WorkingDirectory = appDir
-                    });
+                        UseShellExecute = true
+                    }));
                 }
                 catch (Exception ex)
                 {
@@ -4330,7 +4351,14 @@ namespace Gannet.Installer
             }
             else if (label == "Retry")
             {
-                ShowReady();
+                if (_updateContext is { } update)
+                {
+                    RunUpdateInstallAsync(update.FromVersion, update.ToVersion, update.Restart, update.ReportPath);
+                }
+                else
+                {
+                    ShowReady();
+                }
             }
             else if (label == "Restart Windows")
             {
@@ -4341,11 +4369,11 @@ namespace Gannet.Installer
                 }
                 try
                 {
-                    Process.Start(new ProcessStartInfo("shutdown", "/r /t 5")
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("shutdown", "/r /t 5")
                     {
                         UseShellExecute = false,
                         CreateNoWindow = true
-                    });
+                    }));
                 }
                 catch (Exception ex)
                 {
@@ -4363,6 +4391,7 @@ namespace Gannet.Installer
                 return;
             }
 
+            _updateContext = (fromVersion, toVersion, restart, reportPath);
             BeginWork(WorkKind.Install);
             SemanticVersion installedOverride = InstallerOps.TryParseVersion(fromVersion, out var fv) ? fv : null;
             if (installedOverride is not null)
@@ -4424,11 +4453,10 @@ namespace Gannet.Installer
                     {
                         var appDir = Path.Combine(InstallerOps.InstallRoot, "app");
                         var exePath = Path.Combine(appDir, "Gannet.Shell.exe");
-                        Process.Start(new ProcessStartInfo(exePath)
+                        Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(exePath)
                         {
-                            UseShellExecute = true,
-                            WorkingDirectory = appDir
-                        });
+                            UseShellExecute = true
+                        }));
                     }
                     catch (Exception ex)
                     {
@@ -4440,7 +4468,11 @@ namespace Gannet.Installer
             }
             else
             {
-                ShowError("Update failed", FirstFailure() ?? finalReason, WorkKind.Install, failureCode);
+                var failureDetail = FirstFailure() ?? finalReason;
+                var displayMessage = IsLockRelatedUpdateFailure(failureCode, failureDetail)
+                    ? UpdateLockedAppsGuidance
+                    : failureDetail;
+                ShowError("Update failed", displayMessage, WorkKind.Install, failureCode);
                 try { File.WriteAllLines(Path.Combine(Path.GetTempPath(), "gannet-update-log.txt"), _log); } catch { }
             }
         }
@@ -4452,6 +4484,7 @@ namespace Gannet.Installer
                 return;
             }
 
+            _updateContext = null;
             BeginWork(WorkKind.Install);
             try
             {
@@ -4513,6 +4546,7 @@ namespace Gannet.Installer
             }
 
             var selfRun = InstallerOps.RunningFromInstallRoot();
+            _updateContext = null;
             BeginWork(WorkKind.Uninstall);
             try
             {

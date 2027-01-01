@@ -22,6 +22,31 @@ public sealed class TransactionalInstallerEngine
     private const string AuthenticodeCode = "ERR_UPDATE_AUTHENTICODE_INVALID";
     private const string RunningAppCode = "ERR_INSTALL_APP_RUNNING";
     private const string RollbackCode = "ERR_INTERRUPTED_UPGRADE";
+    private const string ManifestFileName = "install-version.json";
+    private const string TempNewSuffix = ".gannet-new";
+    private const string TempRestoreSuffix = ".gannet-restore";
+    private const int MaxSwapAttempts = 3;
+    private static readonly TimeSpan SwapRetryDelay = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan SwapRetryCloseBudget = TimeSpan.FromSeconds(2);
+
+    private sealed class InPlaceEntry
+    {
+        public required string RelativeKey { get; init; }
+        public required string SourcePath { get; init; }
+        public required string DestPath { get; init; }
+        public required string TempNewPath { get; init; }
+        public required string BackupPath { get; init; }
+        public required string ExpectedHash { get; init; }
+        public required int Tier { get; init; }
+    }
+
+    private sealed class InPlaceSwapState
+    {
+        public List<string> TempFiles { get; } = new();
+        public List<InPlaceEntry> ReplacedWithBackup { get; } = new();
+        public List<string> CreatedFiles { get; } = new();
+        public bool RolledBack { get; set; }
+    }
 
     private readonly ISafeFileGuard _guard;
     private readonly IRunningAppCoordinator _apps;
@@ -52,6 +77,11 @@ public sealed class TransactionalInstallerEngine
         var failed = installDir + ".failed." + Guid.NewGuid().ToString("N");
         IUpgradeTransactionManager? upgrade = null;
         var backupTaken = false;
+        var installDirExisted = Directory.Exists(installDir);
+        var movedOldDir = false;
+        var usedInPlaceFallback = false;
+        var swapRestored = false;
+        InPlaceSwapState? inPlaceState = null;
 
         try
         {
@@ -62,6 +92,7 @@ public sealed class TransactionalInstallerEngine
             GuardPath(stateRoot);
             GuardPath(payloadSource);
             Directory.CreateDirectory(stateRoot);
+            var oldManifestKeys = ReadOldManifestKeys(installDir);
 
             // Step 2 — pre-swap version, payload hash and Authenticode gates.
             if (!config.AllowDowngrade && config.TargetVersion < config.InstalledVersion)
@@ -143,10 +174,58 @@ public sealed class TransactionalInstallerEngine
                 }), ct).ConfigureAwait(false);
 
             Report(progress, InstallerStage.FinalizingFiles, 85, "Swapping installation files");
-            var installDirExisted = Directory.Exists(installDir);
+            installDirExisted = Directory.Exists(installDir);
             var hadPriorInstall = InstallerOps.HasPriorInstall(installDir);
-            if (installDirExisted) Directory.Move(installDir, previous);
-            Directory.Move(staging, installDir);
+            if (installDirExisted)
+            {
+                for (var attempt = 1; attempt <= MaxSwapAttempts; attempt++)
+                {
+                    if (attempt > 1)
+                    {
+                        await Task.Delay(SwapRetryDelay, ct).ConfigureAwait(false);
+                        _ = await _apps.CloseRunningInstancesAsync(installDir, SwapRetryCloseBudget, ct)
+                            .ConfigureAwait(false);
+                    }
+                    try
+                    {
+                        Directory.Move(installDir, previous);
+                        movedOldDir = true;
+                        break;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        if (attempt == MaxSwapAttempts)
+                            usedInPlaceFallback = true;
+                    }
+                }
+
+                if (movedOldDir)
+                {
+                    try
+                    {
+                        Directory.Move(staging, installDir);
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            Directory.Move(previous, installDir);
+                            swapRestored = true;
+                        }
+                        catch { }
+                        throw;
+                    }
+                }
+                else if (usedInPlaceFallback)
+                {
+                    inPlaceState = new InPlaceSwapState();
+                    ExecuteInPlaceSwap(installDir, staging, previous, config.PayloadFileHashes, inPlaceState, progress);
+                }
+            }
+            else
+            {
+                Directory.Move(staging, installDir);
+            }
 
             // Step 6 — register per-user integrations (validated host manifests).
             Report(progress, InstallerStage.RegisteringBrowsers, 90, "Registering browser integration");
@@ -170,7 +249,9 @@ public sealed class TransactionalInstallerEngine
 
             if (backupTaken)
                 _ = await upgrade.CompleteUpgradeAsync(health, ct).ConfigureAwait(false);
+            RemoveStaleFiles(installDir, oldManifestKeys, config.PayloadFileHashes);
             TryDelete(previous);
+            TryDelete(staging);
             Report(progress, InstallerStage.Completed, 100, "Installation complete");
             return new InstallTransactionResult(true, false, string.Empty, "Install completed.", installDir);
         }
@@ -180,14 +261,30 @@ public sealed class TransactionalInstallerEngine
             Report(progress, InstallerStage.RollingBack, 95, "Rolling back installation");
             var currentFailure = ex.Message;
             TryDelete(staging);
-            if (Directory.Exists(installDir))
+            if (usedInPlaceFallback)
             {
-                try { Directory.Move(installDir, failed); } catch { }
+                if (inPlaceState is not null && !inPlaceState.RolledBack)
+                {
+                    RollbackInPlace(installDir, previous, inPlaceState);
+                    inPlaceState.RolledBack = true;
+                }
+                else
+                {
+                    CleanupTempArtifacts(installDir);
+                    TryDelete(previous);
+                }
             }
-            if (Directory.Exists(previous))
+            else if (!swapRestored && (movedOldDir || !installDirExisted))
             {
-                TryDelete(failed);
-                try { Directory.Move(previous, installDir); } catch { }
+                if (Directory.Exists(installDir))
+                {
+                    try { Directory.Move(installDir, failed); } catch { }
+                }
+                if (Directory.Exists(previous))
+                {
+                    TryDelete(failed);
+                    try { Directory.Move(previous, installDir); } catch { }
+                }
             }
             if (backupTaken && upgrade is not null)
             {
@@ -257,6 +354,279 @@ public sealed class TransactionalInstallerEngine
     private static void Report(IProgress<InstallerProgress>? progress, InstallerStage stage, int percent,
         string message, string? detail = null)
         => progress?.Report(new InstallerProgress(stage, Math.Clamp(percent, 0, 100), message, detail));
+
+    private static string NormalizeRelativeKey(string key)
+        => key.Replace('\\', '/');
+
+    private static HashSet<string> ReadOldManifestKeys(string installDir)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var manifestPath = Path.Combine(installDir, ManifestFileName);
+        if (!File.Exists(manifestPath))
+            return keys;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return keys;
+            if (!doc.RootElement.TryGetProperty("FileHashes", out var fileHashes)
+                || fileHashes.ValueKind != JsonValueKind.Object)
+                return keys;
+            foreach (var prop in fileHashes.EnumerateObject())
+            {
+                var normalized = NormalizeRelativeKey(prop.Name);
+                if (!string.IsNullOrEmpty(normalized))
+                    keys.Add(normalized);
+            }
+        }
+        catch
+        {
+            keys.Clear();
+        }
+        return keys;
+    }
+
+    private static int GetInPlaceOrderTier(string relativeKey)
+    {
+        if (string.Equals(relativeKey, ManifestFileName, StringComparison.OrdinalIgnoreCase))
+            return 7;
+        var isExe = relativeKey.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        if (relativeKey.StartsWith("runtime/", StringComparison.OrdinalIgnoreCase))
+            return 0;
+        if (relativeKey.StartsWith("app/", StringComparison.OrdinalIgnoreCase))
+            return isExe ? 2 : 1;
+        if (relativeKey.StartsWith("host/", StringComparison.OrdinalIgnoreCase)
+            || relativeKey.StartsWith("connector/", StringComparison.OrdinalIgnoreCase))
+            return isExe ? 4 : 3;
+        if (relativeKey.StartsWith("installer/", StringComparison.OrdinalIgnoreCase))
+            return 5;
+        return 6;
+    }
+
+    private static void ExecuteInPlaceSwap(
+        string installDir,
+        string staging,
+        string previous,
+        IReadOnlyDictionary<string, string> payloadFileHashes,
+        InPlaceSwapState state,
+        IProgress<InstallerProgress>? progress)
+    {
+        // Pre-clean leftover temporary files from any earlier aborted run.
+        CleanupTempArtifacts(installDir);
+
+        var candidates = new List<InPlaceEntry>(payloadFileHashes.Count + 1);
+        foreach (var pair in payloadFileHashes)
+        {
+            var rel = NormalizeRelativeKey(pair.Key);
+            if (string.Equals(rel, ManifestFileName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var osRel = rel.Replace('/', Path.DirectorySeparatorChar);
+            var dest = Path.Combine(installDir, osRel);
+            candidates.Add(new InPlaceEntry
+            {
+                RelativeKey = rel,
+                SourcePath = Path.Combine(staging, osRel),
+                DestPath = dest,
+                TempNewPath = dest + TempNewSuffix,
+                BackupPath = Path.Combine(previous, osRel),
+                ExpectedHash = pair.Value,
+                Tier = GetInPlaceOrderTier(rel)
+            });
+        }
+
+        var stagedManifest = Path.Combine(staging, ManifestFileName);
+        var manifestDest = Path.Combine(installDir, ManifestFileName);
+        var manifestHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(stagedManifest)));
+        candidates.Add(new InPlaceEntry
+        {
+            RelativeKey = ManifestFileName,
+            SourcePath = stagedManifest,
+            DestPath = manifestDest,
+            TempNewPath = manifestDest + TempNewSuffix,
+            BackupPath = Path.Combine(previous, ManifestFileName),
+            ExpectedHash = manifestHash,
+            Tier = GetInPlaceOrderTier(ManifestFileName)
+        });
+
+        // Phase A: stage .gannet-new files with flushToDisk for changed or missing destinations.
+        var pending = new List<InPlaceEntry>(candidates.Count);
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var entry = candidates[i];
+            var phaseAPercent = candidates.Count <= 1
+                ? 88
+                : 85 + (int)(i * 3L / (candidates.Count - 1));
+            Report(progress, InstallerStage.FinalizingFiles, phaseAPercent,
+                "Preparing in-place update", $"{entry.RelativeKey} ({i + 1}/{candidates.Count})");
+
+            if (File.Exists(entry.DestPath) && FixedHash(entry.DestPath, entry.ExpectedHash))
+                continue;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(entry.DestPath)!);
+            File.Copy(entry.SourcePath, entry.TempNewPath, overwrite: true);
+            using (var stream = new FileStream(entry.TempNewPath, FileMode.Open, FileAccess.Write, FileShare.None))
+                stream.Flush(flushToDisk: true);
+            state.TempFiles.Add(entry.TempNewPath);
+            pending.Add(entry);
+        }
+
+        // Phase B: replace in deterministic dependency order (manifest last).
+        pending.Sort((a, b) =>
+        {
+            var tierCmp = a.Tier.CompareTo(b.Tier);
+            return tierCmp != 0 ? tierCmp : string.Compare(a.RelativeKey, b.RelativeKey, StringComparison.Ordinal);
+        });
+
+        try
+        {
+            for (var i = 0; i < pending.Count; i++)
+            {
+                var entry = pending[i];
+                var phaseBPercent = pending.Count <= 1
+                    ? 89
+                    : 88 + (int)(i * 1L / (pending.Count - 1));
+                Report(progress, InstallerStage.FinalizingFiles, phaseBPercent,
+                    "Applying in-place update", $"{entry.RelativeKey} ({i + 1}/{pending.Count})");
+
+                if (File.Exists(entry.DestPath))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.BackupPath)!);
+                    File.Copy(entry.DestPath, entry.BackupPath, overwrite: true);
+                    File.Move(entry.TempNewPath, entry.DestPath, overwrite: true);
+                    state.ReplacedWithBackup.Add(entry);
+                }
+                else
+                {
+                    File.Move(entry.TempNewPath, entry.DestPath);
+                    state.CreatedFiles.Add(entry.DestPath);
+                }
+            }
+        }
+        catch
+        {
+            RollbackInPlace(installDir, previous, state);
+            state.RolledBack = true;
+            TryDelete(staging);
+            throw;
+        }
+    }
+
+    private static void RollbackInPlace(string installDir, string previous, InPlaceSwapState state)
+    {
+        for (var i = state.ReplacedWithBackup.Count - 1; i >= 0; i--)
+        {
+            var entry = state.ReplacedWithBackup[i];
+            try
+            {
+                if (File.Exists(entry.BackupPath))
+                {
+                    var restorePath = entry.DestPath + TempRestoreSuffix;
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.DestPath)!);
+                    File.Copy(entry.BackupPath, restorePath, overwrite: true);
+                    using (var stream = new FileStream(restorePath, FileMode.Open, FileAccess.Write, FileShare.None))
+                        stream.Flush(flushToDisk: true);
+                    File.Move(restorePath, entry.DestPath, overwrite: true);
+                }
+                else
+                {
+                    TryDelete(entry.DestPath);
+                }
+            }
+            catch { }
+        }
+
+        for (var i = state.CreatedFiles.Count - 1; i >= 0; i--)
+            TryDelete(state.CreatedFiles[i]);
+
+        foreach (var tempFile in state.TempFiles)
+            TryDelete(tempFile);
+        CleanupTempArtifacts(installDir);
+        TryDelete(previous);
+    }
+
+    private static void CleanupTempArtifacts(string installDir)
+    {
+        if (!Directory.Exists(installDir))
+            return;
+        foreach (var pattern in new[] { "*" + TempNewSuffix, "*" + TempRestoreSuffix })
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(installDir, pattern, SearchOption.AllDirectories))
+                    TryDelete(file);
+            }
+            catch { }
+        }
+    }
+
+    private static void RemoveStaleFiles(
+        string installDir,
+        HashSet<string> oldManifestKeys,
+        IReadOnlyDictionary<string, string> newPayloadHashes)
+    {
+        if (oldManifestKeys.Count == 0 || !Directory.Exists(installDir))
+            return;
+
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ManifestFileName };
+        foreach (var key in newPayloadHashes.Keys)
+        {
+            var normalized = NormalizeRelativeKey(key);
+            if (!string.IsNullOrEmpty(normalized))
+                keep.Add(normalized);
+        }
+
+        var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installDir));
+        var rootPrefix = normalizedRoot + Path.DirectorySeparatorChar;
+        var touchedDirs = false;
+
+        foreach (var oldKey in oldManifestKeys)
+        {
+            if (keep.Contains(oldKey) || Path.IsPathRooted(oldKey))
+                continue;
+
+            string candidate;
+            try
+            {
+                candidate = Path.GetFullPath(Path.Combine(normalizedRoot, oldKey.Replace('/', Path.DirectorySeparatorChar)));
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (!candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (File.Exists(candidate))
+            {
+                TryDelete(candidate);
+                touchedDirs = true;
+            }
+        }
+
+        if (touchedDirs)
+            PruneEmptySubdirectories(normalizedRoot);
+    }
+
+    private static void PruneEmptySubdirectories(string installRoot)
+    {
+        try
+        {
+            var dirs = Directory.GetDirectories(installRoot, "*", SearchOption.AllDirectories)
+                .OrderByDescending(d => d.Length)
+                .ToArray();
+            foreach (var dir in dirs)
+            {
+                try
+                {
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                        Directory.Delete(dir, false);
+                }
+                catch { }
+            }
+        }
+        catch { }
+    }
 
     private static void TryDelete(string path)
     {

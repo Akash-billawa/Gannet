@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Text.RegularExpressions;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell;
 
@@ -261,7 +262,7 @@ public partial class ChangelogDigest : Window
                 link.NavigateUri = new Uri(linkMatch.Groups["url"].Value, UriKind.Absolute);
                 link.Click += (_, _) =>
                 {
-                    try { Process.Start(new ProcessStartInfo(link.NavigateUri.ToString()) { UseShellExecute = true }); } catch { }
+                    try { Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(link.NavigateUri.ToString()) { UseShellExecute = true })); } catch { }
                 };
                 span.Inlines.Add(link);
                 remaining = remaining[(linkMatch.Index + linkMatch.Length)..];
