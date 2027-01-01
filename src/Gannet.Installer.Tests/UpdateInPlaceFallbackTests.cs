@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -78,7 +79,11 @@ public class UpdateInPlaceFallbackTests
 
     private static Process StartCwdHolder(string workingDirectory, string installDir, string root)
     {
-        var psi = new ProcessStartInfo("cmd.exe", "/k")
+        var expectedCwd = Path.GetFullPath(workingDirectory);
+        var output = new ConcurrentQueue<string>();
+        var ready = 0;
+
+        var psi = new ProcessStartInfo("cmd.exe", "/k cd")
         {
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
@@ -89,34 +94,142 @@ public class UpdateInPlaceFallbackTests
         };
         var process = Process.Start(psi);
         Assert.NotNull(process);
-        process!.OutputDataReceived += (_, _) => { };
-        process.ErrorDataReceived += (_, _) => { };
+        process!.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            output.Enqueue($"[stdout] {e.Data}");
+            if (string.Equals(e.Data.Trim(), expectedCwd, StringComparison.OrdinalIgnoreCase))
+                Volatile.Write(ref ready, 1);
+        };
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            output.Enqueue($"[stderr] {e.Data}");
+        };
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
+        string FormatCaptured(bool tailOnly)
+        {
+            var all = string.Join(Environment.NewLine, output);
+            if (all.Length == 0)
+                return "<empty>";
+            if (!tailOnly || all.Length <= 1500)
+                return all;
+            return all[^1500..];
+        }
+
+        string FormatDiagnostics(string prefix, bool includeMoveInfo = false, int successfulMoves = 0, Exception? lastMoveEx = null)
+        {
+            string entries;
+            try
+            {
+                entries = Directory.Exists(root)
+                    ? string.Join(", ", Directory.EnumerateFileSystemEntries(root).Select(Path.GetFileName))
+                    : "<root missing>";
+            }
+            catch (Exception ex)
+            {
+                entries = $"<failed to list root: {ex.GetType().Name}: {ex.Message}>";
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine(prefix);
+            sb.AppendLine($"  pid={process.Id}, hasExited={process.HasExited}");
+            sb.AppendLine($"  workingDirectory={workingDirectory}");
+            sb.AppendLine($"  installDir={installDir} (exists={Directory.Exists(installDir)})");
+            sb.AppendLine($"  rootEntries=[{entries}]");
+            if (includeMoveInfo)
+            {
+                sb.AppendLine($"  successfulProbeMoves={successfulMoves}");
+                sb.AppendLine($"  lastMoveException={(lastMoveEx is null ? "<none>" : $"{lastMoveEx.GetType().FullName}: {lastMoveEx.Message}")}");
+            }
+            sb.AppendLine("  capturedOutputTail:");
+            sb.Append(FormatCaptured(tailOnly: true));
+            return sb.ToString();
+        }
+
         try
         {
-            var locked = false;
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            var probe = Path.Combine(root, "lock-probe-" + Guid.NewGuid().ToString("N"));
-            while (DateTime.UtcNow < deadline)
+            var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+            while (Volatile.Read(ref ready) == 0)
             {
-                Assert.False(process!.HasExited, "CWD holder process exited before acquiring directory lock.");
-                try
+                if (process.HasExited)
                 {
-                    Directory.Move(installDir, probe);
-                    Directory.Move(probe, installDir);
+                    try { process.WaitForExit(1000); } catch { }
+                    var exitCode = "<unavailable>";
+                    try { exitCode = process.ExitCode.ToString(); } catch { }
+                    Assert.Fail(
+                        $"CWD holder process exited before reporting its CWD. pid={process.Id}, exitCode={exitCode}, workingDirectory={workingDirectory}{Environment.NewLine}{FormatCaptured(tailOnly: false)}");
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+
+                if (DateTime.UtcNow >= readyDeadline)
                 {
-                    locked = true;
-                    break;
+                    Assert.Fail(
+                        FormatDiagnostics("holder did not report its CWD within 45s."));
                 }
+
                 Thread.Sleep(100);
             }
 
-            Assert.True(locked, "Expected Directory.Move(installDir, probe) to fail while holder process has CWD inside installDir\\app.");
-            return process!;
+            var locked = false;
+            var lockDeadline = DateTime.UtcNow.AddSeconds(20);
+            var probe = Path.Combine(root, "lock-probe-" + Guid.NewGuid().ToString("N"));
+            var successfulProbeMoves = 0;
+            Exception? lastMoveException = null;
+
+            while (true)
+            {
+                Assert.False(process.HasExited, "CWD holder process exited before acquiring directory lock.");
+
+                var movedOut = false;
+                try
+                {
+                    Directory.Move(installDir, probe);
+                    movedOut = true;
+                    successfulProbeMoves++;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    lastMoveException = ex;
+                    locked = true;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    lastMoveException = ex;
+                    throw;
+                }
+                finally
+                {
+                    if (movedOut)
+                    {
+                        try
+                        {
+                            Directory.Move(probe, installDir);
+                        }
+                        catch (Exception restoreEx)
+                        {
+                            Assert.Fail(
+                                $"Failed to restore installDir after successful probe move. probe={probe}, installDir={installDir}, error={restoreEx.GetType().FullName}: {restoreEx.Message}");
+                        }
+                    }
+                }
+
+                if (DateTime.UtcNow >= lockDeadline)
+                    break;
+
+                Thread.Sleep(100);
+            }
+
+            Assert.True(
+                locked,
+                FormatDiagnostics(
+                    "Expected Directory.Move(installDir, probe) to fail while holder process has CWD inside installDir\\app within 20s.",
+                    includeMoveInfo: true,
+                    successfulMoves: successfulProbeMoves,
+                    lastMoveEx: lastMoveException));
+            return process;
         }
         catch
         {
