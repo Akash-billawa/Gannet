@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell.Services;
 
@@ -29,5 +30,7 @@ public static class CompletionSafetyGuard
 
     /// <summary>Explorer /select — highlights the file; never executes it.</summary>
     public static ProcessStartInfo OpenFolderSelect(string filePath)
-        => new("explorer.exe", $"/select,\"{filePath}\"") { UseShellExecute = true };
+        => SafeChildWorkingDirectory.Apply(
+            new ProcessStartInfo("explorer.exe", $"/select,\"{filePath}\"") { UseShellExecute = true },
+            Path.GetDirectoryName(filePath));
 }

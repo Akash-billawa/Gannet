@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using Gannet.Core.Engine;
+using Gannet.Core.Processes;
 using Gannet.Core.Resolver;
 using Gannet.Shell.ViewModels;
 
@@ -64,7 +65,7 @@ public partial class ResolverCardWindow : Window
         try
         {
             if (Directory.Exists(_downloadDir))
-                Process.Start(new ProcessStartInfo(_downloadDir) { UseShellExecute = true });
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(_downloadDir) { UseShellExecute = true }, _downloadDir));
             else StatusText.Text = "Folder does not exist yet.";
         }
         catch (Exception ex) { StatusText.Text = "Open folder failed: " + ex.Message; }

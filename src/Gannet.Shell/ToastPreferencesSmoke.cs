@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using Gannet.Core.Engine;
+using Gannet.Core.Processes;
 using Gannet.Core.ToastPreferences;
 
 namespace Gannet.Shell;
@@ -243,7 +244,7 @@ public partial class MainWindow
                 r["POST_CLOSE_ERR"] = "shipped-executable-not-found";
                 return;
             }
-            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
+            var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true });
             psi.ArgumentList.Add(ProfileRoot.TestModeSwitch);
             psi.ArgumentList.Add(ProfileRoot.TestProfileSwitch);
             psi.ArgumentList.Add(childRoot);

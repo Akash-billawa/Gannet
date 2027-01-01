@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security;
 using System.Text;
+using Gannet.Core.Processes;
 using Gannet.Core.Security;
 
 namespace Gannet.Core.MediaCapture;
@@ -22,7 +23,7 @@ internal sealed class ProcessRunner : IProcessRunner
     public async Task<ProcessRunResult> RunAsync(string executable, IReadOnlyList<string> arguments,
         TimeSpan timeout, ILogRedactor redactor, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo
+        var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo
         {
             FileName = executable,
             UseShellExecute = false,
@@ -30,7 +31,7 @@ internal sealed class ProcessRunner : IProcessRunner
             RedirectStandardError = true,
             RedirectStandardOutput = true,
             RedirectStandardInput = false
-        };
+        });
         foreach (var argument in arguments) psi.ArgumentList.Add(argument);
         if (psi.Arguments.Length != 0) throw new InvalidOperationException("ArgumentList-only process launch required.");
 

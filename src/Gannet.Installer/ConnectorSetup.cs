@@ -13,6 +13,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using Gannet.Core.Processes;
 
 namespace Gannet.Installer
 {
@@ -1180,7 +1181,7 @@ namespace Gannet.Installer
 
             try
             {
-                var psi = new ProcessStartInfo(browser.ExePath) { UseShellExecute = false };
+                var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo(browser.ExePath) { UseShellExecute = false });
                 if (!browser.Chromium && !arg.EndsWith(".xpi", StringComparison.OrdinalIgnoreCase))
                     psi.ArgumentList.Add("-new-tab");
                 psi.ArgumentList.Add(arg);
@@ -1201,7 +1202,7 @@ namespace Gannet.Installer
 
             try
             {
-                var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+                var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo("explorer.exe") { UseShellExecute = false });
                 psi.ArgumentList.Add(folder);
                 using var proc = Process.Start(psi);
                 return proc != null;
@@ -1235,7 +1236,7 @@ namespace Gannet.Installer
 
             try
             {
-                var psi = new ProcessStartInfo(safeUrl) { UseShellExecute = true };
+                var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo(safeUrl) { UseShellExecute = true });
                 using var proc = Process.Start(psi);
                 return proc != null;
             }

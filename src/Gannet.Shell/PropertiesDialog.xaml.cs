@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Gannet.Core.Engine;
+using Gannet.Core.Processes;
 using Gannet.Shell.Services;
 
 namespace Gannet.Shell;
@@ -1524,7 +1525,7 @@ public partial class PropertiesDialog : Window
                 {
                     if (File.Exists(_savedPath))
                     {
-                        Process.Start(new ProcessStartInfo(_savedPath) { UseShellExecute = true });
+                        Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(_savedPath) { UseShellExecute = true }, Path.GetDirectoryName(_savedPath)));
                     }
                     else
                     {

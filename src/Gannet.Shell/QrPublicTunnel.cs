@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell;
 
@@ -84,7 +85,7 @@ internal sealed partial class QrPublicTunnel : IDisposable
         await EnsureSshKeyAsync(sshKeygenExePath, sshKeyPath, ct).ConfigureAwait(false);
 
         var sshArgs = BuildSshArguments(sshKeyPath, knownHostsPath, localPort);
-        var startInfo = new ProcessStartInfo
+        var startInfo = SafeChildWorkingDirectory.Apply(new ProcessStartInfo
         {
             FileName = sshExePath,
             UseShellExecute = false,
@@ -92,7 +93,7 @@ internal sealed partial class QrPublicTunnel : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true
-        };
+        });
 
         foreach (var arg in sshArgs)
         {
@@ -453,7 +454,7 @@ internal sealed partial class QrPublicTunnel : IDisposable
             File.Delete(pubPath);
         }
 
-        var startInfo = new ProcessStartInfo
+        var startInfo = SafeChildWorkingDirectory.Apply(new ProcessStartInfo
         {
             FileName = sshKeygenExePath,
             UseShellExecute = false,
@@ -461,7 +462,7 @@ internal sealed partial class QrPublicTunnel : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true
-        };
+        });
 
         startInfo.ArgumentList.Add("-q");
         startInfo.ArgumentList.Add("-t");

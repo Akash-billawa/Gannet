@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell;
 
@@ -124,7 +125,7 @@ public partial class DownloadCompleteDialog : Window
                 var dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                 {
-                    Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(dir) { UseShellExecute = true }, dir));
                     Close();
                     return;
                 }
@@ -132,7 +133,7 @@ public partial class DownloadCompleteDialog : Window
                 StatusText.Visibility = Visibility.Visible;
                 return;
             }
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(path) { UseShellExecute = true }, Path.GetDirectoryName(path)));
             Close();
         }
         catch
@@ -142,7 +143,7 @@ public partial class DownloadCompleteDialog : Window
                 var path = ResolveExistingTargetPath();
                 if (File.Exists(path))
                 {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }, Path.GetDirectoryName(path)));
                     Close();
                     return;
                 }
@@ -161,18 +162,18 @@ public partial class DownloadCompleteDialog : Window
             var path = ResolveExistingTargetPath();
             if (File.Exists(path))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }, Path.GetDirectoryName(path)));
             }
             else
             {
                 var dir = Path.GetDirectoryName(path) ?? "";
                 if (Directory.Exists(dir))
                 {
-                    Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(dir) { UseShellExecute = true }, dir));
                 }
                 else if (!string.IsNullOrEmpty(_settings?.DefaultDirectory) && Directory.Exists(_settings.DefaultDirectory))
                 {
-                    Process.Start(new ProcessStartInfo(_settings.DefaultDirectory) { UseShellExecute = true });
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(_settings.DefaultDirectory) { UseShellExecute = true }, _settings.DefaultDirectory));
                 }
             }
         }

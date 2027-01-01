@@ -12,12 +12,14 @@ using System.Text;
 using System.Text.Json;
 using Gannet.Core.Engine;
 using Gannet.Core.Networking;
+using Gannet.Core.Processes;
 using Gannet.Core.Security;
 
 // WP-M6 / REQ-SEC-013: lock the DLL search order before any optional DLL is
 // loaded or a native-messaging frame is handled. Kept allocation-free so the
 // host keeps its < 80 ms cold-start profile.
 ProcessHardening.ApplySafeDllSearchOrder();
+SafeChildWorkingDirectory.EnsureCurrentDirectoryOutsideInstallRoot();
 
 var caller = args.FirstOrDefault();
 var idsText = ReadExtensionIdsFile();
@@ -1059,11 +1061,10 @@ static async Task<bool> SendToShellPipeAsync(CaptureEnvelope envelope)
                 var shellPath = Path.GetFullPath(Path.Combine(baseDir, "..", "app", "Gannet.Shell.exe"));
                 if (File.Exists(shellPath))
                 {
-                    var psi = new System.Diagnostics.ProcessStartInfo(shellPath)
+                    var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo(shellPath)
                     {
-                        WorkingDirectory = Path.GetDirectoryName(shellPath)!,
                         UseShellExecute = true
-                    };
+                    });
                     System.Diagnostics.Process.Start(psi);
                     await Task.Delay(1200);
                 }

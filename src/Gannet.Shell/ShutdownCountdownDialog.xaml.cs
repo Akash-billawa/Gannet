@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell;
 
@@ -70,11 +71,11 @@ public partial class ShutdownCountdownDialog : Window
         {
             // Same mechanism Windows itself uses for a forced sign-off; the
             // abort path (user pressed Abort) simply never gets here.
-            Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 1")
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("shutdown.exe", "/s /t 1")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true
-            });
+            }));
         }
         catch (Exception ex)
         {

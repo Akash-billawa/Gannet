@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Gannet.Core.Engine;
 using Gannet.Core.Models;
+using Gannet.Core.Processes;
 using Gannet.Core.Queues;
 using Gannet.Core.Rules;
 using Gannet.Core.Schedules;
@@ -693,25 +694,25 @@ public partial class MainWindow
                 Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Close());
                 break;
             case "shutdown":
-                Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0" + (forceClose ? " /f" : ""))
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("shutdown.exe", "/s /t 0" + (forceClose ? " /f" : ""))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true
-                });
+                }));
                 break;
             case "sleep":
-                Process.Start(new ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0")
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0")
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true
-                });
+                }));
                 break;
             case "hibernate":
-                Process.Start(new ProcessStartInfo("shutdown.exe", "/h")
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("shutdown.exe", "/h")
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true
-                });
+                }));
                 break;
             case "open-file":
                 if (!string.IsNullOrWhiteSpace(file)) OpenAfterActionFile(file);
@@ -729,14 +730,14 @@ public partial class MainWindow
         if (string.Equals(ext, ".bat", StringComparison.OrdinalIgnoreCase)
             || string.Equals(ext, ".cmd", StringComparison.OrdinalIgnoreCase))
         {
-            Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + path + "\"")
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("cmd.exe", "/c \"" + path + "\"")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true
-            });
+            }));
             return;
         }
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(path) { UseShellExecute = true }, Path.GetDirectoryName(path)));
     }
 
     private void LogQueueScheduler(string message)

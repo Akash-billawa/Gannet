@@ -21,6 +21,7 @@ using Gannet.Core.Health;
 using Gannet.Core.Grabber;
 using Gannet.Core.Models;
 using Gannet.Core.Networking;
+using Gannet.Core.Processes;
 using Gannet.Core.Schedules;
 using Gannet.Core.Security;
 using Gannet.Core.SoakHarness;
@@ -2551,16 +2552,16 @@ public partial class MainWindow : Window
         {
             if (File.Exists(row.TargetPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.TargetPath}\"")
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo("explorer.exe", $"/select,\"{row.TargetPath}\"")
                 {
                     UseShellExecute = true
-                });
+                }, Path.GetDirectoryName(row.TargetPath)));
                 return;
             }
             var dir = Path.GetDirectoryName(row.TargetPath) ?? "";
             if (Directory.Exists(dir))
             {
-                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(dir) { UseShellExecute = true }, dir));
                 return;
             }
             StatusLine.Text = "The download folder no longer exists.";
@@ -2577,7 +2578,7 @@ public partial class MainWindow : Window
         {
             if (File.Exists(row.TargetPath))
             {
-                Process.Start(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true });
+                Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true }, Path.GetDirectoryName(row.TargetPath)));
                 return;
             }
         }
@@ -3739,7 +3740,7 @@ public partial class MainWindow : Window
                 StatusLine.Text = $"File no longer exists: {row.FileNameText}";
                 return;
             }
-            Process.Start(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true });
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true }, Path.GetDirectoryName(row.TargetPath)));
         }
         catch (Exception ex)
         {
@@ -5560,7 +5561,7 @@ public partial class MainWindow : Window
                 }
                 try
                 {
-                    Process.Start(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true });
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(row.TargetPath) { UseShellExecute = true }, Path.GetDirectoryName(row.TargetPath)));
                 }
                 catch { }
                 break;
@@ -5574,7 +5575,7 @@ public partial class MainWindow : Window
                 }
                 try
                 {
-                    Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                    Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(dir) { UseShellExecute = true }, dir));
                 }
                 catch { }
                 break;
@@ -5632,13 +5633,13 @@ public partial class MainWindow : Window
         try
         {
             var args = _settings.AvParameters.Trim().Replace("{file}", $"\"{row.TargetPath}\"");
-            Process.Start(new ProcessStartInfo
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo
             {
                 FileName = _settings.AvCommand.Trim(),
                 Arguments = args,
                 UseShellExecute = false,
                 CreateNoWindow = true
-            });
+            }));
             _smokeAvRan = true;
         }
         catch

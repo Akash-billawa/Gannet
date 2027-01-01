@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Gannet.Core.Diagnostics.CrashReporting;
+using Gannet.Core.Processes;
 
 namespace Gannet.CrashReporter;
 
@@ -384,12 +385,13 @@ public partial class ReportWindow : Window
         try
         {
             var target = File.Exists(_markdownPath) ? _markdownPath : _reportDirectory;
-            Process.Start(new ProcessStartInfo
+            var preferredDir = File.Exists(_markdownPath) ? Path.GetDirectoryName(target) : _reportDirectory;
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo
             {
                 FileName = "explorer.exe",
                 Arguments = $"/select,\"{target}\"",
                 UseShellExecute = true
-            });
+            }, preferredDir));
             StatusText.Text = "Opened the report folder.";
         }
         catch (Exception ex)
@@ -451,12 +453,11 @@ public partial class ReportWindow : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo
             {
                 FileName = _options.AppExe,
-                WorkingDirectory = Path.GetDirectoryName(_options.AppExe) ?? Environment.CurrentDirectory,
                 UseShellExecute = true
-            });
+            }));
             Close();
         }
         catch (Exception ex)
@@ -542,7 +543,7 @@ public partial class ReportWindow : Window
     private void OpenUrl(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("empty URL");
-        Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo { FileName = url, UseShellExecute = true }));
     }
 
     private bool IsGannetRunning()

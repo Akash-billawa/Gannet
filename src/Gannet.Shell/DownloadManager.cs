@@ -12,6 +12,7 @@ using System.Text.Json.Nodes;
 using Gannet.Core.Engine;
 using Gannet.Core.Models;
 using Gannet.Core.Networking;
+using Gannet.Core.Processes;
 using Gannet.Core.Security;
 
 namespace Gannet.Shell;
@@ -3157,7 +3158,7 @@ public sealed class DownloadManager
 
             async Task<(int ExitCode, string Error)> RunAttemptAsync(bool useCookies, string? urlOverride = null, string? formatOverride = null)
             {
-                var psi = new System.Diagnostics.ProcessStartInfo
+                var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = ytDlpPath,
                     UseShellExecute = false,
@@ -3166,7 +3167,7 @@ public sealed class DownloadManager
                     CreateNoWindow = true,
                     StandardOutputEncoding = System.Text.Encoding.UTF8,
                     StandardErrorEncoding = System.Text.Encoding.UTF8
-                };
+                });
 
                 psi.ArgumentList.Add("--no-playlist");
                 if (isNetflix)
@@ -3470,7 +3471,7 @@ public sealed class DownloadManager
             Directory.CreateDirectory(tempDir);
             cookieFile = WriteNetscapeCookieFile(row.BrowserCookies);
 
-            var psi = new System.Diagnostics.ProcessStartInfo
+            var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = ytDlpPath,
                 UseShellExecute = false,
@@ -3479,7 +3480,7 @@ public sealed class DownloadManager
                 CreateNoWindow = true,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
-            };
+            });
             psi.ArgumentList.Add("--no-playlist");
             psi.ArgumentList.Add("--newline");
             psi.ArgumentList.Add("--skip-download");
@@ -4872,14 +4873,14 @@ public sealed class DownloadManager
             if (string.IsNullOrWhiteSpace(request.ExecutablePath))
                 return new Gannet.Core.Scanner.ScanObservation(request.TorrentId, request.FilePath,
                     Gannet.Core.Scanner.ScanResult.Error, -1, Array.Empty<string>(), now);
-            var psi = new System.Diagnostics.ProcessStartInfo
+            var psi = SafeChildWorkingDirectory.Apply(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = request.ExecutablePath,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
-            };
+            });
             if (request.Arguments is not null)
                 foreach (var arg in request.Arguments) psi.ArgumentList.Add(arg);
             using var proc = System.Diagnostics.Process.Start(psi);

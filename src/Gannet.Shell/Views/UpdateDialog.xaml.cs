@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Gannet.Core.I18n;
 using Gannet.Core.Persistence;
+using Gannet.Core.Processes;
 using Gannet.Core.Updates;
 
 namespace Gannet.Shell.Views;
@@ -646,12 +647,11 @@ public sealed partial class UpdateDialog : Window
 
             SetStatus(Strings.GetOr("upd-status-installing", "Installing... Gannet will close and restart."));
             Log(Strings.GetOr("upd-log-launching-installer", "Launching installer in update mode."));
-            Process.Start(new ProcessStartInfo(_stagedPath)
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(_stagedPath)
             {
                 UseShellExecute = true,
-                WorkingDirectory = Path.GetTempPath(),
                 Arguments = "--update --from-version " + _currentVersion + " --to-version " + _manifest.Version + " --restart" + " --progress-file \"" + Path.Combine(Path.GetTempPath(), "gannet-update-progress.txt") + "\""
-            });
+            }));
 
             _allowClose = true;
             if (_closeApplication is not null) _closeApplication();
@@ -677,7 +677,7 @@ public sealed partial class UpdateDialog : Window
         var url = "https://github.com/Akash-billawa/Gannet/releases/tag/v" + (_manifest?.Version ?? "");
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(SafeChildWorkingDirectory.Apply(new ProcessStartInfo(url) { UseShellExecute = true }));
         }
         catch (Exception ex)
         {

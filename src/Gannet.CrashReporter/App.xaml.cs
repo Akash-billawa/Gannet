@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using Gannet.Core.Diagnostics.CrashReporting;
+using Gannet.Core.Processes;
 
 namespace Gannet.CrashReporter;
 
@@ -17,6 +18,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        SafeChildWorkingDirectory.EnsureCurrentDirectoryOutsideInstallRoot();
         base.OnStartup(e);
 
         var options = HelperOptions.Parse(e.Args);

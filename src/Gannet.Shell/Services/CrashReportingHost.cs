@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Gannet.Core.Diagnostics.CrashReporting;
+using Gannet.Core.Processes;
 
 namespace Gannet.Shell.Services;
 
@@ -1255,12 +1256,11 @@ public sealed class CrashReportingHost
                     return false;
                 }
 
-                var psi = new ProcessStartInfo
+                var psi = SafeChildWorkingDirectory.Apply(new ProcessStartInfo
                 {
                     FileName = helperPath,
-                    UseShellExecute = false,
-                    WorkingDirectory = AppContext.BaseDirectory
-                };
+                    UseShellExecute = false
+                });
                 psi.ArgumentList.Add("--report");
                 psi.ArgumentList.Add(reportDirectory);
                 psi.ArgumentList.Add("--repo");

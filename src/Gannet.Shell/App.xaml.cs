@@ -11,6 +11,7 @@ using Gannet.Core.Diagnostics.CrashReporting;
 using Gannet.Core.Engine;
 using Gannet.Core.Networking;
 using Gannet.Core.Persistence;
+using Gannet.Core.Processes;
 using Gannet.Core.Security;
 using Gannet.Shell.Services;
 
@@ -48,6 +49,7 @@ public partial class App : Application
             Environment.Exit(2);
             return;
         }
+        SafeChildWorkingDirectory.EnsureCurrentDirectoryOutsideInstallRoot();
         // Preload XML assemblies used lazily by DASH/metalink parsing. If a
         // .NET servicing update replaces the shared framework folder while
         // Gannet is running, a first-time lazy load can then fail with
